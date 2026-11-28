@@ -3,8 +3,6 @@
 # the same way the YAML test reads the written file back rather than trusting
 # file.exists().
 
-# than trusting file.exists().
-
 test_that("write_columns_to_json() round-trips a spec collection's fields", {
   original <- DTAColumnSpecCollection(
     columns = list(
@@ -46,7 +44,10 @@ test_that("write_columns_to_json() writes an empty rules array when there are no
   write_columns_to_json(original, f)
 
   back <- jsonlite::fromJSON(f, simplifyVector = FALSE)
-  expect_length(back$rules, 0)
+  # `expect_length(back$rules, 0)` would also pass with the key missing (NULL
+  # has length 0); the array itself must be there, and empty.
+  expect_true("rules" %in% names(back))
+  expect_identical(back$rules, list())
 })
 
 json_round_trip_collection <- function() {

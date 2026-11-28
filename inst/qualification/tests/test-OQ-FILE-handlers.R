@@ -442,3 +442,109 @@ test_that("OQ-FILE-066 | a file count bound must be a single non-negative whole 
   accepted("a maximum of 4 alone", csv(max_number_of_files = 4), NULL, 4)
   accepted("number_of_files of 3", csv(number_of_files = 3), 3, 3)
 })
+
+# ---- a literal entry with several names: alternatives for one file --------------------
+
+test_that("OQ-FILE-074 | a literal entry that lists several names takes one file under any of them, and fails when two are delivered or none | REQ-FILE-048", {
+  names2 <- c("report.pdf", "listing.pdf")
+  entry <- function() DTAFileAny(filename = names2)
+  status_of <- function(delivered, files = list(entry()), at = rep(1L, length(delivered))) {
+    dir <- qa_tempdir()
+    ds <- DTADataSetFile(id = "d", files = files)
+    for (i in seq_along(delivered)) {
+      p <- fh_path(dir, delivered[[i]])
+      fh_write_raw("content", p)
+      ds <- load_file(ds, file = p, handler_index = at[[i]])
+    }
+    ds <- check(ds, quiet = TRUE, persist = FALSE)
+    list(status = validation_status(ds), messages = messages(ds, as_tibble = FALSE))
+  }
+
+  # One file, under either name: the entry is satisfied by it alone.
+  for (nm in names2) {
+    got <- status_of(nm)
+    qa_step(sprintf("%s alone is the one target, and it is ok", nm), list(nm, TRUE), list(got$status$table, got$status$ok))
+    qa_step(sprintf("%s alone leaves no message", nm), 0L, nrow(got$messages))
+  }
+
+  # A file under each of two names: two files against a count of 1.
+  both <- status_of(names2)
+  qa_step(
+    "both names delivered: the two files are ok and the entry fails once, under its names joined",
+    list(ok = c("listing.pdf", "report.pdf"), failing = "report.pdf | listing.pdf"),
+    list(
+      ok = sort(both$status$table[both$status$ok], method = "radix"),
+      failing = both$status$table[!both$status$ok]
+    )
+  )
+  qa_check(
+    "its message states the expected count of 1 and the 2 delivered",
+    grepl("Expected 1 file(s)", both$messages$message, fixed = TRUE) && grepl("got 2", both$messages$message, fixed = TRUE)
+  )
+
+  # Nothing under either name: one missing entry, not two missing files.
+  none <- status_of(character())
+  qa_step("nothing delivered: one failing target", list(1L, "report.pdf | listing.pdf", FALSE), list(nrow(none$status), none$status$table, none$status$ok))
+  qa_check(
+    "whose message names both names and says that one of them is expected",
+    all(vapply(c("report.pdf", "listing.pdf", "one of"), grepl, logical(1), x = none$messages$message, fixed = TRUE))
+  )
+
+  # An entry with one name keeps reporting that name.
+  single <- status_of(character(), files = list(DTAFileAny("report.pdf")))
+  qa_step("a single-name entry with nothing delivered is reported under its name", "report.pdf", single$status$table)
+
+  # Two files are two entries.
+  two <- list(DTAFileAny("report.pdf"), DTAFileAny("listing.pdf"))
+  qa_step(
+    "two single-name entries: delivering only the first leaves the second failing",
+    list(ok = "report.pdf", failing = "listing.pdf"),
+    {
+      s <- status_of("report.pdf", files = two)$status
+      list(ok = s$table[s$ok], failing = s$table[!s$ok])
+    }
+  )
+  qa_check("and delivering both is clean", all(status_of(names2, files = two, at = c(1L, 2L))$status$ok))
+
+  # A minimum of 1 alone is accepted for a literal entry; it still takes one file.
+  min_only <- status_of(names2, files = list(DTAFileAny(filename = names2, min_number_of_files = 1)))
+  qa_step("a literal entry that sets only a minimum of 1 fails on two files", "report.pdf | listing.pdf", min_only$status$table[!min_only$status$ok])
+
+  # Literal entries that name a file in common compete for it, and
+  # load_delivery() hands both files to the first: none of them is counted.
+  dir <- qa_tempdir()
+  both <- vapply(names2, function(nm) {
+    p <- fh_path(dir, nm)
+    fh_write_raw("content", p)
+    p
+  }, character(1))
+  twice <- DTAtools::DTA(datasets = list(d = DTADataSetFile(id = "d", files = list(entry(), entry()))))
+  delivered <- suppressMessages(DTAtools::load_delivery(twice, unname(both)))
+  qa_check(
+    "two identical entries given both files are not failed on their count",
+    all(validation_status(check(datasets(delivered, "d"), quiet = TRUE, persist = FALSE))$ok)
+  )
+})
+
+test_that("OQ-FILE-075 | matches_filename gives one verdict for a literal entry with several names, and one per pattern for a pattern entry | REQ-FILE-048", {
+  literal <- DTAFileAny(filename = c("report.pdf", "listing.pdf"))
+  qa_step("a literal entry answers with a single logical", 1L, length(matches_filename(literal, "report.pdf")))
+  qa_step(
+    "which is TRUE for either name and FALSE for another",
+    c(TRUE, TRUE, FALSE),
+    c(
+      isTRUE(matches_filename(literal, "report.pdf")),
+      isTRUE(matches_filename(literal, "listing.pdf")),
+      isTRUE(matches_filename(literal, "summary.pdf"))
+    )
+  )
+  qa_step(
+    "the names are compared whole",
+    c(FALSE, FALSE),
+    c(isTRUE(matches_filename(literal, "xreport.pdf")), isTRUE(matches_filename(literal, "report.pdf.bak")))
+  )
+
+  patterned <- DTAFileAny(filename = c("^a_.*[.]pdf$", "^b_.*[.]pdf$"), pattern = TRUE, number_of_files = 2)
+  qa_step("a pattern entry answers with one logical per pattern", 2L, length(matches_filename(patterned, "a_1.pdf")))
+  qa_step("TRUE for the pattern the name satisfies only", c(TRUE, FALSE), as.logical(matches_filename(patterned, "a_1.pdf")))
+})

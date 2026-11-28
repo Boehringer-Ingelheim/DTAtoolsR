@@ -120,6 +120,62 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the dataset list, the validation summary button is not offered as a pass and
   the summary reads `VALIDATION INCOMPLETE`; a failure used to be read as "no
   findings".
+- **Breaking: a file entry that lists several names means alternatives for one
+  file, and its count is now judged.** `filename: [report.pdf, listing.pdf]`
+  with `pattern: false` takes ONE file under either name; a literal entry's
+  count is fixed at 1, and whoever expects two files writes two entries. What
+  used to pass and now fails: a file dataset given a file under each of the two
+  names passed, because the count of a literal entry was never judged, and now
+  fails once, as the entry `report.pdf | listing.pdf` ("Expected 1 file(s)
+  matching ..., got 2"); the same holds for a single-name literal entry that
+  is given two files of one name. An entry with nothing delivered under either
+  name used to be reported as two missing files and is now one failing target
+  that says one of the names is expected. A pattern entry that lists several
+  patterns is unchanged (each pattern with no file is still reported). A
+  literal entry that sets only `min_number_of_files: 1` takes one file as well.
+  Literal entries of one dataset that name a file in common compete for it
+  (`load_delivery()` hands it to the first), so none of them is counted, as
+  before: give each entry its own names, or use one pattern entry with
+  `number_of_files`. The delivery summary lists a missing literal entry that
+  names two files as `a.csv or b.csv`. The class help, the YAML guide and the
+  README now say so, and the comments that promised a verdict per name are
+  corrected. Qualification: REQ-FILE-048
+  (OQ-FILE-074, OQ-FILE-075), REQ-FILE-041 widened to every entry.
+- **Breaking: the file count of a tabular dataset is judged entry by entry
+  where it can be.** It was judged only as one total (the sum of the entries'
+  minimums to the sum of their maximums), so a surplus of one entry's files
+  hid another entry's missing file: two chemistry files and no haematology file
+  for two entries of exactly one file each passed. `load_file()` and
+  `load_delivery()` now record the entry a table was loaded for (`handler` in
+  its provenance record), and a dataset with two or more entries whose tables
+  all carry that record is judged against each entry's own bounds; the finding
+  names every entry out of bounds, and its numbers stay dataset-wide. A table
+  assigned to the dataset directly has no record, and puts the dataset back on
+  the dataset-wide total, as before; so does a table whose file another entry
+  of the same kind (literal or pattern) takes as well, since `load_delivery()`
+  hands such a file to the first of them. Qualification: REQ-VAL-042 (OQ-VAL-059);
+  REQ-VAL-036 now says when the sum applies.
+- `lint_dta()` reports a file name pattern that is not a regular expression
+  (`lab_[0-9.csv`) as the error `file_pattern_invalid`. It used to abort with
+  the regular-expression engine's own message once two datasets had pattern
+  entries, and to report nothing for one. The same finding is given for a
+  parsed list, a YAML file and a `DTA` object, and the file-name conflict scan
+  is skipped while it stands. Reading a specification that holds such a pattern
+  now stops at the read (class `dta_lint_error`) instead of at the first match,
+  and `validate_template()` reports the template as `instantiate_failed` with
+  the finding in its message (it was `lint_failed`). Qualification: REQ-SPEC-040
+  (OQ-SPEC-068), REQ-TMPL-071 (OQ-TMPL-166); OQ-TMPL-162 now replaces the linter
+  with one that aborts.
+- `write_columns_to_json()`, `write_columns_to_yaml()` and `as_json_schema()`
+  write a number with up to 15 significant digits. jsonlite rounded to 4
+  decimals and yaml to 7 significant digits, so a bound of `0.123456789012345`
+  was written `0.1235` (JSON, and the schema) and `0.1234568` (YAML) and read
+  back as a different specification; any decimal of 15 digits or fewer now
+  reads back bit for bit. A number computed with more digits is written to 15,
+  except above `1.797693134862315e308` (the largest finite double included),
+  which is written with 17 digits, so that a correctly rounding reader gets the
+  double back (in a JSON file every number is then written with 17 digits).
+  Qualification: REQ-EXPORT-050 (OQ-EXPORT-082).
 
 ### Fixed
 

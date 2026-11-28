@@ -716,6 +716,11 @@ ds_file <- load_file(ds_file, file = "report_2024.pdf", handler_index = 1)
 ds_file <- check(ds_file)
 ```
 
+An entry may list several names (`filename = c("report.pdf", "listing.pdf")`).
+With `pattern = FALSE` they are alternatives for one file: a file under any one
+of them satisfies the entry, and a file under each of two of them fails its
+count of 1. To expect two files, declare two entries.
+
 `extensions` is an open list, so a delivery of `.sas7bcat` or `.e2b` files
 needs no change to the package. A file whose ending is not listed is
 refused as it is offered, rather than at validation time. To validate the

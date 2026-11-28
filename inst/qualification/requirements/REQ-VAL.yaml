@@ -511,14 +511,17 @@ requirements:
     text: >
       When check() is applied to a DTA, the bounds on a tabular dataset's
       number of tables shall be the dataset-wide SUM of its file handlers'
-      minima and the SUM of their maxima, not a per-handler limit: with two
-      handlers each declaring exactly one file, two tables are within bounds
-      and three are not; if any handler declares no maximum the summed
-      maximum is unbounded.
+      minima and the SUM of their maxima whenever a table of the dataset has
+      no record of the file entry it was loaded for (a table assigned to the
+      dataset directly): with two handlers each declaring exactly one file,
+      two such tables are within bounds and three are not; if any handler
+      declares no maximum the summed maximum is unbounded. The tables that
+      load_file() and load_delivery() bound are judged entry by entry instead
+      (REQ-VAL-042).
     risk: high
     category: functional
     covers: [check]
-    source: "R/DTA-class.R check() roxygen: dataset-wide SUM of the handlers' minima and maxima, not handler by handler"
+    source: "R/DTA-class.R check() roxygen: dataset-wide SUM of the handlers' minima and maxima; R/DTADataSetTabular-class.R (dta_tabular_file_count_finding)"
 
   - id: REQ-VAL-037
     text: >
@@ -610,3 +613,32 @@ requirements:
       The verdict is deliberate and unchanged (LIM-037): an empty table is a
       legitimate result, and a tabular dataset has no way to demand a minimum
       number of rows. Only what is said about it changes.
+
+  - id: REQ-VAL-042
+    text: >
+      When check() is applied to a DTA, a tabular dataset with two or more file
+      entries, every table of which was bound by load_file() or load_delivery(),
+      shall be judged entry by entry: the tables loaded for an entry must number
+      between that entry's own minimum and maximum (a missing bound being no
+      bound, a minimum of 0 making the entry optional), so a surplus of one
+      entry's files does not make up for a missing file of another. A dataset
+      with an entry out of bounds shall fail the run as REQ-VAL-032 states, with
+      one dta_file_count_mismatch warning, a count of 1 in n_file_count_errors
+      and one row of last_file_count_findings, whose message names every entry
+      out of bounds with the count it expects and the count it holds, and
+      whose n_supplied, min and max remain the dataset-wide numbers (tables
+      supplied, the sum of the minima, the sum of the maxima). A table whose
+      file another entry of the same kind (literal or pattern) takes as well is
+      not attributed to an entry, since load_delivery() hands such a file to
+      the first of them; the dataset-wide total applies then.
+    risk: high
+    category: integrity
+    covers: [check, load_file, load_delivery]
+    source: R/DTADataSetTabular-class.R (dta_tabular_file_count_finding, dta_tabular_table_entries); thoughts/shared/reviews/2026-11 c2-data-32
+    notes: >
+      The record of the entry is the table's provenance (handler). A record is
+      believed only while the entry it names still exists and still takes the
+      recorded file name. A table without a believable record puts the dataset
+      back on the dataset-wide total of REQ-VAL-036, so a dataset is never
+      judged on a guess. Before this, two files for the first of two
+      entries of exactly one file each, and none for the second, passed.

@@ -18,7 +18,12 @@ DTAFile(
 }
 \arguments{
 \item{filename}{Character vector of file names or regular expression patterns
-to match files.}
+to match files. With \code{pattern = FALSE}, several names are
+\emph{alternatives} for one file: a file under any one of them satisfies
+the entry, and how many files the entry takes is governed by the count
+arguments, which a literal entry fixes at 1. To expect two files, declare
+two entries. With \code{pattern = TRUE} every element is a regular
+expression of its own.}
 
 \item{pattern}{Logical; if \code{TRUE}, \code{filename} is treated as a regex
 pattern. Default is \code{FALSE}. A pattern may contain a date mask such as

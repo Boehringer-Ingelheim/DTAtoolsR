@@ -57,7 +57,21 @@ test_that("direct assignment of an un-normalised extensions value is rejected", 
   )
 })
 
-test_that("matches_filename(DTAFileAny) still returns one logical per declared name for a multi-name handler", {
+test_that("matches_filename(DTAFileAny) gives one verdict for a literal multi-name handler, extensions included", {
+  # pattern = FALSE: the names are alternatives, so the result is one logical.
+  h <- DTAFileAny(filename = c("a.pdf", "b.pdf"), extensions = "pdf")
+
+  expect_length(matches_filename(h, "a.pdf"), 1L)
+  expect_true(matches_filename(h, "a.pdf"))
+  expect_true(matches_filename(h, "b.pdf"))
+  expect_false(matches_filename(h, "c.pdf"))
+
+  restricted <- DTAFileAny(filename = c("a.pdf", "b.pdf"), extensions = "csv")
+  expect_length(matches_filename(restricted, "a.pdf"), 1L)
+  expect_false(matches_filename(restricted, "a.pdf"))
+})
+
+test_that("matches_filename(DTAFileAny) still returns one logical per declared pattern for a multi-pattern handler", {
   # The extensions restriction is ANDed onto the base name/pattern result with
   # `&`, not collapsed with a guard clause that would return a bare scalar and
   # flatten a multi-name handler to a single verdict.

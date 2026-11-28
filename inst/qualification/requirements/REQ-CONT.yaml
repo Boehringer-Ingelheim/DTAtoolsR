@@ -514,9 +514,11 @@ requirements:
       name of the file as delivered, the chain of containers it came through,
       outermost first and empty for a loose file, and how it was bound, file
       for load_file() and delivery for load_delivery(). The record of a table
-      shall be keyed by the table name and that of a file dataset by the bound
-      path; a later load shall overwrite it, and it shall travel with the
-      dataset.
+      shall also hold the index of the file entry it was loaded for (handler),
+      which judges the number of files of each entry (REQ-VAL-042). The record
+      of a table shall be keyed by the table name and that of a file dataset by
+      the bound path; a later load shall overwrite it, and it shall travel with
+      the dataset.
     risk: medium
     category: integrity
     covers: [load_file, load_delivery]

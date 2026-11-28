@@ -666,3 +666,54 @@ test_that("OQ-SPEC-063 | the pattern operator in a rule condition is an error on
     )
   }
 })
+
+test_that("OQ-SPEC-068 | lint_dta reports a file name pattern that is not a regular expression instead of aborting | REQ-SPEC-040", {
+  bad <- "lab_[0-9.csv" # the bracket never closes
+  document <- function(first, pattern = TRUE, second = "^dm_.*[.]csv$") {
+    ds <- function(id, filename) {
+      list(
+        id = id, type = "tabular",
+        files = list(list(type = "csv", filename = filename, pattern = pattern)),
+        columns = list(list(id = "A", type = "SAS Char"))
+      )
+    }
+    list(datasets = if (is.null(second)) list(ds("ae", first)) else list(ds("ae", first), ds("dm", second)))
+  }
+  shape <- function(out) list(code = out$code, severity = out$severity, dataset = out$dataset, id = out$id)
+  expected <- list(code = "file_pattern_invalid", severity = "error", dataset = "ae", id = bad)
+
+  qa_step("one dataset: one error finding for the pattern", expected, shape(lint_dta(document(bad, second = NULL))))
+  qa_step("two datasets: the same finding, no abort", expected, shape(lint_dta(document(bad))))
+  qa_check("the finding names the pattern", grepl(bad, lint_dta(document(bad))$message, fixed = TRUE))
+
+  among <- lint_dta(document(c("^ok_.*[.]csv$", bad), second = NULL))
+  qa_step("of several patterns only the invalid one is named", c(TRUE, FALSE), c(grepl(bad, among$message, fixed = TRUE), grepl("^ok_", among$message, fixed = TRUE)))
+
+  qa_step("a valid pattern raises no such finding", 0L, sum(lint_dta(document("^lab_[0-9]+[.]csv$"))$code == "file_pattern_invalid"))
+  qa_step("a literal name is no regular expression", 0L, sum(lint_dta(document(bad, pattern = FALSE))$code == "file_pattern_invalid"))
+  qa_step(
+    "a malformed date mask stays date_pattern_invalid alone", "date_pattern_invalid",
+    lint_dta(document("^ae_<<mmm>>[.]csv$", second = NULL))$code
+  )
+
+  path <- qa_tempdir()
+  file <- file.path(path, "doc.yaml")
+  yaml::write_yaml(document(bad), file)
+  qa_step("a YAML file gives the same finding", "file_pattern_invalid", lint_dta(file)$code)
+  strict <- tryCatch(lint_dta(file, strict = TRUE), error = function(e) e)
+  qa_check("and strict mode refuses it with class dta_lint_error", inherits(strict, "dta_lint_error"))
+
+  ds <- function(id, filename) {
+    DTADataSetTabular(
+      id = id, specs = create_example_DTAColumnSpecCollection(1),
+      files = list(DTAFileCSV(filename, pattern = TRUE))
+    )
+  }
+  dta <- DTA(datasets = list(ds("ae", bad), ds("dm", "^dm_.*[.]csv$")), metadata = create_example_DTAMetaData())
+  from_object <- lint_dta(dta)
+  qa_step(
+    "a DTA object gives the same finding, for the dataset holding the pattern",
+    list(code = "file_pattern_invalid", dataset = "ae"),
+    as.list(from_object[from_object$code == "file_pattern_invalid", c("code", "dataset")])
+  )
+})

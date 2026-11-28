@@ -526,6 +526,9 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
 #' it has none), `file_container_invalid`,
 #' `file_field_unknown`, `file_container_misplaced`, `file_count_bound_invalid`,
 #' `date_pattern_invalid` (a `filename`'s `<<date-mask>>` is malformed),
+#' `file_pattern_invalid` (a `filename` with `pattern: true` is not a regular
+#' expression, so no file name could ever be matched against it; the
+#' file-name-conflict scan is skipped while one stands),
 #' `container_invalid` (the `containers` section is malformed, an element lacks
 #' an `id` or `filename`, has an unknown field or a value a container cannot
 #' hold), `container_duplicate` (an id or file name used twice, or more than one
@@ -1324,12 +1327,48 @@ dta_lint_files_list <- function(files, dataset, container_ids = NULL) {
     }
     # A malformed `<<yyyyMMdd>>` date mask the DTAFile validator would refuse.
     if (isTRUE(entry[["pattern"]]) && is.character(unlist(entry[["filename"]]))) {
-      problem <- dta_date_pattern_problem(unlist(entry[["filename"]], use.names = FALSE))
+      names_i <- unlist(entry[["filename"]], use.names = FALSE)
+      problem <- dta_date_pattern_problem(names_i)
       if (!is.null(problem)) {
         out <- rbind(out, dta_lint_row(
           dataset, "file", id, "error", "date_pattern_invalid", problem
         ))
       }
+      # A pattern the regular-expression engine refuses would abort the first
+      # time a file name is matched against it -- and the conflict scan below.
+      out <- rbind(out, dta_lint_pattern_rows(dataset, id, names_i))
+    }
+  }
+  out
+}
+
+# One `file_pattern_invalid` error per pattern of a file entry that the
+# regular-expression engine refuses (zero rows when all compile).
+dta_lint_pattern_rows <- function(dataset, id, patterns) {
+  bad <- dta_regex_problems(patterns)
+  out <- dta_lint_empty()
+  for (p in names(bad)) {
+    out <- rbind(out, dta_lint_row(
+      dataset, "file", id, "error", "file_pattern_invalid",
+      sprintf(
+        "The file name pattern '%s' is not a regular expression: %s. Escape a literal bracket or dot (\\[, [.]), or set pattern to false for a plain file name.",
+        p, bad[[p]]
+      )
+    ))
+  }
+  out
+}
+
+# The file-entry patterns of a dataset object (a DTA's datasets are linted one
+# by one): the objects cannot hold a malformed date mask, but they do hold a
+# pattern the engine refuses, because the constructor checks only the mask.
+dta_lint_object_files <- function(ds) {
+  out <- dta_lint_empty()
+  for (h in ds@files) {
+    if (isTRUE(h@pattern)) {
+      out <- rbind(out, dta_lint_pattern_rows(
+        as.character(ds@id)[1], paste(h@filename, collapse = ", "), h@filename
+      ))
     }
   }
   out
@@ -1445,15 +1484,23 @@ dta_lint_object <- function(x) {
       }
     }
     out <- rbind(out, dta_lint_containers_core(containers, refs)$rows)
+    # The conflict scan matches example names against every pattern, which
+    # aborts on one the engine refuses; that pattern is already a finding.
+    if (any(out$code == "file_pattern_invalid")) {
+      return(out)
+    }
     return(rbind(out, dta_lint_file_name_conflicts(dta_conflict_slots(x))))
   }
   if (inherits(x, "DTAtools::DTADataSetTabular")) {
-    return(dta_lint_with_dataset(
-      dta_specs_findings(x@specs@columns, x@specs@rules), x@id
+    return(rbind(
+      dta_lint_with_dataset(
+        dta_specs_findings(x@specs@columns, x@specs@rules), x@id
+      ),
+      dta_lint_object_files(x)
     ))
   }
   if (inherits(x, "DTAtools::DTADataSet")) {
-    return(dta_lint_empty())
+    return(dta_lint_object_files(x))
   }
   if (inherits(x, "DTAtools::DTAColumnSpecCollection")) {
     return(dta_lint_with_dataset(dta_specs_findings(x@columns, x@rules), ""))

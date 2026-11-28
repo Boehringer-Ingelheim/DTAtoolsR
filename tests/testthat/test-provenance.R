@@ -5,7 +5,8 @@ test_that("a tabular load_file records the file it read, on its own", {
   ds <- load_file(ds, file = cont_write("ae.csv", CONT_AE_CSV))
   expect_identical(
     dta_provenance(ds)[["ae"]],
-    list(file = "ae.csv", container = character(), via = "file")
+    # `load_file()` loaded it for the first (and only) entry, the default.
+    list(file = "ae.csv", container = character(), via = "file", handler = 1L)
   )
 })
 
@@ -14,7 +15,7 @@ test_that("a streamed table is recorded too", {
   ds <- load_file(ds, file = cont_write("ae.csv", CONT_AE_CSV), stream = "always")
   expect_identical(
     dta_provenance(ds)[["ae"]],
-    list(file = "ae.csv", container = character(), via = "file")
+    list(file = "ae.csv", container = character(), via = "file", handler = 1L)
   )
 })
 

@@ -3272,18 +3272,44 @@ test_that("a creation template whose file name pattern is not a regular expressi
   dir <- withr::local_tempdir()
 
   # Control: the same template with a valid pattern validates clean, so the row
-  # below comes from the abort and from nothing else.
+  # below comes from the pattern and from nothing else.
   write_pattern_template(dir, "lab_[0-9]+[.]csv$")
   expect_equal(nrow(validate_template(dir)), 0)
 
   write_pattern_template(dir, "lab_[0-9.csv")
   result <- validate_template(dir)
 
-  rows <- expect_code_row(result, "lint_failed", "error")
+  # The linter judges it (file_pattern_invalid) instead of aborting in its
+  # conflict scan, and the document is refused when the dry run builds it.
+  rows <- expect_code_row(result, "instantiate_failed", "error")
   expect_equal(nrow(rows), 1)
   expect_match(rows$file, "pattern.dta-template.yaml", fixed = TRUE)
-  # The cause travels with it, so the author can find the pattern.
+  # The finding and the pattern travel with it, so the author can find it.
+  expect_match(rows$message, "file_pattern_invalid", fixed = TRUE)
   expect_match(rows$message, "lab_[0-9.csv", fixed = TRUE)
+  expect_false("lint_failed" %in% result$code)
+})
+
+test_that("a linter that aborts on a built creation template is an error, not a clean template", {
+  dir <- withr::local_tempdir()
+  write_pattern_template(dir, "lab_[0-9]+[.]csv$")
+  expect_equal(nrow(validate_template(dir)), 0)
+
+  # The build lints the raw document and passes; only the BUILT document is
+  # handed to the linter as an object, and that is the call that falls over.
+  orig <- DTAtools::lint_dta
+  testthat::local_mocked_bindings(
+    lint_dta = function(x, ...) {
+      if (inherits(x, "DTAtools::DTA")) stop("the linter fell over")
+      orig(x, ...)
+    },
+    .package = "DTAtools"
+  )
+  result <- validate_template(dir)
+
+  rows <- expect_code_row(result, "lint_failed", "error")
+  expect_equal(nrow(rows), 1)
+  expect_match(rows$message, "the linter fell over", fixed = TRUE)
 })
 
 test_that("a linter that aborts on a dataset template is an error, not a clean template", {

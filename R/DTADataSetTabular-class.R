@@ -909,7 +909,7 @@ method(load_file, DTADataSetTabular) <- function(
   }
   dta_assert_not_container(x, handler, file)
 
-  dta_load_tabular(x, file, handler, name, stream)
+  dta_load_tabular(x, file, handler, name, stream, handler_index = handler_index)
 }
 
 # The compression suffix is stripped BEFORE the extension, so `x.csv` and
@@ -953,9 +953,14 @@ dta_load_is_lazy <- function(stream, file, handler) {
 # matrix changes; the defaults are tabular behaviour.
 #' @keywords internal
 dta_load_tabular <- function(x, file, handler, name, stream, column_names = NULL, coerce_specs = x@specs,
-                             lazy = dta_load_is_lazy(stream, file, handler)) {
-  # How it arrived: on its own. load_delivery() overwrites this with its chain.
-  rec <- list(file = basename(file), container = character(), via = "file")
+                             lazy = dta_load_is_lazy(stream, file, handler),
+                             handler_index = NA_integer_) {
+  # How it arrived: on its own, and for which file entry (what the per-entry
+  # file count is judged by). load_delivery() overwrites this with its chain.
+  rec <- list(
+    file = basename(file), container = character(), via = "file",
+    handler = as.integer(handler_index)
+  )
 
   # Whatever is bound under this name now is about to be replaced, so any
   # verdict recorded against it describes data that is no longer here. Left
@@ -1065,6 +1070,15 @@ dta_missing_table_files <- function(table) {
 # `load_file()` binds one table, so the supplied count is `length(ds@tables)`.
 # NULL when there is nothing to judge (no handlers, no tables, not tabular) or
 # the count is within bounds; otherwise a list describing the mismatch.
+#
+# The declared counts belong to the file ENTRIES. With two or more entries, and
+# the entry of every table known (load_file() and load_delivery() record it in
+# the table's provenance, `handler`), each entry is judged against its own
+# bounds, so one entry's surplus cannot hide another entry's missing file; the
+# numeric fields of the result stay dataset-wide (tables supplied, the sums of
+# the minimums and of the maximums) and the message names every entry that is
+# out of bounds. A table put into `@tables` directly has no such record: its
+# presence puts the dataset back on the one dataset-wide total.
 #' @keywords internal
 dta_tabular_file_count_finding <- function(ds) {
   if (!inherits(ds, "DTAtools::DTADataSetTabular") ||
@@ -1076,21 +1090,48 @@ dta_tabular_file_count_finding <- function(ds) {
   n <- length(ds@tables)
   # A bound that is missing, NaN or not a single number is no bound on that side
   # (min -> 0, max -> Inf). `if (NA)` would otherwise abort the whole DTA check.
-  lo <- min_number_of_files(ds)
-  hi <- max_number_of_files(ds)
-  lo <- if (length(lo) != 1 || !is.numeric(lo) || is.na(lo)) 0 else lo
-  hi <- if (length(hi) != 1 || !is.numeric(hi) || is.na(hi)) Inf else hi
-  if (n >= lo && n <= hi) {
-    return(NULL)
-  }
+  as_bound <- function(v, none) if (length(v) != 1 || !is.numeric(v) || is.na(v)) none else v
+  lo <- as_bound(min_number_of_files(ds), 0)
+  hi <- as_bound(max_number_of_files(ds), Inf)
 
   fmt <- function(v) format(v, scientific = FALSE)
-  want <- if (lo == hi) {
-    fmt(lo)
-  } else if (is.infinite(hi)) {
-    paste0("at least ", fmt(lo))
+  wanted <- function(lo, hi) {
+    if (lo == hi) {
+      fmt(lo)
+    } else if (is.infinite(hi)) {
+      paste0("at least ", fmt(lo))
+    } else {
+      paste0("between ", fmt(lo), " and ", fmt(hi))
+    }
+  }
+
+  entry_of <- dta_tabular_table_entries(ds)
+  if (length(ds@files) > 1L && !anyNA(entry_of)) {
+    out_of_bounds <- character()
+    for (k in seq_along(ds@files)) {
+      h <- ds@files[[k]]
+      bounds <- dta_entry_count_bounds(h)
+      lo_k <- as_bound(bounds$lo, 0)
+      hi_k <- as_bound(bounds$hi, Inf)
+      n_k <- sum(entry_of == k)
+      if (n_k < lo_k || n_k > hi_k) {
+        out_of_bounds <- c(out_of_bounds, paste0(
+          "entry '", paste(h@filename, collapse = " | "), "' expects ",
+          wanted(lo_k, hi_k), " file(s), got ", fmt(n_k)
+        ))
+      }
+    }
+    if (length(out_of_bounds) == 0) {
+      return(NULL)
+    }
+    message <- paste0("Dataset '", ds@id, "': ", paste(out_of_bounds, collapse = "; "), ".")
   } else {
-    paste0("between ", fmt(lo), " and ", fmt(hi))
+    if (n >= lo && n <= hi) {
+      return(NULL)
+    }
+    message <- paste0(
+      "Dataset '", ds@id, "' expects ", wanted(lo, hi), " file(s), got ", fmt(n), "."
+    )
   }
 
   list(
@@ -1098,10 +1139,43 @@ dta_tabular_file_count_finding <- function(ds) {
     n_supplied = n,
     min = lo,
     max = hi,
-    message = paste0(
-      "Dataset '", ds@id, "' expects ", want, " file(s), got ", fmt(n), "."
-    )
+    message = message
   )
+}
+
+# The file entry (an index into `ds@files`) each table was loaded for, in table
+# order, as the table's provenance records it; NA where there is no record, or
+# where the recorded entry no longer exists or no longer takes the recorded file
+# name (entries removed or reordered after loading leave indices that point
+# elsewhere, and a record is believed only while it is still true), and where
+# another entry of the same kind takes the file too.
+#' @keywords internal
+dta_tabular_table_entries <- function(ds) {
+  prov <- dta_provenance(ds)
+  vapply(names(ds@tables), function(nm) {
+    rec <- prov[[nm]]
+    k <- if (is.list(rec)) rec[["handler"]] else NULL
+    file <- if (is.list(rec)) rec[["file"]] else NULL
+    if (!is.numeric(k) || length(k) != 1L || is.na(k) || k < 1 || k > length(ds@files) ||
+      !is.character(file) || length(file) != 1L || is.na(file)) {
+      return(NA_integer_)
+    }
+    if (!isTRUE(any(matches_filename(ds@files[[k]], file)))) {
+      return(NA_integer_)
+    }
+    # A file that another entry of the same kind (literal or pattern) takes as
+    # well is not attributable: load_delivery() hands it to the first of them,
+    # which says nothing of which entry its deliverer meant. (A literal entry
+    # that takes the file wins over a pattern entry, as routing documents.)
+    same_kind <- isTRUE(ds@files[[k]]@pattern)
+    for (j in setdiff(seq_along(ds@files), k)) {
+      other <- ds@files[[j]]
+      if (identical(isTRUE(other@pattern), same_kind) && isTRUE(any(matches_filename(other, file)))) {
+        return(NA_integer_)
+      }
+    }
+    as.integer(k)
+  }, integer(1), USE.NAMES = FALSE)
 }
 
 # The status row of a table checked against zero column specs. There is nothing

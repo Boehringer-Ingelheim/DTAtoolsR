@@ -636,3 +636,24 @@ requirements:
       R print the whole of its value, in the language of the system, into its
       own error. A specification with an abbreviated key that used to load is
       now refused (CHANGELOG, Unreleased).
+
+  - id: REQ-SPEC-040
+    text: >
+      lint_dta() shall report a file entry with pattern: true whose file name is
+      not a regular expression (lab_[0-9.csv) as a finding of code
+      file_pattern_invalid at severity error, naming the pattern, for a parsed
+      list of one or of several datasets, for a YAML file and for a DTA object,
+      and shall not abort on it; with strict = TRUE it shall abort with a
+      condition of class dta_lint_error. A malformed date mask in such a file
+      name shall remain date_pattern_invalid alone, and an entry with
+      pattern: false shall not be judged as a regular expression.
+    risk: medium
+    category: functional
+    covers: [lint_dta]
+    source: R/lintDTA.R (dta_lint_pattern_rows, dta_lint_object_files); R/datePatternTokens.R (dta_regex_problems)
+    notes: >
+      A pattern the regular-expression engine refuses made lint_dta() abort in
+      its file-name conflict scan as soon as two datasets had pattern entries,
+      with the engine's own unclassed message, and came back clean for one
+      dataset; the first match against it aborts as well. The conflict scan is
+      skipped while the finding stands, since it would abort on the pattern.

@@ -1381,18 +1381,37 @@ test_that("a filename sequence from YAML becomes a character vector", {
   expect_equal(ds@files[[1]]@filename, c("site_a.csv", "site_b.csv"))
 })
 
-test_that("matches_filename accepts any of a handler's names and nothing else", {
+test_that("matches_filename accepts any of a handler's patterns and nothing else", {
   f <- DTAFileCSV(
     filename = c("site_a.csv", "site_b.csv"),
     pattern = TRUE, number_of_files = 2
   )
 
-  # A non-pattern check over several names is the `%in%` branch; with pattern
-  # TRUE each name is a regex, so both still match themselves and a stranger
-  # matches neither.
+  # With pattern TRUE each name is a regex and the result holds one logical per
+  # pattern; both patterns match themselves and a stranger matches neither.
+  expect_length(matches_filename(f, "site_a.csv"), 2L)
   expect_true(any(matches_filename(f, "site_a.csv")))
   expect_true(any(matches_filename(f, "site_b.csv")))
   expect_false(any(matches_filename(f, "site_c.csv")))
+})
+
+test_that("matches_filename gives ONE verdict for a literal handler that lists several names", {
+  # pattern = FALSE is the `%in%` branch: the names are alternatives for one
+  # file, so the answer is a single logical -- "is this one of the names" -- and
+  # not one value per name. (The test above runs with pattern = TRUE and never
+  # reaches this branch.)
+  f <- DTAFileCSV(filename = c("site_a.csv", "site_b.csv"), pattern = FALSE)
+
+  for (nm in c("site_a.csv", "site_b.csv")) {
+    got <- matches_filename(f, nm)
+    expect_length(got, 1L)
+    expect_true(got, info = nm)
+  }
+  expect_false(matches_filename(f, "site_c.csv"))
+  # The names are compared whole, and a compressed delivery counts as its name.
+  expect_false(matches_filename(f, "site_a.csv.bak"))
+  expect_false(matches_filename(f, "xsite_a.csv"))
+  expect_true(matches_filename(f, "site_b.csv.gz"))
 })
 
 test_that("an empty name is still rejected, in any position", {
