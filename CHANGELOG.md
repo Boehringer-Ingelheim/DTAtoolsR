@@ -232,11 +232,66 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `write_template_guide()` warns with class `dta_template_guide_problems`
   whenever the guide of a template lists a problem, not only when its own
   sample could not be built.
+- **A template with a required party slot can be guided, tracked in the history
+  and rebased.** `validate_template()` fills a `required: true` party slot with
+  the first profile the slot accepts and passes the template, but the template
+  guide, the version history in the template picker and the rebase built it
+  with no selection, so the guide showed "A sample DTA could not be built" and
+  no Datasets chapter, every history entry showed "Party slot ... is required",
+  and every rebase stopped at "Could not build target template". All four now
+  use one selection function (`dta_template_party_dry_selections()` in the
+  app's `party_profiles.R`; the validator's private copy is gone). A rebase
+  builds its ancestor and target with that stand-in profile, which the
+  document's author did not choose, so the fields a required party slot fills
+  (`supplier.*` or `receiver.*`) are listed in the plan's `not_rebased` table
+  instead of as changes or conflicts: the document keeps its own supplier, and a
+  document made before the slot existed is not handed one. A rebase of a
+  template whose vocabulary slot has a `min:` its default does not reach
+  stopped the same way ("requires at least 1 selection") and is fixed with it.
+- **A child template can no longer change the permitted values of a sealed
+  column through a vocabulary slot.** The seal compared the template's
+  definition, which a slot never changes (it replaces the column's `values` and
+  drops its `values_from` when a document is created), and the paths an option
+  or party slot writes, so a deviation template could add `vocabulary_slots:`
+  on a column its ancestor had sealed and the validator reported nothing. A
+  slot on a sealed column, on its `values` or `values_from`, or on a dataset or
+  column list containing it, is now `sealed_violation`, also when it comes
+  from a mixin; a seal on another field of the column, or on a column whose id
+  merely begins like it (`Wt` and `Wt. (kg)`), does not catch it.
+- **A rebase writes a list of records (a supplier's contacts) by position.**
+  `supplier.contacts.1.email` was written as an element literally named `"1"`:
+  a changed contact email appended a second, nameless contact holding the email
+  and left the old one unchanged, and a contact the new template version added
+  became a record named `"2"`. `list_set_path()` now reads a digit key as a
+  position when the list it is looked up in has no names, appends at the next
+  position, removes a record whose last field is removed, and refuses a write
+  that would leave a gap with a condition of class `dta_list_path_gap`;
+  `list_get_path()` reads such a key by position too. `rebase_apply()` writes
+  what the target has in the order the target lists it (ascending positions,
+  the fields of a record as the template declares them, so more than nine
+  records are one list) and what it dropped last, from the highest position
+  down. A record is still rebased field by field, and records are matched by
+  position: a document that lacks an earlier record the template still has
+  cannot take a later one and the rebase fails with that message.
+- **An option that targets a field of a listed record writes into that
+  record.** `target: metadata.supplier.contacts.1.email` used to append a
+  record named `"1"` when it was answered. It now writes the first contact's
+  email, and an option nobody answers keeps the template's own value there (its
+  default is read back from the same position).
+- **The version history no longer reports the stand-in profile as a change.**
+  A template with a required party slot is built with a stand-in profile on both
+  sides of a comparison, so narrowing the slot's `profiles:` (which moves the
+  stand-in) or adding the slot showed `supplier > affiliation > name` as a
+  change of the metadata. The slot's own change is one line of the Template
+  area; the supplier or receiver it fills is left out of the comparison.
 
 Qualification: REQ-EXPORT-047 to REQ-EXPORT-049, REQ-CORE-014, REQ-CORE-015,
 REQ-TMPL-070 and REQ-APP-066, with OQ-EXPORT-078 to OQ-EXPORT-081,
 OQ-CORE-014, OQ-CORE-015, OQ-TMPL-164, OQ-TMPL-165 and OQ-APP-085; the case
 OQ-CORE-004 now also tries the statuses `error` and `file_error`.
+
+Qualification (templates): REQ-TMPL-021 now covers vocabulary slots, REQ-TMPL-072
+to REQ-TMPL-074 are new, with OQ-TMPL-167 to OQ-TMPL-172.
 
 ## [0.30.0] - 2026-11-25
 

@@ -1033,7 +1033,12 @@ fails when the chain resolves, whichever way it tried: a `base:` override, a
 section — and the same check catches an `options:` or `party_slots:` entry
 whose `target:`, `effects:`, `effects_all:` or `set:` map would write a
 sealed metadata field once the document is created, even where the option's
-own definition never touches the sealed path directly. Sealing a section
+own definition never touches the sealed path directly. It catches a
+`vocabulary_slots:` entry too: a slot replaces its column's permitted values
+(and drops the column's `values_from:` binding) when the document is created,
+so sealing the column, its `values` or its `values_from` stops a descendant
+from adding a slot on it, while a seal on another field of the column, such
+as `label`, does not. Sealing a section
 (`sealed: [options]`) fixes its membership *and its order*, so adding an
 entry or reordering with `order:` both fail; sealing `options.header.default`
 leaves every other option free.

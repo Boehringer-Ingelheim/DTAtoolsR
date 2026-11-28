@@ -1129,3 +1129,161 @@ test_that("read_dta_creation_template() rejects malformed mixins: values", {
     expect_match(res$error, "mixins", fixed = TRUE, info = nm)
   }
 })
+
+# ---- list_set_path: positions in an unnamed list ----------------------------
+#
+# A rebase flattens a document's metadata to dotted keys, and an array of
+# records (the contacts of a supplier) is keyed by position: `contacts.1.email`.
+# Writing such a key back has to address the first element, not append an
+# element literally named "1".
+
+test_that("list_set_path() writes a digit key into an unnamed list by position", {
+  fn <- app_fn("list_set_path")
+  contacts <- list(
+    list(name = "Data Desk", email = "dd@acme.com"),
+    list(name = "Backup", email = "bk@acme.com")
+  )
+
+  result <- fn(contacts, c("2", "email"), "new@acme.com")
+
+  expect_null(names(result))
+  expect_length(result, 2)
+  expect_equal(result[[1]], list(name = "Data Desk", email = "dd@acme.com"))
+  expect_equal(result[[2]], list(name = "Backup", email = "new@acme.com"))
+})
+
+test_that("list_set_path() reaches a positional element from inside a named list", {
+  fn <- app_fn("list_set_path")
+  supplier <- list(
+    affiliation = list(name = "ACME"),
+    contacts = list(list(name = "Data Desk", email = "dd@acme.com"))
+  )
+
+  result <- fn(supplier, c("contacts", "1", "email"), "new@acme.com")
+
+  expect_named(result, c("affiliation", "contacts"))
+  expect_null(names(result$contacts))
+  expect_equal(result$contacts, list(list(name = "Data Desk", email = "new@acme.com")))
+})
+
+test_that("list_set_path() appends at the next position, and into an empty list", {
+  fn <- app_fn("list_set_path")
+  one <- list(list(name = "Data Desk"))
+
+  grown <- fn(one, c("2", "name"), "Backup")
+  expect_null(names(grown))
+  expect_equal(grown, list(list(name = "Data Desk"), list(name = "Backup")))
+
+  from_nothing <- fn(list(), c("1", "name"), "Data Desk")
+  expect_null(names(from_nothing))
+  expect_equal(from_nothing, list(list(name = "Data Desk")))
+})
+
+test_that("list_set_path() writes a scalar element of an unnamed list by position", {
+  fn <- app_fn("list_set_path")
+  expect_equal(fn(list("a", "b"), "2", "B"), list("a", "B"))
+  expect_equal(fn(list("a", "b"), "3", "c"), list("a", "b", "c"))
+})
+
+test_that("list_set_path() removing the last field of a positional element removes the element", {
+  fn <- app_fn("list_set_path")
+  contacts <- list(list(name = "Data Desk"), list(email = "bk@acme.com"))
+
+  result <- fn(contacts, c("2", "email"), NULL)
+
+  expect_equal(result, list(list(name = "Data Desk")))
+  # A field removed from an element that keeps others leaves the element.
+  expect_equal(
+    fn(list(list(name = "Data Desk", email = "dd@acme.com")), c("1", "email"), NULL),
+    list(list(name = "Data Desk"))
+  )
+  # Removing a position past the end removes nothing.
+  expect_equal(fn(list(list(name = "Data Desk")), c("2", "email"), NULL), list(list(name = "Data Desk")))
+})
+
+test_that("list_set_path() refuses a position that would leave a gap, naming it", {
+  fn <- app_fn("list_set_path")
+
+  expect_error(
+    fn(list(list(name = "Data Desk")), c("3", "name"), "Far"),
+    class = "dta_list_path_gap"
+  )
+  expect_error(fn(list(), c("2", "name"), "Far"), class = "dta_list_path_gap")
+})
+
+test_that("list_set_path() still treats a digit key of a NAMED list as a name", {
+  fn <- app_fn("list_set_path")
+
+  result <- fn(list(a = 1), "1", "x")
+
+  expect_equal(result, list(a = 1, `1` = "x"))
+})
+
+# ---- list_get_path: the reader agrees with the writer ---------------------------
+
+test_that("list_get_path() reads a digit key of an unnamed list by position, as list_set_path() writes it", {
+  fn <- app_fn("list_get_path")
+  contacts <- list(list(name = "Data Desk", email = "dd@acme.com"), list(name = "Backup"))
+
+  expect_equal(fn(contacts, c("1", "email")), "dd@acme.com")
+  expect_equal(fn(contacts, "2"), list(name = "Backup"))
+  # Past the end, or a field the record lacks: nothing, never an error.
+  expect_null(fn(contacts, c("3", "name")))
+  expect_null(fn(contacts, c("2", "email")))
+  # In a mapping a digit key is still a name.
+  expect_equal(fn(list(`1` = "x"), "1"), "x")
+  expect_null(fn(list(a = "x"), "1"))
+})
+
+test_that("list_set_path() and list_get_path() are inverse over a positional path", {
+  set <- app_fn("list_set_path")
+  get <- app_fn("list_get_path")
+  path <- c("contacts", "2", "email")
+  base <- list(contacts = list(list(name = "A", email = "a@x"), list(name = "B")))
+
+  expect_equal(get(set(base, path, "b@x"), path), "b@x")
+  expect_null(get(set(base, path, NULL), path))
+})
+
+test_that("list_set_path() does not warn about a position that is not an integer, and still refuses it", {
+  fn <- app_fn("list_set_path")
+  warned <- FALSE
+  err <- withCallingHandlers(
+    tryCatch(fn(list(), c("99999999999", "a"), "x"), error = identity),
+    warning = function(w) {
+      warned <<- TRUE
+      invokeRestart("muffleWarning")
+    }
+  )
+
+  expect_s3_class(err, "dta_list_path_gap")
+  expect_false(warned)
+  expect_match(conditionMessage(err), "99999999999", fixed = TRUE)
+})
+
+test_that("an option that targets a field of a listed record keeps the template's value when it has no default and nobody answers", {
+  # `metadata.supplier.contacts.1.email` has no default of its own, so the
+  # default is read back from the template's own base metadata -- by the same
+  # position the effect then writes. Read by name it found nothing, and the
+  # unanswered option removed the email it was meant to offer.
+  create <- app_fn("create_dta_from_template")
+  def <- list(
+    id = "pos_tpl", version = "1.0",
+    base = list(metadata = list(
+      title = "T",
+      supplier = list(contacts = list(list(name = "Data Desk", email = "dd@acme.com")))
+    )),
+    options = list(list(id = "desk_email", type = "text", target = "metadata.supplier.contacts.1.email")),
+    datasets = list(list(id = "d", type = "file", files = list(filename = "x.csv", type = "csv")))
+  )
+
+  unanswered <- create(def, tempfile(), list())
+  expect_true(unanswered$ok, info = unanswered$error)
+  expect_equal(DTAtools::metadata(unanswered$value)@supplier$contacts[[1]]$email, "dd@acme.com")
+
+  answered <- create(def, tempfile(), list(desk_email = "desk@acme.com"))
+  expect_true(answered$ok, info = answered$error)
+  contacts <- DTAtools::metadata(answered$value)@supplier$contacts
+  expect_null(names(contacts))
+  expect_equal(contacts[[1]][c("name", "email")], list(name = "Data Desk", email = "desk@acme.com"))
+})

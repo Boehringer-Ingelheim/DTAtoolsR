@@ -386,27 +386,41 @@ requirements:
       whole-section replacement) or indirectly, through an `options:` or
       `party_slots:` entry the descendant adds or changes whose `target:`, or
       whose `effects:`/`effects_all:` (any `set:` map included), would write
-      that sealed field once the template is instantiated -- a seal must hold
-      for every value such an entry lets an author pick, not only whichever
-      happens to be selected at merge time. An entry inherited unchanged from
-      an ancestor is not itself a violation even when its effect reaches a
-      sealed field, because a template's own seals do not bind itself. A
-      sealed path that resolves to nothing in the fully-resolved definition
-      shall be reported sealed_path_unknown at severity "warning", because
-      such a seal protects nothing and only a typo produces one.
+      that sealed field once the template is instantiated, or through a
+      `vocabulary_slots:` entry the descendant adds or changes (or brings in
+      a mixin) whose `target:` is a column's `values:` -- a slot replaces the
+      column's permitted values and drops its `values_from:` binding when the
+      document is created, so a seal on the column, on its `values:` or on its
+      `values_from:` (or on the dataset or column list containing it) is
+      violated by the slot, while a seal on another field of the column, or
+      on a sibling column whose id merely begins with this column's id, is
+      not. A seal must hold for every value such an entry lets an author
+      pick, not only whichever happens to be selected at merge time. An entry
+      inherited unchanged from an ancestor is not itself a violation even
+      when its effect reaches a sealed field, because a template's own seals
+      do not bind itself. A sealed path that resolves to nothing in the
+      fully-resolved definition shall be reported sealed_path_unknown at
+      severity "warning", because such a seal protects nothing and only a
+      typo produces one.
     risk: high
     category: functional
     covers: [validate_template]
     source: >
       R/validateTemplate.R:672-694;
-      inst/shiny/dta_app/R/template_inherit.R:761-820 (dta_template_check_sealed),
+      inst/shiny/dta_app/R/template_inherit.R (dta_template_check_sealed),
       578-627 (dta_template_path_get), 663-736 (dta_template_entry_metadata_paths,
-      dta_template_entry_seal_paths, dta_template_paths_overlap)
+      dta_template_entry_seal_paths, dta_template_paths_overlap),
+      dta_template_vocabulary_slot_paths, dta_template_vocabulary_slot_hits_seal;
+      inst/shiny/dta_app/R/vocabulary.R (apply_vocabulary_slot_overrides)
     notes: >
       A sealed path into a column whose id contains spaces or dots reads that
       id whole (REQ-TMPL-056): a seal on such a column is enforced, a
       descendant that changes it is a sealed_violation, and the path is not
       reported sealed_path_unknown while it resolves. Pinned in OQ-TMPL-127.
+      The vocabulary-slot half was missing until OQ-TMPL-167: the seal compared
+      the definition tree, which a slot never changes, and the paths an option
+      or party slot writes, which it does not write, so a deviation template
+      could replace a sealed column's values by adding a slot.
 
   - id: REQ-TMPL-022
     text: >
@@ -586,8 +600,14 @@ requirements:
     category: functional
     covers: [validate_template]
     source: >
-      R/validateTemplate.R (.dta_template_party_dry_selections);
-      inst/shiny/dta_app/R/party_profiles.R (party_profiles_for_slot, apply_party_selections)
+      R/validateTemplate.R (validate_template);
+      inst/shiny/dta_app/R/party_profiles.R (dta_template_party_dry_selections,
+      party_profiles_for_slot, apply_party_selections)
+    notes: >
+      The selection is one function shared with the template guide, the
+      template history and the rebase (REQ-TMPL-072, REQ-TMPL-073), so that a
+      template this requirement says is buildable is buildable everywhere a
+      build nobody answers is made.
 
   - id: REQ-TMPL-062
     text: >
@@ -1678,3 +1698,103 @@ requirements:
       the document now refuses it first, because a built document cannot carry
       a linter error; the row names the finding so the author can find the
       pattern.
+
+  - id: REQ-TMPL-072
+    text: >
+      write_template_guide() shall build the sample document of a template
+      that has a required party slot (required: true) with the slot filled by
+      the first profile the slot accepts, as validate_template() does
+      (REQ-TMPL-061), so that a template validate_template() passes gets its
+      Datasets chapter and no "could not be built" note. A required party slot
+      that no profile in the library can fill shall still end the sample
+      build: the guide shall say that the sample could not be built, naming the
+      slot as required, and list it as a problem.
+    risk: medium
+    category: functional
+    covers: [write_template_guide]
+    source: >
+      R/templateGuide-collect.R (.tgc_dry_builds);
+      inst/shiny/dta_app/R/party_profiles.R (dta_template_party_dry_selections)
+    notes: >
+      The guide's build passed no party selection, so every template with a
+      required party slot was described as unbuildable although the validator
+      passed it. The two builds share one selection function now.
+
+  - id: REQ-TMPL-073
+    text: >
+      The application's template history and its rebase shall build a template
+      that has a required party slot, and one with a vocabulary slot whose
+      min: its default does not reach, the way validate_template() does
+      (REQ-TMPL-061): the history of such a template shall list each version's
+      changes rather than the slot's error, and a rebase of a document made
+      from it shall produce a plan. Because the versions are built with a
+      stand-in profile and not the one a document's author chose, the history
+      shall not list the supplier or receiver a required party slot fills as a
+      change of the metadata (the slot's own change is one line of the
+      Template area), and a rebase shall leave every field such a slot fills
+      exactly as the document has it, shall not hand a supplier or receiver to
+      a document that had none, and shall list those fields as not rebased
+      instead of as changes or conflicts, whether the slot is in the target
+      version, the ancestor version or both. A required party slot that no
+      profile in the library can fill shall still stop the history entry and
+      the rebase with the slot named as required.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: >
+      inst/shiny/dta_app/R/template_history.R (template_history_build,
+      template_history_compare);
+      inst/shiny/dta_app/R/template_diff.R (materialise_template, rebase_plan,
+      dta_key_under_prefix);
+      inst/shiny/dta_app/R/party_profiles.R (dta_template_party_dry_selections,
+      dta_template_required_party_prefixes)
+    notes: >
+      Before this requirement the history entry of such a template showed the
+      slot's error and every rebase stopped at "Could not build target
+      template". The stand-in is never written into a document: the leaves it
+      fills are moved to the plan's not_rebased table, as the version history
+      already is.
+
+  - id: REQ-TMPL-074
+    text: >
+      When a rebase writes a template's value into a metadata field that is a
+      list of records, such as the contacts of a supplier or receiver, it
+      shall write into the record at the position the field's key names
+      (supplier.contacts.2.email is the email of the second contact), shall
+      append a record that the new version adds as one record at the next
+      position, shall remove a record the new version drops as a whole, and
+      shall write positions in numeric order, so that a list of more than nine
+      records is rebased as one list. A change to one field of a record shall
+      leave the other fields of that record, and every other record, as the
+      document has them, and a conflict on a field of a record resolved to the
+      template shall write that field into that record; a record a rebase
+      appends shall keep its fields in the order the template declares them.
+      A template's option whose target is a field of such a record
+      (metadata.supplier.contacts.1.email) shall read its default from, and
+      write the answer to, the same record: an unanswered option leaves the
+      template's own value. The list shall never
+      gain a record named by a position, and the YAML the application saves
+      shall hold the contacts as one sequence. A write that would leave a gap
+      in the list (position 3 of a list of one record) shall be refused with a
+      condition of class dta_list_path_gap, and a rebase that needs such a
+      write shall fail with that message instead of writing a list with a
+      hole.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: >
+      inst/shiny/dta_app/R/template_core.R (list_set_path, list_set_position,
+      list_get_path, dta_list_is_array);
+      inst/shiny/dta_app/R/template_diff.R (rebase_apply, .rebase_write_order)
+    notes: >
+      Before this requirement list_set_path() addressed every key by name, so a
+      rebase of a changed contact email appended a second contact literally
+      named "1" holding only the email, and a contact the template added
+      became a record named "2". The version history stays out of a rebase for
+      its meaning (a rebase appends its own entry), not because it could not be
+      written. Limitations: a record is rebased field by field, so resolving
+      the conflicts on two fields of one contact differently assembles that
+      contact from the document's and the template's fields; and records are
+      matched by position, so a document that lacks an earlier record the
+      template still has (the author deleted contact 2, the new version adds
+      contact 3) cannot take the later one and fails the rebase.

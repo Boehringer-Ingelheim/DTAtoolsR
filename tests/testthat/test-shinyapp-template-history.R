@@ -793,3 +793,125 @@ test_that("template_history_label() reads the entity table, and splits the key w
   expect_identical(lab("Template", "based_on", entities), "Based on")
   expect_identical(lab("Datasets", "ds1.columns.A.values"), "Dataset 'ds1', column 'A': values")
 })
+
+# ---- a required party slot ----------------------------------------------------
+
+# A creation template whose supplier is a required party slot, as a company
+# standard writes one. validate_template() fills such a slot with the first
+# suitable profile in its dry run and passes the template; the history has to
+# build it the same way or every entry of the picker shows an error.
+write_required_slot_ct <- function(root, version, header, slot = TRUE, allow = character(0)) {
+  writeLines(
+    c(
+      "kind: dta_creation_template",
+      "id: req_ct",
+      sprintf('version: "%s"', version),
+      "label: Required slot",
+      "base:",
+      "  metadata:",
+      "    title: Demo",
+      sprintf('    header: "%s"', header),
+      if (slot) {
+        c(
+          "party_slots:",
+          "  - id: supplier_choice",
+          "    target: metadata.supplier",
+          "    role: supplier",
+          "    required: true",
+          if (length(allow) > 0) sprintf("    profiles: [%s]", paste(allow, collapse = ", "))
+        )
+      },
+      "datasets:",
+      "  - id: ds1",
+      "    name: ds1",
+      "    type: tabular",
+      "    files: { filename: a.csv, type: csv }",
+      "    columns:",
+      "      - { id: COL_A, label: COL_A, type: SAS Char }",
+      "options: []"
+    ),
+    lib_path(root, sprintf("req_ct_%s.dta-template.yaml", gsub(".", "_", version, fixed = TRUE)))
+  )
+  writeLines(
+    c(
+      "kind: dta_party_profile", "id: p_acme", 'version: "1.0"', "role: supplier",
+      "label: ACME Labs", "affiliation:", "  name: ACME Labs"
+    ),
+    lib_path(root, "p_acme.dta-party.yaml")
+  )
+}
+
+test_that("the history of a template with a required party slot lists its changes instead of the slot's error", {
+  root <- withr::local_tempdir()
+  write_required_slot_ct(root, "1.0", "Header A")
+  write_required_slot_ct(root, "1.1", "Header B")
+  idx <- index_over(root)
+
+  history <- app_fn("template_history")(idx, "req_ct")
+
+  expect_equal(vapply(history, `[[`, "", "type"), c("version", "initial"))
+  entry <- entry_for(history, "version", "1.1")
+  expect_null(entry$error)
+  expect_equal(nrow(entry$changes), 1)
+  expect_equal(entry$changes$what, "header")
+  expect_equal(c(entry$changes$from, entry$changes$to), c("Header A", "Header B"))
+  expect_null(entry_for(history, "initial", "1.0")$error)
+})
+
+test_that("a required party slot no profile can fill is still reported as the version's error", {
+  root <- withr::local_tempdir()
+  write_required_slot_ct(root, "1.0", "Header A")
+  write_required_slot_ct(root, "1.1", "Header B")
+  # The only profile is for a receiver: nothing in the directory can fill the
+  # supplier slot, which is a template the app could not build either.
+  writeLines(
+    c(
+      "kind: dta_party_profile", "id: p_acme", 'version: "1.0"', "role: receiver",
+      "label: ACME Labs", "affiliation:", "  name: ACME Labs"
+    ),
+    lib_path(root, "p_acme.dta-party.yaml")
+  )
+  idx <- index_over(root)
+
+  entry <- entry_for(app_fn("template_history")(idx, "req_ct"), "version", "1.1")
+
+  expect_null(entry$changes)
+  expect_match(gsub("\\s+", " ", entry$error), "is required", fixed = TRUE)
+})
+
+test_that("the stand-in profile never shows up as a change: narrowing the slot's profiles moves it from one to the other", {
+  root <- withr::local_tempdir()
+  write_required_slot_ct(root, "1.0", "Header A")
+  write_required_slot_ct(root, "1.1", "Header A", allow = "p_beta")
+  # By label ACME Labs lists first, so it stands in for 1.0; 1.1 allows only Beta.
+  writeLines(
+    c(
+      "kind: dta_party_profile", "id: p_beta", 'version: "1.0"', "role: supplier",
+      "label: Beta Corp", "affiliation:", "  name: Beta Corp"
+    ),
+    lib_path(root, "p_beta.dta-party.yaml")
+  )
+  idx <- index_over(root)
+
+  entry <- entry_for(app_fn("template_history")(idx, "req_ct"), "version", "1.1")
+
+  expect_null(entry$error)
+  # What changed is the slot's allow-list, said once, in the Template area ...
+  expect_equal(entry$changes$area, "Template")
+  expect_match(entry$changes$what, "Party slot 'supplier_choice'", fixed = TRUE)
+  # ... and not the supplier a document would get, which depends on the author.
+  expect_false(any(grepl("supplier", entry$changes$what, ignore.case = FALSE) & entry$changes$area == "Metadata"))
+})
+
+test_that("a supplier slot a version starts to require is one change of the template, not a supplier added to the metadata", {
+  root <- withr::local_tempdir()
+  write_required_slot_ct(root, "1.0", "Header A", slot = FALSE)
+  write_required_slot_ct(root, "1.1", "Header A")
+  idx <- index_over(root)
+
+  entry <- entry_for(app_fn("template_history")(idx, "req_ct"), "version", "1.1")
+
+  expect_null(entry$error)
+  expect_equal(unique(entry$changes$area), "Template")
+  expect_match(entry$changes$what, "Party slot 'supplier_choice'", fixed = TRUE)
+})

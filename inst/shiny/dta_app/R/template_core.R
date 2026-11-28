@@ -503,13 +503,20 @@ dta_template_allow_custom <- function(opt, default = FALSE) {
 }
 
 # Read a nested value from a list by key path; NULL if any level is missing.
+# A key of digits is a POSITION in an array (see list_set_path()), so what that
+# function writes at `contacts.1.email` is what this one reads back.
 list_get_path <- function(x, keys) {
   cur <- x
   for (k in keys) {
     if (!is.list(cur)) {
       return(NULL)
     }
-    cur <- cur[[k]]
+    cur <- if (grepl("^[0-9]+$", k) && dta_list_is_array(cur)) {
+      pos <- suppressWarnings(as.integer(k))
+      if (!is.na(pos) && pos >= 1L && pos <= length(cur)) cur[[pos]] else NULL
+    } else {
+      cur[[k]]
+    }
     if (is.null(cur)) {
       return(NULL)
     }
@@ -517,13 +524,36 @@ list_get_path <- function(x, keys) {
   cur
 }
 
+# Is this list an ARRAY -- addressed by position -- rather than a mapping? The
+# very test .dta_leaf_flatten() (template_diff.R) keys a list by, so a key it
+# wrote positionally is read positionally here: a list with no names, or with
+# any blank name, is an array (an empty list too, which can still become one).
+dta_list_is_array <- function(x) {
+  nms <- names(x)
+  is.null(nms) || !all(nzchar(nms))
+}
+
 # Set nested value in list by key path. If value is NULL, key is removed.
+#
+# A key of digits addresses a POSITION when the list it is looked up in is an
+# array, so `contacts.2.email` (what a rebase flattens a supplier's contacts to)
+# changes the email of the second contact instead of appending an element
+# literally named "2". In a mapping a digit key is still a name.
+#
+#   * position n + 1 appends; anything further would leave a gap, which no
+#     document can hold, so it aborts (class `dta_list_path_gap`) -- except to
+#     remove, which has nothing to remove there;
+#   * removing the last field of an element removes the element, so a contact
+#     whose every field is gone does not stay behind as `list()`.
 list_set_path <- function(x, keys, value) {
   if (!is.list(x)) x <- list()
   if (length(keys) == 0) {
     return(x)
   }
   k <- keys[[1]]
+  if (grepl("^[0-9]+$", k) && dta_list_is_array(x)) {
+    return(list_set_position(x, k, keys[-1], value))
+  }
   if (length(keys) == 1) {
     if (is.null(value)) {
       x[[k]] <- NULL
@@ -535,6 +565,42 @@ list_set_path <- function(x, keys, value) {
   child <- x[[k]]
   child <- list_set_path(child %||% list(), keys[-1], value)
   x[[k]] <- child
+  x
+}
+
+# The positional half of list_set_path(): write `value` at `rest` inside the
+# element of the array `x` that the digits `key` name.
+list_set_position <- function(x, key, rest, value) {
+  n <- length(x)
+  # A number too large for an integer is as far past the end as any other.
+  pos <- suppressWarnings(as.integer(key))
+  if (is.na(pos) || pos < 1L || pos > n + 1L) {
+    if (is.null(value)) {
+      return(x)
+    }
+    cli::cli_abort(
+      c(
+        "Cannot write position {key}: the list has {n} element{?s}, so the next free position is {n + 1L}.",
+        i = "Positions are filled in order; writing past the end would leave a gap."
+      ),
+      class = "dta_list_path_gap"
+    )
+  }
+  if (length(rest) == 0) {
+    if (is.null(value)) {
+      x[[pos]] <- NULL
+    } else {
+      x[[pos]] <- value
+    }
+    return(x)
+  }
+  child <- if (pos <= n) x[[pos]] else NULL
+  child <- list_set_path(child %||% list(), rest, value)
+  if (is.null(value) && length(child) == 0) {
+    if (pos <= n) x[[pos]] <- NULL
+    return(x)
+  }
+  x[[pos]] <- child
   x
 }
 
@@ -1008,10 +1074,17 @@ apply_template_expressions <- function(dta, study_fallback = NULL) {
 #                    (see apply_metadata_carry_over(), template_create.R).
 #                    NULL (default) carries nothing over.
 #   party_selections named list, slot id -> chosen party-profile id. NULL
-#                    (default) selects nothing; harmless even when the
-#                    template DOES declare `party_slots:`, since
-#                    apply_party_selections() (party_profiles.R) leaves an
-#                    unselected slot untouched.
+#                    (default) selects nothing. That leaves an OPTIONAL slot
+#                    untouched, but it is NOT harmless for a template that
+#                    declares a `required: true` slot:
+#                    apply_party_selections() (party_profiles.R) aborts on a
+#                    required slot with no selection, so such a template
+#                    cannot be built without one. A build nobody answers --
+#                    a dry run, the template guide, the template history, a
+#                    rebase -- passes dta_template_party_dry_selections()
+#                    (party_profiles.R), the same stand-in validate_template()
+#                    uses; only a real document creation passes the author's
+#                    own choice.
 #   provenance       the already-built `metadata.template` record (see
 #                    template_provenance(), template_create.R) to stamp onto
 #                    the finished document. NULL (default) stamps nothing, so
