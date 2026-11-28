@@ -1790,7 +1790,7 @@ test_that("OQ-TMPL-162 | a creation template whose linter aborts is reported as 
   qa_check("the repository lint aborts on it", inherits(aborted, "dta_template_lint_error"))
 })
 
-test_that("OQ-TMPL-164 | a creation template with a file name pattern that is not a regular expression is reported as the error instantiate_failed, naming the pattern, and fails the repository lint | REQ-TMPL-070", {
+test_that("OQ-TMPL-166 | a creation template with a file name pattern that is not a regular expression is reported as the error instantiate_failed, naming the pattern, and fails the repository lint | REQ-TMPL-071", {
   pattern_lines <- function(first) {
     c(
       "kind: dta_creation_template",

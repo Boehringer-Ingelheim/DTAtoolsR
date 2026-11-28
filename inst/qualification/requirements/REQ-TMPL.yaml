@@ -1632,12 +1632,34 @@ requirements:
       A linter that aborts has judged nothing. Reading that as zero rows made a
       template whose columns and rules were never examined come back clean, and
       a repository's CI go green. The linter reports every file name pattern
-      it cannot compile as a finding (REQ-TMPL-070), so no template makes it
+      it cannot compile as a finding (REQ-TMPL-071), so no template makes it
       abort any more: OQ-TMPL-162 and OQ-TMPL-163 replace it with one that
       fails, on the built creation template and on the body of a dataset
       template.
 
   - id: REQ-TMPL-070
+    text: >
+      write_template_guide() shall warn with class dta_template_guide_problems
+      whenever the guide of a template lists a problem in the document it
+      writes, whether or not the template's own sample could be built, and the
+      document shall list that same problem. A dataset template that the
+      dataset reader refuses, such as one with a misspelt column key, shall be
+      listed as a problem row of its own file that names the key it refused;
+      a comparison with a dataset template that could not be made shall be a
+      problem row too, so that a guide without change marks never reads as
+      "unchanged" without a row saying why it was not compared.
+    risk: medium
+    category: functional
+    covers: [write_template_guide]
+    source: R/templateGuide.R (.tg_entry_problems); R/templateGuide-collect.R (.tgc_build_dataset_template)
+    notes: >
+      The guide compares the dataset a creation template builds with the dataset
+      template it came from and marks what changed. A failure to build the
+      dataset template used to give no comparison, with nothing to say so, and
+      the guide read as "unchanged". The warning and the "Problems found" table
+      now rest on the same test.
+
+  - id: REQ-TMPL-071
     text: >
       validate_template() shall report a creation template with a file entry
       whose pattern: true file name is not a regular expression as a row with

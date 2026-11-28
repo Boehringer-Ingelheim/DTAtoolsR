@@ -421,7 +421,7 @@ test_that("OQ-EXPORT-049 | a JSON round trip keeps a rule and an empty rules arr
 
 # ---- the numbers of a specification are written as the author wrote them ----------------
 
-test_that("OQ-EXPORT-078 | the writers and the JSON Schema keep up to 15 significant digits of a number | REQ-EXPORT-047", {
+test_that("OQ-EXPORT-082 | the writers and the JSON Schema keep up to 15 significant digits of a number | REQ-EXPORT-050", {
   # Each double is the quotient of two integers that are exactly representable,
   # which IEEE division rounds correctly: the nearest double to the decimal.
   nums <- list(
