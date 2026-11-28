@@ -364,13 +364,13 @@ test_that("OQ-CONT-045 | every bound item records the file as delivered, the con
   ds <- load_file(cont_csv_ds("ae"), file = cont_write("ae.csv", CONT_AE_CSV))
   qa_step(
     "a table read with load_file() is recorded under its table name, on its own",
-    list(file = "ae.csv", container = character(), via = "file"),
+    list(file = "ae.csv", container = character(), via = "file", handler = 1L),
     ds@provenance[["ae"]]
   )
   streamed <- load_file(cont_csv_ds("ae"), file = cont_write("ae.csv", CONT_AE_CSV), stream = "always")
   qa_step(
     "a streamed table is recorded the same way",
-    list(file = "ae.csv", container = character(), via = "file"),
+    list(file = "ae.csv", container = character(), via = "file", handler = 1L),
     streamed@provenance[["ae"]]
   )
 
@@ -378,19 +378,19 @@ test_that("OQ-CONT-045 | every bound item records the file as delivered, the con
   z <- cont_run(cont_dta("csv"), cont_fx("sdtm_csv.zip"), exdir = cont_exdir("OQ-CONT-045"))
   qa_step(
     "a member of an archive records the archive",
-    list(file = "ae.csv", container = "sdtm_csv.zip", via = "delivery"),
+    list(file = "ae.csv", container = "sdtm_csv.zip", via = "delivery", handler = 1L),
     DTAtools::datasets(z$result, "ae")@provenance$ae
   )
   lib <- cont_run(cont_dta("xpt"), cont_fx("lib_in_zip.zip"), exdir = cont_exdir("OQ-CONT-045"))
   qa_step(
     "a member of a library inside an archive records both, the outer first",
-    list(file = "ae.xpt", container = c("lib_in_zip.zip", "sdtm.xpt"), via = "delivery"),
+    list(file = "ae.xpt", container = c("lib_in_zip.zip", "sdtm.xpt"), via = "delivery", handler = 1L),
     DTAtools::datasets(lib$result, "ae")@provenance$ae
   )
   loose <- cont_run(cont_dta("csv"), cont_write("ae.csv", CONT_AE_CSV), exdir = cont_exdir("OQ-CONT-045"))
   qa_step(
     "a loose file in a delivery records an empty chain, and via delivery",
-    list(file = "ae.csv", container = character(), via = "delivery"),
+    list(file = "ae.csv", container = character(), via = "delivery", handler = 1L),
     DTAtools::datasets(loose$result, "ae")@provenance$ae
   )
 
@@ -420,7 +420,7 @@ test_that("OQ-CONT-045 | every bound item records the file as delivered, the con
   again <- load_file(z$result, dataset = "ae", file = cont_write("ae.csv", CONT_AE_CSV))
   qa_step(
     "a load_file() after a delivery overwrites the record of that table",
-    list(file = "ae.csv", container = character(), via = "file"),
+    list(file = "ae.csv", container = character(), via = "file", handler = 1L),
     DTAtools::datasets(again, "ae")@provenance$ae
   )
   qa_step("the other datasets keep theirs", "delivery", DTAtools::datasets(again, "dm")@provenance$dm$via)

@@ -637,6 +637,87 @@ test_that("date_pattern_invalid flags a malformed date mask the file entry would
   expect_false(any(lint_mask("ae_<<mmm>>.csv", pattern = FALSE)$code == "date_pattern_invalid"))
 })
 
+# A file-name pattern that is not a regular expression ("lab_[0-9.csv": the
+# bracket never closes) used to make lint_dta() ABORT with the regex engine's own
+# unclassed message as soon as two datasets had pattern entries, and to come back
+# clean for one dataset. It is a finding about the specification, so it is
+# reported as one, whatever else the document holds.
+pattern_doc <- function(first, pattern = TRUE, second = "^dm_.*[.]csv$") {
+  ds <- function(id, filename) {
+    list(
+      id = id, type = "tabular",
+      files = list(list(type = "csv", filename = filename, pattern = pattern)),
+      columns = list(list(id = "A", type = "SAS Char"))
+    )
+  }
+  list(datasets = if (is.null(second)) list(ds("ae", first)) else list(ds("ae", first), ds("dm", second)))
+}
+
+test_that("file_pattern_invalid reports a file name pattern that is not a regular expression", {
+  bad <- "lab_[0-9.csv"
+
+  for (doc in list(pattern_doc(bad), pattern_doc(bad, second = NULL))) {
+    out <- lint_dta(doc)
+
+    expect_identical(out$code, "file_pattern_invalid")
+    expect_identical(out$severity, "error")
+    expect_identical(out$object, "file")
+    expect_identical(out$dataset, "ae")
+    expect_identical(out$id, bad)
+    # The finding says which pattern, so the author can find it.
+    expect_match(out$message, bad, fixed = TRUE)
+  }
+})
+
+test_that("a pattern that is a regular expression, or a literal name, is not file_pattern_invalid", {
+  ok <- "^lab_[0-9]+[.]csv$"
+  expect_false(any(lint_dta(pattern_doc(ok))$code == "file_pattern_invalid"))
+  # pattern: false means the text is a file name; a bracket in it is no regex.
+  expect_false(any(lint_dta(pattern_doc("lab_[0-9.csv", pattern = FALSE))$code == "file_pattern_invalid"))
+})
+
+test_that("only the pattern that is not a regular expression is named, among several", {
+  doc <- pattern_doc(c("^ok_.*[.]csv$", "lab_[0-9.csv"), second = NULL)
+
+  out <- lint_dta(doc)
+
+  expect_identical(out$code, "file_pattern_invalid")
+  expect_match(out$message, "lab_[0-9.csv", fixed = TRUE)
+  expect_false(grepl("^ok_", out$message, fixed = TRUE))
+})
+
+test_that("a malformed date mask is date_pattern_invalid alone, not also file_pattern_invalid", {
+  out <- lint_dta(pattern_doc("^ae_<<mmm>>\\.csv$", second = NULL))
+
+  expect_identical(out$code, "date_pattern_invalid")
+})
+
+test_that("a DTA object holding such a pattern is linted too, without aborting", {
+  ds <- function(id, filename) {
+    DTADataSetTabular(
+      id = id, specs = create_example_DTAColumnSpecCollection(1),
+      files = list(DTAFileCSV(filename, pattern = TRUE))
+    )
+  }
+  dta <- DTA(
+    datasets = list(ds("ae", "lab_[0-9.csv"), ds("dm", "^dm_.*[.]csv$")),
+    metadata = create_example_DTAMetaData()
+  )
+
+  out <- lint_dta(dta)
+
+  expect_identical(out$code[out$code == "file_pattern_invalid"], "file_pattern_invalid")
+  expect_identical(out$dataset[out$code == "file_pattern_invalid"], "ae")
+})
+
+test_that("a YAML file holding such a pattern is linted, and strict mode refuses it by class", {
+  path <- withr::local_tempfile(fileext = ".yaml")
+  yaml::write_yaml(pattern_doc("lab_[0-9.csv"), path)
+
+  expect_identical(lint_dta(path)$code, "file_pattern_invalid")
+  expect_error(lint_dta(path, strict = TRUE), class = "dta_lint_error")
+})
+
 test_that("read_dta_from_yaml stops on an invalid container", {
   p <- withr::local_tempfile(fileext = ".yaml")
   writeLines(container_yaml_lines("container: deliveries/sdtm.zip"), p)

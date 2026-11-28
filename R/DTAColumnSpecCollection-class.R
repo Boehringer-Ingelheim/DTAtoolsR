@@ -821,10 +821,14 @@ method(as_json_schema, DTAColumnSpecCollection) <- function(x) {
     items = list(properties = properties, required = required)
   )
 
+  # `digits = NA` is jsonlite's "as many as a double holds" (15 significant
+  # digits); its default of 4 decimal places turned a permitted value of
+  # 37.12345 into 37.1235 in the schema other tools are told to enforce.
   json_schema <- jsonlite::toJSON(
     schema,
     auto_unbox = TRUE,
-    na = "null"
+    na = "null",
+    digits = dta_json_digits(schema)
   )
 
   # This previously compiled a JSON Schema validator here and discarded it --
@@ -900,9 +904,69 @@ create_example_DTAColumnSpecCollection <- function(index = 1) {
 }
 
 
+# The magnitude above which a double's 15-digit text no longer reads back (it is
+# above the largest double): 1.797693134862315e308, halfway between the 15-digit
+# text and the double, written as a product so that no parser is involved.
+dta_double_max_digits15 <- .Machine$double.xmax * (1 - 4e-16)
+
+# The `digits` jsonlite is given for a specification: 15 significant digits
+# (NA), or 17 when a number is above the magnitude whose 15-digit text overflows,
+# where jsonlite's own text would read back as Inf. jsonlite takes one value for
+# the whole file, so such a specification is written with 17 digits throughout.
+dta_json_digits <- function(x) {
+  big <- function(v) {
+    if (is.list(v)) {
+      any(vapply(v, big, logical(1)))
+    } else {
+      is.numeric(v) && any(abs(v) > dta_double_max_digits15 & is.finite(v))
+    }
+  }
+  if (big(x)) I(17) else NA
+}
+
+# How write_columns_to_yaml() writes a double: the shortest decimal text of at
+# most 15 significant digits, spelled as a YAML float. yaml's own default stops
+# at 7 significant digits (0.123456789012345 becomes 0.1234568), and raising its
+# `precision` does not help: past the digits a double can hold it prints the
+# binary expansion (1234567.89 becomes 1234567.889999999897555 at 15). 15 is the
+# most digits that every decimal reads back from unchanged (DBL_DIG), so any
+# bound a person typed survives. A whole number keeps a ".0", and an exponent a
+# ".0" before the `e`, because the YAML reader takes "100" as an integer and
+# "1e-07" as text. The non-finite values are spelled as yaml spells them. The
+# few doubles above 1.797693134862315e308 (the largest is the largest finite
+# double) are written with 17 digits: their 15-digit text is above the largest
+# double, and reads back as NA.
+dta_yaml_number <- function(x) {
+  text <- vapply(x, function(v) {
+    if (is.nan(v)) {
+      return(".nan")
+    }
+    if (is.na(v)) {
+      return(".na.real")
+    }
+    if (is.infinite(v)) {
+      return(if (v > 0) ".inf" else "-.inf")
+    }
+    s <- format(v, digits = if (abs(v) > dta_double_max_digits15) 17 else 15, trim = TRUE)
+    if (grepl("e", s, fixed = TRUE)) {
+      sub("^([^.e]+)e", "\\1.0e", s)
+    } else if (grepl(".", s, fixed = TRUE)) {
+      s
+    } else {
+      paste0(s, ".0")
+    }
+  }, character(1))
+  structure(text, class = "verbatim")
+}
+
 #' @title Write DTAColumnSpecCollection to YAML File
 #' @description
 #' This function writes a DTAColumnSpecCollection object to a YAML file.
+#'
+#' A number is written with up to 15 significant digits, so a permitted value
+#' or a range bound that has no more digits than that (`0.123456789012345`) is
+#' read back unchanged. A number above `1.797693134862315e308` (the largest
+#' finite double included) is written with 17 digits.
 #' @importFrom yaml write_yaml
 #' @export
 #'
@@ -920,13 +984,20 @@ write_columns_to_yaml <- function(
 ) {
   yaml::write_yaml(
     as.list(columns),
-    file
+    file,
+    handlers = list(numeric = dta_yaml_number)
   )
 }
 
 #' @title Write DTAColumnSpecCollection to JSON File
 #' @description
 #' This function writes a DTAColumnSpecCollection object to a JSON file.
+#'
+#' A number is written with up to 15 significant digits, so a permitted value
+#' or a range bound that has no more digits than that (`0.123456789012345`) is
+#' read back unchanged. A specification holding a number above
+#' `1.797693134862315e308` (the largest finite double included) is written with
+#' 17 digits throughout.
 #' @importFrom jsonlite write_json
 #' @export
 #'
@@ -954,10 +1025,12 @@ write_columns_to_json <- function(
     }
     lapply(x[!vapply(x, is.null, logical(1))], drop_unset)
   }
+  spec <- drop_unset(as.list(columns))
   jsonlite::write_json(
-    drop_unset(as.list(columns)),
+    spec,
     path = file,
     pretty = pretty,
-    auto_unbox = TRUE
+    auto_unbox = TRUE,
+    digits = dta_json_digits(spec)
   )
 }

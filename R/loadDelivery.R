@@ -227,9 +227,14 @@ load_delivery <- function(x, files, stream = getOption("DTAtools.stream", "auto"
           load_file(x, dataset = b$dataset, file = b$cand$path, handler_index = b$handler, stream = stream)
         }
         # How it arrived: load_file() recorded "on its own"; this call knows better.
+        # A table also keeps the entry it was loaded for (a file dataset keeps
+        # that in @file_handlers).
         out@datasets[[b$dataset]] <- dta_set_provenance(
           out@datasets[[b$dataset]], if (tabular) b$item else b$cand$path,
-          list(file = b$cand$name, container = b$cand$chain, via = "delivery")
+          c(
+            list(file = b$cand$name, container = b$cand$chain, via = "delivery"),
+            if (tabular) list(handler = as.integer(b$handler))
+          )
         )
         out
       },
@@ -1056,7 +1061,9 @@ dta_delivery_missing <- function(slots, opened, loaded, datasets = NULL) {
     # An optional entry (minimum 0 files) is never missing.
     if (isTRUE(s$h@min_number_of_files[1] == 0)) next
     got <- any(loaded$dataset == s$dataset & loaded$handler == s$handler, na.rm = TRUE)
-    if (!got) out <- c(out, if (s$literal) s$h@filename else (s$h@pattern_description %||% s$h@filename))
+    # The names of a literal entry are alternatives for one file: one missing
+    # entry, said as "a or b", not several missing files.
+    if (!got) out <- c(out, if (s$literal) paste(s$h@filename, collapse = " or ") else (s$h@pattern_description %||% s$h@filename))
   }
   unique(out)
 }

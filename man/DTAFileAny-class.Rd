@@ -19,7 +19,14 @@ DTAFileAny(
 }
 \arguments{
 \item{filename}{Character vector of file names or regular expression patterns
-to match files.}
+to match files. With \code{pattern = FALSE}, several names are
+\emph{alternatives} for one file: a file under any one of them satisfies
+the entry, and nothing delivered under any of them is one missing entry.
+The number of files is governed by the count arguments, which a literal
+entry fixes at 1, so delivering two of the names fails the count; to expect
+two files, declare two entries. With \code{pattern = TRUE} every element is
+a regular expression of its own, and each one with no delivered file is
+reported.}
 
 \item{pattern}{Logical; if \code{TRUE}, \code{filename} is treated as a regex
 pattern. Default is \code{FALSE}.}
@@ -91,9 +98,11 @@ compressed delivery satisfies the ending it carries underneath, so
 \code{report.pdf.gz} passes \code{extensions = "pdf"}, exactly as
 \code{data.csv.gz} already matches a handler declared as \code{data.csv}.
 
-\code{\link{matches_filename}()} keeps its usual shape here: one logical per
-declared name or pattern, so a handler carrying several is not collapsed to a
-single verdict by the extension test.
+\code{\link{matches_filename}()} keeps its usual shape here: with
+\code{pattern = TRUE} one logical per declared pattern, so a handler carrying
+several is not collapsed to a single verdict by the extension test; with
+\code{pattern = FALSE} one logical, because several names are alternatives
+for one file (see \code{filename}).
 }
 
 \examples{

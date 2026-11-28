@@ -776,7 +776,8 @@ method(load_file, DTADataSetMatrix) <- function(
 
   x <- dta_load_tabular(
     x, file, handler, name, stream,
-    column_names = reading_names, coerce_specs = coerce_specs, lazy = lazy
+    column_names = reading_names, coerce_specs = coerce_specs, lazy = lazy,
+    handler_index = handler_index
   )
   # Overwritten when the name is replaced: the head describes the table bound now.
   x@heads[[name]] <- list(fields = head$fields, handler = handler_index)

@@ -173,7 +173,7 @@ with "A dataset needs an id", not reinterpreted: rename the identifier key to
 | Key | Notes |
 | --- | --- |
 | `type` | **required**: `csv`, `tsv`, `sas7bdat`, `xpt` (for `tabular`), `csv`, `tsv` (for `matrix`), `any` (for `file`). |
-| `filename` | **required**. Literal name, or a regex if `pattern: true`. |
+| `filename` | **required**. Literal name, or a regex if `pattern: true`. A list (`[report.pdf, listing.pdf]`) with `pattern: false` names **alternatives for one file**: a file under any one of them satisfies the entry, and two files fail the count, which a literal entry fixes at 1; to expect two files, write two entries. A list with `pattern: true` is several regexes, and each one that no file matches is reported. A pattern that is not a regular expression (`lab_[0-9.csv`) is a lint error, `file_pattern_invalid`. |
 | `pattern` | `true` → `filename` is a regex. Anchor it: `"^LAB_[0-9]{8}\\.csv$"`. |
 | `pattern_description` | Human wording of the regex (`LAB_<YYYYMMDD>.csv`). Always add it when `pattern: true`. |
 | `number_of_files` | Exact count (default 1). **Or** use `min_number_of_files` / `max_number_of_files` — never both styles. |

@@ -414,3 +414,231 @@ test_that("a file-count failure alone makes the overall message a failure", {
   expect_match(msg$text, "FAILED", fixed = TRUE)
   expect_false(grepl("PASSED", msg$text, fixed = TRUE))
 })
+
+# ---------------------------------------------------------------------------
+# The count is judged PER ENTRY once every table records the entry it came from
+# ---------------------------------------------------------------------------
+# A dataset's declared counts belong to its file ENTRIES. Judged only as one
+# total (sum of the minimums to sum of the maximums), one entry's surplus hid
+# another entry's missing file. load_file() and load_delivery() record, for
+# every table they bind, the entry it was loaded for; a table put into @tables
+# directly has no such record and keeps being judged on the dataset-wide total
+# (the tests above). Every expected number below is worked out from the entries
+# declared here, not read from a run.
+
+fe_entries <- function() {
+  list(
+    DTAFileCSV(filename = "^lab_chem_.*[.]csv$", pattern = TRUE, number_of_files = 1),
+    DTAFileCSV(filename = "^lab_hema_.*[.]csv$", pattern = TRUE, number_of_files = 1)
+  )
+}
+
+fe_dir <- function(env = parent.frame()) {
+  dir <- withr::local_tempdir(.local_envir = env)
+  for (nm in c("lab_chem_a", "lab_chem_b", "lab_hema_a", "lab_hema_b")) {
+    utils::write.csv(fc_frame("A"), file.path(dir, paste0(nm, ".csv")), row.names = FALSE)
+  }
+  dir
+}
+
+# `loaded`: file name (without .csv) -> the entry it is loaded for.
+fe_load <- function(dir, loaded, entries = fe_entries(), stream = "never") {
+  ds <- DTADataSetTabular(id = "d", specs = fc_specs(), files = entries)
+  for (i in seq_along(loaded)) {
+    ds <- load_file(
+      ds,
+      file = file.path(dir, paste0(names(loaded)[[i]], ".csv")),
+      handler_index = loaded[[i]], stream = stream
+    )
+  }
+  ds
+}
+
+test_that("one entry's surplus no longer hides another entry's missing file", {
+  dir <- fe_dir()
+  # Two chemistry files, no haematology file: 2 tables against 2..2 in total,
+  # but entry 1 (exactly 1) holds 2 and entry 2 (exactly 1) holds 0.
+  ds <- fe_load(dir, c(lab_chem_a = 1L, lab_chem_b = 1L))
+
+  f <- dta_tabular_file_count_finding(ds)
+
+  expect_false(is.null(f))
+  expect_identical(f$dataset, "d")
+  # The numeric fields stay dataset-wide: 2 tables, 1 + 1 minimum, 1 + 1 maximum.
+  expect_equal(c(f$n_supplied, f$min, f$max), c(2, 2, 2))
+  expect_match(f$message, "entry '^lab_chem_.*[.]csv$' expects 1 file(s), got 2", fixed = TRUE)
+  expect_match(f$message, "entry '^lab_hema_.*[.]csv$' expects 1 file(s), got 0", fixed = TRUE)
+})
+
+test_that("a DTA check fails, warns and lists the dataset for a surplus in one entry and a gap in another", {
+  dta <- fc_dta(fe_load(fe_dir(), c(lab_chem_a = 1L, lab_chem_b = 1L)))
+
+  out <- fc_check(dta)
+  expect_length(out$warnings, 1)
+  expect_match(out$warnings, "got 0", fixed = TRUE)
+  expect_false(attr(out$res, "last_validation_ok"))
+
+  s <- attr(out$res, "last_validation_summary")
+  expect_equal(s$n_file_count_errors[s$dataset == "d"], 1L)
+  findings <- attr(out$res, "last_file_count_findings")
+  expect_equal(nrow(findings), 1)
+  expect_identical(findings$dataset, "d")
+})
+
+test_that("one file for each entry is within bounds, in either order of loading", {
+  dir <- fe_dir()
+
+  expect_null(dta_tabular_file_count_finding(fe_load(dir, c(lab_chem_a = 1L, lab_hema_a = 2L))))
+  expect_null(dta_tabular_file_count_finding(fe_load(dir, c(lab_hema_a = 2L, lab_chem_a = 1L))))
+  expect_true(attr(fc_check(fc_dta(fe_load(dir, c(lab_chem_a = 1L, lab_hema_a = 2L))))$res, "last_validation_ok"))
+})
+
+test_that("a surplus in one entry alone is named, and the satisfied entry is not", {
+  ds <- fe_load(fe_dir(), c(lab_chem_a = 1L, lab_chem_b = 1L, lab_hema_a = 2L))
+
+  f <- dta_tabular_file_count_finding(ds)
+
+  expect_equal(c(f$n_supplied, f$min, f$max), c(3, 2, 2))
+  expect_match(f$message, "entry '^lab_chem_.*[.]csv$' expects 1 file(s), got 2", fixed = TRUE)
+  expect_false(grepl("lab_hema_", f$message, fixed = TRUE))
+})
+
+test_that("an entry with a minimum of 0 is optional and its maximum still applies", {
+  dir <- fe_dir()
+  entries <- list(
+    DTAFileCSV(filename = "^lab_chem_.*[.]csv$", pattern = TRUE, number_of_files = 1),
+    DTAFileCSV(
+      filename = "^lab_hema_.*[.]csv$", pattern = TRUE,
+      min_number_of_files = 0, max_number_of_files = 1
+    )
+  )
+
+  expect_null(dta_tabular_file_count_finding(fe_load(dir, c(lab_chem_a = 1L), entries)))
+  expect_null(dta_tabular_file_count_finding(fe_load(dir, c(lab_chem_a = 1L, lab_hema_a = 2L), entries)))
+
+  over <- dta_tabular_file_count_finding(
+    fe_load(dir, c(lab_chem_a = 1L, lab_hema_a = 2L, lab_hema_b = 2L), entries)
+  )
+  expect_match(over$message, "entry '^lab_hema_.*[.]csv$' expects between 0 and 1 file(s), got 2", fixed = TRUE)
+  expect_false(grepl("lab_chem_", over$message, fixed = TRUE))
+})
+
+test_that("eager and streamed loading record the same entries and report the same finding", {
+  dir <- fe_dir()
+  loaded <- c(lab_chem_a = 1L, lab_chem_b = 1L)
+
+  eager <- dta_tabular_file_count_finding(fe_load(dir, loaded, stream = "never"))
+  streamed <- dta_tabular_file_count_finding(fe_load(dir, loaded, stream = "always"))
+
+  expect_false(is.null(eager))
+  expect_identical(eager, streamed)
+})
+
+test_that("load_delivery() records the entry too, so a delivery with a gap and a surplus fails", {
+  dir <- fe_dir()
+  files <- file.path(dir, c("lab_chem_a.csv", "lab_chem_b.csv"))
+  dta <- DTA(
+    datasets = list(d = DTADataSetTabular(id = "d", specs = fc_specs(), files = fe_entries())),
+    metadata = create_example_DTAMetaData()
+  )
+
+  delivered <- suppressMessages(load_delivery(dta, files))
+  f <- dta_tabular_file_count_finding(datasets(delivered, "d"))
+
+  expect_false(is.null(f))
+  expect_match(f$message, "entry '^lab_chem_.*[.]csv$' expects 1 file(s), got 2", fixed = TRUE)
+  expect_match(f$message, "entry '^lab_hema_.*[.]csv$' expects 1 file(s), got 0", fixed = TRUE)
+})
+
+test_that("a table with no record of its entry puts the dataset back on the dataset-wide total", {
+  dir <- fe_dir()
+  # One file per entry, plus a table assigned straight into @tables.
+  ds <- fe_load(dir, c(lab_chem_a = 1L, lab_hema_a = 2L))
+  ds@tables[["extra"]] <- arrow::as_arrow_table(fc_frame("X"))
+
+  f <- dta_tabular_file_count_finding(ds)
+
+  expect_equal(c(f$n_supplied, f$min, f$max), c(3, 2, 2))
+  expect_identical(f$message, "Dataset 'd' expects 2 file(s), got 3.")
+})
+
+test_that("a record that names an entry which no longer takes the file is not believed", {
+  dir <- fe_dir()
+  # Chemistry takes exactly 2 files, haematology exactly 1.
+  entries <- list(
+    DTAFileCSV(filename = "^lab_chem_.*[.]csv$", pattern = TRUE, number_of_files = 2),
+    DTAFileCSV(filename = "^lab_hema_.*[.]csv$", pattern = TRUE, number_of_files = 1)
+  )
+  ds <- fe_load(dir, c(lab_chem_a = 1L, lab_chem_b = 1L, lab_hema_a = 2L), entries)
+  expect_null(dta_tabular_file_count_finding(ds))
+
+  # The entries are swapped after loading. Believed, the two chemistry files
+  # would be counted against the entry that now asks for exactly 1.
+  swapped <- ds
+  swapped@files <- rev(entries)
+  expect_null(dta_tabular_file_count_finding(swapped))
+
+  # Entries replaced by ones that take neither chemistry file: the records name
+  # entries that no longer take their files, so they are not believed. Believed,
+  # the first entry (exactly 1) would hold both chemistry files; unbelieved, the
+  # two tables are judged on the total, 2 against 1 + 1.
+  replaced <- ds
+  replaced@files <- list(
+    DTAFileCSV(filename = "^zzz_one$", pattern = TRUE, number_of_files = 1),
+    DTAFileCSV(filename = "^zzz_two$", pattern = TRUE, number_of_files = 1)
+  )
+  replaced@tables <- replaced@tables[c("lab_chem_a", "lab_chem_b")]
+  expect_null(dta_tabular_file_count_finding(replaced))
+
+  # An index past the last entry is no record at all.
+  prov <- ds@provenance
+  prov[["lab_chem_b"]]$handler <- 9L
+  ds@provenance <- prov
+  expect_null(dta_tabular_file_count_finding(ds))
+})
+
+test_that("a literal entry listing two names holds one file: both delivered is a surplus (one entry, so the total applies)", {
+  dir <- withr::local_tempdir()
+  for (nm in c("a", "b")) utils::write.csv(fc_frame("A"), file.path(dir, paste0(nm, ".csv")), row.names = FALSE)
+  entry <- list(DTAFileCSV(filename = c("a.csv", "b.csv")))
+
+  one <- fe_load(dir, c(a = 1L), entry)
+  expect_null(dta_tabular_file_count_finding(one))
+
+  both <- dta_tabular_file_count_finding(fe_load(dir, c(a = 1L, b = 1L), entry))
+  expect_equal(c(both$n_supplied, both$min, both$max), c(2, 1, 1))
+  expect_match(both$message, "got 2", fixed = TRUE)
+})
+
+test_that("entries of one kind that take the same file compete for it: the dataset-wide total applies", {
+  dir <- withr::local_tempdir()
+  for (nm in c("x", "y")) utils::write.csv(fc_frame("A"), file.path(dir, paste0(nm, ".csv")), row.names = FALSE)
+  # Two identical entries [x.csv, y.csv] of one file each: two files are what
+  # they ask for in total, and load_delivery() hands both to the first entry.
+  twice <- list(DTAFileCSV(c("x.csv", "y.csv")), DTAFileCSV(c("x.csv", "y.csv")))
+  dta <- DTA(
+    datasets = list(d = DTADataSetTabular(id = "d", specs = fc_specs(), files = twice)),
+    metadata = create_example_DTAMetaData()
+  )
+
+  delivered <- suppressMessages(load_delivery(dta, file.path(dir, c("x.csv", "y.csv"))))
+  ds <- datasets(delivered, "d")
+
+  expect_identical(vapply(ds@provenance, function(r) r$handler, integer(1), USE.NAMES = FALSE), c(1L, 1L))
+  expect_null(dta_tabular_file_count_finding(ds))
+})
+
+test_that("a literal entry that sets only a minimum of 1 takes one file in the per-entry count", {
+  dir <- fe_dir()
+  entries <- list(
+    DTAFileCSV(filename = c("lab_chem_a.csv", "lab_chem_b.csv"), min_number_of_files = 1),
+    DTAFileCSV(filename = "^lab_hema_.*[.]csv$", pattern = TRUE, number_of_files = 1)
+  )
+
+  f <- dta_tabular_file_count_finding(
+    fe_load(dir, c(lab_chem_a = 1L, lab_chem_b = 1L, lab_hema_a = 2L), entries)
+  )
+
+  expect_match(f$message, "entry 'lab_chem_a.csv | lab_chem_b.csv' expects 1 file(s), got 2", fixed = TRUE)
+  expect_false(grepl("lab_hema_", f$message, fixed = TRUE))
+})

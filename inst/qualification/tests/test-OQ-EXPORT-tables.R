@@ -418,3 +418,52 @@ test_that("OQ-EXPORT-049 | a JSON round trip keeps a rule and an empty rules arr
   write_columns_to_json(no_rules, p2)
   qa_step("an empty rules array reads back as no rules", 0L, length(import_specs_from_json(p2)@rules))
 })
+
+# ---- the numbers of a specification are written as the author wrote them ----------------
+
+test_that("OQ-EXPORT-078 | the writers and the JSON Schema keep up to 15 significant digits of a number | REQ-EXPORT-047", {
+  # Each double is the quotient of two integers that are exactly representable,
+  # which IEEE division rounds correctly: the nearest double to the decimal.
+  nums <- list(
+    list(text = "0.123456789012345", value = 123456789012345 / 1e15),
+    list(text = "37.12345", value = 3712345 / 1e5),
+    list(text = "0.123456", value = 123456 / 1e6),
+    list(text = "1234567.89", value = 123456789 / 100)
+  )
+  specs <- DTAColumnSpecCollection(
+    columns = list(V = DTAColumnSpec(id = "V", type = "SAS Num", nullable = TRUE, values = c(nums[[1]]$value, nums[[2]]$value))),
+    rules = list(DTARuleColRange(id = "r", columns = "V", min = nums[[3]]$value, max = nums[[4]]$value))
+  )
+  tokens <- function(text) {
+    text <- paste(text, collapse = "\n")
+    regmatches(text, gregexpr("[0-9]+[.][0-9]+", text))[[1]]
+  }
+  # The text is read back with the C library's correctly rounding strtod.
+  exact <- function(token) as.double(jsonlite::parse_json(token))
+
+  dir <- qa_tempdir()
+  json <- file.path(dir, "numbers.json")
+  yaml <- file.path(dir, "numbers.yaml")
+  write_columns_to_json(specs, json)
+  write_columns_to_yaml(specs, yaml)
+  written <- list(
+    "the JSON file" = tokens(readLines(json, warn = FALSE)),
+    "the YAML file" = tokens(readLines(yaml, warn = FALSE)),
+    "the JSON Schema" = tokens(as.character(as_json_schema(specs)))
+  )
+
+  for (what in names(written)) {
+    # A rule is not part of the schema, which carries only the permitted values.
+    for (n in if (what == "the JSON Schema") nums[1:2] else nums) {
+      qa_check(sprintf("%s holds the text %s", what, n$text), n$text %in% written[[what]])
+      qa_check(sprintf("%s: %s reads back bit for bit", what, n$text), identical(exact(n$text), n$value))
+    }
+  }
+
+  back <- import_specs_from_json(json)
+  qa_check(
+    "a written JSON file imports with the same values and bounds",
+    identical(back@columns$V@values, c(nums[[1]]$value, nums[[2]]$value)) &&
+      identical(c(back@rules[[1]]@min, back@rules[[1]]@max), c(nums[[3]]$value, nums[[4]]$value))
+  )
+})

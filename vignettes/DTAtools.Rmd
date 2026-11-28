@@ -2035,6 +2035,22 @@ Note the bound target is keyed by the file's **full** name, extension included
 (`clinical_data.csv`), which is the name every `results()`, `messages()` and
 `inspect()` row for a file dataset reports.
 
+An entry can list several names (`filename: [report.pdf, listing.pdf]`). With
+`pattern = FALSE` they are **alternatives for one file**: a file under any one
+of the names satisfies the entry, nothing delivered under any of them is one
+missing entry, and delivering a file under each of two names fails the count,
+which a literal entry fixes at 1. Whoever expects two files writes two entries.
+With `pattern = TRUE` every element is a regular expression of its own and each
+one that no delivered file matches is reported.
+
+```{r dataset_file_alternatives}
+either <- DTAFileAny(filename = c("report.pdf", "listing.pdf"))
+
+# One answer for the whole entry: is this one of its names?
+matches_filename(either, "listing.pdf")
+matches_filename(either, "summary.pdf")
+```
+
 A file whose ending is not allowed is refused up front:
 
 ```{r dataset_file_extensions}

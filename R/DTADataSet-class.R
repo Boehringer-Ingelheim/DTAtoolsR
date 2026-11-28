@@ -27,7 +27,10 @@
 #' tabular dataset, a path of a file dataset), the delivered file name, the
 #' chain of containers it arrived in (outermost first; empty when it arrived
 #' loose) and \code{via}: \code{"file"} when \code{load_file()} bound it,
-#' \code{"delivery"} when \code{load_delivery()} did. It travels with the
+#' \code{"delivery"} when \code{load_delivery()} did. The record of a table also
+#' holds \code{handler}, the index in \code{files} of the file entry it was
+#' loaded for, which is what judges the number of files of each entry
+#' separately (a file dataset keeps this in \code{file_handlers}). It travels with the
 #' dataset. It is maintained by \code{load_file()} and \code{load_delivery()}
 #' only: a table assigned to \code{@tables} directly has no record, or, if it
 #' replaced a recorded one, keeps that record.

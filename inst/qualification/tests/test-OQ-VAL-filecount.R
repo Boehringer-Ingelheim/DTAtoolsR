@@ -192,3 +192,95 @@ test_that("OQ-VAL-051 | a check of some datasets keeps the file-count findings o
   first <- chk(dta, datasets = "d_ok")
   qa_step("a first check of d_ok alone reports no finding", 0L, nrow(attr(first, "last_file_count_findings")))
 })
+
+# ---- entry by entry -------------------------------------------------------------------
+# Two entries of exactly one file each: chemistry and haematology. The counts
+# below are worked out from that, not read from a run.
+
+vf_entries <- function() {
+  list(
+    DTAFileCSV(filename = "^lab_chem_.*[.]csv$", pattern = TRUE, number_of_files = 1),
+    DTAFileCSV(filename = "^lab_hema_.*[.]csv$", pattern = TRUE, number_of_files = 1)
+  )
+}
+
+# A DTA of one dataset `d` holding the files in `loaded` (file name without
+# .csv -> the entry it is loaded for), each bound with load_file().
+vf_loaded <- function(loaded, entries = vf_entries()) {
+  dir <- qa_tempdir()
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 8, nullable = FALSE)
+  ))
+  ds <- DTADataSetTabular(id = "d", specs = specs, files = entries)
+  for (i in seq_along(loaded)) {
+    p <- file.path(dir, paste0(names(loaded)[[i]], ".csv"))
+    utils::write.csv(data.frame(ID = c("A1", "A2")), p, row.names = FALSE)
+    ds <- load_file(ds, file = p, handler_index = loaded[[i]])
+  }
+  ds
+}
+
+test_that("OQ-VAL-059 | a tabular dataset's file count is judged entry by entry when every table records its entry | REQ-VAL-042", {
+  # Two chemistry files and no haematology file: 2 tables against 1 + 1 in
+  # total, but the first entry holds 2 of its 1 and the second 0 of its 1.
+  gap <- vf_check(vf_loaded(c(lab_chem_a = 1L, lab_chem_b = 1L)))
+  qa_step("a surplus in one entry and a gap in another raises one warning", 1L, gap$n_warn)
+  qa_step("fails the run", FALSE, gap$ok)
+  qa_step("counts one file-count error", 1L, gap$n_err)
+  qa_step("with the dataset-wide numbers 2 supplied against 2..2", c(2, 2, 2), c(gap$found$n_supplied, gap$found$min, gap$found$max))
+  qa_step(
+    "and a message naming both entries with what each expects and holds",
+    c(TRUE, TRUE),
+    c(
+      grepl("entry '^lab_chem_.*[.]csv$' expects 1 file(s), got 2", gap$found$message, fixed = TRUE),
+      grepl("entry '^lab_hema_.*[.]csv$' expects 1 file(s), got 0", gap$found$message, fixed = TRUE)
+    )
+  )
+
+  # The same dataset given the two chemistry files by load_delivery(), which
+  # routes each file to the entry that names it, fails the same way.
+  dir <- qa_tempdir()
+  files <- file.path(dir, c("lab_chem_a.csv", "lab_chem_b.csv"))
+  for (p in files) utils::write.csv(data.frame(ID = c("A1", "A2")), p, row.names = FALSE)
+  delivered <- suppressMessages(DTAtools::load_delivery(
+    DTAtools::DTA(datasets = list(d = vf_loaded(character(0)))), files
+  ))
+  dataset <- DTAtools::datasets(delivered, "d")
+  qa_step(
+    "a delivery of the two chemistry files records the first entry for both",
+    c(1L, 1L), vapply(dataset@provenance, function(r) r$handler, integer(1), USE.NAMES = FALSE)
+  )
+  checked <- suppressWarnings(check(delivered, persist = FALSE, quiet = TRUE))
+  qa_check(
+    "and is failed for the second entry's missing file",
+    grepl("entry '^lab_hema_.*[.]csv$' expects 1 file(s), got 0", attr(checked, "last_file_count_findings")$message, fixed = TRUE)
+  )
+
+  # One file for each entry is within bounds.
+  fine <- vf_check(vf_loaded(c(lab_chem_a = 1L, lab_hema_a = 2L)))
+  qa_step("one file for each entry raises no warning", 0L, fine$n_warn)
+  qa_check("and leaves the run valid", isTRUE(fine$ok))
+
+  # A surplus alone names only its entry.
+  extra <- vf_check(vf_loaded(c(lab_chem_a = 1L, lab_chem_b = 1L, lab_hema_a = 2L)))
+  qa_step(
+    "a second chemistry file is named, and the satisfied haematology entry is not",
+    c(TRUE, FALSE),
+    c(
+      grepl("entry '^lab_chem_.*[.]csv$' expects 1 file(s), got 2", extra$found$message, fixed = TRUE),
+      grepl("lab_hema_", extra$found$message, fixed = TRUE)
+    )
+  )
+
+  # A minimum of 0 makes an entry optional; its maximum still applies.
+  optional <- list(
+    DTAFileCSV(filename = "^lab_chem_.*[.]csv$", pattern = TRUE, number_of_files = 1),
+    DTAFileCSV(filename = "^lab_hema_.*[.]csv$", pattern = TRUE, min_number_of_files = 0, max_number_of_files = 1)
+  )
+  qa_step("an optional entry with no file raises no warning", 0L, vf_check(vf_loaded(c(lab_chem_a = 1L), optional))$n_warn)
+  qa_step(
+    "while two files for it exceed its maximum of 1",
+    1L,
+    vf_check(vf_loaded(c(lab_chem_a = 1L, lab_hema_a = 2L, lab_hema_b = 2L), optional))$n_warn
+  )
+})

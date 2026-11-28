@@ -1742,9 +1742,10 @@ test_that("OQ-TMPL-161 | validate_template() reports a misspelt or abbreviated c
   qa_step("and the exact spelling is clean", 0L, sum(exact$code == "column_spec_invalid"))
 })
 
-test_that("OQ-TMPL-162 | a creation template whose linter aborts is reported as the error lint_failed, and fails the repository lint | REQ-TMPL-069", {
-  # A file-name pattern that is not a regular expression makes the linter abort
-  # in its conflict scan: the first dataset's pattern has an unclosed bracket.
+test_that("OQ-TMPL-162 | a creation template whose linter aborts is reported as the error lint_failed, and fails the repository lint | REQ-TMPL-069 | tags: white-box", {
+  # The linter judges every pattern, so no template makes it abort any more; it
+  # is replaced by one that aborts when it is handed the BUILT document (the
+  # build itself lints the raw document, which must keep working).
   pattern_lines <- function(first) {
     c(
       "kind: dta_creation_template",
@@ -1770,13 +1771,60 @@ test_that("OQ-TMPL-162 | a creation template whose linter aborts is reported as 
   tmpl_put(root, "templates/pattern.dta-template.yaml", pattern_lines("lab_[0-9]+[.]csv$"))
   qa_step("control: with a valid pattern the template is clean", 0L, nrow(validate_template(root)))
 
-  tmpl_put(root, "templates/pattern.dta-template.yaml", pattern_lines("lab_[0-9.csv"))
+  original <- DTAtools::lint_dta
+  testthat::local_mocked_bindings(
+    lint_dta = function(x, ...) {
+      if (inherits(x, "DTAtools::DTA")) stop("the linter fell over")
+      original(x, ...)
+    },
+    .package = "DTAtools"
+  )
   result <- validate_template(root)
 
   qa_step("the abort is the one row reported", "lint_failed", result$code)
   qa_step("at severity error", "error", result$severity)
   qa_step("naming the file", "pattern.dta-template.yaml", basename(result$file))
-  qa_check("and carrying the pattern the linter stopped at", grepl("lab_[0-9.csv", result$message, fixed = TRUE))
+  qa_check("and carrying the cause", grepl("the linter fell over", result$message, fixed = TRUE))
+
+  aborted <- tryCatch(suppressMessages(lint_template_repo(root)), error = function(e) e)
+  qa_check("the repository lint aborts on it", inherits(aborted, "dta_template_lint_error"))
+})
+
+test_that("OQ-TMPL-164 | a creation template with a file name pattern that is not a regular expression is reported as the error instantiate_failed, naming the pattern, and fails the repository lint | REQ-TMPL-070", {
+  pattern_lines <- function(first) {
+    c(
+      "kind: dta_creation_template",
+      "id: pattern_tpl",
+      'version: "1.0"',
+      "base:",
+      "  metadata:",
+      "    title: Pattern Template",
+      "datasets:",
+      "  - id: a",
+      "    type: tabular",
+      sprintf("    files: {filename: '%s', type: csv, pattern: true}", first),
+      "    columns:",
+      "      - {id: COL1, type: SAS Char}",
+      "  - id: b",
+      "    type: tabular",
+      "    files: {filename: 'vs_[0-9]+[.]csv$', type: csv, pattern: true}",
+      "    columns:",
+      "      - {id: COL1, type: SAS Char}"
+    )
+  }
+  root <- qa_tempdir()
+  tmpl_put(root, "templates/pattern.dta-template.yaml", pattern_lines("lab_[0-9]+[.]csv$"))
+  qa_step("control: with a valid pattern the template is clean", 0L, nrow(validate_template(root)))
+
+  # The first dataset's pattern has an unclosed bracket.
+  tmpl_put(root, "templates/pattern.dta-template.yaml", pattern_lines("lab_[0-9.csv"))
+  result <- validate_template(root)
+
+  qa_step("the refusal is the one row reported", "instantiate_failed", result$code)
+  qa_step("at severity error", "error", result$severity)
+  qa_step("naming the file", "pattern.dta-template.yaml", basename(result$file))
+  qa_check("naming the linter's finding", grepl("file_pattern_invalid", result$message, fixed = TRUE))
+  qa_check("and the pattern that is not a regular expression", grepl("lab_[0-9.csv", result$message, fixed = TRUE))
 
   aborted <- tryCatch(suppressMessages(lint_template_repo(root)), error = function(e) e)
   qa_check("the repository lint aborts on it", inherits(aborted, "dta_template_lint_error"))

@@ -142,9 +142,15 @@ nothing at all; such targets are instead tallied as \code{n_unchecked} and
 surfaced as "Validation INCOMPLETE".
 
 The number of files supplied to a tabular dataset (its number of tables) is
-compared with the bounds its file handlers declare, taken as the dataset-wide
-SUM of the handlers' minima and maxima (a handler without a maximum makes the
-maximum unbounded), not handler by handler. A missing bound counts as no
+compared with the bounds its file handlers declare. Where every table
+records the file entry it was loaded for (\code{load_file()} and
+\code{load_delivery()} do) and the dataset has two or more entries, each
+entry is judged against its own bounds, so one entry's surplus cannot hide
+another entry's missing file; the finding names every entry out of bounds,
+while its numbers stay dataset-wide. Otherwise (a table assigned to the
+dataset directly has no such record) the bounds are the dataset-wide SUM of
+the handlers' minima and maxima (a handler without a maximum makes the
+maximum unbounded). A missing bound counts as no
 bound on that side. A count outside them signals a warning of class
 \code{dta_file_count_mismatch}, fails the run (\code{last_validation_ok} is
 \code{FALSE}) and is listed in the \code{"last_file_count_findings"}

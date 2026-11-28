@@ -295,7 +295,8 @@ test_that("a file outside its declared container is loaded and judged not confor
   expect_identical(cont_table(d, "ae", "ae")$AETERM, c("HEADACHE", "NAUSEA"))
   expect_identical(
     dta_provenance(datasets(d, "ae"))$ae,
-    list(file = "ae.csv", container = character(), via = "delivery")
+    # `ae` declares one file entry, so the table was loaded for entry 1.
+    list(file = "ae.csv", container = character(), via = "delivery", handler = 1L)
   )
 
   d <- ld(declared, cont_fx("sdtm_csv.zip"))
@@ -379,6 +380,15 @@ test_that("the summary names what a declared container lacked", {
   )
   m <- expect_message(load_delivery(dta, cont_fx("sdtm_csv.zip")), class = "dta_delivery_summary")
   expect_identical(m$missing, "ae_<date>.csv")
+
+  # The names of a literal entry are alternatives for one file: one missing
+  # entry, said as "a or b", not two missing files.
+  dta <- dta_of(
+    tab_ds("ae", list(DTAFileCSV(c("ae1.csv", "ae2.csv"), container = "sdtm_csv.zip"))),
+    tab_ds("dm", list(DTAFileCSV("dm.csv")))
+  )
+  m <- expect_message(load_delivery(dta, cont_fx("sdtm_csv.zip")), class = "dta_delivery_summary")
+  expect_identical(m$missing, "ae1.csv or ae2.csv")
 })
 
 # 22.
@@ -2043,7 +2053,7 @@ test_that("a delivery records how each item arrived", {
   d <- ld(cont_dta("csv"), cont_fx("sdtm_csv.zip"))
   expect_identical(
     dta_provenance(datasets(d, "ae"))$ae,
-    list(file = "ae.csv", container = "sdtm_csv.zip", via = "delivery")
+    list(file = "ae.csv", container = "sdtm_csv.zip", via = "delivery", handler = 1L)
   )
   d <- ld(cont_dta("xpt"), cont_fx("lib_in_zip.zip"))
   expect_identical(dta_provenance(datasets(d, "ae"))$ae$container, c("lib_in_zip.zip", "sdtm.xpt"))
