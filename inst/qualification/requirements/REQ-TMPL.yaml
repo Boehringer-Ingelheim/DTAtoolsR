@@ -660,7 +660,8 @@ requirements:
       What the schemas accept and reject is covered by the developer suite
       (tests/testthat/test-templateLibrarySchema.R), which needs the optional
       jsonvalidate package. This requirement covers what is shipped, so the
-      qualification run does not depend on an optional package.
+      qualification run does not depend on an optional package. The key lists
+      of the library schema are REQ-TMPL-076.
 
   - id: REQ-TMPL-030
     text: >
@@ -1430,11 +1431,11 @@ requirements:
       a dataset template whose dataset body has no files entry or an empty one,
       and for each dataset that a non-abstract creation template builds, with
       the variant's value in square brackets before the message when the
-      template has variants. A files entry written as a mapping, as a sequence
-      or as the singular file shall not be reported; an abstract creation
-      template shall not be judged; a creation template whose patch supplies
-      the files shall not be reported for them; and strict validation shall not
-      abort on the warning.
+      template has variants. A files entry written as a mapping or as a
+      sequence shall not be reported (the singular file is not the files key,
+      REQ-TMPL-075); an abstract creation template shall not be judged; a
+      creation template whose patch supplies the files shall not be reported
+      for them; and strict validation shall not abort on the warning.
     risk: medium
     category: functional
     covers: [validate_template]
@@ -1798,3 +1799,44 @@ requirements:
       matched by position, so a document that lacks an earlier record the
       template still has (the author deleted contact 2, the new version adds
       contact 3) cannot take the later one and fails the rebase.
+
+  - id: REQ-TMPL-075
+    text: >
+      validate_template() shall judge the dataset of a dataset template by the
+      dataset keys of REQ-SPEC-041, as the template writes it: a name that is no
+      dataset key, a singular file included, shall be a finding of code
+      dataset_field_unknown at severity "error" naming it (a template whose only
+      files entry is written file thereby has no files, dataset_no_files), and
+      an option of the template whose target is dataset.<key> with a key that is
+      no dataset key shall be a finding of code target_invalid at severity
+      "warning".
+    risk: medium
+    category: functional
+    covers: [validate_template]
+    source: R/validateTemplate.R (.dta_template_check_dataset_tpl); R/lintDTA.R (dta_lint_dataset_names)
+    notes: >
+      The body of a dataset template is linted as columns and rules only, so a
+      key that no dataset has was not seen until a creation template imported
+      the dataset and the builder refused it. A singular file: was read as
+      files: because the builder completed it from its first letters.
+
+  - id: REQ-TMPL-076
+    text: >
+      The shipped editor schema of a template library,
+      schemas/dta-template-library.schema.json under inst/extdata, shall close a
+      dataset body and list as its properties exactly the dataset keys of
+      REQ-SPEC-041 for all three types and the keys remove, as, options and
+      patch that a creation template writes on an entry; shall close a column
+      with the column keys of REQ-SPEC-039 and values_from, and a matrix row
+      label with those and header; and shall give a dataset of type file no
+      columns and no rules.
+    risk: low
+    category: interface
+    covers: [create_template_repo]
+    source: inst/extdata/schemas/dta-template-library.schema.json
+    notes: >
+      The schema is what an editor judges a template by while it is written. It
+      admitted any key on a dataset and a list of anything as columns, for a
+      file dataset too, so the editor showed as correct what the reader
+      refuses. What the schema accepts and rejects as a whole is covered by the
+      developer suite.

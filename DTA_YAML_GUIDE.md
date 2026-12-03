@@ -27,11 +27,11 @@ datasets:   # one or more deliverables; each is validated independently
     ...
 ```
 
-Only these three top-level keys exist; any other (a misspelt `datsets:`, a
-dataset's keys written at the top level) is refused (`dta_document_unknown_key`;
-the lint reports `document_field_unknown`). A file that holds one dataset
-without a `datasets:` list is read with `read_dataset_from_yaml()`, not as a
-specification. `metadata` is technically optional but if
+Only these three top-level keys exist; any other (a misspelt `datsets:`) is a
+lint error, `document_field_unknown`, and the specification is not read. A file
+that holds one dataset without a `datasets:` list is read with
+`read_dataset_from_yaml()`; read as a specification it is refused
+(`dta_document_unknown_key`). `metadata` is technically optional but if
 present `title` and `version` are **required** — always include it.
 `containers` is needed only when files arrive in archives (see "`containers`"
 at the end of section 2).

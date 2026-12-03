@@ -567,10 +567,11 @@ requirements:
       default), file_container_unknown as an error for a reference without a
       dot that names no container of the document, container_unused as a
       warning for a defined, non-default container no entry refers to,
-      document_field_unknown as a warning for a top-level key other than
-      metadata, containers and datasets, and container_reference_by_filename as
-      a warning for an entry that refers by file name to a container that has
-      an id. The rows about a container itself shall have an empty dataset. A
+      document_field_unknown as an error for a top-level key other than
+      metadata, containers and datasets (REQ-SPEC-042), and
+      container_reference_by_filename as a warning for an entry that refers by
+      file name to a container that has an id. The rows about a container
+      itself shall have an empty dataset. A
       dataset linted on its own shall not report file_container_unknown.
       read_dta_from_yaml() shall refuse a document with an error finding with
       a condition of class dta_lint_error.

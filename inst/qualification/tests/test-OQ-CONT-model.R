@@ -331,8 +331,8 @@ test_that("OQ-CONT-044 | lint reports a malformed container section, an unknown 
 
   extra <- md_rows(md_lint_doc(extra = list(colour = "red")), "document_field_unknown")
   qa_step(
-    "an unexpected top-level key is one warning naming it",
-    list(rows = 1L, severity = "warning", object = "document", id = "colour"),
+    "an unexpected top-level key is one error naming it",
+    list(rows = 1L, severity = "error", object = "document", id = "colour"),
     list(rows = nrow(extra), severity = extra$severity, object = extra$object, id = extra$id)
   )
   qa_step("and the three known keys give none", 0L, nrow(md_rows(md_lint_doc(), "document_field_unknown")))

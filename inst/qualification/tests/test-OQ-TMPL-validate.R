@@ -1,10 +1,10 @@
 # validate_template(): the codes it emits, and its strict/kinds/path arguments.
 # REQ-TMPL-001 .. REQ-TMPL-018, REQ-TMPL-031, REQ-TMPL-033, REQ-TMPL-034,
 # REQ-TMPL-057, REQ-TMPL-058 (its dry-run half), REQ-TMPL-059,
-# REQ-TMPL-061, REQ-TMPL-062, REQ-TMPL-067 and REQ-TMPL-068.
+# REQ-TMPL-061, REQ-TMPL-062, REQ-TMPL-067, REQ-TMPL-068 and REQ-TMPL-075.
 #
-# OQ-TMPL-160 and OQ-TMPL-161, at the end of the file, write their own small
-# libraries to qa_tempdir(). Every other fixture below lives under fx/t/ and is built to trigger
+# OQ-TMPL-160, OQ-TMPL-161 and OQ-TMPL-173, at the end of the file, write their
+# own small libraries to qa_tempdir(). Every other fixture below lives under fx/t/ and is built to trigger
 # EXACTLY the one code its test names -- verified by running validate_template()
 # over it and reading back what actually came out, not by reasoning about the
 # source alone. Where a fixture is abstract: true, that is deliberate: it stops
@@ -1291,8 +1291,7 @@ test_that("OQ-TMPL-132 | a dataset template that declares no files is dataset_no
 
   shapes <- list(
     mapping = "  files: {filename: one.tsv, type: tsv}",
-    sequence = c("  files:", "    - {filename: one.tsv, type: tsv}", "    - {filename: two.tsv, type: tsv}"),
-    singular = "  file: {filename: one.tsv, type: tsv}"
+    sequence = c("  files:", "    - {filename: one.tsv, type: tsv}", "    - {filename: two.tsv, type: tsv}")
   )
   for (shape in names(shapes)) {
     declared <- qa_tempdir()
@@ -1856,4 +1855,34 @@ test_that("OQ-TMPL-163 | a dataset template whose linter aborts is reported as t
   qa_step("the abort is the one row reported", "lint_failed", result$code)
   qa_step("at severity error", "error", result$severity)
   qa_check("carrying the cause", grepl("the linter fell over", result$message, fixed = TRUE))
+})
+
+test_that("OQ-TMPL-173 | validate_template() reports an unknown dataset key of a dataset template, and an option target that names none | REQ-TMPL-075", {
+  validate <- function(dataset, options = NULL) {
+    root <- file.path(qa_tempdir(), paste0("lib", sample.int(1e6, 1L)))
+    dir.create(file.path(root, "templates"), recursive = TRUE)
+    writeLines(
+      c("kind: dta_dataset_template", "id: tpl", "version: \"1.0\"", options, "dataset:", paste0("  ", dataset)),
+      file.path(root, "templates", "tpl.dta-dataset-template.yaml")
+    )
+    validate_template(root)
+  }
+  head <- c("id: ds1", "type: tabular")
+  files <- "files: {filename: x.csv, type: csv}"
+  columns <- c("columns:", "  - {id: A, type: SAS Char}")
+
+  typo <- validate(c(head, files, columns, "desc: x"))
+  qa_step("an abbreviated key is one dataset_field_unknown error", "error", typo$severity[typo$code == "dataset_field_unknown"])
+  qa_check("naming the key", grepl("desc", typo$message[typo$code == "dataset_field_unknown"], fixed = TRUE))
+
+  singular <- validate(c(head, "file: {filename: x.csv, type: csv}", columns))
+  qa_step("a singular file is no dataset key", "error", singular$severity[singular$code == "dataset_field_unknown"])
+  qa_step("and the template then has no files", 1L, sum(singular$code == "dataset_no_files"))
+
+  target <- function(path) validate(c(head, files, columns), c("options:", "  - id: o", paste0("    target: ", path)))
+  unnamed <- target("dataset.desc")
+  qa_step("an option target that names no dataset key is a target_invalid warning", "warning", unnamed$severity[unnamed$code == "target_invalid"])
+  qa_step("while dataset.description is a target", 0L, sum(target("dataset.description")$code == "target_invalid"))
+
+  qa_step("the exact keys are clean", 0L, nrow(validate(c(head, files, columns, "description: x"))))
 })

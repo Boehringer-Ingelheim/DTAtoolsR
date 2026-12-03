@@ -1,6 +1,6 @@
 # The four rule types and the rule set as a whole.
 # REQ-RULE-011 .. REQ-RULE-021 and REQ-RULE-029 .. REQ-RULE-032, REQ-RULE-036,
-# and REQ-RULE-007 and REQ-RULE-037 as a file reaches them.
+# REQ-RULE-039, and REQ-RULE-007 and REQ-RULE-037 as a file reaches them.
 #
 # Each rule type is checked for what it reports, what it ignores, and what it
 # does when it cannot be evaluated at all. The last of those matters most: a
@@ -528,4 +528,29 @@ test_that("OQ-RULE-060 | a range rule given both a range and min or max is refus
   qa_check("range with max is refused", refused(range = c(1, 2), max = 9))
   qa_check("range with min and max is refused", refused(range = c(1, 2), min = 0, max = 9))
   qa_check("range alone is accepted", !refused(range = c(1, 2)))
+})
+
+
+# REQ-RULE-039. R completes `ty` to the argument `type` before the factory sees
+# it; the factory judges the names as they were written.
+test_that("OQ-RULE-062 | DTARuleFactory() refuses an argument name that is not written exactly | REQ-RULE-039", {
+  cond <- function(expr) tryCatch(expr, error = function(e) e)
+
+  for (written in c("ty", "typ")) {
+    args <- list(id = "u", columns = "A")
+    args[[written]] <- "col_unique"
+    err <- cond(do.call(DTARuleFactory, args))
+    qa_check(paste0(written, " for type is refused with the class dta_rule_unknown_argument"), inherits(err, "dta_rule_unknown_argument"))
+    qa_step("and named", written, err$keys)
+  }
+  err <- cond(DTARuleFactory(i = "u", type = "col_unique", columns = "A"))
+  qa_step("i for id is refused and named", "i", err$keys)
+  err <- cond(DTARuleFactory("u", "col_unique", columns = "A", min = 1))
+  qa_check("an argument of another rule type is refused with the same class", inherits(err, "dta_rule_unknown_argument"))
+  qa_step("and named", "min", err$keys)
+
+  rule <- DTARuleFactory("u", "col_unique", columns = "A")
+  qa_step("id and type are still taken positionally", "u", rule@id)
+  rule <- DTARuleFactory(type = "col_range", id = "r", columns = "A", min = 0, max = 2, description = "d")
+  qa_step("and every name written exactly is taken", "r", rule@id)
 })

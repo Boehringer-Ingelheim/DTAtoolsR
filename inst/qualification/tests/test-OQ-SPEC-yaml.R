@@ -1,5 +1,6 @@
 # Reading and writing a specification. REQ-SPEC-001 .. REQ-SPEC-006,
-# REQ-SPEC-014 .. REQ-SPEC-017, REQ-SPEC-025, REQ-SPEC-038 and REQ-SPEC-039.
+# REQ-SPEC-014 .. REQ-SPEC-017, REQ-SPEC-025, REQ-SPEC-038, REQ-SPEC-039,
+# REQ-SPEC-041 and REQ-SPEC-042.
 #
 # The specification is the agreement between the two parties to a transfer.
 # Everything the package later decides follows from how it was read, so a
@@ -620,4 +621,187 @@ test_that("OQ-SPEC-067 | lint_dta() reports a misspelt or abbreviated column key
     "and the document with the misspelt key is not read",
     inherits(sy_cond(read_dataset_from_yaml(write("typo2.yaml", "exmaples"))), "dta_lint_error")
   )
+})
+
+# ---- the keys of a dataset ----------------------------------------------------
+#
+# REQ-SPEC-041. A dataset key the reader does not know is refused by name: a
+# misspelt `colums` declares no column, and an abbreviation is not the key.
+
+sy_dataset <- function(...) {
+  list(
+    id = "t", type = "tabular", files = list(type = "csv", filename = "t.csv"),
+    columns = list(list(id = "ID", type = "SAS Char", length = 8)), ...
+  )
+}
+
+test_that("OQ-SPEC-069 | a dataset key that is not exactly a key of its type is refused, naming it and listing the accepted keys | REQ-SPEC-041", {
+  refused <- function(...) sy_cond(dta_dataset_from_list(sy_dataset(...)))
+  accepted <- c(
+    "id", "type", "name", "description", "files",
+    "template_source", "template_version", "template_date", "columns", "rules"
+  )
+
+  typo <- refused(colums = list())
+  qa_check("a misspelt key is refused with the class dta_dataset_unknown_key", inherits(typo, "dta_dataset_unknown_key"))
+  qa_step("the condition names it", "colums", typo$keys)
+  qa_step(
+    "and the message lists every key a tabular dataset accepts",
+    setNames(rep(TRUE, length(accepted)), accepted),
+    vapply(accepted, function(key) grepl(key, conditionMessage(typo), fixed = TRUE), logical(1))
+  )
+
+  # R completes a name from its first letters; the specification does not.
+  for (written in c("desc", "descr", "column", "rule", "file", "nam")) {
+    dataset <- sy_dataset()
+    dataset[[written]] <- "x"
+    err <- sy_cond(dta_dataset_from_list(dataset))
+    qa_step(paste0("the key ", written, " is refused, not completed"), written, err$keys)
+  }
+
+  both <- sy_cond(dta_dataset_from_list(list(
+    id = "report", type = "file", files = list(type = "any", filename = "report.pdf"),
+    column = list(), rule = list()
+  )))
+  qa_step("a singular column and rule on a file dataset are both named", c("column", "rule"), sort(both$keys, method = "radix"))
+
+  value <- refused(zz = "SENTINEL_VALUE_Q7")
+  qa_check(
+    "an unknown key is named without printing its value",
+    inherits(value, "dta_dataset_unknown_key") &&
+      !grepl("SENTINEL_VALUE_Q7", conditionMessage(value), fixed = TRUE)
+  )
+
+  abbreviated <- sy_cond(DTADataSetFactory(
+    "tabular",
+    id = "t", files = list(type = "csv", filename = "t.csv"),
+    columns = list(list(id = "ID", type = "SAS Char", length = 8)), desc = "x"
+  ))
+  qa_step("DTADataSetFactory() refuses an abbreviated argument", "desc", abbreviated$keys)
+  qa_step(
+    "and an abbreviation of its own first argument",
+    "ty",
+    sy_cond(DTADataSetFactory(ty = "file", id = "report", files = list(type = "any", filename = "r.pdf")))$keys
+  )
+
+  # Controls: every accepted key, for each of the three types.
+  full <- dta_dataset_from_list(sy_dataset(
+    name = "N", description = "D", rules = list(list(id = "u", type = "col_unique", columns = "ID")),
+    template_source = "lib", template_version = "1.0", template_date = "2026-01-02"
+  ))
+  qa_step(
+    "a tabular dataset with every key of its type is built and keeps them",
+    list(name = "N", description = "D", columns = "ID", rules = 1L),
+    list(name = full@name, description = full@description, columns = names(specs(full)), rules = length(rules(specs(full))))
+  )
+  matrix_set <- dta_dataset_from_list(list(
+    id = "m", type = "matrix", name = "N", description = "D", files = list(type = "tsv", filename = "m.tsv"),
+    row_labels = list(list(id = "G", type = "SAS Char")), matrix = list(cells = list(type = "SAS Num")), rules = list(),
+    template_source = "lib", template_version = "1.0", template_date = "2026-01-02"
+  ))
+  qa_step("and a matrix dataset with every key of its type", "G", names(specs(matrix_set)))
+  file_set <- dta_dataset_from_list(list(
+    id = "report", type = "file", name = "N", description = "D", files = list(type = "any", filename = "report.pdf"),
+    template_source = "lib", template_version = "1.0", template_date = "2026-01-02"
+  ))
+  qa_step("and a file dataset", "report", file_set@id)
+})
+
+test_that("OQ-SPEC-070 | lint_dta() reports unknown dataset keys as one dataset_field_unknown error and the file is not read | REQ-SPEC-041", {
+  dir <- qa_tempdir()
+  write <- function(name, lines) {
+    path <- file.path(dir, name)
+    writeLines(lines, path)
+    path
+  }
+  tabular <- c("id: t", "type: tabular", "files:", "  type: csv", "  filename: t.csv")
+  columns <- c("  - id: ID", "    type: SAS Char", "    length: 8")
+  typo <- write("typo.yaml", c(tabular, "colums:", columns))
+  found <- lint_dta(typo)
+  found <- found[found$code == "dataset_field_unknown", ]
+  qa_step("a misspelt columns is one dataset_field_unknown error", "error", found$severity)
+  qa_check("whose message names the key", grepl("colums", found$message, fixed = TRUE))
+  qa_check("and the file is not read", inherits(sy_cond(read_dataset_from_yaml(typo)), "dta_lint_error"))
+
+  document <- write("doc.yaml", c(
+    "metadata:", "  title: Singular keys", "  version: \"1\"",
+    "datasets:", "  - id: report", "    type: file",
+    "    files:", "      type: any", "      filename: report.pdf",
+    "    rule: []", "    column: []"
+  ))
+  found <- lint_dta(document)
+  qa_step("two unknown keys of one dataset are one finding", "dataset_field_unknown", found$code[found$severity == "error"])
+  qa_check(
+    "that names both",
+    all(vapply(c("'rule'", "'column'"), grepl, logical(1), x = found$message[found$code == "dataset_field_unknown"], fixed = TRUE))
+  )
+  qa_check("and the document is not read", inherits(sy_cond(read_dta_from_yaml(document)), "dta_lint_error"))
+
+  placed <- lint_dta(write("container.yaml", c(tabular, "columns:", columns, "container: sdtm.zip")))
+  qa_step(
+    "a container key on a dataset stays file_container_misplaced alone",
+    "file_container_misplaced", placed$code[placed$severity == "error"]
+  )
+
+  clean <- write("clean.yaml", c(tabular, "columns:", columns))
+  qa_step("the exact keys lint without an error", 0L, sum(lint_dta(clean)$severity == "error"))
+  qa_step("and are read", "t", read_dataset_from_yaml(clean)@id)
+})
+
+# ---- the keys of a specification ----------------------------------------------
+
+test_that("OQ-SPEC-071 | a specification with a fourth top-level key is refused, and a bare dataset is not read as an empty specification | REQ-SPEC-042", {
+  dataset <- list(id = "report", type = "file", files = list(type = "any", filename = "report.pdf"))
+  metadata <- list(title = "Keys", version = "1")
+
+  for (written in c("datsets", "datasets_old")) {
+    document <- list(metadata = metadata)
+    document[[written]] <- list(dataset)
+    found <- lint_dta(document)
+    found <- found[found$code == "document_field_unknown", ]
+    qa_step(paste(written, "is one document_field_unknown error"), "error", found$severity)
+    qa_check("that names it", grepl(written, found$message, fixed = TRUE))
+    qa_check(
+      "and the list is refused, not built without it",
+      inherits(sy_cond(dta_from_list(document)), "dta_lint_error")
+    )
+  }
+
+  bare <- sy_cond(dta_from_list(dataset))
+  qa_step(
+    "a bare dataset is refused, every key of it named",
+    c("files", "id", "type"), sort(bare$keys, method = "radix")
+  )
+
+  qa_step("an empty list builds a specification without a dataset", 0L, length(datasets(dta_from_list(list()))))
+  qa_step(
+    "and one with the three keys keeps its dataset",
+    "report",
+    names(datasets(dta_from_list(list(metadata = metadata, containers = list(), datasets = list(dataset)))))
+  )
+
+  dir <- qa_tempdir()
+  write <- function(name, extra) {
+    path <- file.path(dir, name)
+    writeLines(
+      c(
+        "metadata:", "  title: Keys", "  version: \"1\"",
+        "datasets:", "  - id: report", "    type: file",
+        "    files:", "      type: any", "      filename: report.pdf",
+        extra
+      ),
+      path
+    )
+    path
+  }
+  two <- write("two.yaml", c("datasets_old: []", "x-notes: parked"))
+  found <- lint_dta(two)
+  found <- found[found$code == "document_field_unknown", ]
+  qa_step("each unknown top-level key is one error", c("error", "error"), found$severity)
+  qa_check(
+    "each naming its key",
+    any(grepl("datasets_old", found$message, fixed = TRUE)) && any(grepl("x-notes", found$message, fixed = TRUE))
+  )
+  qa_check("and the file is not read", inherits(sy_cond(read_dta_from_yaml(two)), "dta_lint_error"))
+  qa_step("without them it is read", "report", names(datasets(read_dta_from_yaml(write("ok.yaml", character())))))
 })

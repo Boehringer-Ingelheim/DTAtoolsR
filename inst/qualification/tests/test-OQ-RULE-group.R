@@ -1,4 +1,4 @@
-# Grouped rules. REQ-RULE-022 .. REQ-RULE-028 and REQ-RULE-038.
+# Grouped rules. REQ-RULE-022 .. REQ-RULE-028, REQ-RULE-038 and REQ-RULE-040.
 #
 # A grouped rule says something about a subject rather than about a row: that
 # a subject cannot both have failed and have reported a result, or that having
@@ -349,5 +349,78 @@ test_that("OQ-RULE-061 | a constraint key that is not one of its type's keys is 
     "a constraint with every key of its type is built and keeps the scopes written",
     list(left = "failed", right = "reported", left_scope = "all", right_scope = "any"),
     rule@constraints[[1]][c("left", "right", "left_scope", "right_scope")]
+  )
+})
+
+
+test_that("OQ-RULE-063 | a constraint list assigned after construction is held to the keys of the constructor | REQ-RULE-040", {
+  build <- function(constraint) {
+    tryCatch(
+      DTARuleGroupCondition(
+        id = "grp_assign", group_by = "SUBJ",
+        conditions = rg_conditions(), constraints = list(constraint)
+      ),
+      error = function(e) e
+    )
+  }
+  rule <- build(list(type = "mutually_exclusive", left = "failed", right = "reported"))
+  before <- rule@constraints
+  assign_to <- function(constraint) {
+    tryCatch(
+      {
+        rule@constraints <- list(constraint)
+        NULL
+      },
+      error = function(e) e
+    )
+  }
+  refused <- list(
+    list(
+      what = "a misspelt scope", class = "dta_group_constraint_unknown_key",
+      constraint = list(type = "mutually_exclusive", left = "failed", right = "reported", left_scop = "all")
+    ),
+    list(
+      what = "a missing right", class = "dta_group_constraint_missing_condition",
+      constraint = list(type = "mutually_exclusive", left = "failed")
+    ),
+    list(
+      what = "a scope that is neither any nor all", class = "dta_group_constraint_invalid_scope",
+      constraint = list(type = "requires", `if` = "failed", then = "reported", then_scope = "some")
+    ),
+    list(
+      what = "the alias not_both", class = "dta_group_constraint_unsupported_type",
+      constraint = list(type = "not_both", left = "failed", right = "reported")
+    ),
+    list(
+      what = "the alias implies", class = "dta_group_constraint_unsupported_type",
+      constraint = list(type = "implies", `if` = "failed", then = "reported")
+    )
+  )
+  for (case in refused) {
+    qa_check(
+      paste0("assigning ", case$what, " is refused with the class ", case$class),
+      inherits(assign_to(case$constraint), case$class)
+    )
+  }
+  qa_step("and the rule keeps the constraints it had", before, rule@constraints)
+
+  rule@constraints <- list(list(type = "requires", `if` = "failed", then = "reported", then_scope = "all"))
+  qa_step("a constraint with exactly the keys of its type is accepted", "requires", rule@constraints[[1]]$type)
+
+  qa_check(
+    "construction refuses a scope that is neither any nor all with the same class",
+    inherits(
+      build(list(type = "requires", `if` = "failed", then = "reported", then_scope = "some")),
+      "dta_group_constraint_invalid_scope"
+    )
+  )
+  qa_check(
+    "and a type that is neither a type nor an alias",
+    inherits(build(list(type = "forbids", left = "failed", right = "reported")), "dta_group_constraint_unsupported_type")
+  )
+  qa_step(
+    "while an alias given to the constructor is translated",
+    "mutually_exclusive",
+    build(list(type = "not_both", left = "failed", right = "reported"))@constraints[[1]]$type
   )
 })
