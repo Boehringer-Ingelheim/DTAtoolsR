@@ -40,6 +40,8 @@ test_that("a misspelt dataset key is refused by name, with the keys of its type 
   )
   expect_identical(e$keys, "colums")
   for (key in sd_keys$tabular) expect_match(conditionMessage(e), key, fixed = TRUE)
+  # ... and none that only a matrix dataset has.
+  for (key in setdiff(sd_keys$matrix, sd_keys$tabular)) expect_no_match(conditionMessage(e), key, fixed = TRUE)
 })
 
 test_that("the error names an unknown dataset key and never prints its value", {
@@ -357,6 +359,8 @@ test_that("an assigned constraint of an unknown or alias type is refused, not st
 test_that("an assigned scope that is neither any nor all is refused", {
   rule <- sd_group_rule()
   expect_error(rule@constraints[[1]]$left_scope <- "al", class = "dta_group_constraint_invalid_scope")
+  # Both of them at once is not one of them either.
+  expect_error(rule@constraints[[1]]$left_scope <- c("any", "all"), class = "dta_group_constraint_invalid_scope")
 })
 
 test_that("an assigned constraint that lost a condition name is refused", {
