@@ -81,9 +81,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   something else, and is now refused:
   - A dataset takes exactly the keys of its type. A misspelt key (`colums:`)
     linted clean and then failed with R's own "unused argument" message, which
-    printed the whole value; an abbreviation was completed without a word
-    (`desc:` for `description:`, `templ_version:`, `row_label:`, `ty =` in
-    `DTADataSetFactory()`); a singular `file:` or `column:` was read as the
+    printed the whole value; an abbreviation was completed by the builder
+    (`desc:` for `description:`, `templ_version:`, `ty =` in
+    `DTADataSetFactory()`, and `row_label:`, which only the lint remarked on,
+    as missing row labels); a singular `file:` or `column:` was read as the
     plural; and a
     singular `rule:` or `column:` on a file dataset passed `lint_dta()` and was
     refused only by the builder. All are `dta_dataset_unknown_key` now, naming
