@@ -794,7 +794,7 @@ test_that("the rules table reads Rule ID | Description and shows the full wordin
   # The cell carries exactly the shared rule text, for every rule.
   specs <- specs_from_list(x$cols, x$rules)
   for (i in seq_along(specs@rules)) {
-    expect_identical(tbls[[1]]$description[[i]], .rule_text(specs@rules[[i]]))
+    expect_identical(tbls[[1]]$description[[i]], .rule_text(specs@rules[[i]], specs))
   }
 })
 

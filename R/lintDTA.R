@@ -626,7 +626,7 @@ dta_lint_row <- function(dataset, object, id, severity, code, message) {
 
 dta_lint_path <- function(path) {
   if (!file.exists(path)) {
-    cli::cli_abort("YAML file does not exist: {.file {path}}")
+    cli::cli_abort("YAML file does not exist: {.file {path}}", class = "dta_file_not_found")
   }
   raw <- tryCatch(yaml::read_yaml(path), error = function(e) e)
   if (inherits(raw, "error")) {

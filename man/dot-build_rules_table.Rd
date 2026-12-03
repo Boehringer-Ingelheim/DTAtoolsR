@@ -5,12 +5,19 @@
 \title{Build a validation rules table (flextable). Shared by write_dataset_metadata()
 and write_dta()'s per-dataset sections.}
 \usage{
-.build_rules_table(rules_collection, width = TEXT_WIDTH$landscape)
+.build_rules_table(
+  rules_collection,
+  width = TEXT_WIDTH$landscape,
+  specs = NULL
+)
 }
 \arguments{
 \item{rules_collection}{A list of DTARule objects (e.g. \code{specs@rules}) or \code{NULL}.}
 
 \item{width}{Total table width in inches, or \code{NULL} to keep the built widths.}
+
+\item{specs}{The dataset's \code{DTAColumnSpecCollection}, or \code{NULL}: the wording of
+a rule depends on the declared types of the columns it reads.}
 }
 \description{
 Two columns, \verb{Rule ID | Description}. The description is the complete

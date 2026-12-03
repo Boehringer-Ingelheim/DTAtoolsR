@@ -966,8 +966,10 @@
 #' for columnspec/import messages, whose "should be" text already states the
 #' constraint in full.
 #' @param rule_def An S7 rule object, or `NULL`.
+#' @param specs The dataset's `DTAColumnSpecCollection`, or `NULL`: the wording
+#'   of the rule's notes depends on the declared types of its columns.
 #' @return A length-1 character string (`""` when `rule_def` is `NULL`).
-.report_rule_explain_html <- function(rule_def) {
+.report_rule_explain_html <- function(rule_def, specs = NULL) {
   if (!.rule_is(rule_def, "DTARule")) {
     return("")
   }
@@ -979,7 +981,7 @@
     ""
   }
   type_dt <- paste0("<dt>Rule type</dt><dd>", .report_html_escape(.rule_kind_label(rule_def)), "</dd>")
-  body <- .rule_html_dl(rule_def)
+  body <- .rule_html_dl(rule_def, specs)
 
   glue::glue(
     '<div class="inspect-explain">
@@ -1109,8 +1111,9 @@
 #' @param rule_def Optional S7 rule object to describe; `NULL` for
 #'   columnspec/import messages, or when the rule definition could not be
 #'   resolved.
+#' @param specs The dataset's `DTAColumnSpecCollection`, or `NULL`.
 #' @return A length-1 character string containing the HTML detail panel.
-.report_inspect_panel_html <- function(inspect_rows, rule_def = NULL) {
+.report_inspect_panel_html <- function(inspect_rows, rule_def = NULL, specs = NULL) {
   row1 <- inspect_rows[1, , drop = FALSE]
 
   id <- if ("id" %in% names(row1)) row1[["id"]] else NA
@@ -1137,7 +1140,7 @@
   }
 
   is_group_condition <- !is.null(rule_def) && inherits(rule_def, "DTAtools::DTARuleGroupCondition")
-  explain_html <- if (identical(type, "rule")) .report_rule_explain_html(rule_def) else ""
+  explain_html <- if (identical(type, "rule")) .report_rule_explain_html(rule_def, specs) else ""
 
   if (identical(type, "columnspec")) {
     should_be <- .report_columnspec_expected_text(row1)
