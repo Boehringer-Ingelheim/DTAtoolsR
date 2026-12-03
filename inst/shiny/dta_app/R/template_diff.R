@@ -459,7 +459,15 @@ materialise_template <- function(ref, index, selections, carry_over = NULL, stud
       selections = selections %||% list(),
       index = index,
       carry_over = carry_over,
-      study_fallback = study_fallback
+      study_fallback = study_fallback,
+      # Slots that must be filled are filled the way validate_template() fills
+      # them: a vocabulary slot's `min:` from the head of its terms, a required
+      # party slot with the first suitable profile. rebase_plan() keeps what the
+      # party stand-in wrote out of the plan (dta_template_required_party_
+      # prefixes()); the vocabulary one only ever reaches a dataset, which a
+      # rebase never writes.
+      vocab_selections = template_history_vocab_selections(loaded$value$def, index),
+      party_selections = dta_template_party_dry_selections(loaded$value$def, index)
     )
     if (!isTRUE(built$ok)) {
       stop(built$error)
@@ -642,6 +650,16 @@ dta_template_provenance <- function(dta) {
   list(changes = .rebase_empty_changes_frame(), conflicts = conflicts)
 }
 
+# Which of the dotted `keys` are one of `prefixes` or lie below one.
+dta_key_under_prefix <- function(keys, prefixes) {
+  vapply(
+    as.character(keys),
+    function(k) any(k == prefixes | startsWith(k, paste0(prefixes, "."))),
+    logical(1),
+    USE.NAMES = FALSE
+  )
+}
+
 # ---- rebase_plan() -----------------------------------------------------------
 
 # Build a rebase plan moving `current` from its recorded template version
@@ -722,7 +740,9 @@ rebase_plan <- function(current, to_version, index = NULL) {
     target_built <- create_dta_from_template(
       target_loaded$value$def, target_loaded$value$path,
       selections = selections, index = index,
-      study_fallback = current_study
+      study_fallback = current_study,
+      vocab_selections = template_history_vocab_selections(target_loaded$value$def, index),
+      party_selections = dta_template_party_dry_selections(target_loaded$value$def, index)
     )
     if (!isTRUE(target_built$ok)) {
       stop(sprintf("Could not build target template '%s': %s", target_ref, target_built$error))
@@ -763,34 +783,45 @@ rebase_plan <- function(current, to_version, index = NULL) {
       .rebase_classify_two_way(current_leaves, target_leaves)
     }
 
-    # version_history is NEVER rebased. Two independent reasons, either alone
-    # sufficient:
+    # version_history is NEVER rebased, for its MEANING: it records what
+    # happened to THIS document. A rebase is a new event in that history, so
+    # it APPENDS an entry (see rebase_apply()); rewriting the existing entries
+    # would restate the past to match a template the document did not come
+    # from. Every template that stamps `version: "${version}"` into
+    # base.metadata.version_history -- the packaged one does -- produces a
+    # `version_history.1.version` leaf on any version-to-version rebase.
     #
-    # 1. MEANING. version_history records what happened to THIS document. A
-    #    rebase is a new event in that history, so it APPENDS an entry (see
-    #    rebase_apply()); rewriting the existing entries would restate the past
-    #    to match a template the document did not come from.
-    #
-    # 2. CORRECTNESS. These leaves are keyed positionally --
-    #    `version_history.1.version` -- but list_set_path() indexes a list by
-    #    NAME, so writing that key does not update entry one; it APPENDS a
-    #    second, stub entry literally named "1" holding only that field. A
-    #    one-entry history becomes a corrupt two-entry one. This is not
-    #    hypothetical: every template that stamps `version: "${version}"` into
-    #    base.metadata.version_history -- the packaged one does -- produces
-    #    exactly this key on any version-to-version rebase.
+    # (It used to be excluded for a second reason too: list_set_path() indexed
+    # a list by name, so that positional key appended a stub entry named "1".
+    # It addresses positions now, as the contacts of a supplier need.)
     #
     # They are moved to `not_rebased` rather than dropped, so the UI can still
     # show that the template's own history block differs and nothing vanishes
     # silently.
-    is_vh <- function(keys) grepl("^version_history(\\.|$)", keys)
+    #
+    # What a REQUIRED party slot fills is not rebased either, for the opposite
+    # reason: the template cannot say what was written there. Ancestor and
+    # target were built with a stand-in profile (see
+    # dta_template_party_dry_selections()), while the document carries the one
+    # its author chose, so a comparison of the three is a comparison with the
+    # stand-in -- it would report "you changed the supplier" on every field
+    # the author's profile differs in, hand a supplier to a document made
+    # before the slot existed, and replace the author's choice when the
+    # allow-list moved the stand-in from one profile to another.
+    party_prefixes <- dta_template_required_party_prefixes(
+      target_loaded$value$def,
+      if (isTRUE(ancestor_loaded$ok)) ancestor_loaded$value$def
+    )
+    is_not_rebased <- function(keys) {
+      grepl("^version_history(\\.|$)", keys) | dta_key_under_prefix(keys, party_prefixes)
+    }
     vh_cols <- c("key", "ancestor", "current", "target")
     not_rebased <- rbind(
-      classified$changes[is_vh(classified$changes$key), vh_cols, drop = FALSE],
-      classified$conflicts[is_vh(classified$conflicts$key), vh_cols, drop = FALSE]
+      classified$changes[is_not_rebased(classified$changes$key), vh_cols, drop = FALSE],
+      classified$conflicts[is_not_rebased(classified$conflicts$key), vh_cols, drop = FALSE]
     )
-    classified$changes <- classified$changes[!is_vh(classified$changes$key), , drop = FALSE]
-    classified$conflicts <- classified$conflicts[!is_vh(classified$conflicts$key), , drop = FALSE]
+    classified$changes <- classified$changes[!is_not_rebased(classified$changes$key), , drop = FALSE]
+    classified$conflicts <- classified$conflicts[!is_not_rebased(classified$conflicts$key), , drop = FALSE]
     rownames(classified$changes) <- NULL
     rownames(classified$conflicts) <- NULL
     rownames(not_rebased) <- NULL
@@ -833,6 +864,30 @@ rebase_plan <- function(current, to_version, index = NULL) {
   }
 
   c(list(ok = TRUE), res$value, list(error = NA_character_))
+}
+
+# The order to write dotted metadata `keys` in. What the target has is written
+# in the order the target lists it -- dta_metadata_leaves() lists a record's
+# fields as the template declares them and the records of an array by ascending
+# position -- so a record is appended before the next one and keeps its fields
+# in the template's order. What the target no longer has (`removal`) is removed
+# afterwards, from the highest position down, so that removing one record does
+# not shift the next one into the place about to be removed; a segment of digits
+# sorts by its number there (`contacts.2` before `contacts.10`), which a plain
+# string sort does not do.
+.rebase_write_order <- function(keys, removal, target_order) {
+  written <- keys[!removal]
+  written <- written[order(match(written, target_order))]
+  removed <- keys[removal]
+  if (length(removed) > 0) {
+    padded <- vapply(strsplit(removed, ".", fixed = TRUE), function(parts) {
+      digits <- grepl("^[0-9]+$", parts)
+      parts[digits] <- formatC(as.numeric(parts[digits]), width = 15, flag = "0", format = "f", digits = 0)
+      paste(parts, collapse = ".")
+    }, character(1))
+    removed <- rev(removed[order(padded, method = "radix")])
+  }
+  c(written, removed)
 }
 
 # ---- rebase_apply() -----------------------------------------------------------
@@ -904,21 +959,33 @@ rebase_apply <- function(current, plan, resolutions = list()) {
 
     result <- current
 
+    # What the TARGET's value is written over: the take_template rows, and every
+    # conflict resolved to "target" ("current" leaves `result` untouched at the
+    # key). "keep_user" rows already hold the user's value, and "agree" rows
+    # current's equals target's.
     changes <- plan$changes
-    if (is.data.frame(changes) && nrow(changes) > 0) {
-      take_keys <- changes$key[changes$resolution == "take_template"]
-      for (k in take_keys) {
-        result <- apply_from_target(result, k)
-      }
-      # "keep_user" rows: `result` already has the user's value; nothing to
-      # write. "agree" rows: current already equals target; nothing to write.
+    take_keys <- if (is.data.frame(changes) && nrow(changes) > 0) {
+      changes$key[changes$resolution == "take_template"]
+    } else {
+      character(0)
     }
+    target_keys <- c(
+      take_keys,
+      Filter(function(k) identical(resolutions[[k]], "target"), conflict_keys)
+    )
 
-    for (k in conflict_keys) {
-      if (identical(resolutions[[k]], "target")) {
-        result <- apply_from_target(result, k)
-      }
-      # resolutions[[k]] == "current": leave `result` untouched at `k`.
+    # ONE pass in an order that keeps the positions right: a key such as
+    # `supplier.contacts.2.email` addresses an element of an array, and writing
+    # position 3 before position 2 exists would leave a gap (list_set_path()),
+    # while removing position 2 before position 3 would shift the later one
+    # into its place. So additions and changes go in the target's own order
+    # (ascending positions), then removals in descending order.
+    for (k in .rebase_write_order(
+      target_keys,
+      removal = vapply(target_keys, function(k) is.null(target_leaves[[k]]), logical(1)),
+      target_order = names(target_leaves)
+    )) {
+      result <- apply_from_target(result, k)
     }
 
     md <- DTAtools::metadata(result)
