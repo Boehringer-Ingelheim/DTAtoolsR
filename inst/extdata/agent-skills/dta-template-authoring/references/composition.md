@@ -106,6 +106,11 @@ Path grammar (both lists):
   nothing, protects nothing, and only earns a `sealed_path_unknown` warning.
 - A seal binds descendants, not the template that declares it, and seals
   accumulate down the chain; they cannot be lifted by a child.
+- A seal also stops a descendant's option, party slot or vocabulary slot from
+  writing the sealed field when a document is created. A vocabulary slot
+  replaces its column's `values` and drops its `values_from`, so to fix a
+  column's permitted values seal `datasets.<id>.columns.<id>.values` (or the
+  column), and a child that adds a slot on it gets `sealed_violation`.
 - `required:` is checked when a concrete template is built, so an abstract
   standard can demand what only its descendants provide. Base values, option
   defaults, mixins and (in the app) the author's choices all count.

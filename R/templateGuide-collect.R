@@ -776,9 +776,13 @@
     # The study identity is nobody's answer yet; the stand-ins are what the
     # guide shows where a dataset uses ${study.id} / ${study.protocol_id}.
     fallback <- g("dta_template_dry_study")(sdef)
+    # A required party slot is filled with the first suitable profile, exactly
+    # as validate_template() does, so the guide describes what the validator
+    # passed instead of stopping at "Party slot ... is required".
     b <- g("create_dta_from_template")(
       sdef, path, sel,
-      index = ctx$index, vocab_selections = vsel, study_fallback = fallback
+      index = ctx$index, vocab_selections = vsel, study_fallback = fallback,
+      party_selections = g("dta_template_party_dry_selections")(sdef, ctx$index)
     )
     if (!isTRUE(b$ok)) cli::cli_abort("{b$error}")
     # The tokens exactly as this build resolved them (an option's default

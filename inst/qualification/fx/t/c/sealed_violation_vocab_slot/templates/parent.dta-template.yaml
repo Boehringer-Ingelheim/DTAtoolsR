@@ -1,0 +1,15 @@
+kind: dta_creation_template
+id: sv_p
+version: "1.0"
+abstract: true
+sealed: ["datasets.x.columns.VISIT.values"]
+base:
+  metadata:
+    title: Parent
+datasets:
+  - id: x
+    type: tabular
+    files: {filename: x.csv, type: csv}
+    columns:
+      - {id: VISIT, type: SAS Char, values: [SCR, EOT]}
+      - {id: SEX, type: SAS Char, values: [F, M]}

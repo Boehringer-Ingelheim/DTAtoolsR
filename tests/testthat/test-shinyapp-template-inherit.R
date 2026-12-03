@@ -1045,6 +1045,186 @@ test_that("validate_template() reports sealed_violation, and fails instantiation
   expect_true(any(child_rows$code == "instantiate_failed"))
 })
 
+# ---- a vocabulary slot reaches a sealed column ---------------------------------
+#
+# A vocabulary slot rewrites `datasets.<ds>.columns.<id>.values` (and drops the
+# column's `values_from:` binding) when a document is created, which is long
+# after the merge, so the definition tree a seal compares never moves. Like an
+# option's effect, the slot's target has to be checked against the seals.
+
+sealed_vocab_parent <- function(sealed = "datasets.gf_data.columns.VISIT.values", vocabulary_slots = list()) {
+  list(
+    id = "parent", version = "1.0",
+    base = list(metadata = list(title = "P title")),
+    datasets = list(list(
+      id = "gf_data", type = "tabular",
+      columns = list(
+        list(id = "VISIT", type = "SAS Char", values = c("SCR", "EOT"), label = "Visit"),
+        list(id = "SEX", type = "SAS Char", values = c("F", "M"))
+      )
+    )),
+    vocabulary_slots = vocabulary_slots,
+    sealed = sealed
+  )
+}
+
+vocab_slot <- function(id = "v", column = "VISIT", ...) {
+  list(
+    id = id, target = sprintf("datasets.gf_data.columns.%s.values", column),
+    vocabulary = "anything@1.0", mode = "open", ...
+  )
+}
+
+test_that("a vocabulary slot a child ADDS cannot rewrite the permitted values an ancestor sealed", {
+  parent <- sealed_vocab_parent()
+
+  expect_error(
+    sealed_option_resolve(parent, vocabulary_slots = list(vocab_slot())),
+    class = "dta_template_sealed_violation"
+  )
+  expect_error_message_contains(
+    sealed_option_resolve(parent, vocabulary_slots = list(vocab_slot())),
+    "which an ancestor sealed"
+  )
+})
+
+test_that("a vocabulary slot on ANOTHER column is unaffected by a seal on this one", {
+  parent <- sealed_vocab_parent()
+
+  result <- sealed_option_resolve(parent, vocabulary_slots = list(vocab_slot(column = "SEX")))
+
+  expect_equal(result$def$vocabulary_slots[[1]]$target, "datasets.gf_data.columns.SEX.values")
+})
+
+test_that("the PARENT may declare a slot on the column it seals, and a child that leaves it alone is not in violation", {
+  # A template's own seals do not bind itself.
+  parent <- sealed_vocab_parent(vocabulary_slots = list(vocab_slot()))
+
+  result <- sealed_option_resolve(parent)
+
+  expect_equal(result$def$vocabulary_slots[[1]]$id, "v")
+})
+
+test_that("a child MODIFYING an inherited vocabulary slot on a sealed column is a violation", {
+  parent <- sealed_vocab_parent(vocabulary_slots = list(vocab_slot()))
+
+  expect_error(
+    sealed_option_resolve(parent, vocabulary_slots = list(
+      modify = list(list(id = "v", mode = "closed"))
+    )),
+    class = "dta_template_sealed_violation"
+  )
+})
+
+test_that("a seal on the whole column, or on the binding the slot drops, holds against a slot too", {
+  # The slot removes `values_from:` as well as writing `values:`, and a seal on
+  # the column as a whole covers both.
+  with_values_from <- function(sealed) {
+    parent <- sealed_vocab_parent(sealed = sealed)
+    parent$datasets[[1]]$columns[[1]]$values_from <- list(vocabulary = "visit@1.0")
+    parent
+  }
+
+  expect_error(
+    sealed_option_resolve(with_values_from("datasets.gf_data.columns.VISIT"), vocabulary_slots = list(vocab_slot())),
+    class = "dta_template_sealed_violation"
+  )
+  expect_error(
+    sealed_option_resolve(
+      with_values_from("datasets.gf_data.columns.VISIT.values_from"),
+      vocabulary_slots = list(vocab_slot())
+    ),
+    class = "dta_template_sealed_violation"
+  )
+})
+
+test_that("a seal on a field of the column the slot does not touch lets the slot through", {
+  parent <- sealed_vocab_parent(sealed = "datasets.gf_data.columns.VISIT.label")
+
+  result <- sealed_option_resolve(parent, vocabulary_slots = list(vocab_slot()))
+
+  expect_equal(result$def$vocabulary_slots[[1]]$id, "v")
+})
+
+test_that("a seal on a column whose id contains dots and spaces holds against a slot on it", {
+  parent <- sealed_vocab_parent(sealed = "datasets.gf_data.columns.Wt. (kg).values")
+  parent$datasets[[1]]$columns[[1]]$id <- "Wt. (kg)"
+
+  expect_error(
+    sealed_option_resolve(parent, vocabulary_slots = list(vocab_slot(column = "Wt. (kg)"))),
+    class = "dta_template_sealed_violation"
+  )
+})
+
+test_that("a seal on one column does not catch a slot on a sibling whose id merely starts with it", {
+  # `Wt` and `Wt. (kg)`: a prefix comparison of the two path strings would read
+  # the second as lying below the first.
+  parent <- sealed_vocab_parent(sealed = "datasets.gf_data.columns.Wt")
+  parent$datasets[[1]]$columns <- list(
+    list(id = "Wt", type = "SAS Num"),
+    list(id = "Wt. (kg)", type = "SAS Num")
+  )
+
+  result <- sealed_option_resolve(parent, vocabulary_slots = list(vocab_slot(column = "Wt. (kg)")))
+  expect_equal(result$def$vocabulary_slots[[1]]$target, "datasets.gf_data.columns.Wt. (kg).values")
+
+  expect_error(
+    sealed_option_resolve(parent, vocabulary_slots = list(vocab_slot(column = "Wt"))),
+    class = "dta_template_sealed_violation"
+  )
+})
+
+test_that("a seal on the dataset, or on its column list, holds against a slot on one of its columns", {
+  for (sealed in c("datasets.gf_data", "datasets.gf_data.columns")) {
+    expect_error(
+      sealed_option_resolve(sealed_vocab_parent(sealed = sealed), vocabulary_slots = list(vocab_slot())),
+      class = "dta_template_sealed_violation",
+      info = sealed
+    )
+  }
+})
+
+test_that("validate_template() reports a vocabulary slot over a sealed column as sealed_violation, and fails the build", {
+  dir <- withr::local_tempdir()
+  writeLines(
+    c(
+      "kind: dta_vocabulary", "id: anything", 'version: "1.0"', "label: Anything",
+      "terms:", "  - code: ANY"
+    ),
+    lib_path(dir, "anything.dta-vocabulary.yaml")
+  )
+  writeLines(
+    c(
+      "kind: dta_creation_template", "id: std_tpl", 'version: "1.0"',
+      'sealed: ["datasets.gf_data.columns.VISIT.values"]',
+      "base:", "  metadata:", "    title: Standard",
+      "datasets:",
+      "  - id: gf_data", "    name: GF data", "    type: tabular",
+      "    files: {filename: gf.csv, type: csv}",
+      "    columns:",
+      "      - {id: VISIT, type: SAS Char, values: [SCR, EOT]}"
+    ),
+    lib_path(dir, "std.dta-template.yaml")
+  )
+  writeLines(
+    c(
+      "kind: dta_creation_template", "id: dev_tpl", 'version: "1.0"', "extends: std_tpl@1.0",
+      "vocabulary_slots:",
+      "  - id: v", "    target: datasets.gf_data.columns.VISIT.values",
+      "    vocabulary: anything@1.0", "    mode: open"
+    ),
+    lib_path(dir, "dev.dta-template.yaml")
+  )
+
+  result <- validate_template(dir)
+  rows <- result[result$id == "dev_tpl", , drop = FALSE]
+
+  expect_true("sealed_violation" %in% rows$code)
+  expect_true("instantiate_failed" %in% rows$code)
+  # The standard itself, whose own slot-free definition is fine, is not blamed.
+  expect_equal(nrow(result[result$id == "std_tpl", , drop = FALSE]), 0)
+})
+
 test_that("a duplicate dataset key is rejected rather than silently appended", {
   # SEAL BYPASS, pinned. `datasets:` matched each child entry to at most one
   # parent entry and appended the rest unconditionally, so a child could write
@@ -1988,4 +2168,19 @@ test_that("a seal on the extends chain applies to mixin content that writes a se
   defs$m_ok <- mx_def("m_ok", options = list(list(id = "o", target = "metadata.other")))
   res <- mx_resolve(mx_child(list("m_ok"), extends = "p"), defs)
   expect_identical(mx_ids(res$def$options), "o")
+})
+
+test_that("a vocabulary slot a MIXIN brings is held to the seals of the extends chain too", {
+  defs <- list(
+    p = sealed_vocab_parent(),
+    m_slot = mx_def("m_slot", vocabulary_slots = list(vocab_slot())),
+    m_other = mx_def("m_other", vocabulary_slots = list(vocab_slot(column = "SEX")))
+  )
+  expect_error(
+    mx_resolve(mx_child(list("m_slot"), extends = "p"), defs),
+    class = "dta_template_sealed_violation"
+  )
+
+  res <- mx_resolve(mx_child(list("m_other"), extends = "p"), defs)
+  expect_identical(mx_ids(res$def$vocabulary_slots), "v")
 })

@@ -1201,7 +1201,10 @@ itself declares: a column that comes in through a `datasets[].template` import i
 
 A seal on a parent constrains descendants, not the parent itself. An unknown sealed path protects nothing and is reported as
 `sealed_path_unknown` with warning severity. A descendant that changes a sealed value is reported as `sealed_violation`; the validator also
-reports `instantiate_failed` for a concrete template that cannot be built.
+reports `instantiate_failed` for a concrete template that cannot be built. The same holds for an option, a party slot or a vocabulary slot a
+descendant adds or changes whose effect would write a sealed field when a document is created: a vocabulary slot replaces its column's permitted
+values and drops the column's `values_from:` binding, so sealing the column, its `values` or its `values_from` stops a descendant from adding a
+slot on it.
 
 `required` lists paths that must have a value when the resulting document is created. For example:
 
