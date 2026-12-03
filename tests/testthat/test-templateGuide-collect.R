@@ -1032,6 +1032,59 @@ test_that("a party slot that cannot be read becomes a problem row", {
   expect_true(any(grepl("party", g$problems$Problem, ignore.case = TRUE)))
 })
 
+# A creation template whose supplier is a required party slot, as a company
+# standard writes one, plus the party profiles the library offers for it.
+required_slot_library <- function(profiles = list(z_one = c("supplier", "Alpha Labs"), a_two = c("supplier", "Zulu Labs"))) {
+  dir <- withr::local_tempdir(.local_envir = parent.frame())
+  write_lines(dir, "req.dta-template.yaml", c(
+    "kind: dta_creation_template", "id: req_tpl", "version: '1.0'", "label: Required slot",
+    "base:", "  metadata:", "    title: T",
+    "party_slots:",
+    "  - id: sup", "    label: The supplier", "    target: metadata.supplier", "    role: supplier",
+    "    required: true",
+    "datasets:",
+    "  - id: tiny", "    name: Tiny", "    type: tabular",
+    "    files: {filename: t.csv, type: csv}",
+    "    columns:", "      - {id: AA, type: SAS Char}", "    rules: []"
+  ))
+  for (id in names(profiles)) {
+    write_lines(dir, paste0(id, ".dta-party.yaml"), c(
+      "kind: dta_party_profile", paste0("id: ", id), "version: '1.0'",
+      paste0("role: ", profiles[[id]][[1]]), paste0("label: ", profiles[[id]][[2]]),
+      "affiliation:", paste0("  name: ", profiles[[id]][[2]])
+    ))
+  }
+  dir
+}
+
+test_that("a template with a required party slot gets its datasets chapter, as validate_template() says it builds", {
+  dir <- required_slot_library()
+
+  # The validator fills the slot with the first suitable profile and passes
+  # the template; the guide's sample build has to do the same.
+  expect_identical(nrow(validate_template(dir)), 0L)
+  g <- .template_guide_collect(dir)
+
+  expect_identical(nrow(g$problems), 0L)
+  e <- entry_by_id(g$creation, "req_tpl")
+  expect_identical(e$build_note, "")
+  expect_length(e$datasets, 1L)
+  expect_match(e$summary, "1 column, 0 rules", fixed = TRUE)
+})
+
+test_that("a required party slot that no profile can fill still stops the guide's sample build, as the validator says it fails", {
+  dir <- required_slot_library(profiles = list(r_one = c("receiver", "Alpha Receiver")))
+
+  rows <- validate_template(dir)
+  expect_identical(rows$code, "instantiate_failed")
+  g <- .template_guide_collect(dir)
+
+  e <- entry_by_id(g$creation, "req_tpl")
+  expect_length(e$datasets, 0L)
+  expect_match(gsub("\\s+", " ", e$build_note), "is required", fixed = TRUE)
+  expect_true("req.dta-template.yaml" %in% g$problems$File)
+})
+
 test_that("the collector aborts with cli conditions, never stop()", {
   path <- file.path(testthat::test_path("..", ".."), "R", "templateGuide-collect.R")
   skip_if_no_source_tree("source tree not available")

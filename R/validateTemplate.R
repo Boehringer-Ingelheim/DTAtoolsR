@@ -949,7 +949,8 @@
           # using ${study.id} / ${study.protocol_id} would fail on the
           # unanswered question rather than on anything wrong with it.
           study_fallback = dry_study,
-          party_selections = .dta_template_party_dry_selections(selected_def, index_df)
+          # The one stand-in the guide, the history and a rebase use too.
+          party_selections = .dta_template_engine_get("dta_template_party_dry_selections")(selected_def, index_df)
         )
         prefix <- if (is.null(spec)) "" else paste0("[", selection[[spec[["id"]]]], "] ")
         study_used <- .dta_template_study_tokens_used(selected_def, index_df)
@@ -1258,36 +1259,6 @@
     }
     if (length(sel) > 0) {
       out[[slot[["id"]]]] <- sel
-    }
-  }
-  out
-}
-
-# The party-slot counterpart: every REQUIRED slot filled with the first
-# profile the app would offer for it (party_profiles_for_slot() orders them),
-# so a required supplier is not reported as a template that cannot be built.
-# Optional slots stay unselected, as a user who picked the minimum leaves them.
-# A required slot that no profile in the directory can fill stays empty, and
-# the build then fails on it -- correctly, since the app could not fill it
-# either from this directory alone.
-.dta_template_party_dry_selections <- function(def, index_df) {
-  slots <- tryCatch(
-    .dta_template_engine_get("normalise_party_slots")(def[["party_slots"]] %||% list()),
-    error = function(e) list()
-  )
-  slots <- Filter(function(slot) isTRUE(slot[["required"]]), slots)
-  if (length(slots) == 0) {
-    return(list())
-  }
-
-  # Quietly: the dry-run build reads the same profiles and warns about an
-  # unreadable one itself.
-  profiles <- suppressWarnings(.dta_template_engine_get("template_party_profiles")(index_df))
-  out <- list()
-  for (slot in slots) {
-    eligible <- .dta_template_engine_get("party_profiles_for_slot")(profiles, slot)
-    if (length(eligible) > 0) {
-      out[[slot[["id"]]]] <- eligible[[1]][["id"]]
     }
   }
   out

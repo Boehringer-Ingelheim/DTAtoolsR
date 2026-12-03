@@ -148,6 +148,25 @@ test_that("OQ-TMPL-061 | a child adding an option that writes a sealed field is 
   )
 })
 
+test_that("OQ-TMPL-167 | a child's vocabulary slot on a sealed column is a sealed violation, and a slot on another column is not | REQ-TMPL-021", {
+  # Nothing in the merged DEFINITION TREE changes: a vocabulary slot rewrites
+  # the column's values only when a document is created. The seal has to be
+  # read against what the slot WOULD write (REQ-TMPL-021), as it is for an
+  # option's effect (OQ-TMPL-061). Parent: a sealed `datasets.x.columns.VISIT.
+  # values`. The two children differ only in the column their slot targets.
+  violated <- validate_template(tmpl_fixture("c", "sealed_violation_vocab_slot"))
+  qa_step("the sealed column's slot is reported, as a warning", "warning", tmpl_severity(violated, "sealed_violation"))
+  qa_step("and also error, on instantiate_failed", "error", tmpl_severity(violated, "instantiate_failed"))
+  qa_check(
+    "naming the sealed path and the child that added the slot",
+    grepl("datasets.x.columns.VISIT.values", tmpl_message(violated, "sealed_violation"), fixed = TRUE) &&
+      grepl("sv_c", tmpl_message(violated, "sealed_violation"), fixed = TRUE)
+  )
+
+  control <- validate_template(tmpl_fixture("c", "sealed_vocab_slot_other_column"))
+  qa_step("a slot on the column nobody sealed raises no row", 0L, nrow(control))
+})
+
 # ---- REQ-TMPL-022: the four value states -----------------------------------
 
 test_that("OQ-TMPL-039 | an absent section inherits the parent's, and the build succeeds | REQ-TMPL-022", {

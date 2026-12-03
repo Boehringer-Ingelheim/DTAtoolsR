@@ -352,3 +352,68 @@ test_that("OQ-TMPL-165 | a dataset template that the strict reader refuses is li
     any(vapply(own_rows, function(r) any(grepl("nullble", r, fixed = TRUE)), logical(1)))
   )
 })
+
+# ---- REQ-TMPL-072: a required party slot in the guide's sample build ----------
+
+# A creation template whose supplier is a required party slot, over one dataset
+# with one column, and the party profiles `profiles` (role, label).
+guide_required_slot_library <- function(profiles, env = parent.frame()) {
+  files <- list(
+    "req.dta-template.yaml" = c(
+      "kind: dta_creation_template", "id: req_ct", "version: '1.0'", "label: Required supplier",
+      "base:", "  metadata:", "    title: T",
+      "party_slots:",
+      "  - {id: sup, label: The supplier, target: metadata.supplier, role: supplier, required: true}",
+      "datasets:",
+      "  - id: tiny", "    name: Tiny", "    type: tabular",
+      "    files: {filename: t.csv, type: csv}",
+      "    columns:", "      - {id: ZZCOL, type: SAS Char}", "    rules: []"
+    )
+  )
+  for (id in names(profiles)) {
+    files[[paste0(id, ".dta-party.yaml")]] <- c(
+      "kind: dta_party_profile", paste0("id: ", id), "version: '1.0'",
+      paste0("role: ", profiles[[id]][[1]]), paste0("label: ", profiles[[id]][[2]]),
+      "affiliation:", paste0("  name: ", profiles[[id]][[2]])
+    )
+  }
+  guide_scratch_library(files, env)
+}
+
+# The guide of `req_ct` in `lib`: its warnings by class, and the text of its document.
+guide_required_slot_run <- function(lib, env = parent.frame()) {
+  out <- tempfile("guides", tmpdir = qa_tempdir(env))
+  classes <- character(0)
+  suppressMessages(withCallingHandlers(
+    write_template_guide(lib, out, templates = "req_ct", quiet = TRUE),
+    warning = function(w) {
+      classes <<- c(classes, class(w))
+      invokeRestart("muffleWarning")
+    }
+  ))
+  list(warned = classes, text = qa_docx_text(list.files(out, full.names = TRUE)[[1]]))
+}
+
+test_that("OQ-TMPL-168 | the guide of a template with a required party slot describes the datasets validate_template() builds | REQ-TMPL-072 REQ-TMPL-061", {
+  lib <- guide_required_slot_library(list(p_acme = c("supplier", "ACME Labs")))
+  qa_step("validate_template() passes the template", 0L, nrow(validate_template(lib)))
+
+  run <- guide_required_slot_run(lib)
+  qa_check("the document lists the dataset's column", grepl("ZZCOL", run$text, fixed = TRUE))
+  qa_check("and has no note that the sample could not be built", !grepl("could not be built", run$text, fixed = TRUE))
+  qa_check("and the guide warns about no problem", !("dta_template_guide_problems" %in% run$warned))
+})
+
+test_that("OQ-TMPL-169 | a required party slot no profile can fill is still reported by the guide as a sample that could not be built | REQ-TMPL-072 REQ-TMPL-061", {
+  # The only profile is for a receiver, so nothing in the library fills the
+  # supplier slot: validate_template() fails the template, and so does the guide.
+  lib <- guide_required_slot_library(list(r_one = c("receiver", "Receiver Ltd")))
+  validated <- validate_template(lib)
+  qa_step("validate_template() reports the template as not buildable", "instantiate_failed", validated$code)
+
+  run <- guide_required_slot_run(lib)
+  qa_check("the guide warns, listing the problem", "dta_template_guide_problems" %in% run$warned)
+  qa_check("its document says the sample could not be built", grepl("could not be built", run$text, fixed = TRUE))
+  qa_check("and names the slot as required", grepl("is required", gsub("\\s+", " ", run$text), fixed = TRUE))
+  qa_check("and has no dataset chapter for it", !grepl("ZZCOL", run$text, fixed = TRUE))
+})

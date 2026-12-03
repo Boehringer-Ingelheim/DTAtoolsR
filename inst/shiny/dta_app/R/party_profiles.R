@@ -245,6 +245,73 @@ party_profiles_for_slot <- function(profiles, slot) {
   eligible[order(labels, method = "radix")]
 }
 
+# The party selections a BUILD NOBODY ANSWERS uses: every REQUIRED slot filled
+# with the first profile the picker would list for it
+# (party_profiles_for_slot() orders them), so a template whose supplier is a
+# required choice is not reported as a template that cannot be built. Optional
+# slots stay unselected, as for a person who picked the minimum. A required
+# slot that no profile in the directory can fill gets no entry, and the build
+# then fails on it -- correctly, since the app could not fill it from this
+# directory either.
+#
+# ONE definition for every such build: validate_template()'s instantiate dry
+# run, the template guide's sample build, the template history and a rebase
+# (which builds the target and the ancestor). Each of them used to decide for
+# itself, and the three that did not ask the question reported a template the
+# validator passes as unbuildable.
+#
+# `def` is any template definition, variant resolved or not -- variants change
+# `base:`, `options:` and `datasets:`, never `party_slots:`. A malformed slot
+# gets no entry rather than an error of its own: the build that follows
+# reports it, with the slot's id and target.
+dta_template_party_dry_selections <- function(def, index) {
+  # Quietly, here and for the profiles below: the build this feeds reads the
+  # same slots and profiles and says what is wrong with them itself.
+  slots <- tryCatch(
+    suppressWarnings(normalise_party_slots(def[["party_slots"]] %||% list())),
+    error = function(e) list()
+  )
+  slots <- Filter(function(slot) isTRUE(slot[["required"]]), slots)
+  if (length(slots) == 0) {
+    return(list())
+  }
+
+  profiles <- suppressWarnings(template_party_profiles(index))
+  out <- list()
+  for (slot in slots) {
+    eligible <- party_profiles_for_slot(profiles, slot)
+    if (length(eligible) > 0) {
+      out[[slot[["id"]]]] <- eligible[[1]][["id"]]
+    }
+  }
+  out
+}
+
+# The metadata a build made with dta_template_party_dry_selections() has from a
+# STAND-IN profile and not from anything the template says: one dotted prefix
+# (`supplier`, `receiver`) per REQUIRED party slot of the definitions given,
+# NULL ones skipped. A slot replaces its whole target block with the profile
+# (apply_party_profile()), so nothing below that prefix is the template's own,
+# and a comparison of two such builds -- the history's, a rebase's -- has to
+# leave it out or it reports the stand-in moving from one profile to another.
+#
+# Every required slot counts, filled or not: one that nothing could fill made
+# its build fail, and there is nothing left to compare.
+dta_template_required_party_prefixes <- function(...) {
+  prefixes <- character(0)
+  for (def in list(...)) {
+    if (is.null(def)) next
+    slots <- tryCatch(
+      suppressWarnings(normalise_party_slots(def[["party_slots"]] %||% list())),
+      error = function(e) list()
+    )
+    for (slot in Filter(function(s) isTRUE(s[["required"]]), slots)) {
+      prefixes <- c(prefixes, sub("^metadata\\.", "", slot[["target"]]))
+    }
+  }
+  unique(prefixes)
+}
+
 # ---- Applying -----------------------------------------------------------
 
 # The metadata block one party profile contributes: just its affiliation and

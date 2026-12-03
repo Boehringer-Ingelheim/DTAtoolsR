@@ -1,0 +1,9 @@
+kind: dta_creation_template
+id: sv_c
+version: "1.0"
+extends: sv_p@1.0
+vocabulary_slots:
+  - id: visit_terms
+    target: datasets.x.columns.VISIT.values
+    vocabulary: visit@1.0
+    mode: open
