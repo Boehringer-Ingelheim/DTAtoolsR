@@ -378,6 +378,74 @@ test_that("the app schema flags what parse_dta_app_config() rejects", {
   }
 })
 
+# ---- The keys of a dataset and its columns are the reader's ---------------------
+
+schema_definition <- function(name) {
+  file <- schema_file("dta-template-library.schema.json")
+  jsonlite::fromJSON(file, simplifyVector = FALSE)[["definitions"]][[name]]
+}
+
+test_that("the schema's key lists are the reader's, so neither can drift", {
+  # `values_from` is the template engine's own column key, `remove` the merge's.
+  column <- c(names(formals(DTAColumnSpec)), "values_from")
+  dataset <- unique(unlist(lapply(c("tabular", "matrix", "file"), DTAtools:::dta_dataset_keys)))
+  expected <- list(
+    column = column,
+    row_label = c(column, "header"),
+    dataset_body = c(dataset, "remove")
+  )
+  for (name in names(expected)) {
+    definition <- schema_definition(name)
+    expect_setequal(names(definition$properties), expected[[name]])
+    expect_false(definition$additionalProperties, info = name)
+  }
+})
+
+test_that("per dataset type, the schema accepts exactly the keys the reader takes", {
+  skip_without_jsonvalidate()
+  v <- schema_validator("dta-template-library.schema.json")
+  sample <- c(
+    name = "name: N", description = "description: D",
+    files = "files: {filename: a.csv, type: csv}",
+    template_source = "template_source: t", template_version = "template_version: '1.0'",
+    template_date = "template_date: '2026-01-02'",
+    columns = "columns: [{id: A}]", rules = "rules: [{id: r}]",
+    row_labels = "row_labels: [{id: G}]", matrix = "matrix: {cells: {type: SAS Int}}"
+  )
+  types <- c("tabular", "matrix", "file")
+  # A key the reader gains without a sample here would go unchecked.
+  expect_setequal(c("id", "type", names(sample)), unlist(lapply(types, DTAtools:::dta_dataset_keys)))
+  for (type in types) {
+    reader <- DTAtools:::dta_dataset_keys(type)
+    for (key in names(sample)) {
+      text <- dataset_template(paste0("dataset:\n  id: d\n  type: ", type, "\n  ", sample[[key]], "\n"))
+      expect_identical(is.null(schema_problems(v, text)), key %in% reader, info = paste(type, key))
+    }
+  }
+})
+
+test_that("a misspelt or misplaced dataset or column key is flagged where the author wrote it", {
+  skip_without_jsonvalidate()
+  v <- schema_validator("dta-template-library.schema.json")
+  body <- function(...) dataset_template(paste0("dataset:\n  id: d\n", paste0("  ", c(...), "\n", collapse = "")))
+
+  expect_flagged(v, body("type: tabular", "desc: x"), "/dataset", "additionalProperties", "desc")
+  expect_flagged(v, body("type: tabular", "columns:", "  - id: A", "    exmaples: x"), "/dataset/columns/0", "additionalProperties", "exmaples")
+  expect_flagged(v, body("type: tabular", "columns:", "  - id: A", "    header: a"), "/dataset/columns/0", "additionalProperties", "header")
+  expect_flagged(v, body("type: matrix", "row_labels:", "  - id: G", "    headr: g"), "/dataset/row_labels/0", "additionalProperties", "headr")
+  expect_flagged(v, body("type: file", "columns:", "  - id: A"), "/dataset/columns", "maxItems")
+  expect_flagged(v, body("type: file", "rules:", "  - id: r"), "/dataset/rules", "maxItems")
+  expect_flagged(v, creation(datasets = "datasets:\n  - id: d\n    type: tabular\n    colums: []\n"), "/datasets/0", "additionalProperties", "colums")
+
+  # An empty or null list declares nothing, as the reader has it.
+  expect_accepted(v, body("type: file", "columns: []", "rules: []"))
+  expect_accepted(v, body("type: file", "columns: ~", "rules: ~"))
+  expect_accepted(v, body("type: tabular", "columns:", "  - id: A", "    values_from: {vocabulary: x}"))
+  expect_accepted(v, body("type: matrix", "row_labels:", "  - id: G", "    header: g"))
+  # An override of an inherited dataset: no type, and the merge's own `remove`.
+  expect_accepted(v, creation(base = "", extra = "extends: p\n", datasets = "datasets:\n  - id: d\n    remove: true\n"))
+})
+
 # ---- Schema and validator --------------------------------------------------------
 
 test_that("a defect validate_template() reports as an error is also flagged by the schema", {
