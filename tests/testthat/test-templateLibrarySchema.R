@@ -386,13 +386,14 @@ schema_definition <- function(name) {
 }
 
 test_that("the schema's key lists are the reader's, so neither can drift", {
-  # `values_from` is the template engine's own column key, `remove` the merge's.
+  # `values_from` is the template engine's own column key; `remove`, `as`,
+  # `options` and `patch` are what an entry merged over an inherited one adds.
   column <- c(names(formals(DTAColumnSpec)), "values_from")
   dataset <- unique(unlist(lapply(c("tabular", "matrix", "file"), DTAtools:::dta_dataset_keys)))
   expected <- list(
     column = column,
     row_label = c(column, "header"),
-    dataset_body = c(dataset, "remove")
+    dataset_body = c(dataset, "remove", "as", "options", "patch")
   )
   for (name in names(expected)) {
     definition <- schema_definition(name)
@@ -442,8 +443,13 @@ test_that("a misspelt or misplaced dataset or column key is flagged where the au
   expect_accepted(v, body("type: file", "columns: ~", "rules: ~"))
   expect_accepted(v, body("type: tabular", "columns:", "  - id: A", "    values_from: {vocabulary: x}"))
   expect_accepted(v, body("type: matrix", "row_labels:", "  - id: G", "    header: g"))
-  # An override of an inherited dataset: no type, and the merge's own `remove`.
-  expect_accepted(v, creation(base = "", extra = "extends: p\n", datasets = "datasets:\n  - id: d\n    remove: true\n"))
+  # An override of an inherited dataset: no type, and the merge's own keys.
+  override <- function(...) creation(base = "", extra = "extends: p\n", datasets = paste0("datasets:\n  - id: d\n", paste0("    ", c(...), "\n", collapse = "")))
+  expect_accepted(v, override("remove: true"))
+  expect_accepted(v, override("patch: {set: {dataset.description: x}}", "options: {o: v}"))
+  # A dataset written out with its type is not an override, nor is a template's.
+  expect_flagged(v, override("type: tabular", "patch: {}"), "/datasets/0", "not")
+  expect_flagged(v, body("type: tabular", "remove: true"), "/dataset", "not")
 })
 
 # ---- Schema and validator --------------------------------------------------------

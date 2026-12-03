@@ -2532,13 +2532,10 @@ test_that("an empty files: list is reported the same as an absent one", {
   expect_code_row(validate_template(dir), "dataset_no_files", "warning")
 })
 
-test_that("a dataset template declaring its files, as a mapping, a sequence or the singular file:, is clean", {
-  # `file:` still builds a dataset with one file (DTADataSetFactory() takes it
-  # by partial argument matching), so reporting it would be a false alarm.
+test_that("a dataset template declaring its files, as a mapping or a sequence, is clean", {
   shapes <- list(
     mapping = "  files: {filename: one.tsv, type: tsv}",
-    sequence = c("  files:", "    - {filename: one.tsv, type: tsv}", "    - {filename: two.tsv, type: tsv}"),
-    singular = "  file: {filename: one.tsv, type: tsv}"
+    sequence = c("  files:", "    - {filename: one.tsv, type: tsv}", "    - {filename: two.tsv, type: tsv}")
   )
   for (shape in names(shapes)) {
     dir <- withr::local_tempdir()
@@ -2547,6 +2544,17 @@ test_that("a dataset template declaring its files, as a mapping, a sequence or t
     # lacking the one code under test.
     expect_equal(nrow(validate_template(dir)), 0L, info = shape)
   }
+})
+
+test_that("a dataset template writing the singular file: is reported as an unknown key with no files", {
+  # `file:` is not a dataset key; it used to reach `files` by partial argument
+  # matching.
+  dir <- withr::local_tempdir()
+  write_files_dataset_tpl(dir, "  file: {filename: one.tsv, type: tsv}")
+  result <- validate_template(dir)
+  rows <- expect_code_row(result, "dataset_field_unknown", "error")
+  expect_match(rows$message, "'file'", fixed = TRUE)
+  expect_code_row(result, "dataset_no_files", "warning")
 })
 
 test_that("a dataset template with no usable id is still reported, naming the template, and never aborts the run", {

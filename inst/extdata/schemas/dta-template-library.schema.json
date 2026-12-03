@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "DTAtools template library file",
   "description": "Shape of the four YAML file kinds of a DTAtools template library (creation template, dataset template, party profile, vocabulary), selected by `kind`. An editor aid only: validate_template() and lint_template_repo() stay authoritative for everything that needs more than the shape of one file (inheritance, cycles, tokens, file placement, the dry run).",
-  "$comment": "Hand-written from the readers in inst/shiny/dta_app/R (template_core.R, dataset_template.R, party_profiles.R, vocabulary.R, template_inherit.R). The kinds come from dta_template_all_kinds() in template_index.R. Closed (additionalProperties: false) only at the root of each kind and where the engine itself closes; open wherever the engine reads keys by name without checking the rest. Booleans accept a string as well because R reads yes/no/on/off as booleans (YAML 1.1) while editors read them as strings (YAML 1.2). Tests: tests/testthat/test-templateLibrarySchema.R.",
+  "$comment": "Hand-written from the readers in inst/shiny/dta_app/R (template_core.R, dataset_template.R, party_profiles.R, vocabulary.R, template_inherit.R). The kinds come from dta_template_all_kinds() in template_index.R. Closed (additionalProperties: false) only at the root of each kind and where the engine itself closes; open wherever the engine reads keys by name without checking the rest. The keys of a dataset, a column and a row label are those the package readers accept (dta_dataset_keys(), DTAColumnSpec()), plus the template engine's values_from and the merge keys remove, as, options and patch. Booleans accept a string as well because R reads yes/no/on/off as booleans (YAML 1.1) while editors read them as strings (YAML 1.2). Tests: tests/testthat/test-templateLibrarySchema.R.",
   "type": "object",
   "required": ["kind"],
   "properties": {
@@ -192,7 +192,12 @@
           "items": { "$ref": "#/definitions/option" },
           "description": "Choices that write into the dataset; their `target` starts with `dataset.`."
         },
-        "dataset": { "$ref": "#/definitions/dataset_body" }
+        "dataset": {
+          "allOf": [
+            { "$ref": "#/definitions/dataset_body" },
+            { "not": { "anyOf": [{ "required": ["remove"] }, { "required": ["as"] }, { "required": ["options"] }, { "required": ["patch"] }] } }
+          ]
+        }
       }
     },
 
@@ -497,12 +502,99 @@
     "dataset_body": {
       "type": "object",
       "required": ["id"],
-      "description": "A dataset specification. Only its outline is checked here; the full grammar is in DTA_YAML_GUIDE.md and checked by lint_dta().",
+      "additionalProperties": false,
+      "description": "A dataset specification. Its keys and the keys of its columns are checked here; their values are described in DTA_YAML_GUIDE.md and checked by lint_dta().",
       "properties": {
         "id": { "$ref": "#/definitions/id" },
         "type": { "enum": ["tabular", "file", "matrix"] },
+        "name": { "description": "Short human-readable name." },
+        "description": { "description": "What the deliverable contains and why." },
         "files": { "type": ["object", "array"] },
-        "columns": { "type": ["array", "null"] }
+        "columns": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/definitions/column" },
+          "description": "Tabular datasets only. A file dataset reads no rows and takes none."
+        },
+        "rules": { "type": ["array", "null"], "description": "Tabular and matrix datasets only." },
+        "row_labels": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/definitions/row_label" },
+          "description": "Matrix datasets only."
+        },
+        "matrix": { "type": ["object", "null"], "description": "Matrix datasets only." },
+        "template_source": { "description": "Written by the tools." },
+        "template_version": { "description": "Written by the tools." },
+        "template_date": { "description": "Written by the tools." },
+        "remove": { "$ref": "#/definitions/flag", "description": "true drops this dataset from the inherited list." },
+        "as": { "$ref": "#/definitions/id", "description": "Override entries only: the inherited dataset this one is merged into." },
+        "options": { "description": "Override entries only: values for the options of the imported dataset template." },
+        "patch": { "type": "object", "description": "Override entries only: edits to the imported dataset." }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["type"] },
+          "then": { "not": { "anyOf": [{ "required": ["as"] }, { "required": ["options"] }, { "required": ["patch"] }] } }
+        },
+        {
+          "if": { "required": ["type"], "properties": { "type": { "const": "tabular" } } },
+          "then": { "properties": { "row_labels": { "type": "null" }, "matrix": { "type": "null" } } }
+        },
+        {
+          "if": { "required": ["type"], "properties": { "type": { "const": "matrix" } } },
+          "then": { "properties": { "columns": { "type": "null" } } }
+        },
+        {
+          "if": { "required": ["type"], "properties": { "type": { "const": "file" } } },
+          "then": {
+            "properties": {
+              "columns": { "maxItems": 0 },
+              "rules": { "maxItems": 0 },
+              "row_labels": { "type": "null" },
+              "matrix": { "type": "null" }
+            }
+          }
+        }
+      ]
+    },
+
+    "column": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One column of a tabular dataset.",
+      "properties": {
+        "id": {},
+        "label": {},
+        "type": {},
+        "format": {},
+        "length": {},
+        "nullable": {},
+        "pattern": {},
+        "values": {},
+        "examples": {},
+        "description": {},
+        "colclass": {},
+        "values_from": { "description": "Binds the column to a vocabulary; resolved when a document is created." }
+      }
+    },
+
+    "row_label": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One row-label column of a matrix dataset: a column's keys, and the header text above it.",
+      "properties": {
+        "id": {},
+        "label": {},
+        "type": {},
+        "format": {},
+        "length": {},
+        "nullable": {},
+        "pattern": {},
+        "values": {},
+        "examples": {},
+        "description": {},
+        "colclass": {},
+        "values_from": { "description": "Binds the column to a vocabulary; resolved when a document is created." },
+        "header": {}
       }
     },
 

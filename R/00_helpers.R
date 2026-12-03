@@ -713,7 +713,9 @@ DTAColumnSpecStructureFactory <- function(
 #'   first row label only). Only for \code{type = "matrix"}.
 #' @param ... Further arguments passed on to the \code{DTADataSetTabular()},
 #'   \code{DTADataSetFile()} or \code{DTADataSetMatrix()} constructor,
-#'   according to \code{type}.
+#'   according to \code{type}. Every argument name is read exactly as written:
+#'   an abbreviation (\code{desc}, \code{ty}) or an unknown name is an error of
+#'   class \code{dta_dataset_unknown_key}, which names it without its value.
 #' @importFrom cli cli_abort
 #' @return An object derived from class \code{DTADataSet} like \code{DTADataSetTabular},
 #' depending on \code{type}.
@@ -759,6 +761,11 @@ DTADataSetFactory <- function(
   row_labels = NULL,
   ...
 ) {
+  # The names as written, before anything reads an argument: R completes `ty`
+  # to `type` and `desc` to `description` without a word. `paths` and `tables`
+  # are for R callers only; a specification cannot set them.
+  unknown <- setdiff(dta_written_names(sys.call(), parent.frame()), c("", dta_dataset_keys(), "paths", "tables"))
+  if (length(unknown) > 0L) dta_abort_unknown_dataset_keys(unknown)
   # check that type is not NULL and
   if (!type %in% `__DTAtools_supported_dataset_types__`) {
     cli_abort(

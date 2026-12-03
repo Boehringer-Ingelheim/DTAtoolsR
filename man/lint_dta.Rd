@@ -32,8 +32,11 @@ itself, so an inconsistent specification can never exist as an object.
 }
 \section{Codes}{
 
-Errors: \code{yaml_unreadable}, \code{metadata_invalid}, \code{dataset_invalid},
-\code{dataset_id_missing}, \code{dataset_id_duplicate}, \code{column_spec_invalid},
+Errors: \code{yaml_unreadable}, \code{document_field_unknown} (a top-level key other
+than \code{metadata}, \code{containers} and \code{datasets}), \code{metadata_invalid},
+\code{dataset_invalid}, \code{dataset_field_unknown} (a dataset key no dataset type
+has, a misspelt or abbreviated one included), \code{dataset_id_missing},
+\code{dataset_id_duplicate}, \code{column_spec_invalid},
 \code{column_id_duplicate}, \code{rule_invalid}, \code{rule_id_duplicate},
 \code{rule_column_undeclared}, \code{rule_range_non_numeric},
 \code{rule_condition_operator_invalid}, \code{rule_condition_numeric_on_text},
@@ -79,8 +82,7 @@ template path \verb{columns.X.<field>} is read as that field of \code{X}, so a s
 \code{metadata_import_issue}, \code{version_unquoted}
 (an unquoted numeric \code{metadata.version} in a YAML file, which YAML reads
 as a number: \code{1.10} becomes \code{1.1}), \code{container_unused} (an explicit,
-non-default container no file entry refers to), \code{document_field_unknown} (a
-top-level key other than \code{metadata}, \code{containers} and \code{datasets}),
+non-default container no file entry refers to),
 \code{container_reference_by_filename} (a file entry names a container by its
 file name although the container has an id; refer to it by the id, which
 survives renaming the file) and \code{file_name_conflict} (file entries of two

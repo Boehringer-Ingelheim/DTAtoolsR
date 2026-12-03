@@ -340,21 +340,17 @@ test_that("read_dataset_from_yaml lints first and reports every finding at once"
   )
 })
 
-test_that("a list or file without datasets still builds an empty DTA, with warnings only", {
+test_that("an empty list builds an empty DTA; a list or file holding another key is refused", {
   expect_identical(nrow(lint_dta(list())), 0L)
   expect_length(suppressMessages(dta_from_list(list()))@datasets, 0L)
-  # An unknown top-level key is the one warning (document_field_unknown, section
-  # 4.13); it blocks nothing.
-  for (x in list(list(foo = 1))) {
-    out <- lint_dta(x)
-    expect_identical(out$code, "document_field_unknown")
-    expect_identical(out$severity, "warning")
-    expect_length(suppressWarnings(suppressMessages(dta_from_list(x)))@datasets, 0L)
-  }
+  out <- lint_dta(list(foo = 1))
+  expect_identical(out$code, "document_field_unknown")
+  expect_identical(out$severity, "error")
+  expect_error(dta_from_list(list(foo = 1)), class = "dta_lint_error")
   path <- withr::local_tempfile(fileext = ".yaml")
   writeLines("foo: 1", path)
   expect_identical(lint_dta(path)$code, "document_field_unknown")
-  expect_length(suppressWarnings(suppressMessages(read_dta_from_yaml(path)))@datasets, 0L)
+  expect_error(read_dta_from_yaml(path), class = "dta_lint_error")
   # An empty file never loaded: it stays an unreadable-document error.
   writeLines("", path)
   expect_identical(lint_dta(path)$code, "yaml_unreadable")
@@ -887,11 +883,11 @@ test_that("an undotted value that is no id is file_container_invalid", {
   expect_match(hit$message, "container id", fixed = TRUE)
 })
 
-test_that("document_field_unknown is a warning per unexpected top-level key", {
+test_that("document_field_unknown is an error per unexpected top-level key", {
   out <- lint_doc(extra = list(colour = "red"))
   hit <- row_of(out, "document_field_unknown")
   expect_identical(nrow(hit), 1L)
-  expect_identical(hit$severity, "warning")
+  expect_identical(hit$severity, "error")
   expect_identical(hit$object, "document")
   expect_identical(hit$id, "colour")
   expect_identical(nrow(row_of(lint_doc(), "document_field_unknown")), 0L)

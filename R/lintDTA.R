@@ -505,8 +505,11 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
 #' itself, so an inconsistent specification can never exist as an object.
 #'
 #' @section Codes:
-#' Errors: `yaml_unreadable`, `metadata_invalid`, `dataset_invalid`,
-#' `dataset_id_missing`, `dataset_id_duplicate`, `column_spec_invalid`,
+#' Errors: `yaml_unreadable`, `document_field_unknown` (a top-level key other
+#' than `metadata`, `containers` and `datasets`), `metadata_invalid`,
+#' `dataset_invalid`, `dataset_field_unknown` (a dataset key no dataset type
+#' has, a misspelt or abbreviated one included), `dataset_id_missing`,
+#' `dataset_id_duplicate`, `column_spec_invalid`,
 #' `column_id_duplicate`, `rule_invalid`, `rule_id_duplicate`,
 #' `rule_column_undeclared`, `rule_range_non_numeric`,
 #' `rule_condition_operator_invalid`, `rule_condition_numeric_on_text`,
@@ -552,8 +555,7 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
 #' `metadata_import_issue`, `version_unquoted`
 #' (an unquoted numeric `metadata.version` in a YAML file, which YAML reads
 #' as a number: `1.10` becomes `1.1`), `container_unused` (an explicit,
-#' non-default container no file entry refers to), `document_field_unknown` (a
-#' top-level key other than `metadata`, `containers` and `datasets`),
+#' non-default container no file entry refers to),
 #' `container_reference_by_filename` (a file entry names a container by its
 #' file name although the container has an id; refer to it by the id, which
 #' survives renaming the file) and `file_name_conflict` (file entries of two
@@ -680,8 +682,8 @@ dta_lint_list <- function(x) {
   if (length(x) > 0L && is.null(nms) && dta_lint_entry_is_dataset(x[[1]])) {
     return(dta_lint_document(list(datasets = x)))
   }
-  # Anything else is read as a document that holds no datasets (the shape
-  # dta_from_list() always tolerated, with its own warnings), not as an error.
+  # Anything else is read as a document; its keys that are none of a document's
+  # are errors there, and an empty list is a document without datasets.
   dta_lint_document(x)
 }
 
@@ -694,7 +696,7 @@ dta_lint_document <- function(x) {
   out <- rbind(out, cont$rows)
   for (key in setdiff(names(x), c("metadata", "containers", "datasets"))) {
     out <- rbind(out, dta_lint_row(
-      "", "document", key, "warning", "document_field_unknown",
+      "", "document", key, "error", "document_field_unknown",
       sprintf(
         "Unknown top-level key '%s'; a document has 'metadata', 'containers' and 'datasets'.",
         key
@@ -984,6 +986,7 @@ dta_lint_dataset_list <- function(d, label, container_ids = NULL) {
     ))
   }
   type <- d[["type"]]
+  out <- rbind(out, dta_lint_dataset_names(d, label))
   if (is.null(type)) {
     out <- rbind(out, dta_lint_row(
       label, "dataset", label, "error", "dataset_invalid",
@@ -997,18 +1000,6 @@ dta_lint_dataset_list <- function(d, label, container_ids = NULL) {
     return(out)
   }
   if (!is.null(type)) {
-    if (!is.null(d[["container"]])) {
-      out <- rbind(out, dta_lint_row(
-        label, "dataset", label, "error", "file_container_misplaced",
-        "'container' belongs to a file entry: write it under 'files:'."
-      ))
-    }
-    for (k in dta_dataset_runtime_keys(d)) {
-      out <- rbind(out, dta_lint_row(
-        label, "dataset", label, "error", "dataset_invalid",
-        sprintf("'%s' is session state, not specification, and cannot be set in a dataset: remove it.", k)
-      ))
-    }
     out <- rbind(out, dta_lint_files_list(d[["files"]], label, container_ids))
     if (!(type %in% c("tabular", "matrix"))) {
       return(rbind(
@@ -1041,6 +1032,38 @@ dta_lint_dataset_list <- function(d, label, container_ids = NULL) {
   out <- rbind(out, dta_lint_specs_lists(columns, d[["rules"]], label, key = key))
   if (is_matrix) {
     out <- rbind(out, dta_lint_matrix_block(d[["matrix"]], label, d[[key]], d[["rules"]]))
+  }
+  out
+}
+
+# The findings about the names a dataset mapping holds: `container`, which
+# belongs to a file entry, the session-state keys, and every name no dataset
+# type has, which the builder refuses (dta_dataset_unknown_key).
+dta_lint_dataset_names <- function(d, label) {
+  out <- dta_lint_empty()
+  unknown <- dta_dataset_unknown_keys(names(d))
+  if (!is.null(d[["container"]])) {
+    out <- rbind(out, dta_lint_row(
+      label, "dataset", label, "error", "file_container_misplaced",
+      "'container' belongs to a file entry: write it under 'files:'."
+    ))
+    unknown <- setdiff(unknown, "container")
+  }
+  for (k in dta_dataset_runtime_keys(d)) {
+    out <- rbind(out, dta_lint_row(
+      label, "dataset", label, "error", "dataset_invalid",
+      sprintf("'%s' is session state, not specification, and cannot be set in a dataset: remove it.", k)
+    ))
+  }
+  if (length(unknown) > 0L) {
+    shown <- ifelse(nzchar(unknown), sQuote(unknown, FALSE), "(no name)")
+    out <- rbind(out, dta_lint_row(
+      label, "dataset", label, "error", "dataset_field_unknown",
+      sprintf(
+        "Unknown dataset key(s): %s. A dataset accepts %s.",
+        paste(shown, collapse = ", "), paste(dta_dataset_keys(d[["type"]]), collapse = ", ")
+      )
+    ))
   }
   out
 }

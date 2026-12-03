@@ -98,6 +98,9 @@ method(check, DTARule) <- function(x, index = 1) {
 #'   Supported types are \code{"col_condition"}, \code{"col_range"},
 #'   \code{"col_unique"}, and \code{"group_condition"}.
 #' @param ... Additional arguments passed to the specific DTARule constructor.
+#'   Every argument name, \code{id} and \code{type} included, is read exactly as
+#'   written: an abbreviation (\code{ty}) or a name the rule type does not take
+#'   is an error of class \code{dta_rule_unknown_argument}.
 #'
 #' @return An object of class \code{DTARuleColCondition}, \code{DTARuleColRange},
 #'   \code{DTARuleColUnique}, or \code{DTARuleGroupCondition}, depending on
@@ -114,6 +117,13 @@ method(check, DTARule) <- function(x, index = 1) {
 #' DTARuleFactory("rule2", "col_range", columns = "score", min = 0, max = 100)
 #' DTARuleFactory("rule3", "col_unique", columns = "id")
 DTARuleFactory <- function(id, type, ...) {
+  # The names as written, before `id` or `type` is read: R completes `ty` to
+  # `type`, and a misspelt `tpye` would fail only as a missing argument.
+  ctors <- list(DTARuleColCondition, DTARuleColRange, DTARuleColUnique, DTARuleGroupCondition)
+  takes <- unique(c("id", "type", unlist(lapply(ctors, function(f) names(formals(f))))))
+  unknown <- setdiff(dta_written_names(sys.call(), parent.frame()), c("", takes))
+  if (length(unknown) > 0L) dta_abort_unknown_rule_arguments(unknown, takes, "a rule")
+
   id <- if (!is.null(id)) {
     gsub("[[:space:]]+", "_", as.character(id))
   } else {
@@ -136,15 +146,26 @@ DTARuleFactory <- function(id, type, ...) {
   dots <- list(...)
   given <- names(dots) %||% rep("", length(dots))
   accepted <- setdiff(names(formals(ctor)), c("id", "type"))
-  bad <- given[!given %in% accepted]
+  bad <- unique(given[!given %in% accepted])
   if (length(bad) > 0) {
-    cli::cli_abort(c(
-      "Unknown argument(s) for a {.val {type}} rule: {.val {bad}}.",
-      i = "Accepted: {.val {accepted}}."
-    ))
+    dta_abort_unknown_rule_arguments(bad, accepted, paste("a", encodeString(type, quote = "\""), "rule"))
   }
 
   ctor(id = id, ...)
+}
+
+# Only the NAME of an unknown argument is ever printed, never its value.
+#' @keywords internal
+dta_abort_unknown_rule_arguments <- function(unknown, accepted, rule) {
+  shown <- ifelse(nzchar(unknown), unknown, "(no name)")
+  cli::cli_abort(
+    c(
+      "Unknown argument(s) for {rule}: {.val {shown}}.",
+      i = "Accepted: {.val {accepted}}; a name is not completed from its first letters."
+    ),
+    class = "dta_rule_unknown_argument",
+    keys = unknown
+  )
 }
 
 #' @export
