@@ -285,10 +285,10 @@ requirements:
     text: >
       A column no specification declares and no rule reads shall not change
       the verdict on either engine. A column no specification declares but a
-      uniqueness rule DOES read shall be keyed identically by both engines,
-      in particular treating text differing only in numeric formatting (such
-      as "1.5" and "1.50") as the SAME key on both, because neither engine has
-      been told the column is a number.
+      uniqueness rule DOES read shall be keyed identically by both engines, as
+      the text it holds: text differing only in numeric formatting (such as
+      "1.5" and "1.50") shall be two distinct keys on both, because neither
+      engine has been told the column is a number.
     risk: high
     category: functional
     covers: [check, rule_check_unique]

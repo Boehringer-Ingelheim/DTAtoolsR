@@ -193,8 +193,8 @@ test_that("OQ-VAL-034 | validation_errors carries the full detail and its scan r
 
   # How much of the table was actually looked at is part of the verdict's
   # meaning: a partial scan that reported no errors has not said the table is
-  # clean. The flags are absent rather than FALSE on a complete run, so a
-  # caller has to read them as "absent means not partial" (LIM-003).
+  # clean. A complete run carries neither flag, so a caller reads an absent one
+  # as "not partial".
   qa_step(
     "a complete scan is not flagged as partial or structural-only",
     c(partial = FALSE, structural_only = FALSE),
@@ -204,9 +204,9 @@ test_that("OQ-VAL-034 | validation_errors carries the full detail and its scan r
     )
   )
 
-  # The row count is recorded by the streaming engine and by nothing else, so
-  # the same question has an answer or no answer depending only on how the
-  # table was loaded. Pinned as observed; see LIM-003.
+  # LIM-003, pinned: the row count is recorded by the streaming engine and by
+  # nothing else, so the same question has an answer or no answer depending
+  # only on how the table was loaded.
   eager_rows <- attr(details, "n_rows_scanned")
   qa_step(
     "the whole-column engine records no scanned-row count",
@@ -231,12 +231,37 @@ test_that("OQ-VAL-034 | validation_errors carries the full detail and its scan r
     load_file(streamed, file = path, handler_index = 1, stream = "always"),
     persist = FALSE, quiet = TRUE
   )
+  complete <- validation_errors(streamed, names(tables(streamed))[[1]])
   qa_step(
     "while the streaming engine records every row it read",
-    4L,
-    as.integer(attr(
-      validation_errors(streamed, names(tables(streamed))[[1]]), "n_rows_scanned"
-    ))
+    4L, as.integer(attr(complete, "n_rows_scanned"))
+  )
+  qa_step(
+    "and a complete streamed scan carries neither flag",
+    c(partial = FALSE, structural_only = FALSE),
+    c(
+      partial = isTRUE(attr(complete, "partial_scan")),
+      structural_only = isTRUE(attr(complete, "structural_only"))
+    )
+  )
+
+  # A streamed check of `lines`, and the detail it stored.
+  detail_of <- function(name, lines, ...) {
+    file <- file.path(dir, name)
+    writeLines(lines, file)
+    ds <- DTADataSetTabular(id = "acc", specs = va_specs(), files = list(DTAFileCSV(filename = name)))
+    ds <- check(load_file(ds, file = file, handler_index = 1, stream = "always"), persist = FALSE, quiet = TRUE, ...)
+    validation_errors(ds, names(tables(ds))[[1]])
+  }
+  # The first of two batches holds a value outside the codelist, so a
+  # fail_fast scan stops there.
+  stopped <- detail_of("stopped.csv", c("ID,SEX,AGE", "A001,X,30", "A002,F,40"), fail_fast = TRUE, batch_rows = 1L)
+  qa_check("a scan stopped by fail_fast carries partial_scan", isTRUE(attr(stopped, "partial_scan")))
+  # SEX is required and absent from the header.
+  gated <- detail_of("gated.csv", c("ID,AGE", "A001,30"), on_missing_column = "stop")
+  qa_check(
+    "a result settled from the column names alone carries structural_only",
+    isTRUE(attr(gated, "structural_only"))
   )
 })
 

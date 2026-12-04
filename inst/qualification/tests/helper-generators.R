@@ -18,8 +18,9 @@
 qa_specs <- function(n_filler = 7L) {
   columns <- list(
     SUBJID = DTAColumnSpec(
-      id = "SUBJID", type = "SAS Char", length = 8, nullable = FALSE,
-      pattern = "^S[0-9]{7}$"
+      # Eight digits: the largest tier writes row 10,000,000.
+      id = "SUBJID", type = "SAS Char", length = 9, nullable = FALSE,
+      pattern = "^S[0-9]{8}$"
     ),
     SEX = DTAColumnSpec(
       id = "SEX", type = "SAS Char", length = 1, nullable = FALSE,
@@ -180,7 +181,7 @@ qa_frame <- function(n_rows, seed = 1L, n_filler = 7L,
   index <- seq_len(n_rows) + offset
 
   frame <- data.frame(
-    SUBJID = sprintf("S%07d", index),
+    SUBJID = sprintf("S%08d", index),
     SEX = rep(c("M", "F"), length.out = n_rows),
     DOMAIN = rep("GF", n_rows),
     AGE = as.character(rep(c(18, 25, 40, 55, 70), length.out = n_rows)),
@@ -212,7 +213,7 @@ qa_frame <- function(n_rows, seed = 1L, n_filler = 7L,
   frame$AGE[at$visit_v00] <- "30"
   # Duplicated against the first row of the file, which every chunk can name
   # without holding it.
-  frame$SUBJID[at$subjid_dup] <- "S0000001"
+  frame$SUBJID[at$subjid_dup] <- "S00000001"
 
   frame
 }

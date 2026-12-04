@@ -1,0 +1,14 @@
+# The qualification cases CI may leave unexecuted. Any other skip fails the
+# gate (.github/scripts/qualification_verdict.R).
+#
+# tc_id   the test case
+# reason  a regular expression the recorded skip reason must match, anchored at
+#         both ends, so that the same case skipping for another cause still fails
+# why     why CI cannot run it there, and where it does run
+#
+# A line is added for a skip that a CI run actually printed, never in advance.
+tc_id,reason,why
+IQ-ENV-015,^no MD5 manifest in the installed library: .*$,"R writes the installed MD5 sums on Windows only; the Windows leg runs this case, and IQ-ENV-016 checks the installed files on every platform."
+PQ-PERF-021,"^insufficient memory: [0-9.]+ GB free, 8 GB required$","The hosted macOS runner is short of the memory the 1e6-row comparison of both engines asks for; the Linux and Windows legs run it."
+PQ-PERF-024,^scale tier: standard not selected$,"The quick tier (pull requests into dev) leaves the scale cases to the standard tier."
+PQ-PERF-025,^scale tier: standard not selected$,"The quick tier (pull requests into dev) leaves the scale cases to the standard tier."

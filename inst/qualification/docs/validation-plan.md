@@ -183,8 +183,12 @@ that a change cannot reach a release having broken a qualified behaviour unseen:
   request labelled `full-ci`, and on manual dispatch.
 
 So every release is qualified on all three operating systems before it is
-merged, and `dev` is never more than a day from its last three-platform run. A
-run on the target system remains the qualification of record.
+merged, and `dev` is never more than a day from its last three-platform run. CI
+installs the built package, with pandoc and a PDF backend, and accepts a run
+only if its verdict is `PASS`, or `PASS WITH NOT-EXECUTED TESTS` with every
+unexecuted case and its reason listed in
+`.github/qualification-allowed-skips.csv` of the repository. A run on the target
+system remains the qualification of record.
 
 Requirement coverage says that every requirement has a test; it does not say
 which code those tests execute. Line coverage of `R/` by the development suite is
@@ -214,21 +218,25 @@ the report states which of them did not.
 2. No operational or performance case fails or errors.
 3. Every meta-consistency check passes: every test is traced to a requirement
    that exists, every requirement is exercised, every exported symbol is
-   claimed by a requirement, no snapshot expectations, and every declared test
-   case actually ran.
-4. Every open deviation still reproduces.
-5. Any requirement left unverified — because an optional dependency was absent,
-   or a scale tier was not selected — is listed, and the reviewer accepts each
-   one as immaterial to the intended use of this installation. A requirement
-   reported as verified with a deviation — its tests passed, but a registered
-   defect that is not closed affects it — is judged the same way, together
-   with that defect's impact statement and workaround.
+   listed by a requirement, no snapshot expectations, and every test case the
+   run selected reported a result.
+4. Every open deviation still reproduces. In a run of every stage without a
+   filter, one whose binding did not run fails the run.
+5. Any requirement that is not verified in full — `partially_verified` or
+   `not_verified`, because an optional dependency was absent or a scale tier was
+   not selected — is listed, and the reviewer accepts each one as immaterial to
+   the intended use of this installation. A requirement is `verified` only when
+   every one of its cases ran and passed. A requirement reported as verified
+   with a deviation — its tests passed, but a registered defect that is not
+   closed affects it — is judged the same way, together with that defect's
+   impact statement and workaround, as is a documented limitation named against
+   a requirement.
 
 A verdict of `NOT EXECUTED` means no test case passed; it supports no claim at
-all and is not accepted by the CI gate. A verdict of
-`PASS WITH NOT-EXECUTED TESTS` requires the reviewer's judgement on point 5. A verdict marked `(PARTIAL)` cannot support a complete claim about
-the software: a filter or a stage selection was applied, and the run should be
-repeated in full before it is signed.
+all. A verdict of `PASS WITH NOT-EXECUTED TESTS` requires the reviewer's
+judgement on point 5. A verdict marked `(PARTIAL)` cannot support a complete
+claim about the software: a filter or a stage selection was applied, and the run
+should be repeated in full before it is signed.
 
 ## 6. Roles
 

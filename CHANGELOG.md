@@ -72,6 +72,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- **Qualification: a requirement is `verified` only if every one of its cases
+  ran and passed.** One passing case beside a skipped or unrun one used to be
+  enough; such a requirement now reads `partially_verified`, and section 7 of
+  the report, `SUMMARY.txt` and the result's `summary` count it. A run of every
+  stage without a filter fails when the case bound to an open deviation did not
+  run its binding. The traceability matrix names the limitations that affect a
+  requirement, and section 8.3 lists the affected requirements. IQ-ENV-016 now
+  fails, instead of skipping, when the file manifest or its header is missing,
+  and IQ-ENV-019 fails when no vignette is installed: install the built
+  package, not the source directory. REQ-VAL-026, REQ-PERF-011 and
+  REQ-STREAM-021 are reworded to the documented behaviour their cases assert.
+  Qualification: REQ-CORE-016 to REQ-CORE-018 (OQ-CORE-016 to OQ-CORE-018).
+- **The qualification CI gate no longer accepts an incomplete run.** It passes
+  `PASS`, and `PASS WITH NOT-EXECUTED TESTS` only when every unexecuted case is
+  listed with its reason in `.github/qualification-allowed-skips.csv`;
+  `(PARTIAL)` verdicts fail. The workflow builds the package and installs the
+  tarball, and installs TinyTeX, so that the vignette and PDF cases run.
+
 - **Breaking: a specification is read strictly, so a specification that used to
   load can now be rejected.** A key the reader does not know used to be dropped,
   completed from its first letters, or read as its default, and nothing said so.
@@ -350,6 +368,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- **Qualification: the scale generator wrote a nine-character subject id at row
+  10,000,000**, so the largest tier reported a column-specification error that
+  nobody had injected.
 - `validate_template()` no longer warns "Dropping … parent entry with a missing
   or empty id" for a creation template that has `variants:` beside
   `options: {add: …, modify: …}`.

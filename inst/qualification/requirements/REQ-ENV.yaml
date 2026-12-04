@@ -177,11 +177,15 @@ requirements:
       baseline/inst-files.sha256 manifest shall be present in the installed
       inst/ tree and shall match its recorded hash, so that a byte altered
       after release -- accidentally or otherwise -- is detected rather than
-      silently shipped.
+      silently shipped. A manifest that is not installed, or whose header does
+      not name its hash algorithm, shall fail this check.
     risk: high
     category: integrity
     covers: [run_qualification]
     source: inst/qualification/baseline/inst-files.sha256
+    notes: >
+      A manifest written with sha256 can be verified on R 4.5 or later only; on
+      an earlier R the case is reported as not executed.
 
   - id: REQ-ENV-018
     text: >
@@ -203,6 +207,9 @@ requirements:
     category: documentation
     covers: [run_qualification]
     source: vignette(package = "DTAtools")
+    notes: >
+      R CMD INSTALL of a source directory builds no vignette, so such an
+      installation fails this requirement. Install the built package.
 
   - id: REQ-ENV-020
     text: >

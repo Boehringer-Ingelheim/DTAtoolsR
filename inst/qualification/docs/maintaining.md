@@ -47,7 +47,8 @@ Four things, in this order.
    matches the function's domain (`REQ-EXPORT.yaml` for a writer,
    `REQ-RULE.yaml` for a rule type, and so on) and add a requirement, or add
    the symbol to an existing requirement's `covers:` if it genuinely serves
-   that same statement.
+   that same statement. M5 checks the listing only, so make sure a case of
+   that requirement really calls the function.
 3. **Write at least one test case** for the new requirement. M4 fails if a
    requirement has no test case.
 4. **Raise the area's `min_tests`** in `requirements/_index.yaml` to the new
@@ -127,6 +128,8 @@ Register it rather than working around it.
   the installed package is promoted to `open` with its binding as soon as that
   observation is written. Pending and open entries alike mark the requirements
   in their `affects` as `verified_with_deviation`; only `closed` releases them.
+  A run of every stage without a filter fails when an open entry's case did not
+  run its binding.
 
 - A **limitation** (the software behaves as designed, but the design has a
   consequence worth recording) becomes a `LIM-nnn` entry. Limitations get no
@@ -266,8 +269,12 @@ app harness in `tests/helper-app.R` (`qapp_*`).
 - **Never assert on translated text.** Base R messages come out in the system
   language. Match a condition class or a package-authored `cli` string.
 - **Skip with a reason, through the helpers only.** Every skip is printed in
-  the report with its reason and marks its requirements unverified, so an
-  unexplained skip is an unexplained gap.
+  the report with its reason and leaves its requirements partially or not
+  verified, so an unexplained skip is an unexplained gap. CI fails on a skip
+  that `.github/qualification-allowed-skips.csv` does not list: provide what
+  the case needs in `qualification.yml`, and add a line (case id, the reason as
+  an anchored regular expression, why CI cannot run it) only when that is not
+  possible.
 
 ### Writing a requirement
 
@@ -310,7 +317,7 @@ The meta checks guard the suite against itself. Each names what is wrong.
 | M7 | An open deviation has no `qa_known_deviation()` binding | Bind it, or close the entry if it is fixed |
 | M8 | A snapshot expectation exists | Replace it with a stated expected value |
 | M9 | Duplicate deviation or limitation id | Renumber |
-| M10 | A discovered test case did not run | Usually a file-level error; read `run.log` |
+| M10 | A case this run selected reported no result (a skip is a result) | Usually a file-level error; read `run.log` |
 | M11 | An area is below its `min_tests` floor | Restore the tests, or lower the floor deliberately |
 | M12 | `_index.yaml` version differs from the installed package | Update `package_version:` |
 | M13 | An unknown tag | Use one of the six permitted tags |
@@ -414,9 +421,10 @@ Each of these cost real time. None is hypothetical.
   connection when generating a tracked file.
 
 - **`R CMD INSTALL --md5` is not a thing.** The checksum manifest that
-  `tools::checkMD5sums()` needs comes from `R CMD INSTALL --build` or from
-  installing a binary package. `R CMD build --md5` leaves it in the tarball,
-  where install does not carry it forward.
+  `tools::checkMD5sums()` needs comes from `R CMD INSTALL --build` on Windows,
+  or from installing a binary built that way; on Linux and macOS `--build`
+  writes none. `R CMD build --md5` leaves it in the tarball, where install does
+  not carry it forward.
 
 - **A guard that checks one item out of many checks nothing.** The bundle
   verification originally recomputed a single hash from the manifest and passed
