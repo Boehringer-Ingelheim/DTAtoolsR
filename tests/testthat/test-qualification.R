@@ -567,7 +567,7 @@ test_that("a run filter that selects no test in any stage aborts instead of pass
 
 test_that("a run in which no test case passed is NOT EXECUTED, never a PASS", {
   meta_ok <- data.frame(ok = TRUE)
-  dev_ok <- data.frame(status_run = "reproduced")
+  dev_ok <- data.frame(state = "open", status_run = "reproduced")
 
   # Nothing ran, partial or not.
   none <- qual_tests_empty()
@@ -696,4 +696,68 @@ test_that("the report renderer keeps a PDF that a fallback backend made, and log
   )
   expect_identical(readBin(got, "raw", n = 4L), charToRaw("%PDF"))
   expect_true(any(grepl("render pdf-fallback made by pandoc after word failed", logged, fixed = TRUE)))
+})
+
+# ---- a requirement is verified only by cases that all ran and passed ---------
+
+test_that("one passing case does not verify a requirement whose other case did not run", {
+  req_df <- data.frame(id = c("R-1", "R-2", "R-3"), area = "X", risk = "high")
+  disc_df <- data.frame(
+    tc_id = c("T-1", "T-2", "T-3", "T-4", "T-5"),
+    req_ids = c("R-1", "R-1", "R-2", "R-2", "R-3"), stage = "OQ"
+  )
+  # T-4 is discovered and absent from the results: it was never run.
+  tests_df <- data.frame(tc_id = c("T-1", "T-2", "T-3", "T-5"), status = c("pass", "skip", "pass", "pass"))
+
+  req <- attr(qual_traceability(req_df, disc_df, tests_df, "OQ"), "requirements")
+
+  expect_identical(req$status, c("partially_verified", "partially_verified", "verified"))
+})
+
+test_that("a run counts partially verified requirements in the result, SUMMARY.txt and the report", {
+  skip_on_cran()
+  real <- qual_traceability
+  # A run of no stage verifies nothing, so the statuses are set here: what is
+  # under test is that the run counts and prints them.
+  local_mocked_bindings(qual_traceability = function(...) {
+    out <- real(...)
+    req <- attr(out, "requirements")
+    req$status[] <- "verified"
+    req$status[1:3] <- "partially_verified"
+    attr(out, "requirements") <- req
+    out
+  })
+  res <- run_qualification(withr::local_tempdir(), stages = character(0), formats = "md", quiet = TRUE)
+  n <- nrow(res$requirements)
+
+  expect_identical(res$summary$n_partially_verified, 3L)
+  expect_true(sprintf(
+    "Requirements     : %d total, %d verified, 0 verified with deviation, 3 partially verified, 0 failed, 0 not verified",
+    n, n - 3L
+  ) %in% readLines(file.path(res$bundle_dir, "SUMMARY.txt")))
+  expect_true(sprintf(
+    "%d requirements; %d verified, 0 verified with deviation, 3 partially verified, 0 failed, 0 not verified, 0 uncovered.",
+    n, n - 3L
+  ) %in% readLines(file.path(res$bundle_dir, "report", "qualification-report.md")))
+})
+
+test_that("an open deviation whose binding did not run fails a run of the whole suite", {
+  register <- data.frame(id = c("D-1", "D-2"), status = c("open", "pending"))
+  unrun <- qual_deviation_status(register, qual_expectations_df(NULL, "OQ"))
+  tests <- data.frame(status = "pass")
+  meta_ok <- data.frame(ok = TRUE)
+
+  expect_identical(qual_verdict(tests, meta_ok, unrun, partial = FALSE), "FAIL")
+  expect_identical(qual_verdict(tests, meta_ok, unrun, partial = TRUE), "PASS (PARTIAL)")
+  expect_identical(qual_verdict(tests, meta_ok, unrun[unrun$state == "pending", ], partial = FALSE), "PASS")
+})
+
+test_that("a run shows each documented limitation against the requirements it affects", {
+  skip_on_cran()
+  res <- run_qualification(withr::local_tempdir(), stages = character(0), formats = "md", quiet = TRUE)
+  req <- attr(res$traceability, "requirements")
+
+  # Read from deviations.yaml: LIM-003 affects REQ-VAL-026.
+  expect_identical(req$limitations[req$req_id == "REQ-VAL-026"], "LIM-003")
+  expect_identical(req$limitations[req$req_id == "REQ-CORE-001"], "")
 })

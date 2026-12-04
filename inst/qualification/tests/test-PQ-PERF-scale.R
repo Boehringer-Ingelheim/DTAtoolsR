@@ -178,6 +178,21 @@ test_that("PQ-PERF-023 | every measured run records its cost | REQ-PERF-011", {
     c(rows = TRUE, rows_per_sec = TRUE),
     c(rows = is.na(run$metrics$rows), rows_per_sec = is.na(run$metrics$rows_per_sec))
   )
+  # validate_file_stream() scans one file, so there it counts: the generator
+  # wrote exactly this many rows.
+  streamed <- attr(
+    validate_file_stream(qa_specs(), path, benchmark = TRUE, verbose = FALSE),
+    "benchmark",
+    exact = TRUE
+  )
+  qa_step(
+    "validate_file_stream() records the rows it read",
+    as.integer(min(qa_tier_rows())), as.integer(streamed$rows)
+  )
+  qa_step(
+    "and the throughput is those rows over the elapsed time",
+    min(qa_tier_rows()) / streamed$elapsed_sec, streamed$rows_per_sec
+  )
   perf <- qa_perf_recorded("PQ-PERF-023")
   qa_check(
     "the recorded evidence nonetheless carries a finite, positive throughput",

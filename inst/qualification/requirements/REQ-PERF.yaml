@@ -131,12 +131,19 @@ requirements:
   - id: REQ-PERF-011
     text: >
       Every measured run shall record its elapsed time, processor time, peak R
-      memory, resident memory and Arrow pool peak, together with the row count
-      and the throughput derived from them.
+      memory, resident memory and Arrow pool peak. validate_file_stream() shall
+      also record the number of rows it read and the throughput derived from
+      them; check() on a whole transfer shall report both as missing, because
+      no total across its datasets can be trusted.
     risk: medium
     category: performance
     covers: [validation_benchmark]
-    source: R/benchmarking.R
+    source: R/benchmarking.R; check() help on a DTA, "benchmark" attribute (R/DTA-class.R)
+    notes: >
+      The throughput recorded for a transfer-level measurement is derived from
+      the row count the suite's generator wrote and marked "suite" in
+      performance.csv: LIM-009. check() on a single dataset records no
+      metrics: LIM-004.
 
   # ---- repeatability ----------------------------------------------------------
 

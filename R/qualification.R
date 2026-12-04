@@ -649,8 +649,8 @@ qual_deviations_df <- function(root) {
 qual_deviation_status <- function(dev_df, exp_df) {
   if (nrow(dev_df) == 0) {
     return(data.frame(
-      id = character(0), status_run = character(0), tc_id = character(0),
-      message = character(0), stringsAsFactors = FALSE
+      id = character(0), state = character(0), status_run = character(0),
+      tc_id = character(0), message = character(0), stringsAsFactors = FALSE
     ))
   }
   rows <- lapply(seq_len(nrow(dev_df)), function(i) {
@@ -670,6 +670,7 @@ qual_deviation_status <- function(dev_df, exp_df) {
     }
     data.frame(
       id = id,
+      state = dev_df$status[[i]],
       status_run = status,
       tc_id = if (nrow(hit)) hit$tc_id[[1]] else NA_character_,
       message = if (nrow(hit)) hit$message[[1]] else NA_character_,
@@ -681,20 +682,34 @@ qual_deviation_status <- function(dev_df, exp_df) {
 
 # ---- traceability -----------------------------------------------------------
 
-# `dev_df` is the deviation register. A requirement whose test cases all passed
-# but that a deviation not yet closed `affects` is "verified_with_deviation",
-# not "verified": the binding step of a reproduced defect succeeds, so on test
-# results alone the very requirement the defect contradicts would read as
-# verified, and the traceability matrix would disagree with section 8 of the
-# report. Any other status stands -- a failure is still a failure.
-qual_traceability <- function(req_df, disc_df, tests_df, stages_run, dev_df = NULL) {
-  live <- if (is.null(dev_df)) list() else dev_df[dev_df$status != "closed", , drop = FALSE]
-  live_ids <- as.character(live$id)
-  live_affects <- strsplit(as.character(live$affects), " ", fixed = TRUE)
-  devs_against <- function(id) {
-    hit <- vapply(live_affects, function(a) id %in% a, logical(1))
-    paste(live_ids[hit], collapse = " ")
+# For one requirement id, the ids of the register entries whose `affects` list
+# holds it, space separated. A register of `NULL` affects nothing.
+qual_affecting <- function(register) {
+  ids <- as.character(register$id)
+  affects <- strsplit(as.character(register$affects), " ", fixed = TRUE)
+  function(id) {
+    paste(ids[vapply(affects, function(a) id %in% a, logical(1))], collapse = " ")
   }
+}
+
+# A requirement is "verified" only when every test case tracing to it ran and
+# passed: a case that was skipped or never run has shown nothing about the part
+# of the requirement it covers, so one passing neighbour makes it no more than
+# "partially_verified".
+#
+# `dev_df` is the deviation register. A verified requirement that a deviation
+# not yet closed `affects` is "verified_with_deviation": the binding step of a
+# reproduced defect succeeds, so on test results alone the very requirement the
+# defect contradicts would read as verified, and the traceability matrix would
+# disagree with section 8 of the report. Any other status stands -- a failure
+# is still a failure. `lim_df` is the limitation register; a limitation changes
+# no status and is named beside the requirements it affects.
+qual_traceability <- function(req_df, disc_df, tests_df, stages_run, dev_df = NULL,
+                              lim_df = NULL) {
+  devs_against <- qual_affecting(
+    if (!is.null(dev_df)) dev_df[dev_df$status != "closed", , drop = FALSE]
+  )
+  lims_against <- qual_affecting(lim_df)
   pairs <- list()
   for (i in seq_len(nrow(disc_df))) {
     ids <- strsplit(disc_df$req_ids[[i]] %||% "", " ", fixed = TRUE)[[1]]
@@ -726,8 +741,10 @@ qual_traceability <- function(req_df, disc_df, tests_df, stages_run, dev_df = NU
       "uncovered"
     } else if (any(mine$status %in% c("fail", "error", "file_error"))) {
       "failed"
-    } else if (any(mine$status == "pass")) {
+    } else if (all(mine$status == "pass")) {
       "verified"
+    } else if (any(mine$status == "pass")) {
+      "partially_verified"
     } else if (all(mine$status == "not_executed")) {
       "not_executed"
     } else {
@@ -740,7 +757,8 @@ qual_traceability <- function(req_df, disc_df, tests_df, stages_run, dev_df = NU
     data.frame(
       req_id = id, area = req_df$area[[i]], risk = req_df$risk[[i]],
       n_tc = nrow(mine), tc_ids = paste(mine$tc_id, collapse = " "),
-      status = status, deviations = against, stringsAsFactors = FALSE
+      status = status, deviations = against, limitations = lims_against(id),
+      stringsAsFactors = FALSE
     )
   })
   structure(
@@ -751,7 +769,7 @@ qual_traceability <- function(req_df, disc_df, tests_df, stages_run, dev_df = NU
       data.frame(
         req_id = character(0), area = character(0), risk = character(0),
         n_tc = integer(0), tc_ids = character(0), status = character(0),
-        deviations = character(0), stringsAsFactors = FALSE
+        deviations = character(0), limitations = character(0), stringsAsFactors = FALSE
       )
     }
   )
@@ -842,7 +860,9 @@ qual_meta_checks <- function(req_df, dev_df, lim_df, disc_df, tests_df, exp_df,
   # Only the files this run actually selected. The check exists to catch a
   # file-level error that swallowed the cases below it; a filter that excluded
   # a file is a deliberate choice, and reporting every excluded case here would
-  # bury the one that matters under hundreds that do not.
+  # bury the one that matters under hundreds that do not. A skipped case was
+  # reached and gave its reason: it passes this check, and shows in the verdict,
+  # the traceability matrix and section 9 of the report instead.
   selected <- disc_df$ok & disc_df$stage %in% stages_run
   if (!is.null(filter)) {
     context <- sub("\\.[Rr]$", "", sub("^test-", "", disc_df$file))
@@ -851,7 +871,7 @@ qual_meta_checks <- function(req_df, dev_df, lim_df, disc_df, tests_df, exp_df,
   expected_tcs <- disc_df$tc_id[selected]
   missing_tcs <- setdiff(expected_tcs, tests_df$tc_id)
   add(
-    "M10", "Every test case this run selected was executed",
+    "M10", "Every test case this run selected reported a result (a skip counts, with its reason)",
     length(missing_tcs) == 0,
     paste(utils::head(missing_tcs, 20), collapse = ", ")
   )
@@ -1359,7 +1379,12 @@ qual_verdict <- function(tests_df, meta_df, dev_status, partial) {
   failed <- sum(tests_df$status %in% c("fail", "error", "file_error"))
   meta_failed <- sum(!meta_df$ok)
   stale <- sum(dev_status$status_run == "not_reproduced")
-  verdict <- if (failed > 0 || meta_failed > 0 || stale > 0) {
+  # A run of the whole suite that did not execute an open deviation's binding
+  # has not shown that the defect still exists. A partial run may have excluded
+  # the binding on purpose, and cannot support a complete claim anyway.
+  unrun <- !isTRUE(partial) &&
+    any(dev_status$state == "open" & dev_status$status_run == "not_executed")
+  verdict <- if (failed > 0 || meta_failed > 0 || stale > 0 || unrun) {
     "FAIL"
   } else if (!any(tests_df$status == "pass")) {
     # No failure is not a pass: a verdict that begins with PASS says something
@@ -1596,10 +1621,11 @@ qual_write_summary_txt <- function(x, dir) {
       sum(x$tests$status == "skip")
     ),
     sprintf(
-      "Requirements     : %d total, %d verified, %d verified with deviation, %d failed, %d not verified",
+      "Requirements     : %d total, %d verified, %d verified with deviation, %d partially verified, %d failed, %d not verified",
       nrow(x$requirements),
       sum(attr(x$traceability, "requirements")$status == "verified"),
       sum(attr(x$traceability, "requirements")$status == "verified_with_deviation"),
+      sum(attr(x$traceability, "requirements")$status == "partially_verified"),
       sum(attr(x$traceability, "requirements")$status == "failed"),
       sum(attr(x$traceability, "requirements")$status %in% c("not_verified", "not_executed", "uncovered"))
     ),
@@ -1790,12 +1816,20 @@ qual_read_index <- function(root) {
 #'   and the path to the bundle. Its `print()` method summarises the run.
 #'
 #'   The verdict is `"FAIL"` when any executed test case failed or errored, any
-#'   meta check failed or a registered deviation stopped reproducing;
-#'   `"NOT EXECUTED"` when no test case passed (a run of no stage, or one whose
-#'   cases were all skipped), which claims nothing; otherwise `"PASS"`, or
-#'   `"PASS WITH NOT-EXECUTED TESTS"` when some case was skipped. A run that
-#'   used a filter or only some stages marks a `PASS` or `FAIL` verdict
-#'   `"(PARTIAL)"`.
+#'   meta check failed, a registered deviation stopped reproducing or, in a run
+#'   of every stage without a filter, the case bound to an open deviation did
+#'   not run it; `"NOT EXECUTED"` when no test case passed (a run of no stage,
+#'   or one whose cases were all skipped), which claims nothing; otherwise
+#'   `"PASS"`, or `"PASS WITH NOT-EXECUTED TESTS"` when some case was skipped.
+#'   A run that used a filter or only some stages marks a `PASS` or `FAIL`
+#'   verdict `"(PARTIAL)"`.
+#'
+#'   In the traceability matrix a requirement is `verified` only when every
+#'   test case tracing to it ran and passed
+#'   (`verified_with_deviation` when a deviation that is not closed affects
+#'   it), and `partially_verified` when at least one passed and at least one
+#'   was skipped or not run. Documented limitations are named beside the
+#'   requirements they affect.
 #'
 #' @seealso [qualification_requirements()] for the requirements being verified.
 #' @export
@@ -1935,7 +1969,9 @@ run_qualification <- function(output_dir,
     req_df, devs$deviations, devs$limitations, disc_df, tests_df, exp_df,
     api, index, tests_dir, stages, filter, performance, perf_floor
   )
-  trace <- qual_traceability(req_df, disc_df, tests_df, stages, devs$deviations)
+  trace <- qual_traceability(
+    req_df, disc_df, tests_df, stages, devs$deviations, devs$limitations
+  )
   partial <- !is.null(filter) || !identical(stages, qual_stages())
   verdict <- qual_verdict(tests_df, meta_df, dev_status, partial)
 
@@ -1975,6 +2011,7 @@ run_qualification <- function(output_dir,
       n_requirements = nrow(req_df),
       n_verified = sum(coverage$status == "verified"),
       n_verified_with_deviation = sum(coverage$status == "verified_with_deviation"),
+      n_partially_verified = sum(coverage$status == "partially_verified"),
       n_failed = sum(coverage$status == "failed"),
       n_not_verified = sum(coverage$status == "not_verified"),
       n_not_executed = sum(coverage$status == "not_executed"),
