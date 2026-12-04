@@ -1,0 +1,12 @@
+# The qualification cases CI may leave unexecuted. Any other skip fails the
+# gate (.github/scripts/qualification_verdict.R).
+#
+# tc_id   the test case
+# reason  a regular expression the recorded skip reason must match, anchored at
+#         both ends, so that the same case skipping for another cause still fails
+# why     why CI cannot run it there, and where it does run
+#
+# A line is added for a skip that a CI run actually printed, never in advance.
+tc_id,reason,why
+PQ-PERF-024,^scale tier: standard not selected$,"The quick tier (pull requests into dev) leaves the scale cases to the standard tier."
+PQ-PERF-025,^scale tier: standard not selected$,"The quick tier (pull requests into dev) leaves the scale cases to the standard tier."

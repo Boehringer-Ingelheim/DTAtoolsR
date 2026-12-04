@@ -602,20 +602,36 @@ test_that("run_qualification(stages = character()) ends NOT EXECUTED in the obje
   expect_false(any(grepl("PASS", summary_lines[grepl("^Verdict", summary_lines)], fixed = TRUE)))
 })
 
-test_that("the CI gate stops on every verdict that is not a PASS", {
+test_that("the CI gate passes a complete run, or one whose every skip is on the allow-list", {
   skip_if_no_source_tree("the CI gate script lives in the source tree")
   script <- test_path("..", "..", ".github", "scripts", "qualification_verdict.R")
   skip_if_not(file.exists(script), "the .github scripts are not part of this copy of the package")
   # Absolute: the script runs from another working directory.
   script <- normalizePath(script)
 
-  gate_status <- function(verdict) {
+  # `skips` is named by test case id and holds the recorded skip reasons.
+  gate_status <- function(verdict, skips = character(0)) {
     dir <- withr::local_tempdir(.local_envir = parent.frame())
     out_dir <- file.path(dir, "qualification-output", "bundle")
-    dir.create(out_dir, recursive = TRUE)
+    dir.create(file.path(out_dir, "results"), recursive = TRUE)
     writeLines(
       c("DTAtools qualification QUAL-x", "", paste("Verdict          :", verdict)),
       file.path(out_dir, "SUMMARY.txt")
+    )
+    file.create(file.path(out_dir, "run.log"))
+    utils::write.csv(
+      data.frame(
+        tc_id = c("T-0", names(skips)),
+        status = c("pass", rep("skip", length(skips))),
+        skip_reason = c(NA, unname(skips))
+      ),
+      file.path(out_dir, "results", "tests.csv"),
+      row.names = FALSE
+    )
+    dir.create(file.path(dir, ".github"))
+    writeLines(
+      c("# a comment", "tc_id,reason,why", "T-1,^no browser$,none on this runner"),
+      file.path(dir, ".github", "qualification-allowed-skips.csv")
     )
     res <- withr::with_dir(
       dir,
@@ -627,12 +643,36 @@ test_that("the CI gate stops on every verdict that is not a PASS", {
     attr(res, "status") %||% 0L
   }
 
-  for (ok in c("PASS", "PASS (PARTIAL)", "PASS WITH NOT-EXECUTED TESTS")) {
-    expect_identical(gate_status(ok), 0L, label = ok)
-  }
-  for (bad in c("FAIL", "FAIL (PARTIAL)", "NOT EXECUTED")) {
+  incomplete <- "PASS WITH NOT-EXECUTED TESTS"
+  expect_identical(gate_status("PASS"), 0L)
+  expect_identical(gate_status(incomplete, c("T-1" = "no browser")), 0L)
+
+  # The listed case for another reason, an unlisted case with a listed reason,
+  # and an unlisted case beside a listed one.
+  expect_false(identical(gate_status(incomplete, c("T-1" = "no browser found today")), 0L))
+  expect_false(identical(gate_status(incomplete, c("T-2" = "no browser")), 0L))
+  expect_false(identical(gate_status(incomplete, c("T-1" = "no browser", "T-2" = "x")), 0L))
+
+  for (bad in c(
+    "FAIL", "FAIL (PARTIAL)", "NOT EXECUTED", "PASS (PARTIAL)",
+    "PASS WITH NOT-EXECUTED TESTS (PARTIAL)"
+  )) {
     expect_false(identical(gate_status(bad), 0L), label = bad)
   }
+})
+
+test_that("every allow-listed skip names an existing case and an anchored reason", {
+  skip_if_no_source_tree("the allow-list lives in the source tree")
+  path <- test_path("..", "..", ".github", "qualification-allowed-skips.csv")
+  skip_if_not(file.exists(path), "the .github files are not part of this copy of the package")
+  allowed <- utils::read.csv(path, comment.char = "#")
+  cases <- qual_discover_tests(file.path(qual_root(), "tests"))$tc_id
+
+  expect_identical(names(allowed), c("tc_id", "reason", "why"))
+  expect_identical(setdiff(allowed$tc_id, cases), character(0))
+  # A pattern open at either end would also cover a reason nobody looked at.
+  expect_identical(allowed$reason[!grepl("^\\^.*\\$$", allowed$reason)], character(0))
+  expect_true(all(nzchar(allowed$why)))
 })
 
 # ---- the report names the manifest it tells the auditor to check (c4-tmpl-export-02)
@@ -760,4 +800,33 @@ test_that("a run shows each documented limitation against the requirements it af
   # Read from deviations.yaml: LIM-003 affects REQ-VAL-026.
   expect_identical(req$limitations[req$req_id == "REQ-VAL-026"], "LIM-003")
   expect_identical(req$limitations[req$req_id == "REQ-CORE-001"], "")
+})
+
+# ---- a lost evidence base fails the installation stage (q1-qual-infra-03) ------
+
+test_that("a missing or unreadable file manifest fails IQ-ENV-016 instead of skipping it", {
+  skip_on_cran()
+  source_root <- system.file("qualification", package = "DTAtools")
+
+  status_with <- function(manifest) {
+    root <- withr::local_tempdir(.local_envir = parent.frame())
+    file.copy(list.files(source_root, full.names = TRUE), root, recursive = TRUE)
+    path <- file.path(root, "baseline", "inst-files.sha256")
+    if (is.null(manifest)) {
+      file.rename(path, paste0(path, ".gone"))
+    } else {
+      writeLines(manifest, path)
+    }
+    local_mocked_bindings(qual_root = function(dir = NULL) root)
+    res <- run_qualification(
+      withr::local_tempdir(.local_envir = parent.frame()),
+      stages = "IQ", filter = "IQ-ENV", formats = "md", quiet = TRUE,
+      include_unit_tests = "never"
+    )
+    tests <- utils::read.csv(file.path(res$bundle_dir, "results", "tests.csv"))
+    tests$status[tests$tc_id == "IQ-ENV-016"]
+  }
+
+  expect_identical(status_with(NULL), "fail")
+  expect_identical(status_with("0000  some/file"), "fail")
 })

@@ -10,7 +10,8 @@
 #   skip  "true" when every changed path is inert for R CMD check (see the
 #         allowlist below). Never "true" outside a pull request.
 #   code  "true" when the diff touches R/, inst/, tests/, DESCRIPTION or
-#         NAMESPACE (or the qualification workflow itself), which is what gates
+#         NAMESPACE (or the qualification workflow, its gate or its allow-list),
+#         which is what gates
 #         the qualification suite on the fast tier. Always "true" outside a
 #         pull request.
 #
@@ -151,7 +152,8 @@ jobs:
               case "$file" in
                 R/*|inst/*|tests/*|DESCRIPTION|NAMESPACE|\
                 .github/workflows/qualification.yml|.github/workflows/ci-tier.yml|\
-                .github/scripts/qualification_verdict.R)
+                .github/scripts/qualification_verdict.R|\
+                .github/qualification-allowed-skips.csv)
                   if [ "$code" = false ]; then
                     echo "'$file' can affect the qualification suite."
                   fi

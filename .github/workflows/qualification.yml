@@ -5,8 +5,12 @@
 # keeps the suite from rotting unnoticed between deployments, exercised against
 # an *installed* package rather than only against a source tree on one
 # developer's machine. tests/testthat/test-qualification.R, the one check in the
-# developer suite, calls the runner with `stages = character(0)` and so executes
-# none of the OQ/PQ cases; this workflow is where they run in CI.
+# developer suite, runs no OQ or PQ case; this workflow is where they run in CI.
+#
+# The gate (.github/scripts/qualification_verdict.R) accepts a complete run, or
+# one whose every unexecuted case is listed in
+# .github/qualification-allowed-skips.csv. Whatever a case needs -- pandoc, a
+# PDF backend, the vignettes of the built package -- is therefore provided here.
 #
 # TIERS (decided by ci-tier.yml, shared with R-CMD-check.yaml):
 #   fast    a pull request into dev: the quick scale on ubuntu only, and only
@@ -80,6 +84,9 @@ jobs:
         with:
           pandoc-version: "3.10.1"
 
+      # The PDF backend of the export cases, as in R-CMD-check.yaml.
+      - uses: r-lib/actions/setup-tinytex@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
+
       - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
         with:
           r-version: release
@@ -94,13 +101,20 @@ jobs:
             any::S7
           needs: check
 
+      # The built package, not the source directory: only the build step makes
+      # the vignettes, and the installation stage fails without one.
       # --install-tests so the run can report the developer suite as
-      # supplementary evidence, and --build so the installation writes a
-      # checksum manifest into the library for the installation stage to
-      # verify the installed files against. Neither is required and neither
-      # changes the verdict; both make the run cover more.
-      - name: Install the package
-        run: R CMD INSTALL --install-tests --build .
+      # supplementary evidence, and --build so the installation writes the
+      # checksum manifest IQ-ENV-015 verifies the installed files against.
+      - name: Build and install the package
+        run: |
+          R CMD build .
+          R CMD INSTALL --install-tests --build DTAtools_*.tar.gz
+        shell: bash
+
+      # Fails early and readably if setup-tinytex did not take effect.
+      - name: Verify a DOCX -> PDF backend is present
+        run: Rscript -e 'if (is.null(DTAtools:::dta_pdf_backend())) stop("No DOCX -> PDF backend on this runner.")'
         shell: bash
 
       # One line on purpose: Rscript on Windows cuts a multi-line -e at the
@@ -119,7 +133,7 @@ jobs:
           path: qualification-output
           retention-days: 30
 
-      - name: Fail unless the verdict is a PASS
+      - name: Fail unless the evidence is complete
         if: always()
         run: Rscript .github/scripts/qualification_verdict.R
         shell: bash
