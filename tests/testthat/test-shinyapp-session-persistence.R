@@ -160,7 +160,7 @@ test_that("a failed autosave is reported once per outage and keeps the last good
     removed <- character(0)
     session$sendNotification <- function(type, message) {
       if (identical(type, "show")) shown[[length(shown) + 1L]] <<- message
-      if (identical(type, "remove")) removed <<- c(removed, message$id %||% message)
+      if (identical(type, "remove")) removed <<- c(removed, message)
       invisible()
     }
     failures <- function() Filter(function(m) identical(m$id, "dta_autosave_failed"), shown)
@@ -175,7 +175,7 @@ test_that("a failed autosave is reported once per outage and keeps the last good
 
     # A write that dies half-way: some bytes land in whatever file it was
     # given, then the disk is full.
-    helpers <- environment(dta_dump_session)
+    helpers <- environment(get("dta_dump_session", envir = environment(autosave)))
     assign("saveRDS", function(object, file, ...) {
       writeBin(charToRaw("half"), file)
       stop("disk full (test)")

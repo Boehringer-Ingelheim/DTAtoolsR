@@ -129,6 +129,37 @@ dta_load_failure_modal <- function(lf) {
 
 # ---- Rules <-> columns (list form) -------------------------------------------
 
+# One step of a constraint selector following its condition. `b` is the
+# selector's binding (see gconstr_bind in app.R), `reported` the value the
+# browser holds, `row_names` the names on the condition rows (named by row).
+#
+# A value reported that the app did not send is the user's pick. Otherwise the
+# selector keeps meaning the same rows: it keeps its name while one of them
+# carries it (a compound condition renamed row by row) and takes their new name
+# once none does. By row and not by name, because typing passes through other
+# names ("c2" on its way to "c10" is "c1" for a moment).
+dta_follow_condition <- function(b, reported, row_names) {
+  if (!is.null(reported) && !identical(reported, b$input)) {
+    echo <- match(reported, b$sent)
+    if (!is.na(echo)) {
+      b$sent <- b$sent[-seq_len(echo)]
+    } else if (!identical(reported, b$value)) {
+      b$value <- reported
+      b$rows <- character(0)
+      b$sent <- character(0)
+    }
+    b$input <- reported
+  }
+  if (nzchar(b$value)) {
+    rows <- intersect(b$rows, names(row_names))
+    if (length(rows) == 0) rows <- names(row_names)[row_names == b$value]
+    mine <- row_names[rows]
+    if (!b$value %in% mine && any(nzchar(mine))) b$value <- mine[nzchar(mine)][[1]]
+    b$rows <- rows
+  }
+  b
+}
+
 # Every column a rule (as dta_rule_to_list() returns it) refers to.
 dta_rule_list_columns <- function(l) {
   cols <- switch(l$type %||% "",
@@ -271,6 +302,32 @@ dta_check_spec_cardinality <- function(x, max_objects = dta_max_spec_objects()) 
     }
   }
   invisible(TRUE)
+}
+
+# Why an uploaded file must not be read as a specification, or NULL when it may.
+# Judged before anything reads it: `accept =` on a fileInput() only filters the
+# file picker (a drop delivers any file, up to the app-wide upload cap), and
+# reading, parsing and echoing a large one holds every session of the worker.
+# The limit is options(dta_app.max_spec_bytes), 5 MB by default; the size is the
+# file's on disk, not the one the browser declared.
+dta_spec_upload_problem <- function(name, datapath) {
+  if (!tolower(tools::file_ext(name)) %in% c("yaml", "yml")) {
+    return("A specification is a .yaml or .yml file; this one was not read.")
+  }
+  limit <- suppressWarnings(as.numeric(getOption("dta_app.max_spec_bytes", 5 * 1024^2)))
+  if (length(limit) != 1L || is.na(limit) || limit < 1) limit <- 5 * 1024^2
+  size <- file.size(datapath)
+  if (is.na(size)) {
+    return("The uploaded file is no longer there.")
+  }
+  if (size > limit) {
+    return(sprintf(
+      "The file is too large for a specification (%s; the limit is %s) and was not read.",
+      format(structure(size, class = "object_size"), units = "auto"),
+      format(structure(limit, class = "object_size"), units = "auto")
+    ))
+  }
+  NULL
 }
 
 # Read a YAML file into a DTA object, detecting its shape first.
@@ -5388,6 +5445,20 @@ dta_session_key <- function(client_id, user = NULL) {
 # Superseded files are only queued by dump() and deleted by commit(), which
 # the caller runs once the autosave that stops referring to them is safely on
 # disk -- until then the previous autosave still points at them.
+# Write an autosave snapshot beside its final name and move it into place, so a
+# write that dies half-way (a full disk, a killed worker) leaves the previous
+# snapshot whole. The temporary file keeps the snapshot's name as its prefix:
+# the retention sweep takes an orphaned one, and nothing reads it back.
+dta_write_snapshot <- function(object, path) {
+  tmp <- tempfile(paste0(basename(path), "."), tmpdir = dirname(path), fileext = ".tmp")
+  on.exit(unlink(tmp), add = TRUE)
+  saveRDS(object, tmp)
+  if (!isTRUE(file.rename(tmp, path))) {
+    stop("The snapshot was written but could not be moved into place.", call. = FALSE)
+  }
+  invisible(path)
+}
+
 dta_table_store <- function(dir) {
   seen <- new.env(parent = emptyenv()) # "dataset\001table" -> list(obj, path)
   used <- character(0)

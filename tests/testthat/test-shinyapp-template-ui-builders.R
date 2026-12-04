@@ -1082,8 +1082,9 @@ test_that("the detail panel shows the mixins line only when the template has mix
 
 expect_script_escaped <- function(html, marker) {
   expect_false(grepl(paste0("</script><img id=", marker), html, fixed = TRUE))
-  # The text did reach the output, escaped.
-  expect_true(grepl(paste0("<\\/script><img id=", marker), html, fixed = TRUE))
+  # The text did reach the output, escaped (twice over where it sits in a
+  # JavaScript string inside the JSON).
+  expect_match(html, paste0("<\\\\+/script><img id=", marker))
 }
 
 test_that("a term label or description cannot end the vocabulary picker's script", {
