@@ -329,6 +329,14 @@ read_dataset_from_yaml <- function(file) {
 #' @title DTADataSet from list
 #' @description
 #' Constructs a DTADataSet object from a list
+#'
+#' A dataset accepts exactly the keys of its type: \code{id}, \code{type},
+#' \code{name}, \code{description}, \code{files}, \code{template_source},
+#' \code{template_version} and \code{template_date}, plus \code{columns} and
+#' \code{rules} for a \code{"tabular"} dataset, or \code{row_labels},
+#' \code{matrix} and \code{rules} for a \code{"matrix"} one. A name that is no
+#' dataset key is an error of class \code{dta_dataset_unknown_key}, which names
+#' it without its value; a name is never completed from its first letters.
 #' @param x List
 #' @param recursive Unused. It is only set to \code{FALSE} by the function's
 #'   own recursive call for a list of datasets and is never read; leave it at
@@ -357,6 +365,12 @@ dta_dataset_from_list <- function(x, recursive = TRUE) {
   }
 
   id <- x[["id"]]
+  # Before a missing id or type is reported, since the key that should have said
+  # it may be the misspelt one, and before do.call(): that completes `desc` to
+  # `description` without a word, and for a name it cannot place prints the
+  # key's whole value, which never returns for a YAML alias bomb.
+  unknown <- dta_dataset_unknown_keys(names(x))
+  if (length(unknown) > 0L) dta_abort_unknown_dataset_keys(unknown, id, x[["type"]])
   if (is.null(id)) dta_abort_missing_dataset_id()
   if (is.null(x[["type"]])) {
     cli_abort("Dataset {.val {id}} must contain a {.field type}.")
@@ -383,6 +397,64 @@ dta_dataset_from_list <- function(x, recursive = TRUE) {
 #' @keywords internal
 dta_dataset_runtime_keys <- function(x) {
   intersect(names(x), c("paths", "tables", "specs"))
+}
+
+
+# The keys a dataset of `type` is written with: what its constructor takes less
+# the session state, plus `type` and the keys DTADataSetFactory() builds the
+# specs from. Without a known type, the keys of every type.
+#' @keywords internal
+dta_dataset_keys <- function(type = NULL) {
+  ctors <- list(tabular = DTADataSetTabular, matrix = DTADataSetMatrix, file = DTADataSetFile)
+  specs <- list(tabular = c("columns", "rules"), matrix = c("row_labels", "rules"), file = NULL)
+  if (is.character(type) && length(type) == 1L && type %in% names(ctors)) {
+    ctors <- ctors[type]
+    specs <- specs[type]
+  }
+  args <- unlist(lapply(ctors, function(f) names(formals(f))), use.names = FALSE)
+  unique(c("type", setdiff(args, c("specs", "tables", "paths")), unlist(specs, use.names = FALSE)))
+}
+
+
+# Those of `given` that are a key of no dataset type, an unnamed entry ("")
+# among them. A key of another type has its own refusal in DTADataSetFactory(),
+# a runtime key one of its own too.
+#' @keywords internal
+dta_dataset_unknown_keys <- function(given) {
+  unique(given[!given %in% c(dta_dataset_keys(), "paths", "tables", "specs")])
+}
+
+
+# Only the NAME of an unknown key is ever printed, never its value.
+#' @keywords internal
+dta_abort_unknown_dataset_keys <- function(unknown, id = NULL, type = NULL) {
+  shown <- ifelse(nzchar(unknown), unknown, "(no name)")
+  where <- if (is.character(id) && length(id) == 1L && !is.na(id)) {
+    paste("dataset", encodeString(id, quote = "\""))
+  } else {
+    "a dataset"
+  }
+  # No cli pluralisation here: with several values in the message it cannot
+  # tell which one counts.
+  noun <- if (length(shown) == 1L) "key" else "keys"
+  allowed <- dta_dataset_keys(type)
+  message <- c(
+    "Unknown {noun} {.val {shown}} in {where}.",
+    "i" = "Such a dataset accepts exactly {.val {allowed}}; a name is not completed from its first letters."
+  )
+  if ("container" %in% unknown) {
+    message <- c(message, "i" = "{.field container} belongs to a file entry: write it under {.field files}.")
+  }
+  cli::cli_abort(message, class = "dta_dataset_unknown_key", keys = unknown)
+}
+
+
+# The argument names of a call as the caller wrote them, "" for a positional
+# one: R completes an abbreviated name to a formal before the function body can
+# see it. Call as dta_written_names(sys.call(), parent.frame()).
+#' @keywords internal
+dta_written_names <- function(call, envir) {
+  names(match.call(function(...) NULL, call, envir = envir))[-1L]
 }
 
 

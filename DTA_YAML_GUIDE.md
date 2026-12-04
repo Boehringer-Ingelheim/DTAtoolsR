@@ -5,7 +5,9 @@ specification is **one YAML file** that is both the human-readable Data
 Transfer Agreement (DTA) document and the machine contract that every
 delivered file is validated against. You will not have the package, its docs or
 its website: everything you need is here. Follow it literally — the parser
-rejects unknown keys (an unknown top-level key is flagged by the linter).
+rejects an unknown key of the specification, of a dataset, a column, a rule or
+a constraint, and completes no abbreviated one there. Not every misspelling
+inside `files:` and `metadata:` is caught, so write those keys exactly as shown.
 
 **Your goal is a spec that would catch real data errors and that a reviewer
 could sign.** That means: every column precisely typed and constrained, rules
@@ -27,7 +29,11 @@ datasets:   # one or more deliverables; each is validated independently
     ...
 ```
 
-Only these three top-level keys exist. `metadata` is technically optional but if
+Only these three top-level keys exist; any other (a misspelt `datsets:`) is a
+lint error, `document_field_unknown`, and the specification is not read. A file
+that holds one dataset without a `datasets:` list is read with
+`read_dataset_from_yaml()`; read as a specification it is refused
+(`dta_document_unknown_key`). `metadata` is technically optional but if
 present `title` and `version` are **required** — always include it.
 `containers` is needed only when files arrive in archives (see "`containers`"
 at the end of section 2).
@@ -161,7 +167,11 @@ A list. Each dataset:
 | `row_labels`, `matrix` | `matrix` only (section 6). |
 | `rules` | `tabular` (section 5) and `matrix` (on its row label columns). On a `file` dataset it is an error, never ignored. |
 
-No other keys (`template_source/version/date` are machine-written).
+No other keys (`template_source/version/date` are machine-written), written
+exactly: a key the dataset's type does not take, a misspelt one (`colums`) and
+an abbreviation such as `desc` for `description` are refused with an error that
+names the key and lists the keys the dataset accepts (`dta_dataset_unknown_key`;
+the lint reports `dataset_field_unknown`).
 
 A file written before `id` existed carried the identifier in `name` and the
 short label in `description`. Such an entry (`name` but no `id`) is refused
@@ -613,7 +623,9 @@ system, derivation, CDISC/SDTM variable it maps to, blank-when conditions.
 
 Cross-column and cross-row logic. Every rule has `id` (unique, no whitespace),
 `type`, and should have a `description` stating the business rule in plain
-words. Rules must only reference declared columns.
+words. Rules must only reference declared columns. A rule takes only the keys
+shown for its type below, written exactly: any other, and an abbreviation such
+as `ty` for `type`, is refused.
 
 ### `col_unique` — key uniqueness
 

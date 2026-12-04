@@ -49,7 +49,9 @@ first row label only). Only for \code{type = "matrix"}.}
 
 \item{...}{Further arguments passed on to the \code{DTADataSetTabular()},
 \code{DTADataSetFile()} or \code{DTADataSetMatrix()} constructor,
-according to \code{type}.}
+according to \code{type}. Every argument name is read exactly as written:
+an abbreviation (\code{desc}, \code{ty}) or an unknown name is an error of
+class \code{dta_dataset_unknown_key}, which names it without its value.}
 }
 \value{
 An object derived from class \code{DTADataSet} like \code{DTADataSetTabular},

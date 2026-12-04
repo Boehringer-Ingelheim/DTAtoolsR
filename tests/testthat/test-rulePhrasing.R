@@ -1146,9 +1146,12 @@ test_that("a requirement message that is not a single text is shown in full", {
 })
 
 test_that("an unsupported requirement type is a problem of its own, not an abort", {
-  rule <- S7::set_props(group_rule(), constraints = list(
+  rule <- group_rule()
+  # The rule refuses this type on construction and on assignment, so the state
+  # the wording still guards against is only reached past the validator.
+  S7::prop(rule, "constraints", check = FALSE) <- list(
     list(id = "k", type = "weird", left = "c_failed", message = "m")
-  ))
+  )
   text <- .rule_text(rule)
   expect_true(grepl(paste0(
     "k: This requirement has the unsupported type ", q("weird"), "; it is never checked. ",
