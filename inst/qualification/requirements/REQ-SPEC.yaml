@@ -657,3 +657,62 @@ requirements:
       with the engine's own unclassed message, and came back clean for one
       dataset; the first match against it aborts as well. The conflict scan is
       skipped while the finding stands, since it would abort on the pattern.
+
+  - id: REQ-SPEC-041
+    text: >
+      A dataset read from a list, whether a YAML datasets entry or dataset
+      file, dta_dataset_from_list() or DTADataSetFactory(), shall carry only
+      the keys of its type, written exactly: id, type, name, description,
+      files, template_source, template_version and template_date; for type
+      tabular also columns and rules; for type matrix also row_labels, matrix
+      and rules. A name that is a key of no type, a misspelt one (colums), a
+      singular one (column, rule, file) and an abbreviation (desc for
+      description) included, shall be refused with a condition of class
+      dta_dataset_unknown_key that names every such key, lists the keys the
+      dataset's type accepts (those of all three types where the list names no
+      known type) and never prints the value of an unknown key; a list holding
+      one of id, name or type shall be refused so ahead of reporting a missing
+      id or type. A key of
+      another dataset type keeps its own refusal (REQ-SPEC-038,
+      REQ-MATRIX-049), and DTADataSetFactory() additionally takes its R
+      arguments paths and tables.
+      lint_dta() shall report the unknown keys of a dataset as one finding of
+      code dataset_field_unknown at severity error that names them, so that
+      read_dataset_from_yaml() and read_dta_from_yaml() refuse the document
+      with a condition of class dta_lint_error; a container key on a dataset
+      shall remain file_container_misplaced.
+    risk: high
+    category: interface
+    covers: [DTADataSetFactory, dta_dataset_from_list, lint_dta, read_dataset_from_yaml, read_dta_from_yaml]
+    source: R/DTADataSet-class.R (dta_dataset_keys); R/00_helpers.R (DTADataSetFactory); R/lintDTA.R (dta_lint_dataset_names)
+    notes: >
+      The keys went to do.call(), which completes a name from its first
+      letters, so desc was read as description, and a key R could not place
+      made R print the whole of its value, in the language of the system, into
+      its own error, after the lint had reported nothing: a misspelt colums
+      linted clean. A singular rule or column on a file dataset passed the
+      lint and was refused only by the builder.
+
+  - id: REQ-SPEC-042
+    text: >
+      A specification read as a whole, by dta_from_list() or
+      read_dta_from_yaml(), shall carry only the top-level keys metadata,
+      containers and datasets, each read by its exact name. lint_dta() shall
+      report each other top-level key of a specification as a finding of code
+      document_field_unknown at severity error that names it, so that
+      dta_from_list() and read_dta_from_yaml() refuse the specification with a
+      condition of class dta_lint_error. A single dataset, or a list of
+      columns, given as a specification and linting without an error shall be
+      refused with a condition of class dta_document_unknown_key that names
+      its keys, rather than read as a specification without a dataset; an
+      empty list still builds a specification with none.
+    risk: high
+    category: interface
+    covers: [dta_from_list, read_dta_from_yaml, lint_dta]
+    source: R/DTA-class.R (dta_from_list_build); R/lintDTA.R (dta_lint_list)
+    notes: >
+      The sections were read with $, which takes a name from its first letters,
+      so datasets_old was built into the document while the lint, which reads
+      exact names, had judged no dataset. A misspelt datsets, or a dataset file
+      given as a specification, built a document with nothing in it, and a
+      delivery checked against it had nothing to fail.

@@ -1594,6 +1594,11 @@ read_dta_from_yaml <- function(file) {
 #' @title Read DTA from List
 #' @description
 #' Constructs a DTA object from a list.
+#'
+#' A document has the keys \code{metadata}, \code{containers} and
+#' \code{datasets}, read by exact name; any other is an error. A single dataset,
+#' or a list of datasets, is not a document: \code{\link{dta_dataset_from_list}()}
+#' and \code{\link{read_dataset_from_yaml}()} read those.
 #' @param x list
 #' @importFrom cli cli_abort cli_alert_warning
 #' @return An object of class DTA
@@ -1614,37 +1619,57 @@ dta_from_list <- function(x) {
 
 # The construction half of dta_from_list(); callers have linted already.
 dta_from_list_build <- function(x) {
-  if (is.null(x$datasets)) {
+  # A document has three keys. A bare dataset, bare columns or a list of
+  # datasets passes the lint, each being something it reads, and would build an
+  # empty document here without this check.
+  keys <- names(x) %||% rep("", length(x))
+  unknown <- unique(keys[!keys %in% c("metadata", "containers", "datasets")])
+  if (length(unknown) > 0L) {
+    shown <- ifelse(nzchar(unknown), unknown, "(no name)")
+    cli_abort(
+      c(
+        "A DTA document has {.field metadata}, {.field containers} and {.field datasets}, not {.val {shown}}.",
+        "i" = "{.fun read_dataset_from_yaml} and {.fun dta_dataset_from_list} read one dataset, or a list of them."
+      ),
+      class = "dta_document_unknown_key",
+      keys = unknown
+    )
+  }
+
+  # `[[` throughout: `$` would let a key that merely starts with a name answer
+  # for it.
+  datasets <- x[["datasets"]]
+  if (is.null(datasets)) {
     cli_alert_warning("No 'datasets' section found in list")
-    x$datasets <- list()
   }
 
   # Metadata is OPTIONAL: a DTA may carry datasets without any metadata. When the
   # 'metadata' section is absent, build an empty DTAMetaData rather than aborting.
-  if (is.null(x$metadata)) {
+  md <- x[["metadata"]]
+  if (is.null(md)) {
     cli_alert_warning("No 'metadata' section found; creating a DTA without metadata")
     metadata <- DTAMetaData()
   } else {
     # Validate metadata structure
-    if (is.null(x$metadata$title)) {
+    if (is.null(md[["title"]])) {
       cli_abort("Metadata section must contain 'title' field")
     }
 
-    if (is.null(x$metadata$version)) {
+    if (is.null(md[["version"]])) {
       cli_abort("Metadata section must contain 'version' field")
     }
 
     # Create metadata object
     # Named before do.call(): an unknown key makes R print its whole value into
     # the "unused argument" error, which never returns for a YAML alias bomb.
-    unknown_md <- setdiff(names(x$metadata), names(formals(DTAMetaData)))
+    unknown_md <- setdiff(names(md), names(formals(DTAMetaData)))
     if (length(unknown_md) > 0L) {
       cli_abort(
         "Unknown metadata field{?s}: {.val {unknown_md}}.",
         class = "dta_metadata_unknown_field"
       )
     }
-    metadata <- do.call(DTAMetaData, x$metadata)
+    metadata <- do.call(DTAMetaData, md)
   }
 
   # Create dataset objects. A zero-length `datasets` -- absent, NULL, or an
@@ -1654,16 +1679,16 @@ dta_from_list_build <- function(x) {
   # aborts with a raw base "subscript out of bounds" instead of the intended
   # "no datasets" outcome. This is exactly the document produced by removing
   # a DTA's last dataset and serialising it back to YAML.
-  datasets_list <- if (length(x$datasets) == 0) {
+  datasets_list <- if (length(datasets) == 0) {
     list()
   } else {
-    dta_dataset_from_list(x$datasets)
+    dta_dataset_from_list(datasets)
   }
 
   DTA(
     datasets = datasets_list,
     metadata = metadata,
-    containers = dta_containers_from_list(x$containers)
+    containers = dta_containers_from_list(x[["containers"]])
   )
 }
 

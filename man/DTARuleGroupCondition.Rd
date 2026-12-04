@@ -36,7 +36,14 @@ with optional \code{if_scope} and \code{then_scope}. Each scope is \code{"any"} 
 type; any other key, a misspelt scope (\code{then_scop}) or a key of the other
 type (\code{if_scope} on a \code{mutually_exclusive} constraint) included, is an
 error of class \code{dta_group_constraint_unknown_key} that names it, never a
-key read as its default.}
+key read as its default. A scope is the plain word: a named or classed value,
+or a mapping that merely holds the word, is refused
+(\code{dta_group_constraint_invalid_scope}). A list assigned to \verb{@constraints}
+of a built rule is held to the same keys, scopes and required condition
+names, and is stored as assigned, so it must write each \code{type} as the
+canonical plain word -- the aliases are resolved only at construction
+(\code{dta_group_constraint_unsupported_type}) -- and give each constraint a
+plain text \code{id} (\code{dta_group_constraint_missing_id}).}
 }
 \value{
 An object of class \code{DTARuleGroupCondition}.

@@ -13,7 +13,10 @@ DTARuleFactory(id, type, ...)
 Supported types are \code{"col_condition"}, \code{"col_range"},
 \code{"col_unique"}, and \code{"group_condition"}.}
 
-\item{...}{Additional arguments passed to the specific DTARule constructor.}
+\item{...}{Additional arguments passed to the specific DTARule constructor.
+Every argument name, \code{id} and \code{type} included, is read exactly as
+written: an abbreviation (\code{ty}) or a name the rule type does not take
+is an error of class \code{dta_rule_unknown_argument}.}
 }
 \value{
 An object of class \code{DTARuleColCondition}, \code{DTARuleColRange},

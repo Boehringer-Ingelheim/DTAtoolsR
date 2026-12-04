@@ -894,20 +894,27 @@ test_that("the DTA validator rejects an entry that is not a DTADataSet", {
   )
 })
 
-test_that("dta_from_list_build names an unknown metadata key without printing its value", {
+test_that("dta_from_list_build names an unknown metadata or document key without printing its value", {
   # Expanded, the alias ladder is 2^14 leaves; R's "unused argument" error
-  # would print every one of them.
+  # would print every one of them. The ladder is anchored under a known key,
+  # which the builder reads after the metadata, or under an unknown one.
   lines <- c("a0: &a0 [x, x]")
   for (i in 1:14) lines <- c(lines, sprintf("a%d: &a%d [*a%d, *a%d]", i, i, i - 1L, i - 1L))
-  doc <- yaml::yaml.load(paste(c(
-    "x-bomb:", paste0("  ", lines),
-    "metadata:", "  title: T", "  version: '1'", "  bogus_key: *a14"
-  ), collapse = "\n"))
-  elapsed <- system.time(
-    err <- tryCatch(dta_from_list_build(doc), error = function(e) e)
-  )[["elapsed"]]
-  expect_lt(elapsed, 5)
-  expect_s3_class(err, "dta_metadata_unknown_field")
-  expect_match(conditionMessage(err), "bogus_key", fixed = TRUE)
-  expect_lt(nchar(conditionMessage(err)), 300L)
+  cases <- list(
+    list(holder = "containers", class = "dta_metadata_unknown_field", names = "bogus_key"),
+    list(holder = "x-bomb", class = "dta_document_unknown_key", names = "x-bomb")
+  )
+  for (case in cases) {
+    doc <- yaml::yaml.load(paste(c(
+      paste0(case$holder, ":"), paste0("  ", lines),
+      "metadata:", "  title: T", "  version: '1'", "  bogus_key: *a14"
+    ), collapse = "\n"))
+    elapsed <- system.time(
+      err <- tryCatch(dta_from_list_build(doc), error = function(e) e)
+    )[["elapsed"]]
+    expect_lt(elapsed, 5)
+    expect_s3_class(err, case$class)
+    expect_match(conditionMessage(err), case$names, fixed = TRUE)
+    expect_lt(nchar(conditionMessage(err)), 500L)
+  }
 })

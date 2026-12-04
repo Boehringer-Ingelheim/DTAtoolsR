@@ -1,6 +1,6 @@
 # create_template_repo(): scaffolding a new template repository, and the
 # guarantee that both it and every packaged example validate cleanly.
-# REQ-TMPL-026 .. REQ-TMPL-030, REQ-TMPL-060, REQ-TMPL-066.
+# REQ-TMPL-026 .. REQ-TMPL-030, REQ-TMPL-060, REQ-TMPL-066, REQ-TMPL-076.
 #
 # Every call here writes into qa_tempdir() -- never into the package's own
 # inst/extdata/ -- and every create_template_repo() call is wrapped in
@@ -354,4 +354,38 @@ test_that("OQ-TMPL-060 | the bundled skeleton validates cleanly as a library roo
     "validating its templates/ folder instead of the root is the sub-folder error, not a clean pass",
     "library_subfolder_given", folder$code
   )
+})
+
+# REQ-TMPL-076. The key lists are written out here from the requirement, not read
+# from the package.
+test_that("OQ-TMPL-174 | the shipped editor schema lists the keys of a dataset, a column and a row label, and gives a file dataset no columns and no rules | REQ-TMPL-076", {
+  path <- system.file("extdata", "schemas", "dta-template-library.schema.json", package = "DTAtools")
+  definitions <- jsonlite::fromJSON(path, simplifyVector = FALSE)$definitions
+  column <- c(
+    "id", "label", "type", "format", "length", "nullable", "pattern",
+    "values", "examples", "description", "colclass", "values_from"
+  )
+  expected <- list(
+    dataset_body = c(
+      "id", "type", "name", "description", "files", "template_source", "template_version",
+      "template_date", "columns", "rules", "row_labels", "matrix", "remove", "as", "options", "patch"
+    ),
+    column = column,
+    row_label = c(column, "header")
+  )
+  for (name in names(expected)) {
+    qa_step(
+      paste(name, "lists exactly these keys"),
+      sort(expected[[name]], method = "radix"),
+      sort(names(definitions[[name]]$properties), method = "radix")
+    )
+    qa_step(paste(name, "admits no other"), FALSE, definitions[[name]]$additionalProperties)
+  }
+
+  conditions <- definitions$dataset_body$allOf
+  of_file <- Filter(function(rule) identical(rule[["if"]]$properties$type$const, "file"), conditions)
+  qa_step("one condition applies to a file dataset", 1L, length(of_file))
+  then <- of_file[[1]][["then"]]$properties
+  qa_step("that gives it no columns", 0L, then$columns$maxItems)
+  qa_step("and no rules", 0L, then$rules$maxItems)
 })

@@ -76,6 +76,53 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   Qualification: REQ-SPEC-038, REQ-SPEC-039, REQ-RULE-038, REQ-TMPL-067 and
   REQ-TMPL-068, with OQ-SPEC-064 to OQ-SPEC-067, OQ-RULE-061, OQ-TMPL-160 and
   OQ-TMPL-161.
+- **Breaking: the strict reading reaches dataset keys, rule arguments,
+  top-level keys and assigned constraints.** What used to load, or to be read as
+  something else, and is now refused:
+  - A dataset takes exactly the keys of its type. A misspelt key (`colums:`)
+    linted clean and then failed with R's own "unused argument" message, which
+    printed the whole value; an abbreviation was completed by the builder
+    (`desc:` for `description:`, `template_vers:`, `ty =` in
+    `DTADataSetFactory()`, and `row_label:`, which only the lint remarked on,
+    as missing row labels); a singular `file:` or `column:` was read as the
+    plural; and a
+    singular `rule:` or `column:` on a file dataset passed `lint_dta()` and was
+    refused only by the builder. All are `dta_dataset_unknown_key` now, naming
+    the key without its value; `lint_dta()` reports `dataset_field_unknown`, and
+    `validate_template()` does for a dataset template, whose option `target`
+    that names no dataset key it reports as `target_invalid`.
+  - `DTARuleFactory()` completed `ty` to `type` and `i` to `id`. An argument
+    name that is not written exactly is refused (`dta_rule_unknown_argument`).
+  - A specification holds `metadata`, `containers` and `datasets` and nothing
+    else: any other top-level key, which `lint_dta()` only warned about, is an
+    error (`document_field_unknown`), so `dta_from_list()` and
+    `read_dta_from_yaml()` refuse the specification. The sections are read by
+    their exact names, so `datasets_old:` is no longer built as `datasets:`,
+    and a single dataset or a list of columns passed as a specification no
+    longer builds an empty one (`dta_document_unknown_key`): read it with
+    `read_dataset_from_yaml()` or `dta_dataset_from_list()`. A key of your own
+    at the top level (a YAML anchor block such as `x-common:`) is refused like
+    any other: define the anchor where it is first used instead.
+  - A constraint list assigned to `rule@constraints` is held to the keys,
+    scopes and types of the constructor and is stored as assigned. An alias
+    (`not_both`, `implies`) or an unknown type assigned this way was stored and
+    never evaluated, so the rule passed on data that violates it
+    (`dta_group_constraint_unsupported_type`; the same for a factor or a named
+    value holding the word). Each assigned constraint needs its `id`
+    (`dta_group_constraint_missing_id`).
+  - A group-condition scope must be the plain word `any` or `all`, at
+    construction and in YAML too: a mapping, a list, a factor or a named value
+    holding `all` (`left_scope: {x: all}`) was stored as written and read as
+    `any` (`dta_group_constraint_invalid_scope`; the message shows a scope only
+    where it is one plain word). A constraint `type` given as a list or mapping
+    is refused (`dta_group_constraint_unsupported_type`).
+  - The editor schema of a template library accepts only the keys of a
+    dataset, a column and a row label, and no columns or rules on a file
+    dataset.
+  Qualification: REQ-SPEC-041, REQ-SPEC-042, REQ-RULE-039, REQ-RULE-040,
+  REQ-TMPL-075 and REQ-TMPL-076, with OQ-SPEC-069 to OQ-SPEC-071, OQ-RULE-062,
+  OQ-RULE-063, OQ-TMPL-173 and OQ-TMPL-174; REQ-CONT-026 changes with
+  `document_field_unknown`.
 - A validation result recorded before the import axis existed (no
   `result_version`), read from a persisted artifact or held in memory, is
   refused by `validation_errors()` (and so by `messages(source = "artifact")`
