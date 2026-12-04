@@ -1844,6 +1844,58 @@ requirements:
       refuses. What the schema accepts and rejects as a whole is covered by the
       developer suite.
 
+  - id: REQ-TMPL-077
+    text: >
+      An option of a creation template shall be able to write the file entry
+      of a dataset the document builds, through the paths datasets.<id>.files
+      (the whole entry) and datasets.<id>.files.<field> (one field, an explicit
+      null removing it), where <id> is the id of the built dataset. The value
+      shall be in place before the file handlers are built, with study tokens
+      resolved as in a dataset body. Such a write shall be applied whether the
+      operations of an answer are written as a list or as one mapping. An
+      effects: block whose operations write only paths under datasets. shall be
+      applied in addition to the option's target:; one that writes any metadata
+      path, or names no path, shall take the target's place. An answer that
+      matches no key of effects: shall leave the files as the dataset declares
+      them, and a target: under datasets. that is unanswered or blank shall
+      leave the field unchanged. A path that matches no file entry of a built
+      dataset shall stop creation with an error that names the path, the path
+      of an unanswered target: included. A seal on the dataset or its files
+      shall make a descendant's option that writes there a sealed violation.
+    risk: high
+    category: integrity
+    covers: [run_dta_app, validate_template]
+    source: >
+      inst/shiny/dta_app/R/template_core.R (dta_template_target_applies,
+      collect_option_effects, create_dta_from_template);
+      inst/shiny/dta_app/R/template_create.R (build_template_datasets);
+      inst/shiny/dta_app/R/dataset_template.R (apply_dataset_files_effects);
+      inst/shiny/dta_app/R/template_inherit.R (dta_template_entry_seal_paths)
+    notes: >
+      Before this requirement an option could only write metadata, so a
+      document could name one data format in its transmission text while its
+      file handler accepted another. Limitation: a seal matches only a path
+      that names the dataset by the id the definition keys it with.
+
+  - id: REQ-TMPL-078
+    text: >
+      validate_template() shall build a creation template once for every listed
+      choice and every key of effects: (true and false for a boolean) of each
+      option that writes a dataset's files, in every variant, one option at a
+      time, and shall report what only such a build finds with a message that
+      carries [<option id>=<value>] after the variant prefix. It shall report a
+      path under datasets. that is not datasets.<id>.files or
+      datasets.<id>.files.<field> with code target_invalid, and shall warn with
+      code target_ignored when an option's target: is not written because its
+      effects: writes metadata and neither effects_all: nor every effects:
+      branch writes that target.
+    risk: medium
+    category: functional
+    covers: [validate_template]
+    source: R/validateTemplate.R (.dta_template_check_creation, .dta_template_dry_build, .dta_template_target_ignored)
+    notes: >
+      Combinations of two options that both write datasets are not built.
+
   - id: REQ-TMPL-079
     text: >
       An entry of a creation template's datasets shall carry only the keys of

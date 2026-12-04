@@ -140,7 +140,17 @@ dta_template_validate_variants <- function(def) {
   if (!is.null(spec$label) && !scalar(spec$label)) {
     cli::cli_abort("Template variant {.val {spec$id}} must have a nonempty label.")
   }
-  option_ids <- vapply(def$options %||% list(), function(opt) as.character(opt$id %||% ""), character(1))
+  base_options <- def$options %||% list()
+  # validate_template() also asks this of a file as written, whose `options:`
+  # may use the verb form: its own entries are what there is to compare with,
+  # and the mapping of verbs is not a list a choice can be merged into.
+  if (dta_template_is_mapping(base_options)) {
+    base_options <- c(
+      dta_template_verb_entries(base_options[["add"]]),
+      dta_template_verb_entries(base_options[["modify"]])
+    )
+  }
+  option_ids <- vapply(base_options, function(opt) as.character(opt$id %||% ""), character(1))
   if (spec$id %in% option_ids) {
     cli::cli_abort("Template variant {.val {spec$id}} conflicts with a metadata option id.")
   }
@@ -163,7 +173,7 @@ dta_template_validate_variants <- function(def) {
       cli::cli_abort("Template variant {.val {spec$id}} repeats choice {.val {choice$value}}.")
     }
     values <- c(values, choice$value)
-    merged_options <- dta_template_merge_options(def$options %||% list(), choice$options %||% list())
+    merged_options <- dta_template_merge_options(base_options, choice$options %||% list())
     if (spec$id %in% vapply(merged_options, function(opt) as.character(opt$id %||% ""), character(1))) {
       cli::cli_abort("Template variant {.val {spec$id}} conflicts with a metadata option id.")
     }
@@ -449,6 +459,38 @@ dta_template_choices <- function(opt) {
   stats::setNames(vals[ok], labs[ok])
 }
 
+# Is `target:` written? `effects:` takes its place unless every path it writes
+# is a dataset's files (`datasets.…`), which add to it. An `effects:` block that
+# names no path at all replaces it too. The dot matters: a dataset template's
+# own option paths start with `dataset.`.
+dta_template_target_applies <- function(opt) {
+  if (!nzchar(as.character(opt[["target"]] %||% ""))) {
+    return(FALSE)
+  }
+  if (length(opt[["effects"]] %||% list()) == 0) {
+    return(TRUE)
+  }
+  paths <- dta_template_entry_metadata_paths(list(effects = opt[["effects"]]))
+  length(paths) > 0 && all(startsWith(paths, "datasets."))
+}
+
+# One operation may be written as the map itself, without a list around it.
+dta_template_op_list <- function(x) {
+  if (is.list(x) && (is.character(x[["path"]]) || dta_template_is_mapping(x[["set"]]))) list(x) else x
+}
+
+# Is the whole `effects:` block one operation, not keyed by option value? "path"
+# and "set" may be option values too, so here `path:` counts only as a string and
+# `set:` only as a mapping of dotted paths.
+dta_template_is_op <- function(eff) {
+  if (!is.list(eff)) {
+    return(FALSE)
+  }
+  set <- eff[["set"]]
+  is.character(eff[["path"]]) ||
+    (dta_template_is_mapping(set) && all(grepl(".", names(set), fixed = TRUE)))
+}
+
 # The single metadata path an option writes to, if it has exactly one.
 # Returns "" for an option that fans out to several paths -- there is no one
 # value for such an option to inherit.
@@ -456,11 +498,11 @@ dta_template_option_path <- function(opt) {
   # `[[`, not `$`: `$effects` partially matches `effects_all`, which would
   # stand in for a missing `effects:` and hide the option's `target:`.
   eff <- opt[["effects"]] %||% list()
-  if (length(eff) > 0) {
-    # An explicit effects block wins over `target:` in collect_option_effects(),
+  if (length(eff) > 0 && !dta_template_target_applies(opt)) {
+    # An effects block that replaces `target:` wins in collect_option_effects(),
     # so the inherited default has to follow the same precedence -- otherwise an
     # option could show a default read from one field while writing another.
-    sel <- eff[["__selection__"]]
+    sel <- dta_template_op_list(eff[["__selection__"]])
     if (is.list(sel) && length(sel) == 1L && !is.null(sel[[1]]$path)) {
       return(as.character(sel[[1]]$path))
     }
@@ -789,18 +831,14 @@ collect_option_effects <- function(opt, selected_value) {
 
   # `[[`, not `$`: see dta_template_option_path() above.
   eff <- opt[["effects"]] %||% list()
-  target <- as.character(opt[["target"]] %||% "")
-  if (length(eff) == 0 && nzchar(target)) {
-    # `target:` is shorthand for what almost every option actually wants --
-    # "write my selected value to this one metadata field" -- which otherwise
-    # costs a four-line effects/__selection__ block per option. It also works
-    # for boolean options, because the __selection__ value path passes the
-    # logical straight through, which keeps templates clear of the YAML 1.1
-    # yes/no key trap entirely. An explicit `effects:` block wins: `target:` is
-    # sugar, not an extra layer.
-    eff <- list("__selection__" = list(
-      list(path = target, value = "__selection__")
-    ))
+  # `target:` is shorthand for what almost every option actually wants --
+  # "write my selected value to this one field" -- which otherwise costs a
+  # four-line effects/__selection__ block per option. It also works for boolean
+  # options, because the __selection__ value path passes the logical straight
+  # through, which keeps templates clear of the YAML 1.1 yes/no key trap
+  # entirely. See dta_template_target_applies() for when `effects:` replaces it.
+  if (dta_template_target_applies(opt)) {
+    out <- list(list(path = as.character(opt[["target"]]), value = "__selection__"))
   }
   if (length(eff) > 0) {
     hit <- NULL
@@ -814,17 +852,17 @@ collect_option_effects <- function(opt, selected_value) {
       # Custom or unlisted values from text and select inputs.
       hit <- eff[["__selection__"]]
     }
-    if (is.null(hit) && !is.null(eff[["path"]])) {
+    if (is.null(hit) && dta_template_is_op(eff)) {
       # A single operation written directly as a map, not keyed by value.
-      hit <- list(eff)
+      hit <- eff
     }
     if (!is.null(hit)) {
-      out <- c(out, hit)
+      out <- c(out, dta_template_op_list(hit))
     }
   }
 
   if (length(opt$effects_all %||% list()) > 0) {
-    out <- c(out, opt$effects_all)
+    out <- c(out, dta_template_op_list(opt$effects_all))
   }
 
   out
@@ -1162,8 +1200,15 @@ create_dta_from_template <- function(template_def, template_path, selections = l
     # A template using only the three legacy dataset forms never triggers this,
     # so no existing caller pays for the index scan.
     ds_refs_probe <- template_def$datasets %||% base$datasets %||% list()
-    if (is.null(index) && length(ds_refs_probe) > 0) {
-      needs_index <- any(vapply(
+    # An option that writes a dataset's files takes the index path too: only
+    # build_template_datasets() applies it.
+    writes_datasets <- any(vapply(
+      template_def$options %||% list(),
+      function(o) any(startsWith(dta_template_entry_metadata_paths(o), "datasets.")),
+      logical(1)
+    ))
+    if (is.null(index) && (length(ds_refs_probe) > 0 || writes_datasets)) {
+      needs_index <- writes_datasets || any(vapply(
         ds_refs_probe,
         function(r) identical(template_dataset_entry_kind(r), "template"),
         logical(1)
@@ -1237,11 +1282,13 @@ create_dta_from_template <- function(template_def, template_path, selections = l
       dta <- apply_party_selections(dta, party_slots, party_selections %||% list(), party_profiles)
     }
 
-    # 5) Apply option-driven effects.
+    # 5) Apply option-driven effects. A `datasets.…` operation has nothing to
+    # write into yet, so it is collected, in order, for step 1.
     opts <- resolve_template_expressions(
       template_def$options %||% list(),
       today_env
     )
+    dataset_effects <- list()
     for (opt in opts) {
       oid <- as.character(opt$id %||% "")
       if (!nzchar(oid)) next
@@ -1257,18 +1304,33 @@ create_dta_from_template <- function(template_def, template_path, selections = l
         if (!is.list(op)) next
 
         # Either explicit path/value pair or a set-map with multiple pairs.
-        if (!is.null(op$set) && is.list(op$set)) {
-          for (p in names(op$set)) {
-            val <- op$set[[p]]
-            if (is.character(val) && identical(val, "__selection__")) val <- chosen
+        pairs <- if (!is.null(op$set) && is.list(op$set)) {
+          op$set
+        } else if (nzchar(as.character(op$path %||% ""))) {
+          stats::setNames(list(op$value), as.character(op$path))
+        }
+        for (k in seq_along(names(pairs))) {
+          p <- names(pairs)[[k]]
+          val <- pairs[[k]]
+          to_dataset <- startsWith(p, "datasets.")
+          if (is.character(val) && identical(val, "__selection__")) {
+            # An unanswered or blank question leaves a dataset as its body has
+            # it; writing it would remove or empty the field. The path is still
+            # collected, to be held to matching a dataset like any other.
+            blank <- is.null(chosen) || (is.character(chosen) && !any(nzchar(trimws(chosen))))
+            if (to_dataset && blank) {
+              dataset_effects[[length(dataset_effects) + 1L]] <- list(path = p, unanswered = TRUE)
+              next
+            }
+            val <- chosen
+          }
+          if (to_dataset) {
+            # Built with list(), so that a NULL value ("remove this field")
+            # stays an element of the operation.
+            dataset_effects[[length(dataset_effects) + 1L]] <- list(path = p, value = val)
+          } else {
             dta <- apply_template_metadata_path(dta, p, val)
           }
-        } else {
-          p <- as.character(op$path %||% "")
-          if (!nzchar(p)) next
-          val <- op$value
-          if (is.character(val) && identical(val, "__selection__")) val <- chosen
-          dta <- apply_template_metadata_path(dta, p, val)
         }
       }
     }
@@ -1287,7 +1349,8 @@ create_dta_from_template <- function(template_def, template_path, selections = l
       built <- build_template_datasets(
         template_def, index, selections,
         source_label = NULL, template_path = template_path,
-        vocab_overrides = vocab_overrides, token_env = token_env
+        vocab_overrides = vocab_overrides, token_env = token_env,
+        dataset_effects = dataset_effects
       )
       ds_list <- built$datasets
       # Keep the provenance the ACTUAL build produced. Step 7 stamps this over

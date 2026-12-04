@@ -1178,8 +1178,8 @@ template_options_modal_body <- function(def, loaded, index, vocab_specs, has_ope
   options_sec <- tmpl_section(
     "options", "Options",
     paste(
-      "Pre-filled with the template's values. Everything here lands in the",
-      "document's metadata and can be changed later."
+      "Pre-filled with the template's values. What you answer here goes into",
+      "the new document and can be changed later."
     ),
     if (length(opts) == 0) {
       p(class = "tmpl-empty", "This template has no configurable options.")

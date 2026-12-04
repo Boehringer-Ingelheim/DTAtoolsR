@@ -414,6 +414,36 @@ dta_template_abort_without_id <- function(spec, op, ds_name) {
   )
 }
 
+# The shape of a creation-option effect path that writes a dataset's files,
+# capturing the dataset id and the field, for readers that hold no dataset ids.
+# An id may contain dots; a path running through `.columns.`, `.row_labels.` or
+# `.rules.` is about a column or rule, even one called "files".
+dta_template_files_path_pattern <- function() {
+  "^datasets\\.(?!.*\\.(?:columns|row_labels|rules)\\.)(.+)\\.files(?:\\.([^.]+))?$"
+}
+
+# Does the creation-option effect path `path` write the files of dataset `id`
+# (`datasets.<id>.files` or `datasets.<id>.files.<field>`)? Matched against the
+# id rather than split on dots, because an id may contain them.
+dta_template_files_effect_hits <- function(path, id) {
+  root <- paste0("datasets.", id, ".files")
+  identical(path, root) || startsWith(path, paste0(root, "."))
+}
+
+# Apply the operations among `effects` (each a list(path =, value =)) that write
+# the files of the plain-list dataset `ds`. A NULL value removes the field; an
+# operation marked `unanswered` writes nothing.
+apply_dataset_files_effects <- function(ds, effects) {
+  id <- as.character(ds$id %||% "")
+  for (effect in effects) {
+    if (!isTRUE(effect$unanswered) && dta_template_files_effect_hits(effect$path, id)) {
+      path <- sub(paste0("datasets.", id, "."), "dataset.", effect$path, fixed = TRUE)
+      ds <- apply_dataset_template_path(ds, path, effect$value)
+    }
+  }
+  ds
+}
+
 # Apply a patch (add/remove/modify columns, plus a general `set:` map) to a
 # plain-list dataset spec. Returns list(dataset = <plain list>, deviations =
 # <list of list(op=, target=)>) so the caller (and eventually a UI "what did

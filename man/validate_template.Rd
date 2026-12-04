@@ -128,14 +128,19 @@ linter itself aborts it has judged nothing, and that is reported as the error
 \code{lint_failed}, carrying the cause, rather than as a template without
 findings.
 The linter codes come from the columns and rules of a dataset template's
-body, and from every instantiated variant of a creation template.
+body, and from every instantiated variant of a creation template. A variant
+is also built once for every choice of each option that writes a dataset's
+files (\verb{datasets.<id>.files…}), one option at a time; what only such a build
+finds is reported with a leading \verb{[option=value]}.
 Warnings: the linter's \code{rules_without_columns}, \code{rule_not_checkable},
 \code{format_narrower_than_length}, \code{column_id_shadows_field} (a column \verb{X.<field>}
 beside a column \code{X}, where \verb{<field>} is a column field such as \code{values}) and,
 in the cases that are not errors, \code{rule_condition_numeric_on_text} (the column
 is a date, which a file read holds as text) and \code{rule_condition_value_unfit}
 (a number is written where the column holds text), plus \code{kind_unknown}, \code{id_missing}, \code{version_missing},
-\code{version_unparseable}, \code{target_invalid}, \code{party_slot_invalid},
+\code{version_unparseable}, \code{target_invalid}, \code{target_ignored} (an option's
+\verb{target:} is not written because its \verb{effects:} writes metadata, which takes
+its place, without writing that field in every branch), \code{party_slot_invalid},
 \code{vocab_slot_unresolved}, \code{dataset_template_unresolved}, \code{patch_incoherent},
 \code{dataset_no_files} (a dataset template body, or a dataset built by a
 non-abstract creation template, that declares no files, so nothing can be

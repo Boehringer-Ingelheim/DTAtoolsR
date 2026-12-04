@@ -708,6 +708,36 @@ suggest; and any `help:` text an option carries shows under its control. All
 of it sits in a two-column grid, so a template with a dozen options still
 reads as a short form.
 
+### Letting an answer change the expected files
+
+An option can also write the file entry of a dataset the template builds, so
+that the answer about the data format changes which files the document
+accepts. The paths are `datasets.<id>.files` (the whole entry) and
+`datasets.<id>.files.<field>`:
+
+```yaml
+options:
+  - id: data_format
+    label: Data format
+    type: select
+    target: metadata.transmission.packaging
+    choices: [Delimited text, SAS transport]
+    effects:
+      SAS transport:
+        - set:
+            datasets.lab_results.files.type: xpt
+            datasets.lab_results.files.filename: '^lab_results\.xpt$'
+            datasets.lab_results.files.pattern: true
+```
+
+`effects:` normally takes the place of `target:`. This one writes only dataset
+files, so the packaging text is still written. An answer that matches no key of
+`effects:` leaves the files as the dataset declares them, and so does every
+field an effect does not write (a `pattern_description`, say).
+`validate_template()` builds the template once more for each such choice. The
+scaffolded `README.md` section "Writing a dataset's files from an option" has
+the full rules.
+
 ### One agreement with platform-dependent schemas
 
 Use `variants:` when one agreement has mutually exclusive record structures.
@@ -1032,8 +1062,9 @@ fails when the chain resolves, whichever way it tried: a `base:` override, a
 `modify:` verb, a `remove:`, an explicit `null`, or replacing the whole
 section — and the same check catches an `options:` or `party_slots:` entry
 whose `target:`, `effects:`, `effects_all:` or `set:` map would write a
-sealed metadata field once the document is created, even where the option's
-own definition never touches the sealed path directly. It catches a
+sealed metadata field, or a sealed dataset's `files:`, once the document is
+created, even where the option's own definition never touches the sealed path
+directly. It catches a
 `vocabulary_slots:` entry too: a slot replaces its column's permitted values
 (and drops the column's `values_from:` binding) when the document is created,
 so sealing the column, its `values` or its `values_from` stops a descendant
