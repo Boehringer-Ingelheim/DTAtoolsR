@@ -7,13 +7,15 @@ that the copy installed on a particular machine behaves as specified**.
 It ships inside the package, so it is available wherever the package is
 installed, including a server you cannot check out a git repository onto.
 
-It covers every exported function of the package, across seventeen functional
-areas: the runner itself, the installed environment, specifications, declared
-types, the validation engine, rules, file handlers, container deliveries,
-matrix datasets, streaming, metadata, templates and controlled vocabulary,
-export, the standalone report, the application, robustness, and end-to-end
-behaviour at scale. Run `qualification_requirements()` for the current list, and the
-report's traceability matrix for what verified each of them on a given run.
+It has requirements in seventeen functional areas: the runner itself, the
+installed environment, specifications, declared types, the validation engine,
+rules, file handlers, container deliveries, matrix datasets, streaming,
+metadata, templates and controlled vocabulary, export, the standalone report,
+the application, robustness, and end-to-end behaviour at scale. Every exported
+function is listed as covered by at least one requirement; the suite checks
+that listing, not that a case calls the function. Run
+`qualification_requirements()` for the current list, and the report's
+traceability matrix for what verified each of them on a given run.
 
 ## Running it
 
@@ -54,11 +56,14 @@ run_qualification("out", perf_floor = 20000)
 
 ### What it needs
 
-Only R, the package and its dependencies, plus `testthat`. Everything else is
-optional and its absence is recorded rather than fatal:
+R, the package and its dependencies, plus `testthat`. The package has to be
+installed from a built tarball or a binary: an installation made straight from
+a source directory has no vignette and fails the installation stage. Everything
+else is optional and its absence is recorded rather than fatal:
 
 | Optional | What it adds | Without it |
 | --- | --- | --- |
+| R 4.5 or later | the check of the installed files against the sha256 manifest | reported as not executed |
 | `rmarkdown` + pandoc | HTML and Word reports | Markdown report only |
 | a PDF backend (Microsoft Word on Windows, LibreOffice, TinyTeX, LaTeX) | PDF report | no PDF |
 | `R6` | the live event log during the run | results are unaffected |
@@ -66,11 +71,12 @@ optional and its absence is recorded rather than fatal:
 | `shinytest2`, `chromote` + Chrome | browser tests of the application | reported as not executed |
 | `ps` | memory measurements | those figures are blank |
 | package installed with `--install-tests` | the developer suite as supplementary evidence | reported as unavailable |
-| installed from a binary, or with `--build` | a checksum check of every installed file | reported as not executed |
+| Windows: installed from a binary, or with `--build` | a check of every installed file against R's MD5 sums | reported as not executed |
 
 A test that cannot run is never silently dropped. It appears in the report
-under "Tests not executed" with the reason, and the requirements it would have
-verified are marked not verified.
+under "Tests not executed" with the reason, and a requirement it names reads
+`partially_verified` when another of its tests passed, and `not_verified` when
+none did.
 
 To get the fullest evidence from a target system, install like this:
 
@@ -78,10 +84,12 @@ To get the fullest evidence from a target system, install like this:
 R CMD INSTALL --install-tests --build DTAtools_<version>.tar.gz
 ```
 
-`--install-tests` ships the developer suite; `--build` writes a checksum
-manifest into the library, which is what the installation stage compares the
-installed files against. Neither is required and neither changes the verdict.
-A package installed from a binary already carries the manifest.
+`--install-tests` ships the developer suite. On Windows, `--build` writes R's
+MD5 sums into the library, which IQ-ENV-015 compares the installed files
+against, and a package installed from such a binary carries them. R writes none
+on Linux or macOS, where that case is reported as not executed; IQ-ENV-016
+checks the installed files against the suite's own manifest on every
+platform.
 
 ### Time and space
 
@@ -118,15 +126,20 @@ read, so that nothing in the report has to be taken on trust.
    `NOT EXECUTED` or `FAIL`. `NOT EXECUTED` means no test case passed (a run of
    no stage, or one whose every case was skipped): nothing was shown to hold,
    and it is no more a success than a failure. A run marked `(PARTIAL)` used a
-   filter or ran only some stages, and cannot support a complete claim.
+   filter or ran only some stages, and cannot support a complete claim. A run
+   of every stage without a filter also reads `FAIL` when the case bound to an
+   open deviation did not run its binding.
 2. Open `report/qualification-report.md` (or the HTML or Word rendering).
 3. Check section 3 describes the system you intended to qualify.
 4. Check section 7, the traceability matrix, for requirements that are not
-   verified, and section 9 for tests that did not run. Decide whether each is
-   acceptable for your intended use. A requirement marked
+   `verified`, and section 9 for tests that did not run. A requirement is
+   `verified` only when every one of its cases ran and passed;
+   `partially_verified` means some passed and others did not run. Decide
+   whether each is acceptable for your intended use. A requirement marked
    `verified_with_deviation` passed its tests but has a registered defect
-   against it, named in the matrix; judge it together with that entry in
-   section 8.
+   against it, and the Limitations column names documented limitations that
+   affect a requirement, whatever its status; judge both together with their
+   entries in section 8.
 5. Check section 8 for deviations. Known deviations are defects that were
    already assessed and accepted; anything under "New failures" was not.
 6. Sign the approval table in section 1.

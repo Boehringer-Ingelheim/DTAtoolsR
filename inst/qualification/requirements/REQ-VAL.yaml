@@ -322,12 +322,20 @@ requirements:
   - id: REQ-VAL-026
     text: >
       validation_errors() shall return the full validation detail, carrying its
-      result version and the attributes recording how many rows were scanned,
-      whether the scan was partial and whether it was structural only.
+      result version. After a scan of a table loaded with stream = "always" it
+      shall carry the attribute n_rows_scanned, the number of rows read. A scan
+      stopped early by fail_fast shall carry partial_scan, and a result settled
+      from the column names alone (on_missing_column = "stop" with a required
+      column missing) shall carry structural_only, so that neither is read as a
+      verdict on the rows; a complete run carries neither flag.
     risk: medium
     category: interface
     covers: [validation_errors]
-    source: R/DTADataSetTabular-class.R
+    source: >
+      check() help for fail_fast and on_missing_column
+      (R/DTADataSetTabular-class.R); validate_file_stream() help, return value
+    notes: >
+      The whole-column engine records no n_rows_scanned: LIM-003.
 
   - id: REQ-VAL-027
     text: >

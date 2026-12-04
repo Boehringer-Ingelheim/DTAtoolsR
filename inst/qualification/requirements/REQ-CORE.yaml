@@ -44,8 +44,9 @@ requirements:
     text: >
       A failing step shall be recorded and the run shall continue, and the
       overall verdict shall be FAIL whenever any executed test case fails or
-      errors, any meta-consistency check fails, or any registered deviation
-      stops reproducing.
+      errors, any meta-consistency check fails, any registered deviation
+      stops reproducing, or, in a run of every stage without a filter, the
+      case bound to an open deviation does not run its binding.
     risk: high
     category: functional
     covers: [run_qualification]
@@ -182,12 +183,16 @@ requirements:
       The verdict of a run in which no test case passed -- a run of no stage,
       a run whose filter selects only skipped cases -- shall be "NOT EXECUTED",
       and never one that begins with PASS; a failing test case, meta check or
-      deviation shall still give FAIL. The CI gate script shall fail on every
-      verdict that does not begin with PASS.
+      deviation shall still give FAIL. The CI gate script shall accept the
+      verdict "PASS", and "PASS WITH NOT-EXECUTED TESTS" only where every
+      unexecuted case is on the allow-list in the repository with a reason that
+      matches; it shall fail on every other verdict, "(PARTIAL)" ones included.
     risk: high
     category: integrity
     covers: [run_qualification]
-    source: R/qualification.R (qual_verdict); .github/scripts/qualification_verdict.R
+    source: >
+      R/qualification.R (qual_verdict); .github/scripts/qualification_verdict.R;
+      .github/qualification-allowed-skips.csv
     notes: >
       A verdict derived from the absence of failures read PASS (PARTIAL) for a
       run that executed nothing, printed it as a success and passed the gate.
@@ -207,3 +212,51 @@ requirements:
     notes: >
       The report was written before the manifest name was recorded, so every
       real report told the auditor to run "sha256sum -c " with no file.
+
+  - id: REQ-CORE-016
+    text: >
+      Every row the suite's scale generator writes without an injected defect
+      shall satisfy the specification the generator ships with, and the subject
+      ids of different rows shall differ, up to the largest row count of every
+      scale tier.
+    risk: high
+    category: integrity
+    covers: [run_qualification]
+    source: inst/qualification/tests/helper-generators.R (qa_oracle); helper-00-qa.R (qa_tier_rows)
+    notes: >
+      The closed-form oracle counts only the injected defects, at every tier. A
+      subject id one digit short of row 10,000,000 made the clean last row of
+      the full tier violate its own specification, so the default tier of
+      run_qualification() would have failed for a defect of the fixture.
+
+  - id: REQ-CORE-017
+    text: >
+      A requirement shall be reported as "verified" only when every test case
+      tracing to it ran and passed. A requirement with at least one passing
+      case and at least one skipped or unexecuted case, and no failing one,
+      shall be reported as "partially_verified"; one with no passing case as
+      "not_verified", or "not_executed" when none of its cases ran. The report
+      and SUMMARY.txt shall count the partially verified requirements.
+    risk: high
+    category: integrity
+    covers: [run_qualification]
+    source: inst/qualification/docs/validation-plan.md
+    notes: >
+      One passing case used to verify a requirement however many of its other
+      cases had been skipped, so the matrix a reviewer signs showed
+      "verified" for requirements whose substantive case never ran.
+
+  - id: REQ-CORE-018
+    text: >
+      The traceability matrix shall name, against each requirement, every
+      documented limitation whose affects list holds it, without changing the
+      requirement's status, and the report's limitation table shall list the
+      requirements each limitation affects.
+    risk: medium
+    category: integrity
+    covers: [run_qualification]
+    source: inst/qualification/docs/validation-plan.md
+    notes: >
+      A limitation's affects list reached neither the matrix nor the report,
+      so a reviewer reading the matrix could not know that a recorded
+      limitation bears on a requirement shown there.
