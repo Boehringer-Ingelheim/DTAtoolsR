@@ -95,6 +95,13 @@ example longer than its declared length), \code{vocabulary_invalid},
 \code{vocabulary_extends_failed}, \code{no_templates}, \code{template_misplaced} (a
 template file outside the folder of its kind), \code{library_subfolder_given}
 (\code{path} is itself one of the kind folders),
+\code{dataset_entry_unknown_key} (a creation template's \verb{datasets:} entry writes
+a key it does not have: a \verb{template:} entry takes \code{template}, \code{as},
+\code{options}, \code{patch} and \code{remove}, a \verb{source:} entry \code{source}, \code{as} and
+\code{remove}), \code{patch_unknown_key} (a \verb{patch:} key other than \code{columns},
+\code{remove_columns}, \code{add_columns}, \code{modify_columns} and \code{set}),
+\code{dataset_option_unknown} (an entry's \verb{options:} answers an option its
+dataset template does not have),
 \code{variant_invalid}, \code{prior_versions_invalid} (a malformed entry in a
 creation template's hand-written \verb{prior_versions:}), \code{mixin_invalid} (a
 malformed \verb{mixins:} value, or a named template that is not a valid mixin),

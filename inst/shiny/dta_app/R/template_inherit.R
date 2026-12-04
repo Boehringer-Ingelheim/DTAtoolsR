@@ -477,7 +477,8 @@ dta_template_merge_datasets <- function(parent_ds, child_ds, section = "datasets
     j <- hit[[1]]
     matched_child_idx[[j]] <- TRUE
     c_entry <- child_ds[[j]]
-    if (is.list(c_entry) && isTRUE(c_entry$remove)) {
+    # `[[`, not `$`: `$` would read `removed:` as `remove:`.
+    if (is.list(c_entry) && isTRUE(c_entry[["remove"]])) {
       next # dropped: the child cancels this inherited dataset entirely
     }
     merged <- dta_template_merge_value(parent_ds[[i]], c_entry)
@@ -491,7 +492,7 @@ dta_template_merge_datasets <- function(parent_ds, child_ds, section = "datasets
   for (j in seq_along(child_ds)) {
     if (matched_child_idx[[j]]) next
     c_entry <- child_ds[[j]]
-    if (is.list(c_entry) && isTRUE(c_entry$remove)) next # nothing to remove
+    if (is.list(c_entry) && isTRUE(c_entry[["remove"]])) next # nothing to remove
     if (is.list(c_entry)) c_entry$remove <- NULL
     result[[length(result) + 1L]] <- c_entry
   }

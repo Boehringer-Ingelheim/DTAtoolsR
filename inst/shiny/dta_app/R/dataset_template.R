@@ -340,6 +340,80 @@ apply_dataset_template_path <- function(ds, path, value) {
   list_set_path(ds, parts, value)
 }
 
+# The keys a `datasets:` entry that refers to a dataset template or a file may
+# write, and those of a `patch:`. Any other entry is a dataset body (or a
+# child's override of an inherited entry), whose keys the package checks.
+dta_template_entry_keys <- list(
+  template = c("template", "as", "options", "patch", "remove"),
+  source = c("source", "as", "remove")
+)
+dta_template_patch_keys <- c("columns", "remove_columns", "add_columns", "modify_columns", "set")
+
+# Aborts when `x` is not a mapping, writes a key twice or holds one outside
+# `accepted`. An absent or empty `x` is fine. Names keys, never a value.
+dta_template_check_keys <- function(x, accepted, what) {
+  if (is.null(x) || length(x) == 0) {
+    return(invisible(NULL))
+  }
+  given <- if (is.list(x) && !is.null(names(x))) names(x) else rep("", length(x))
+  bad <- unique(c(given[!given %in% accepted], given[duplicated(given)]))
+  if (length(bad) == 0) {
+    return(invisible(NULL))
+  }
+  shown <- paste(ifelse(nzchar(bad), bad, "(no name)"), collapse = ", ")
+  allowed <- if (length(accepted) == 0) "no key" else paste(accepted, collapse = ", ")
+  cli::cli_abort(
+    c("Unknown or repeated key(s) in {what}: {shown}.", i = "Accepted, each once: {allowed}."),
+    class = "dta_template_unknown_key", keys = bad
+  )
+}
+
+# An entry without the keys it writes as `~` to take an inherited one away: one
+# of an entry of any kind, or of `also`. A name no entry has stays, whatever it
+# holds.
+dta_template_drop_unset <- function(entry, also = character()) {
+  if (!is.list(entry) || is.null(names(entry))) {
+    return(entry)
+  }
+  known <- c(unlist(dta_template_entry_keys), "options", "patch", also)
+  entry[!(vapply(entry, is.null, logical(1)) & names(entry) %in% known)]
+}
+
+# The keys of one `datasets:` entry that is not a dataset body. `also` are keys
+# a `~` may take away beyond those of an entry.
+dta_template_check_entry <- function(entry, also = character()) {
+  kind <- template_dataset_entry_kind(entry)
+  if (is.list(entry) && kind %in% names(dta_template_entry_keys)) {
+    dta_template_check_keys(
+      dta_template_drop_unset(entry, also),
+      dta_template_entry_keys[[kind]], paste("a", kind, "entry of datasets")
+    )
+  }
+}
+
+dta_template_check_patch <- function(patch) {
+  dta_template_check_keys(patch, dta_template_patch_keys, "a dataset patch")
+}
+
+# An entry's `options:` answers the options of its dataset template, by id.
+dta_template_check_entry_options <- function(options, def) {
+  ids <- vapply(def[["options"]] %||% list(), function(o) as.character(o[["id"]] %||% ""), character(1))
+  dta_template_check_keys(
+    options, ids[nzchar(ids)], paste0("the options given to dataset template '", def[["id"]], "'")
+  )
+}
+
+# A patch entry is addressed by its `id`. Without one, the names of the keys it
+# does write are given, which shows a misspelt `id`.
+dta_template_abort_without_id <- function(spec, op, ds_name) {
+  keys <- as.character(names(spec))
+  written <- if (length(keys) > 0) paste(keys, collapse = ", ") else "no key"
+  cli::cli_abort(
+    "Each entry in '{op}' for dataset '{ds_name}' must have an 'id'; it writes: {written}.",
+    class = "dta_template_patch_without_id", keys = keys
+  )
+}
+
 # Apply a patch (add/remove/modify columns, plus a general `set:` map) to a
 # plain-list dataset spec. Returns list(dataset = <plain list>, deviations =
 # <list of list(op=, target=)>) so the caller (and eventually a UI "what did
@@ -366,11 +440,13 @@ apply_dataset_template_path <- function(ds, path, value) {
 #      invalidate.
 #
 # An absent/empty patch is a no-op: the dataset comes back unchanged (not even
-# copied) and deviations is an empty list.
+# copied) and deviations is an empty list. A key that is none of these, or one
+# written twice, aborts (dta_template_unknown_key): it would change nothing.
 apply_dataset_patch <- function(ds, patch) {
   if (is.null(patch) || length(patch) == 0) {
     return(list(dataset = ds, deviations = list()))
   }
+  dta_template_check_patch(patch)
 
   ds_name <- as.character(ds$id %||% "?")
   # The key the dataset keeps its column specs under ("row_labels" for a matrix).
@@ -434,9 +510,9 @@ apply_dataset_patch <- function(ds, patch) {
   # column that already existed before the patch.
   existing_ids <- vapply(ds[[key]] %||% list(), function(x) as.character(x$id %||% ""), character(1))
   for (spec in (patch$add_columns %||% list())) {
-    new_id <- as.character(spec$id %||% "")
+    new_id <- as.character(spec[["id"]] %||% "")
     if (!nzchar(new_id)) {
-      cli::cli_abort("Each entry in 'add_columns' for dataset '{ds_name}' must have an 'id'.")
+      dta_template_abort_without_id(spec, "add_columns", ds_name)
     }
     if (new_id %in% existing_ids) {
       cli::cli_abort("Cannot add column '{new_id}' to dataset '{ds_name}': a column with that id already exists.")
@@ -461,7 +537,10 @@ apply_dataset_patch <- function(ds, patch) {
   # untouched: the child's value is discarded in silence. Nothing shipped hits
   # that shape, which is exactly why it would have gone unnoticed.
   for (spec in (patch$modify_columns %||% list())) {
-    mod_id <- as.character(spec$id %||% "")
+    mod_id <- as.character(spec[["id"]] %||% "")
+    if (!nzchar(mod_id)) {
+      dta_template_abort_without_id(spec, "modify_columns", ds_name)
+    }
     idx <- dataset_item_index_by_id(ds[[key]], mod_id, spec_noun, ds_name)
     ds[[key]][[idx]] <- dta_template_merge_value(ds[[key]][[idx]], spec[names(spec) != "id"])
     deviations[[length(deviations) + 1L]] <- list(op = "modify_columns", target = mod_id)

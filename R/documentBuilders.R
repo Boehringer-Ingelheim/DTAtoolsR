@@ -527,7 +527,7 @@ NULL
     return(doc)
   }
 
-  # Affiliation details (name / country / address / any extension field)
+  # Affiliation details (name / country / address)
   pairs <- .party_facts(org_list)
   if (nrow(pairs) > 0) {
     ft <- .kv_table(pairs)
@@ -547,7 +547,7 @@ NULL
 }
 
 #' One table of a party's contacts: Name (with role beneath), Department,
-#' Contact (email, phone, address and every other field the YAML carries),
+#' Contact (email, phone, address and every other key of the contact),
 #' Responsibilities. Backup-only contacts are listed last.
 #' @keywords internal
 .build_party_contacts_table <- function(contacts) {

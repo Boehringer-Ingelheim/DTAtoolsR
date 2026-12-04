@@ -105,6 +105,7 @@ disappear with earlier ones.
    `vocab_slot_unresolved`, `vocabulary_unresolved`, `party_slot_invalid`.
 4. **Composition**: `extends_cycle`, `mixin_invalid`, `mixin_conflict`,
    `sealed_violation`, `sealed_path_unknown`, `variant_invalid`,
+   `dataset_entry_unknown_key`, `patch_unknown_key`, `dataset_option_unknown`,
    `patch_incoherent`, `values_from_invalid`, `values_from_pattern`,
    `values_and_values_from`, `values_from_terms_invalid`, `vocab_slot_invalid`,
    `vocabulary_extends_failed`, `target_invalid`, `target_machine_owned`,
@@ -181,6 +182,9 @@ as an error; none may stay.
 | `sealed_violation` | warning | A descendant changes a sealed path. Remove the override. Unsealing is a governance decision: ask. |
 | `sealed_path_unknown` | warning | The seal protects nothing. Usually a missing `base.` prefix or a renamed id. |
 | `variant_invalid` | error | `variants:` needs `id`, non-empty `choices` with unique `value`s, `datasets:` in every choice, and an `id` that is not also an option id. |
+| `dataset_entry_unknown_key` | error | A `datasets:` entry writes a key it does not have. A `template:` entry takes `template`, `as`, `options`, `patch`, `remove`; a `source:` entry `source`, `as`, `remove` (there `as` names the entry for a child template and renames nothing). |
+| `patch_unknown_key` | error | A `patch:` takes `columns`, `remove_columns`, `add_columns`, `modify_columns` and `set` only. |
+| `dataset_option_unknown` | error | An entry's `options:` names an option the dataset template does not have. |
 | `patch_incoherent` | warning | The patch does not fit the imported dataset template: a removed or modified column id that does not exist, an added id that already does, a `set` path outside the dataset body. Check against the **pinned** version. |
 | `values_from_invalid` | error | Malformed binding: a reference, or a mapping with `vocabulary`, `field` (`code`/`label`), `include`, `exclude`. |
 | `values_from_pattern` | error | A column cannot have both `values_from` and `pattern`. |

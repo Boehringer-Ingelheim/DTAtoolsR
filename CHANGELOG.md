@@ -123,6 +123,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   REQ-TMPL-075 and REQ-TMPL-076, with OQ-SPEC-069 to OQ-SPEC-071, OQ-RULE-062,
   OQ-RULE-063, OQ-TMPL-173 and OQ-TMPL-174; REQ-CONT-026 changes with
   `document_field_unknown`.
+- **Breaking: the strict reading reaches file entries, the mappings nested in
+  `metadata:`, the dataset entries of a creation template and keys written
+  twice.** What used to load, and is now refused:
+  - A file entry takes `type` and the arguments of its type, written exactly.
+    `typ: csv` or `t: csv` linted clean and built, and `file:` was read as
+    `filename:`; with a further misspelt key (`delimeter:`) the build failed with
+    R's own "unused argument" message, which printed the value. Such a key is
+    `dta_file_unknown_key` now, also in `DTAFileFactory()` (which still takes
+    its arguments by position), and a missing or unsupported `type` is
+    `dta_file_type_invalid`. `lint_dta()` judges every file entry
+    (`file_field_unknown`, and the new `file_type_invalid`).
+  - `receiver`, `supplier`, their `affiliation` and `contacts`, `transmission`,
+    a `version_history` record and a contact in `authorized_for_corrections`
+    take only the keys `DTA_YAML_GUIDE.md` lists. A misspelt `receiver.nme`,
+    `supplier.contcts` or `transmission.frequncy` linted clean and built. **A key
+    of your own there, which `transmission` was documented to keep, is refused
+    too** (`transmission.method`, say; `dta_metadata_unknown_key`, `lint_dta()`:
+    `metadata_invalid`), and so is a value of the wrong shape
+    (`dta_metadata_invalid_shape`): `affiliation: ""`, an `affiliation` written
+    as a string, `contacts: ""` and a contact written as a string used to build
+    and then failed when a document was exported. Both hold for a property
+    assigned to a `DTAMetaData` object. Put free text in `sections:`.
+  - An entry of a creation template's `datasets:` takes only the keys of its
+    kind, a `patch:` only `columns`, `remove_columns`, `add_columns`,
+    `modify_columns` and `set`, and `options:` only the ids of the imported
+    dataset template. `descripton:`, `patch: {remove_column: [A]}` and an
+    unknown option id were dropped without a finding; `patchh:`, `templatex:`
+    and `removed: true` were read as `patch:`, `template:` and `remove:`.
+    `validate_template()` reports `dataset_entry_unknown_key`,
+    `patch_unknown_key` and `dataset_option_unknown`, and creating a document
+    fails. A patch entry without an `id` now names the keys it writes.
+  - A party profile takes `kind`, `id`, `version`, `role`, `label`,
+    `description`, `date`, `affiliation` and `contacts`. `contactss:` was read as
+    `contacts:`, `affiliaton:` and a `contacts:` written as one mapping were
+    dropped. These, and a misspelt affiliation or contact key, are
+    `party_profile_invalid`. A slot or option target naming an unknown key below
+    `metadata.receiver`, `metadata.supplier` or `metadata.transmission` is
+    `target_invalid`; a contact is still addressed by position
+    (`metadata.supplier.contacts.1.email`).
+  - A key written twice at the top level of a specification given as an R list,
+    or in its metadata and the mappings nested there, a dataset, a column, a
+    rule, a file entry or a container, is refused (`key_duplicate` or, below
+    `metadata:`, `metadata_invalid` in `lint_dta()`; `dta_duplicate_key` in the
+    builders). `list(datasets = list(), datasets = list(x))` built a document
+    without a dataset. (A YAML file was already refused.)
+  - The editor schema of a template library accepts only these keys.
+  Qualification: REQ-SPEC-043, REQ-SPEC-044, REQ-META-024, REQ-TMPL-079 and
+  REQ-TMPL-080, with OQ-SPEC-072, OQ-SPEC-073, OQ-META-024, OQ-TMPL-178 and
+  OQ-TMPL-179; REQ-META-021, REQ-APP-022, REQ-TMPL-076, REQ-EXPORT-033 and
+  REQ-EXPORT-034 change with them (OQ-META-021, OQ-APP-029, OQ-APP-032,
+  OQ-TMPL-174, OQ-EXPORT-045, OQ-EXPORT-046, OQ-EXPORT-070, OQ-EXPORT-071).
 - A validation result recorded before the import axis existed (no
   `result_version`), read from a persisted artifact or held in memory, is
   refused by `validation_errors()` (and so by `messages(source = "artifact")`

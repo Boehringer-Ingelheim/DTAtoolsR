@@ -1828,8 +1828,11 @@ requirements:
       REQ-SPEC-041 for all three types and the keys remove, as, options and
       patch that a creation template writes on an entry; shall close a column
       with the column keys of REQ-SPEC-039 and values_from, and a matrix row
-      label with those and header; and shall give a dataset of type file no
-      columns and no rules.
+      label with those and header; shall give a dataset of type file no
+      columns and no rules; and shall close a file entry with the keys of
+      REQ-SPEC-043 for all file types, the mappings nested in metadata and in a
+      party profile with the keys of REQ-META-024, and the patch of a creation
+      template's entry with the keys of REQ-TMPL-079.
     risk: low
     category: interface
     covers: [create_template_repo]
@@ -1840,3 +1843,59 @@ requirements:
       file dataset too, so the editor showed as correct what the reader
       refuses. What the schema accepts and rejects as a whole is covered by the
       developer suite.
+
+  - id: REQ-TMPL-079
+    text: >
+      An entry of a creation template's datasets shall carry only the keys of
+      its kind, written exactly: one that imports a dataset template template,
+      as, options, patch and remove; one that imports a source source, as and
+      remove; any other the dataset keys of REQ-SPEC-041 and remove, as,
+      options and patch. A patch shall carry only columns, remove_columns,
+      add_columns, modify_columns and set, and options only option ids the
+      imported dataset template defines. validate_template() shall report a
+      breach as dataset_entry_unknown_key, patch_unknown_key or
+      dataset_option_unknown at severity error, naming the key, and creating a
+      document from the template shall fail with a message that names it. No
+      key shall be completed from its first letters, so a misspelt one
+      (removed: true) neither applies a patch nor removes a dataset, and no
+      message shall print the value of a key. A key of an entry written as ~ to
+      take an inherited one away shall not count as written, while a name no
+      entry has is reported whatever it holds. An add_columns or modify_columns
+      entry without an id shall be refused with a message that names the keys it
+      writes. Where a neighbouring shape is malformed, validate_template() shall
+      still return its findings.
+    risk: high
+    category: integrity
+    covers: [validate_template, run_dta_app]
+    source: >
+      inst/shiny/dta_app/R/dataset_template.R (dta_template_check_entry,
+      dta_template_drop_unset, dta_template_check_patch,
+      dta_template_check_entry_options, dta_template_abort_without_id);
+      R/validateTemplate.R (.dta_template_check_creation,
+      .dta_template_key_problem)
+    notes: >
+      These mappings were read key by key, so a misspelt descripton, patch
+      operation or option id was dropped without a finding, and R completed
+      patchh to patch, templatex to template and removed to remove. A creation
+      template written like that now fails validation (CHANGELOG, Unreleased).
+
+  - id: REQ-TMPL-080
+    text: >
+      A slot or option target below metadata.receiver, metadata.supplier or
+      metadata.transmission that names a key REQ-META-024 does not accept there
+      shall be reported by validate_template() as target_invalid at severity
+      warning; a contact is addressed by its position in contacts, counted from
+      1, so metadata.supplier.contacts.1.email is a target. A party profile
+      shall carry only kind, id, version, role, label, description, date,
+      affiliation and contacts, none completed from its first letters. One with
+      another key, with an affiliation or contact key REQ-META-024 does not
+      accept, or with a mapping where its list of contacts belongs shall be
+      reported as party_profile_invalid at severity error, naming the key or the
+      list and printing no value.
+    risk: medium
+    category: functional
+    covers: [validate_template]
+    source: >
+      R/validateTemplate.R (.dta_template_classify_metadata_target,
+      .dta_template_metadata_tail_known);
+      inst/shiny/dta_app/R/party_profiles.R (read_party_profile)

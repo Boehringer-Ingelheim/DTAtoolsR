@@ -887,7 +887,12 @@ dta_dataset_spec_key <- function(body) {
 #' sequence (\code{info:}) is still read as the single mapping it is.
 #'
 #' @param files \code{NULL}, a named list (one handler), or an unnamed list of
-#'   named lists (one per handler).
+#'   named lists (one per handler). A handler accepts \code{type} and the
+#'   arguments of its type's constructor, read exactly as written: any other
+#'   key, an abbreviated one included, or a value without a key is an error of
+#'   class \code{dta_file_unknown_key}, a key written twice one of class
+#'   \code{dta_duplicate_key}, and a missing or unsupported \code{type} one of
+#'   class \code{dta_file_type_invalid}.
 #' @importFrom cli cli_abort
 #' @return A list of \code{DTAFile} objects, empty when \code{files} is
 #'   \code{NULL} or empty.
@@ -919,7 +924,7 @@ dta_file_handlers_from_list <- function(files) {
   fully_unnamed <- is.null(nms) || !any(nzchar(nms))
 
   if (fully_named) {
-    return(list(do.call(DTAFileFactory, files)))
+    return(list(dta_file_handler_from_entry(files)))
   }
 
   if (!fully_unnamed) {
@@ -935,8 +940,74 @@ dta_file_handlers_from_list <- function(files) {
         "File handler {i} must be a named list with at least a 'type' and a 'filename'."
       )
     }
-    do.call(DTAFileFactory, entry)
+    dta_file_handler_from_entry(entry)
   })
+}
+
+
+# One file entry as a handler. The keys are judged here, before do.call(): it
+# completes `t` to `type`, reads a value without a name by position, and fails
+# on a key written twice with a message about its own arguments.
+#' @keywords internal
+dta_file_handler_from_entry <- function(entry) {
+  dta_check_file_keys(names(entry), entry[["type"]])
+  do.call(DTAFileFactory, entry)
+}
+
+
+# The constructors DTAFileFactory() dispatches to, by `type`.
+#' @keywords internal
+dta_file_constructors <- function() {
+  list(csv = DTAFileCSV, tsv = DTAFileTSV, any = DTAFileAny, sas7bdat = DTAFileSAS7BDAT, xpt = DTAFileXPT)
+}
+
+
+# The keys a file entry of `type` is written with: `type` and what its
+# constructor takes. Without a supported type, the keys of every type.
+#' @keywords internal
+dta_file_entry_keys <- function(type = NULL) {
+  ctors <- dta_file_constructors()
+  if (is.character(type) && length(type) == 1L && type %in% names(ctors)) ctors <- ctors[type]
+  unique(c("type", unlist(lapply(ctors, function(f) names(formals(f))), use.names = FALSE)))
+}
+
+
+# Refuses a key a file entry of `type` writes twice or does not have. Only the
+# NAME of a key is ever printed, never its value.
+#' @keywords internal
+dta_check_file_keys <- function(given, type = NULL) {
+  dta_abort_duplicate_keys(given, "A file entry")
+  accepted <- dta_file_entry_keys(type)
+  unknown <- setdiff(given, accepted)
+  if (length(unknown) == 0L) {
+    return(invisible(NULL))
+  }
+  shown <- ifelse(nzchar(unknown), unknown, "(no name)")
+  noun <- if (length(shown) == 1L) "key" else "keys"
+  cli::cli_abort(
+    c(
+      "Unknown {noun} {.val {shown}} in a file entry.",
+      i = "Such an entry accepts exactly {.val {accepted}}; a name is not completed from its first letters."
+    ),
+    class = "dta_file_unknown_key", keys = unknown
+  )
+}
+
+
+# The keys a mapping writes more than once. R reads the first of them and drops
+# the rest, or refuses a call with a message about its own arguments.
+#' @keywords internal
+dta_duplicated_keys <- function(given) {
+  unique(given[duplicated(given) & nzchar(given)])
+}
+
+
+#' @keywords internal
+dta_abort_duplicate_keys <- function(given, what) {
+  twice <- dta_duplicated_keys(given)
+  if (length(twice) > 0L) {
+    cli::cli_abort("{what} writes {.val {twice}} more than once.", class = "dta_duplicate_key", keys = twice)
+  }
 }
 
 
@@ -955,10 +1026,14 @@ dta_file_handlers_from_list <- function(files) {
 #' the final say.
 #'
 #' @param type Character. File type, \code{"csv"}, \code{"tsv"},
-#'   \code{"sas7bdat"}, \code{"xpt"} or \code{"any"}.
+#'   \code{"sas7bdat"}, \code{"xpt"} or \code{"any"}. A missing or unsupported
+#'   one is an error of class \code{dta_file_type_invalid}.
 #' @param ... Additional arguments passed to the specific backend constructor.
 #'   For `type = "any"` this includes the optional `extensions` restriction; see
-#'   \code{\link{DTAFileAny}}.
+#'   \code{\link{DTAFileAny}}. Every argument name, \code{type} included, is
+#'   read exactly as written: an abbreviation (\code{typ}, \code{file}), a name
+#'   the file type does not take or one written twice is an error of class
+#'   \code{dta_file_unknown_key} or \code{dta_duplicate_key}.
 #'
 #' @return An object derived from class \code{DTAFile}, depending on the backend specified.
 #'
@@ -986,8 +1061,13 @@ DTAFileFactory <- function(
   type,
   ...
 ) {
-  if (is.null(type) || type == "") {
-    cli_abort("'type' must be a non-empty string.")
+  # The names as written, before `type` is read: R completes `typ` to `type`,
+  # and a constructor completes `file` to `filename`. "" is a positional call.
+  given <- dta_written_names(sys.call(), parent.frame())
+  dta_check_file_keys(given[nzchar(given)], if (!missing(type)) type)
+
+  if (missing(type) || !is.character(type) || length(type) != 1L || is.na(type) || !nzchar(type)) {
+    cli_abort("'type' must be a non-empty string.", class = "dta_file_type_invalid")
   }
 
   if (!type %in% `__DTAtools_supported_file_types__`) {
@@ -997,7 +1077,8 @@ DTAFileFactory <- function(
         if (identical(type, "zip")) {
           c("i" = "To say a file arrives inside a .zip, add {.code container: <name>.zip} to its entry.")
         }
-      )
+      ),
+      class = "dta_file_type_invalid"
     )
   }
 

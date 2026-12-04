@@ -1305,6 +1305,7 @@ create_dta_from_template <- function(template_def, template_path, selections = l
       ds_list <- list()
       for (i in seq_along(ds_refs)) {
         ref <- ds_refs[[i]]
+        dta_template_check_entry(ref)
         ds <- NULL
 
         # accepted forms:
@@ -1318,8 +1319,8 @@ create_dta_from_template <- function(template_def, template_path, selections = l
             stop(sprintf("Could not resolve dataset source '%s' for template '%s'.", src, template_def$label %||% ""))
           }
           ds <- DTAtools::read_dataset_from_yaml(p)
-        } else if (is.list(ref) && nzchar(as.character(ref$source %||% ""))) {
-          src <- as.character(ref$source %||% "")
+        } else if (is.list(ref) && nzchar(as.character(ref[["source"]] %||% ""))) {
+          src <- as.character(ref[["source"]] %||% "")
           p <- resolve_template_dataset_path(src, template_path)
           if (!nzchar(p)) {
             stop(sprintf("Could not resolve dataset source '%s' for template '%s'.", src, template_def$label %||% ""))

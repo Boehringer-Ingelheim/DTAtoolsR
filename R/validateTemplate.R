@@ -466,10 +466,43 @@
   if (top %in% machine) {
     return("machine")
   }
-  if (top %in% allowed) {
+  if (top %in% allowed && .dta_template_metadata_tail_known(top, parts[-(1:2)])) {
     return("ok")
   }
   "invalid"
+}
+
+# Whether the keys a target names below a metadata field are ones that field's
+# nested mappings have.
+.dta_template_metadata_tail_known <- function(top, tail) {
+  keys <- .dta_metadata_keys
+  if (length(tail) == 0L) {
+    return(TRUE)
+  }
+  if (top %in% c("receiver", "supplier")) {
+    below <- tail[-1]
+    return(switch(tail[[1]],
+      affiliation = length(below) == 0L || (length(below) == 1L && below %in% keys$affiliation),
+      # A contact is addressed by its position in the list, counted from 1.
+      contacts = length(below) == 0L || (grepl("^[0-9]*[1-9][0-9]*$", below[[1]]) &&
+        (length(below) == 1L || (length(below) == 2L && below[[2]] %in% keys$contact))),
+      FALSE
+    ))
+  }
+  top != "transmission" || (length(tail) == 1L && tail[[1]] %in% keys$transmission)
+}
+
+# The message of an engine key check that aborts for a key, NULL when it passes.
+# Any other error is a malformed shape, which the dry run below reports.
+.dta_template_key_problem <- function(check) {
+  tryCatch(
+    {
+      check
+      NULL
+    },
+    dta_template_unknown_key = function(e) conditionMessage(e),
+    error = function(e) NULL
+  )
 }
 
 # ---- Per-file checks --------------------------------------------------
@@ -772,6 +805,28 @@
     for (entry in ds_entries) {
       if (!is.list(entry)) next
       tpl_ref <- as.character(entry[["template"]] %||% "")
+      # Each of these keys is refused when a document is created from the
+      # template. An entry that names neither a template nor a file is a
+      # dataset body or a child's override of an inherited entry.
+      bad_entry <- .dta_template_key_problem(
+        if (identical(.dta_template_engine_get("template_dataset_entry_kind")(entry), "inline")) {
+          .dta_template_engine_get("dta_template_check_keys")(
+            .dta_template_engine_get("dta_template_drop_unset")(entry, dta_dataset_keys()),
+            c(dta_dataset_keys(), "remove", "as", "options", "patch"), "an entry of datasets"
+          )
+        } else {
+          .dta_template_engine_get("dta_template_check_entry")(entry, dta_dataset_keys())
+        }
+      )
+      if (!is.null(bad_entry)) {
+        add("error", "dataset_entry_unknown_key", bad_entry)
+      }
+      bad_patch <- .dta_template_key_problem(
+        .dta_template_engine_get("dta_template_check_patch")(entry[["patch"]])
+      )
+      if (!is.null(bad_patch)) {
+        add("error", "patch_unknown_key", bad_patch)
+      }
       if (!nzchar(tpl_ref)) {
         # An INLINE dataset body, authored in the creation template itself. Its
         # columns can carry a vocabulary binding exactly as a dataset
@@ -798,9 +853,17 @@
         next
       }
 
-      if (!is.null(entry[["patch"]])) {
+      if (!is.null(entry[["options"]]) || !is.null(entry[["patch"]])) {
         ds_read <- .dta_template_engine_get("read_dataset_template")(hit$path[[1]])
         if (isTRUE(ds_read$ok)) {
+          bad_option <- .dta_template_key_problem(
+            .dta_template_engine_get("dta_template_check_entry_options")(entry[["options"]], ds_read$value)
+          )
+          if (!is.null(bad_option)) {
+            add("error", "dataset_option_unknown", bad_option)
+          }
+        }
+        if (isTRUE(ds_read$ok) && !is.null(entry[["patch"]]) && is.null(bad_patch)) {
           patch_res <- tryCatch(
             .dta_template_engine_get("apply_dataset_patch")(ds_read$value[["dataset"]], entry[["patch"]]),
             error = function(e) e
@@ -1980,6 +2043,13 @@
 #' `vocabulary_extends_failed`, `no_templates`, `template_misplaced` (a
 #' template file outside the folder of its kind), `library_subfolder_given`
 #' (`path` is itself one of the kind folders),
+#' `dataset_entry_unknown_key` (a creation template's `datasets:` entry writes
+#' a key it does not have: a `template:` entry takes `template`, `as`,
+#' `options`, `patch` and `remove`, a `source:` entry `source`, `as` and
+#' `remove`), `patch_unknown_key` (a `patch:` key other than `columns`,
+#' `remove_columns`, `add_columns`, `modify_columns` and `set`),
+#' `dataset_option_unknown` (an entry's `options:` answers an option its
+#' dataset template does not have),
 #' `variant_invalid`, `prior_versions_invalid` (a malformed entry in a
 #' creation template's hand-written `prior_versions:`), `mixin_invalid` (a
 #' malformed `mixins:` value, or a named template that is not a valid mixin),

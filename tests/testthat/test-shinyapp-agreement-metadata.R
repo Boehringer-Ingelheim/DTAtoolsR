@@ -4,7 +4,7 @@ agreement_fixture <- function() {
   dta <- app_fixture_dta_with_data(checked = TRUE)
   md <- DTAtools::metadata(dta)
   md@study <- list(id = "STUDY-1", protocol_id = "PROTO-1")
-  md@transmission <- list(type = "SFTP", test_upload = FALSE, vendor_extension = list(keep = "yes"))
+  md@transmission <- list(type = "SFTP", test_upload = FALSE, frequency = "weekly")
   md@sections <- list(
     scope = list(title = "Scope", text = "First paragraph.\n\nSecond paragraph.\n"),
     security = list(title = "Security", text = "Keep secure.")
@@ -89,7 +89,7 @@ test_that("study and transmission edits preserve siblings and remove blank optio
   result <- tr(result$value, "scope", "  \n ")
   expect_true(result$ok)
   expect_null(DTAtools::metadata(result$value)@transmission[["scope"]])
-  expect_identical(DTAtools::metadata(result$value)@transmission$vendor_extension, list(keep = "yes"))
+  expect_identical(DTAtools::metadata(result$value)@transmission$frequency, "weekly")
   expect_identical(DTAtools::metadata(result$value)@transmission$test_upload, FALSE)
   expect_identical(DTAtools::datasets(result$value), DTAtools::datasets(dta))
 })
@@ -105,7 +105,7 @@ test_that("agreement edits survive raw YAML and existing template metadata paths
   expect_true(parsed$ok, info = parsed$error)
   expect_identical(agreement_sections(parsed$value), agreement_sections(edited))
   expect_identical(DTAtools::metadata(parsed$value)@study$id, "STUDY-3")
-  expect_identical(DTAtools::metadata(parsed$value)@transmission$vendor_extension, list(keep = "yes"))
+  expect_identical(DTAtools::metadata(parsed$value)@transmission$frequency, "weekly")
   expect_identical(DTAtools::datasets(edited), DTAtools::datasets(dta))
 })
 

@@ -5,9 +5,9 @@ specification is **one YAML file** that is both the human-readable Data
 Transfer Agreement (DTA) document and the machine contract that every
 delivered file is validated against. You will not have the package, its docs or
 its website: everything you need is here. Follow it literally — the parser
-rejects an unknown key of the specification, of a dataset, a column, a rule or
-a constraint, and completes no abbreviated one there. Not every misspelling
-inside `files:` and `metadata:` is caught, so write those keys exactly as shown.
+rejects an unknown key wherever you write one: at the top level, in `metadata:`
+and the mappings below it, in `containers:`, in a dataset, a file entry, a
+column, a rule or a constraint. It completes no abbreviated one.
 
 **Your goal is a spec that would catch real data errors and that a reviewer
 could sign.** That means: every column precisely typed and constrained, rules
@@ -42,7 +42,9 @@ at the end of section 2).
 
 ## 2. `metadata`
 
-The key set is **closed**: any key not listed here is a hard error.
+The key set is **closed**: any key not listed here is a hard error, and so is
+an unlisted key of a mapping below it (a party, `transmission`, a
+`version_history` record, `study`, a `sections` record).
 
 | Key | Type | Notes |
 | --- | --- | --- |
@@ -51,12 +53,12 @@ The key set is **closed**: any key not listed here is a hard error.
 | `date` | ISO date `YYYY-MM-DD` | Date of this version. Anything else (a phrase, a date + words) is flagged as an import error. |
 | `header` | string | Organisation / header text printed on the document. |
 | `study` | mapping | Only `id` and/or `protocol_id`, each a non-blank string. No other keys. |
-| `version_history` | list of records | Each record **must** have `version` (quoted string), `date` (ISO), `changes` (non-empty text). Oldest first; last entry = current `version`. |
+| `version_history` | list of records | Each record **must** have `version` (quoted string), `date` (ISO), `changes` (non-empty text), and takes no other key. Oldest first; last entry = current `version`. |
 | `receiver` | mapping | Party receiving the data. See parties below. |
 | `supplier` | mapping | Party delivering the data. |
 | `transmission` | mapping | How/when data moves. See below. |
 | `error_handling` | string | Procedure when delivered data fails validation (who is notified, deadlines, re-delivery). |
-| `authorized_for_corrections` | string or list of strings | Names/roles allowed to request corrections. |
+| `authorized_for_corrections` | string or list of strings | Names/roles allowed to request corrections. A person written as a mapping instead takes the contact keys listed under Parties. |
 | `sections` | mapping | Ordered free-text agreement sections. See below. |
 | `dtatools_version` | string, machine-written | The DTAtools release that last saved the file, e.g. `"0.30.0"`. The app overwrites it every time it writes the specification as YAML (the text shown in its YAML editor and an exported file included, not only a save); leave it out when writing a file by hand. A DTAtools release older than 0.30.0 does not know the key and rejects a file that carries it, as an unknown metadata key, until the line is deleted. |
 
@@ -84,10 +86,17 @@ receiver:
       backup: false                  # deputy contact
 ```
 
+A party takes `affiliation` and `contacts`; an affiliation `name`, `address`
+and `country`; `contacts` is a list, and a contact takes the ten keys above.
+There are no others: a misspelt or added key is an error that names it (the
+lint reports it as `metadata_invalid`).
+
 Give every party at least one contact with `signature: true`, and name a
 backup contact on each side when known.
 
 ### `transmission`
+
+These keys and no others:
 
 | Key | Value |
 | --- | --- |
@@ -196,12 +205,16 @@ with "A dataset needs an id", not reinterpreted: rename the identifier key to
 | `extensions` | `any` only: allowed endings, e.g. `[pdf, zip]`. A `.zip` or `.xpt` that such an entry accepts is kept as one file, not opened; to have its contents checked, name it as the `container` of their entries. |
 | `container` | Optional. Where the file must arrive: the **id** of a container of the top-level `containers` section (`sdtm`, no dot); or a container **file name** (it has a dot): `sdtm.zip`, with `*` and `?` as wildcards (`sdtm_*.zip`, at most three `*`) and letter case significant (`sdtm.zip` does not match `SDTM.ZIP`); or `none`, which exempts the entry from the default container. Quote a value that starts with `*` or contains ` #`: `container: "*_SDTM.zip"`. Leave it out when the file may come loose or in any container (or, if a container is the `default`, must arrive inside that one). |
 
+A file entry takes the keys of this table and no others: an unknown or
+abbreviated one (`typ`, `file`) is the lint error `file_field_unknown`, and an
+entry without a `type`, or with an unsupported one, is `file_type_invalid`.
+
 CSV is comma-separated, TSV tab-separated; `.gz` files are read transparently.
 
 `sas7bdat` and `xpt` read a SAS dataset and a SAS transport file (the haven
 package does the decoding). They take none of `encoding`, `has_header`, `quote`,
-`missing_values` and `newlines_in_values` — passing one to the factory fails
-with an unused-argument error, and the lint reports it as an unknown file
+`missing_values` and `newlines_in_values` — passing one to the factory is
+refused (`dta_file_unknown_key`), and the lint reports it as an unknown file
 field — and the file is always read into memory, never streamed. A `sas7bdat`
 or `xpt` handler declared inside a `type: file` dataset is coerced to a
 reader-less `any` handler, since that dataset never parses its files.

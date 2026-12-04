@@ -508,7 +508,9 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
 #' Errors: `yaml_unreadable`, `document_field_unknown` (a top-level key other
 #' than `metadata`, `containers` and `datasets`), `metadata_invalid`,
 #' `dataset_invalid`, `dataset_field_unknown` (a dataset key no dataset type
-#' has, a misspelt or abbreviated one included), `dataset_id_missing`,
+#' has, a misspelt or abbreviated one included), `key_duplicate` (the document,
+#' its metadata, a dataset, a file entry or a container writes a key twice,
+#' which only a list built in R can do), `dataset_id_missing`,
 #' `dataset_id_duplicate`, `column_spec_invalid`,
 #' `column_id_duplicate`, `rule_invalid`, `rule_id_duplicate`,
 #' `rule_column_undeclared`, `rule_range_non_numeric`,
@@ -527,7 +529,10 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
 #' after the matrix reader's own condition for a `matrix:` block it refuses
 #' (`matrix_field_unknown`, `matrix_header_invalid`, ...; `matrix_invalid` when
 #' it has none), `file_container_invalid`,
-#' `file_field_unknown`, `file_container_misplaced`, `file_count_bound_invalid`,
+#' `file_field_unknown` (a key the entry's `type` does not take; without a
+#' supported `type`, one no file type takes), `file_type_invalid` (a file entry
+#' without a `type`, or with an unsupported one), `file_container_misplaced`,
+#' `file_count_bound_invalid`,
 #' `date_pattern_invalid` (a `filename`'s `<<date-mask>>` is malformed),
 #' `file_pattern_invalid` (a `filename` with `pattern: true` is not a regular
 #' expression, so no file name could ever be matched against it; the
@@ -693,7 +698,7 @@ dta_lint_document <- function(x) {
   # The containers pass runs first: its id set is needed by the file entries,
   # and its findings must not depend on the early returns below.
   cont <- dta_lint_containers_list(x[["containers"]], x[["datasets"]])
-  out <- rbind(out, cont$rows)
+  out <- rbind(out, cont$rows, dta_lint_duplicate_rows(names(x), "", "document", NA_character_))
   for (key in setdiff(names(x), c("metadata", "containers", "datasets"))) {
     out <- rbind(out, dta_lint_row(
       "", "document", key, "error", "document_field_unknown",
@@ -787,6 +792,20 @@ dta_lint_file_entries <- function(files) {
   files
 }
 
+# The `key_duplicate` finding of a mapping that writes a key twice (zero rows
+# otherwise): R would read the first of them and drop the rest.
+dta_lint_duplicate_rows <- function(given, dataset, object, id) {
+  twice <- dta_duplicated_keys(given)
+  if (length(twice) == 0L) {
+    return(dta_lint_empty())
+  }
+  dta_lint_row(dataset, object, id, "error", "key_duplicate", dta_lint_duplicate_text(twice))
+}
+
+dta_lint_duplicate_text <- function(twice) {
+  sprintf("Key(s) written more than once: %s.", paste(sQuote(twice, FALSE), collapse = ", "))
+}
+
 # The label a file entry has in findings (its file name, else its position).
 dta_lint_entry_label <- function(entry, i) {
   if (is.null(entry[["filename"]])) {
@@ -850,6 +869,11 @@ dta_lint_containers_core <- function(containers, refs) {
     }
     id <- el[["id"]]
     shown <- if (is.character(id) && length(id) == 1L && !is.na(id) && nzchar(id)) id else pos
+    twice <- dta_lint_duplicate_rows(names(el), "", "container", shown)
+    if (nrow(twice) > 0L) {
+      rows <- rbind(rows, twice)
+      next
+    }
     unknown <- setdiff(names(el), allowed)
     if (length(unknown) > 0L) {
       rows <- rbind(rows, bad(shown, sprintf(
@@ -939,6 +963,10 @@ dta_lint_metadata_list <- function(md) {
       "", "metadata", NA_character_, "error", "metadata_invalid",
       "Metadata section must contain 'version' field"
     ))
+  }
+  twice <- dta_lint_duplicate_rows(names(md), "", "metadata", NA_character_)
+  if (nrow(twice) > 0L) {
+    return(twice)
   }
   # An unknown key makes R print the whole offending argument into its
   # "unused argument" error, which is exponential for a YAML alias bomb, so
@@ -1040,7 +1068,7 @@ dta_lint_dataset_list <- function(d, label, container_ids = NULL) {
 # belongs to a file entry, the session-state keys, and every name no dataset
 # type has, which the builder refuses (dta_dataset_unknown_key).
 dta_lint_dataset_names <- function(d, label) {
-  out <- dta_lint_empty()
+  out <- dta_lint_duplicate_rows(names(d), label, "dataset", label)
   unknown <- dta_dataset_unknown_keys(names(d))
   if (!is.null(d[["container"]])) {
     out <- rbind(out, dta_lint_row(
@@ -1290,10 +1318,6 @@ dta_lint_files_list <- function(files, dataset, container_ids = NULL) {
   if (!is.null(nms) && all(nzchar(nms))) {
     files <- list(files)
   }
-  constructors <- list(
-    csv = DTAFileCSV, tsv = DTAFileTSV, any = DTAFileAny,
-    sas7bdat = DTAFileSAS7BDAT, xpt = DTAFileXPT
-  )
   for (i in seq_along(files)) {
     entry <- files[[i]]
     if (!is.list(entry)) {
@@ -1304,15 +1328,27 @@ dta_lint_files_list <- function(files, dataset, container_ids = NULL) {
     } else {
       paste(unlist(entry[["filename"]]), collapse = ", ")
     }
+    out <- rbind(out, dta_lint_duplicate_rows(names(entry), dataset, "file", id))
+    # Every entry, whatever its type says: without a supported one, a key is
+    # judged against the keys of all types.
     type <- entry[["type"]]
-    if (is.character(type) && length(type) == 1L && type %in% names(constructors)) {
-      unknown <- setdiff(names(entry), c("type", names(formals(constructors[[type]]))))
-      if (length(unknown) > 0L) {
-        out <- rbind(out, dta_lint_row(
-          dataset, "file", id, "error", "file_field_unknown",
-          sprintf("Unknown file field(s): %s.", paste(sQuote(unknown, FALSE), collapse = ", "))
-        ))
-      }
+    if (!(is.character(type) && length(type) == 1L && type %in% `__DTAtools_supported_file_types__`)) {
+      out <- rbind(out, dta_lint_row(
+        dataset, "file", id, "error", "file_type_invalid",
+        sprintf(
+          "A file entry needs a 'type', one of %s%s.",
+          paste(`__DTAtools_supported_file_types__`, collapse = ", "),
+          if (identical(type, "zip")) "; to say a file arrives inside a .zip, add 'container: <name>.zip'" else ""
+        )
+      ))
+    }
+    unknown <- setdiff(names(entry), dta_file_entry_keys(type))
+    if (length(unknown) > 0L) {
+      shown <- ifelse(nzchar(unknown), sQuote(unknown, FALSE), "(no name)")
+      out <- rbind(out, dta_lint_row(
+        dataset, "file", id, "error", "file_field_unknown",
+        sprintf("Unknown file field(s): %s.", paste(shown, collapse = ", "))
+      ))
     }
     if (!is.null(entry[["container"]])) {
       ref <- entry[["container"]]
@@ -1413,6 +1449,11 @@ dta_lint_specs_lists <- function(columns, rules, dataset, key = "columns") {
     raw <- columns[[i]]
     cid <- if (is.list(raw) && !is.null(raw[["id"]])) as.character(raw[["id"]])[1] else paste0("#", i)
     if (is.list(raw) && !is.null(raw[["id"]])) declared <- c(declared, cid)
+    twice <- dta_duplicated_keys(names(raw))
+    if (length(twice) > 0L) {
+      fb$add("column", cid, "error", "key_duplicate", dta_lint_duplicate_text(twice))
+      next
+    }
     built <- tryCatch(
       {
         if (!is.list(raw)) cli::cli_abort("A column must be a mapping.")
@@ -1442,10 +1483,15 @@ dta_lint_specs_lists <- function(columns, rules, dataset, key = "columns") {
   for (i in seq_along(rules)) {
     raw <- rules[[i]]
     rid <- if (is.list(raw) && !is.null(raw[["id"]])) as.character(raw[["id"]])[1] else paste0("#", i)
+    twice <- dta_duplicated_keys(names(raw))
+    if (length(twice) > 0L) {
+      fb$add("rule", rid, "error", "key_duplicate", dta_lint_duplicate_text(twice))
+      next
+    }
     built <- tryCatch(
       {
         if (!is.list(raw)) cli::cli_abort("A rule must be a mapping.")
-        do.call(DTARuleFactory, raw)
+        dta_rule_from_list(raw)
       },
       error = function(e) e
     )

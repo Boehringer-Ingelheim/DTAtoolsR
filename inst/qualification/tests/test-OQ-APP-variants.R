@@ -11,7 +11,7 @@ test_that("OQ-APP-032 | structural choice selects one schema and records its sou
     id = "qualification_platform", version = "1.0",
     base = list(metadata = list(title = "Qualification platform", version = "1.0")),
     options = list(list(
-      id = "medium", target = "metadata.transmission.method", choices = list("EDT")
+      id = "medium", target = "metadata.transmission.type", choices = list("EDT")
     )),
     variants = list(
       id = "trial_platform", label = "Trial platform",
@@ -42,7 +42,7 @@ test_that("OQ-APP-032 | structural choice selects one schema and records its sou
     type <- if (platform == "brave") "SAS Num" else "SAS Char"
     qa_step("exactly the selected identifier is built", column, names(built$value@datasets[[1]]@specs@columns))
     qa_step("identifier storage type is preserved", type, as.list(built$value@datasets[[1]]@specs@columns[[1]])$type)
-    qa_step("custom agreement text remains editable", "Custom delivery", built$value@metadata@transmission$method)
+    qa_step("custom agreement text remains editable", "Custom delivery", built$value@metadata@transmission$type)
     qa_step(
       "only the applicable suggestions are offered",
       if (platform == "brave") list("EDT") else list("EDT", "CDB"),

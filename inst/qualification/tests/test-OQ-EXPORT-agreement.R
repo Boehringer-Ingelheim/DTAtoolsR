@@ -10,8 +10,7 @@ qagreement_export_transmission <- function() {
     security = "Agreed secure channel",
     checksum = "Provide a SHA-256 digest for every payload.",
     test_requirements = "Use a synthetic sample before the first live delivery.",
-    blinding_requirements = "Keep masked treatment assignments out of the transfer.",
-    legacy_vendor_extension = "Retain the legacy vendor instruction without dropping its final clause."
+    blinding_requirements = "Keep masked treatment assignments out of the transfer."
   )
 }
 

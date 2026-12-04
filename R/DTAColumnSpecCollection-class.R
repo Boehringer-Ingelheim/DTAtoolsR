@@ -425,9 +425,7 @@ specs_from_list <- function(
   dta_columns <- list()
 
   if (length(rules) > 0) {
-    dta_rules <- lapply(rules, function(x) {
-      do.call(DTARuleFactory, x)
-    })
+    dta_rules <- lapply(rules, dta_rule_from_list)
   }
 
   if (length(columns) > 0) {
@@ -459,6 +457,7 @@ specs_from_list <- function(
 #' @keywords internal
 dta_column_spec_from_list <- function(x) {
   if (is.list(x)) {
+    dta_abort_duplicate_keys(names(x), "A column")
     allowed <- names(formals(DTAColumnSpec))
     given <- names(x) %||% rep("", length(x))
     unknown <- unique(given[!given %in% allowed])
@@ -484,6 +483,13 @@ dta_column_spec_from_list <- function(x) {
     }
   }
   do.call(DTAColumnSpec, x)
+}
+
+# One rule from the mapping a `rules:` entry is read as. A key written twice is
+# refused here: do.call() would fail with R's message about its own arguments.
+dta_rule_from_list <- function(x) {
+  dta_abort_duplicate_keys(names(x), "A rule")
+  do.call(DTARuleFactory, x)
 }
 
 #' @title Warn About Permitted Values YAML Read as Numbers

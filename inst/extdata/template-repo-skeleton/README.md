@@ -313,7 +313,8 @@ The existing `transmission` mapping accepts these optional text fields:
 | `blinding_requirements` | Which information must be withheld and under what conditions |
 
 These fields are editable in the Metadata tab. Empty editor input removes a
-field; existing custom transmission fields survive unrelated edits.
+field. `transmission` takes no field of your own: a key it does not list in
+`DTA_YAML_GUIDE.md` is refused.
 Statements describe the agreement: they do not send, encrypt, checksum or
 redact data. Unspecified test-upload/blinding flags remain unspecified.
 
@@ -509,11 +510,15 @@ datasets:
 ```
 
 - `template` names a dataset template by ID, optionally pinned to a version.
-- `as` supplies the id for the dataset in the created DTA.
+- `as` supplies the id for the dataset in the created DTA. On a `source:` entry it only names the entry, so that a child template can override
+  or remove it; the dataset keeps the id its file gives it.
 - `options` supplies values for the dataset template's options; these are static values for that dataset build, not additional creation-dialog
   controls.
 - `patch` modifies the dataset template's result.
 - `source` names a finished dataset YAML relative to the creation-template file. Keep such supporting files in `templates/`, beside the creation template that names them.
+
+An entry with `template:` takes `template`, `as`, `options`, `patch` and `remove`; one with `source:` takes `source`, `as` and `remove`. Any other
+key, a misspelt one included, is an error, and so is an `options:` name the dataset template does not have.
 
 A bare string or `{source: ...}` reads a finished dataset YAML. An inline mapping contains the dataset definition itself. In a private library,
 prefer `template:` when sharing a reusable dataset schema and use `source:` only when a ready-made dataset specification is actually the intended
@@ -987,6 +992,8 @@ patch:
 `inherit` may be `all`, `none`, or a list of IDs to keep. `remove` names IDs; `add` introduces entries; `modify` changes existing entries;
 `order` lists known IDs in the requested order. Unknown or incoherent operations are reported as `patch_incoherent` by the validator. Use one
 style for a given change so the resulting intent is clear in review.
+
+A `patch:` takes `columns`, `remove_columns`, `add_columns`, `modify_columns` and `set`, and no other key.
 
 A patch is applied to the dataset template's `dataset:` body before the DTA is built. The imported dataset's rules and file handlers remain part
 of that body unless a patch explicitly changes a supported path.
@@ -1738,11 +1745,14 @@ It also passes on the `lint_dta()` codes of the columns and rules it builds (`?v
 | `target_machine_owned` | error | An option targets `metadata.template`, `metadata.import_issues` or `metadata.dtatools_version`. | Remove the option/effect; these fields are written by DTAtools. |
 | `prior_versions_invalid` | error | A `prior_versions:` entry lacks a version or changes text, has a bad date or unknown key, repeats a version, or is not older than the template's first version in the library. | Fix the entry; see "Versions from before the library: `prior_versions:`". |
 | `party_slot_invalid` | warning | A party slot is malformed or names a profile ID not found in the library. | Check target, slot fields, role, and profile IDs. |
-| `party_profile_invalid` | error | A party profile cannot be read the way the app reads it, for example because of an unknown `role`; the app skips it. The message is the reader's own. | Correct the field the message names. May appear next to `id_missing` or `version_missing`. |
+| `party_profile_invalid` | error | A party profile cannot be read the way the app reads it, for example because of an unknown `role` or a misspelt contact key; the app skips it. The message is the reader's own. | Correct the field the message names. May appear next to `id_missing` or `version_missing`. |
 | `vocab_slot_invalid` | error | A vocabulary slot is malformed, has a bad target, or has invalid selections. | Correct its target, vocabulary, mode, field, or term selections. |
 | `vocab_slot_unresolved` | warning | The slot's vocabulary reference is not found in the validated directory. | Add the vocabulary file or correct the reference. |
 | `dataset_template_unresolved` | warning | A `datasets[].template` reference does not resolve to a dataset template. | Correct the ID/version or add the referenced file. |
 | `patch_incoherent` | warning | A dataset patch cannot be applied to the referenced dataset template. | Check operation order, IDs, and patch fields. |
+| `dataset_entry_unknown_key` | error | A creation template's `datasets:` entry writes a key it does not have, for example `patchh:`. | Correct the key the message names. |
+| `patch_unknown_key` | error | A `patch:` writes a key other than `columns`, `remove_columns`, `add_columns`, `modify_columns` or `set`. | Correct the key the message names. |
+| `dataset_option_unknown` | error | An entry's `options:` names an option its dataset template does not have. | Use the dataset template's option ids. |
 | `dataset_missing` | error | A dataset template lacks its required singular `dataset:` body. | Add a dataset body; do not use creation-template `datasets:` here. |
 | `dataset_id_missing` | error | A dataset template's body, or an inline dataset in a creation template, has no `id` (absent, null or empty). | Add an `id`; `as:` on an import does not replace it. |
 | `dataset_field_invalid` | error | A dataset's `id`, `name` or `description` is a list, a sequence or a missing value. | Write a single text value. |

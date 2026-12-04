@@ -182,8 +182,7 @@ test_that("full transmission clauses reach default exports and process placehold
     security = "Encrypt before transfer.",
     checksum = "A checksum accompanies each file.",
     test_requirements = "Synthetic sample before first transfer.",
-    blinding_requirements = "Preserve the agreed treatment mask.",
-    vendor_extension = "Keep vendor extensions."
+    blinding_requirements = "Preserve the agreed treatment mask."
   )
   dta <- DTA(
     datasets = list(create_example_DTADataSetTabular(2)),

@@ -606,8 +606,8 @@ add, edit and remove sections. Plain text is not executable HTML.
 Alongside the established transmission fields, optional text entries
 `extent`, `scope`, `packaging`, `security`, `checksum`, `test_requirements`
 and `blinding_requirements` describe the agreed procedures. They do not
-implement those procedures. Unknown existing transmission extensions remain
-supported and are preserved during editing.
+implement those procedures. The keys of `transmission`, as of a party, are
+closed: any other is refused.
 
 No metadata selection implicitly restricts dataset `STUDYID` or laboratory
 values, redacts results, sends files or records an electronic signature.
@@ -1486,7 +1486,7 @@ body written directly into a creation template's `datasets:`. It is *not*
 honoured in a standalone dataset YAML pulled in with `{source: foo.yaml}` or a
 bare `"foo.yaml"` — those files are read as finished specifications, straight
 into column objects, with no template pass over them. A `values_from:` written
-there fails with a low-level "unused argument" error rather than one of this
+there is refused as an unknown column field rather than with one of this
 feature's own messages. Put the binding in a dataset template instead.
 
 ### Two things worth knowing

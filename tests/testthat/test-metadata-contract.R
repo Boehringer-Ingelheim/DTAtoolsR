@@ -38,7 +38,8 @@ test_that("empty agreement fields leave legacy serialization and positional API 
   old_args <- list(
     "Legacy", "1.0", as.Date("2026-01-01"), "Organization",
     list(list(version = "0.9", date = "2025-12-01", changes = "Draft")),
-    list(name = "Receiver"), list(name = "Supplier"), list(type = "incremental"),
+    list(affiliation = list(name = "Receiver")), list(affiliation = list(name = "Supplier")),
+    list(type = "incremental"),
     "Handle errors", "Reviewer", list(id = "source", version = "1.0")
   )
   old_names <- c(
@@ -115,11 +116,10 @@ test_that("sections require unique stable names and exactly title and text", {
   }
 })
 
-test_that("new transmission text is validated without tightening legacy extensions", {
+test_that("new transmission text is validated beside the other transmission fields", {
   fields <- c("extent", "scope", "packaging", "security", "checksum", "test_requirements", "blinding_requirements")
   legacy <- list(
-    type = list(extension = TRUE), flags = list(full = TRUE),
-    vendor_extension = list(nested = list(value = 42)),
+    type = list(portal = TRUE), notification = list(nested = list(value = 42)),
     date_first_transfer = "after approval"
   )
   for (value in c("Text\nNext line", "", " \t\n")) {
