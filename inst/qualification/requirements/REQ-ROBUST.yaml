@@ -162,10 +162,16 @@ requirements:
   - id: REQ-ROBUST-015
     text: >
       An error raised for a user shall be a package condition that a caller can
-      match on, not an untranslated internal one.
+      match on, not an untranslated internal one. In particular a file that is
+      not there shall be refused with class dta_file_not_found, by load_file(),
+      read_dta_from_yaml(), validate_file_stream() and cache_as_parquet(); a
+      delimited file whose header cannot be read (a binary file among them) with
+      dta_header_unreadable, and a compressed archive that ends before its data
+      does with dta_archive_truncated, by load_file() and by check(), whether
+      the table is read in memory or streamed.
     risk: medium
     category: interface
-    covers: [check, load_file, read_dta_from_yaml]
+    covers: [check, load_file, read_dta_from_yaml, validate_file_stream, cache_as_parquet]
     source: >
       The package's own error convention: cli::cli_abort() and cli::cli_warn()
       throughout R/, which give every user-facing condition a matchable class.
@@ -173,6 +179,12 @@ requirements:
       A base R error message is rendered in the system language, so a caller
       cannot match it portably. Matching on a condition class is the only way a
       wrapper can tell one failure from another.
+
+      Arrow's own refusals of an unreadable file reach the caller as the same
+      two kinds of condition, an rlang_error out of the in-memory reader and a
+      simpleError out of a scan, whatever the cause; the classes are the
+      package's and Arrow's message stays the condition's parent. read_dta_from_yaml()
+      gives a file that is not valid YAML the class dta_lint_error.
 
   # ---- specification-derived text is data, never code -----------------------
 
@@ -234,12 +246,18 @@ requirements:
       header or in a column the specification declares, whichever of load_file()
       and check() meets them. No failure other than bytes that are not valid in
       a file's declared encoding shall carry that class: a row of the wrong
-      width and a truncated archive are refused without it.
+      width and a truncated archive (class dta_archive_truncated) are refused
+      without it. The same class shall be raised by a read of a lazily held
+      table that meets such bytes after the scan has passed it: the export of
+      the table by write_table_to_file(), which reads every column, and the
+      read-back of inspect(), explain_messages() and write_validation_report(),
+      which shall stop rather than leave the detail of the dataset out; no
+      report is then written.
     risk: medium
     category: interface
-    covers: [load_file, check]
+    covers: [load_file, check, write_table_to_file, inspect, explain_messages, write_validation_report]
     source: >
-      R/DTAFileTabular-class.R (dta_with_encoding_refusal,
+      R/DTAFileTabular-class.R (dta_with_read_refusals,
       dta_refuse_invalid_header_bytes); R/streamingValidation.R (the scans of a
       lazy table)
     notes: >
@@ -259,7 +277,8 @@ requirements:
       platform. The scan that check() runs over a lazily held table reads only the
       columns the validation uses, so bytes in a column the specification does
       not declare are not met by it (the column is reported as undeclared, so the
-      verdict is not clean, which REQ-ROBUST-012 asks). A SAS transport or
-      SAS7BDAT delivery has classes of its own (dta_xpt_read_error,
-      dta_sas7bdat_read_error). Other readers of a lazily held table (tables(),
-      the exports, the report writer) still meet Arrow's own error.
+      verdict is not clean, which REQ-ROBUST-012 asks; LIM-038). A SAS transport
+      or SAS7BDAT delivery has classes of its own (dta_xpt_read_error,
+      dta_sas7bdat_read_error). tables() and get_table() return a lazily held
+      table as it is, so converting it is the caller's own read and meets
+      Arrow's own error.

@@ -154,15 +154,12 @@ test_that("inspect() errors on unknown id", {
 # say so rather than silently claiming a clean row or zero failing rows.
 # ---------------------------------------------------------------------------
 
-# AGE carries the import error and SCORE carries the rule violation, kept
-# apart on purpose. A lazily-opened table has every column pinned to utf8
-# (see dta_delim_reader_plan() in R/DTAFileTabular-class.R), so a cell that
-# fails import stays literal text ("abc") there while the in-memory path
-# already holds the coerced NA that replaced it -- a real difference between
-# the two paths, but one this fix does not touch and cannot remove from
-# R/validationReporting.R alone. Routing the rule at a clean numeric column
-# keeps that pre-existing divergence out of the failing-row preview, which is
-# what this fix actually governs.
+# A lazily-opened table has every column pinned to utf8 (see
+# dta_delim_reader_plan() in R/DTAFileTabular-class.R), so inspect() types
+# what it reads back by the column specs, as the scan does: a cell that fails
+# import is the coerced NA that replaced it on both paths (see
+# test-inspect-lazy-parity.R, which pins the rows a rule lists to hand-worked
+# literals).
 inspect_stream_specs <- function() {
   DTAColumnSpecCollection(
     columns = list(
@@ -248,12 +245,6 @@ test_that("inspect() agrees between an in-memory table and a streamed one", {
       grep("^context_", names(eager_info), value = TRUE),
       grep("^context_", names(lazy_info), value = TRUE)
     )
-    # The import message's own column is deliberately excluded: it is the one
-    # case where the two paths are expected to disagree (see the note above),
-    # not a case this fix is meant to make agree.
-    if (identical(source, "import")) {
-      context_cols <- setdiff(context_cols, paste0("context_", eager_msgs$column[eager_key == key][[1]]))
-    }
     if (length(context_cols) > 0) {
       expect_equal(
         inspect_stream_as_char(eager_info[, context_cols, drop = FALSE]),
@@ -357,4 +348,73 @@ test_that("inspect() reports unreadable failing rows rather than claiming zero",
   expect_true(is.na(info$failing_row_count[[1]]))
   expect_true(grepl("unavailable", info$why[[1]], fixed = TRUE))
   expect_false(any(grepl("^failing_", names(info)) & names(info) != "failing_row_count"))
+})
+
+# ---------------------------------------------------------------------------
+# A rule the table cannot answer. check() reports it as a failure -- "Rule 'r'
+# could not be evaluated: ..." -- and says so for every kind of rule. inspect()
+# aborted on an IF/THEN rule, and showed "0 failing rows" for a range or a
+# uniqueness rule, which reads as "the rule passed" (REVIEW c3-stream-12).
+# ---------------------------------------------------------------------------
+
+unanswerable_dataset <- function(stream) {
+  chr <- function(id, nullable = TRUE) DTAColumnSpec(id = id, type = "SAS Char", nullable = nullable)
+  specs <- DTAColumnSpecCollection(
+    columns = list(
+      ID = chr("ID", nullable = FALSE), VISITDT = chr("VISITDT"),
+      AGE = DTAColumnSpec(id = "AGE", type = "SAS Num", nullable = TRUE), KEY = chr("KEY")
+    ),
+    rules = list(
+      DTARuleFactory("r_cond", "col_condition",
+        condition = list(VISITDT = list(equals = "x")), then = list(ID = list(equals = "y"))
+      ),
+      DTARuleFactory("r_range", "col_range", columns = "AGE", min = 0, max = 1),
+      DTARuleFactory("r_unique", "col_unique", columns = "KEY"),
+      DTARuleFactory("r_group", "group_condition",
+        group_by = "ID",
+        conditions = list(c1 = list(VISITDT = list(equals = "x")), c2 = list(VISITDT = list(equals = "y"))),
+        constraints = list(list(id = "k1", type = "mutually_exclusive", left = "c1", right = "c2"))
+      )
+    )
+  )
+  dir <- withr::local_tempdir(.local_envir = parent.frame())
+  path <- file.path(dir, "unanswerable.csv")
+  # Only ID is delivered; VISITDT, AGE and KEY are declared and absent.
+  writeLines(c("ID", "a", "b"), path)
+  ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = basename(path))))
+  ds <- load_file(ds, file = path, handler_index = 1, stream = stream)
+  check(ds, persist = FALSE, quiet = TRUE)
+}
+
+test_that("inspect() returns a finding for a rule the table cannot answer, whatever kind of rule it is", {
+  for (stream in c("never", "always")) {
+    ds <- unanswerable_dataset(stream)
+    msgs <- messages(ds, as_tibble = FALSE)
+    rule_msgs <- msgs[msgs$source == "rule", , drop = FALSE]
+
+    # check() said it could not evaluate each of the four.
+    expect_setequal(rule_msgs$rule_id, c("r_cond", "r_range", "r_unique", "r_group"))
+    expect_true(all(grepl("could not be evaluated", rule_msgs$message, fixed = TRUE)), info = stream)
+
+    info <- expect_no_error(inspect(ds, as_tibble = FALSE))
+    for (rule_id in rule_msgs$rule_id) {
+      rec <- info[info$id == rule_msgs$id[rule_msgs$rule_id == rule_id], , drop = FALSE]
+      expect_identical(as.character(rec$type[[1]]), "rule", info = paste(rule_id, stream))
+      expect_identical(as.character(rec$rule_id[[1]]), rule_id, info = paste(rule_id, stream))
+      # "No count" -- not zero: zero would read as "no row failed the rule".
+      expect_true(is.na(rec$failing_row_count[[1]]), info = paste(rule_id, stream))
+      expect_true(grepl("could not be evaluated", rec$why[[1]], fixed = TRUE), info = paste(rule_id, stream))
+    }
+    # The column-spec findings of the same delivery are still described.
+    expect_true(any(info$type == "columnspec"), info = stream)
+  }
+})
+
+test_that("explain_messages() says a rule could not be evaluated rather than that nothing offended", {
+  ds <- unanswerable_dataset("never")
+  explained <- suppressMessages(explain_messages(ds, n = Inf))
+  rules <- explained[explained$source == "rule", , drop = FALSE]
+  expect_setequal(rules$id, messages(ds, as_tibble = FALSE)$id[messages(ds, as_tibble = FALSE)$source == "rule"])
+  expect_true(all(grepl("could not be evaluated", rules$actual, fixed = TRUE)))
+  expect_false(any(grepl("No offending rows were captured", rules$actual, fixed = TRUE)))
 })

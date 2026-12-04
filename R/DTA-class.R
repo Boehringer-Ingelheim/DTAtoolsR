@@ -472,8 +472,26 @@ method(`[`, DTA) <- function(x, i) {
 #' \code{\link{check}()} and \code{\link{validate_file_stream}()} raise it when
 #' their scan of a lazy table reaches them further down. That scan reads only
 #' the columns the validation uses, so bytes in a column nothing declares are
-#' not met by it, and reading such a table afterwards, with
-#' \code{\link{tables}()} for example, still meets Arrow's own error for them.
+#' not met by it (the column is reported as undeclared, so the verdict is not
+#' clean either way). Reading such a table afterwards raises the same class:
+#' \code{\link{write_table_to_file}()} reads every column, and
+#' \code{\link{inspect}()}, \code{\link{explain_messages}()} and
+#' \code{\link{write_validation_report}()} read back the rows their messages
+#' are about, and stop rather than leave that detail out. \code{\link{tables}()}
+#' and \code{get_table()} return the lazy table as it is, so converting it is
+#' the caller's own read and meets Arrow's own error.
+#'
+#' @section A file that cannot be read:
+#' A file that does not exist is refused with a condition of class
+#' \code{dta_file_not_found}; a delimited file whose first lines hold no usable
+#' header (a binary file, an empty one, a row of the wrong width among the first
+#' rows, repeated names) with \code{dta_header_unreadable}; and a compressed
+#' archive that ends before its data does with \code{dta_archive_truncated}, by
+#' \code{load_file()} when it reads the file into memory and by
+#' \code{\link{check}()} when the scan of a lazy table reaches the cut. Arrow's
+#' message is the condition's \code{parent}. Match on the class, not on the
+#' message. A row of the wrong width further down a file is refused without a
+#' class of its own.
 #'
 #' @param x A \code{DTA}, \code{DTADataSetTabular} or \code{DTADataSetFile}
 #'   object.
@@ -1576,7 +1594,7 @@ create_example_DTA <- function(index = 1) {
 #' @export
 read_dta_from_yaml <- function(file) {
   if (!file.exists(file)) {
-    cli_abort("YAML file does not exist: {.file {file}}")
+    cli_abort("YAML file does not exist: {.file {file}}", class = "dta_file_not_found")
   }
 
   # Lint the file first (path form, so an unquoted `version:` is seen), so the

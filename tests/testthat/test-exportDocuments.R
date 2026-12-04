@@ -1657,6 +1657,17 @@ test_that("the bundled template renders headings in the brand green", {
   )
 }
 
+# The specifications each rule of .dta_rules(dta) belongs to, in the same order:
+# the description of a rule depends on the declared types of the columns it reads.
+.dta_rule_specs <- function(dta) {
+  unlist(
+    lapply(dta@datasets, function(ds) {
+      if (inherits(ds, "DTAtools::DTADataSetTabular")) rep(list(ds@specs), length(ds@specs@rules)) else list()
+    }),
+    recursive = FALSE
+  )
+}
+
 .rule_ids <- function(rules) vapply(rules, function(r) r@id, character(1), USE.NAMES = FALSE)
 
 # Each table of a docx whose first cell is "Rule ID": all of its cells, its
@@ -1715,9 +1726,10 @@ test_that("the bundled template renders headings in the brand green", {
 
 test_that("the docx rules table has two columns, Rule ID and the shared description", {
   rules <- .prose_fixture_rules()
+  dta <- .prose_fixture_dta(rules)
   out <- tempfile(fileext = ".docx")
   on.exit(unlink(out, force = TRUE), add = TRUE)
-  write_dta(.prose_fixture_dta(rules), file = out, format = "docx", overwrite = TRUE, quiet = TRUE)
+  write_dta(dta, file = out, format = "docx", overwrite = TRUE, quiet = TRUE)
 
   tables <- .docx_rules_tables(out)
   expect_length(tables, 1)
@@ -1726,7 +1738,10 @@ test_that("the docx rules table has two columns, Rule ID and the shared descript
   expect_identical(tables[[1]]$body[, 1], .rule_ids(rules))
   # The Word cell is the shared wording, line for line.
   for (i in seq_along(rules)) {
-    expect_identical(tables[[1]]$body[i, 2], .rule_text(rules[[i]]), info = rules[[i]]@id)
+    expect_identical(
+      tables[[1]]$body[i, 2], .rule_text(rules[[i]], .dta_rule_specs(dta)[[i]]),
+      info = rules[[i]]@id
+    )
   }
 })
 
@@ -1834,9 +1849,12 @@ test_that("the Markdown exports describe each rule in prose, with no code", {
     expect_false(any(grepl("(?<!\\\\)`", md, perl = TRUE)), info = path)
     expect_false(any(grepl("Exact rule definitions", md, fixed = TRUE)), info = path)
     # One block per rule, and the reading guide once, before the first block.
-    for (rule in rules) {
-      block <- paste(.md_rule_block(rule, level = case$level), collapse = "\n")
-      expect_true(grepl(block, text, fixed = TRUE), info = paste(path, rule@id))
+    for (k in seq_along(rules)) {
+      block <- paste(
+        .md_rule_block(rules[[k]], level = case$level, specs = .dta_rule_specs(dta)[[k]]),
+        collapse = "\n"
+      )
+      expect_true(grepl(block, text, fixed = TRUE), info = paste(path, rules[[k]]@id))
     }
     guide_at <- which(md == paste("-", .md_escape(.rule_reading_guide()[[1]])))
     expect_length(guide_at, 1)
@@ -1865,7 +1883,10 @@ test_that("every rule of the bundled clinical example is described in prose in d
   ids <- unlist(lapply(tables, function(t) t$body[, 1]))
   cells <- unlist(lapply(tables, function(t) t$body[, 2]))
   expect_identical(ids, .rule_ids(rules))
-  expect_identical(unname(cells), unname(vapply(rules, .rule_text, character(1))))
+  expect_identical(
+    unname(cells),
+    unname(mapply(function(r, s) .rule_text(r, s), rules, .dta_rule_specs(dta)))
+  )
 
   # The grouped rule is spelled out: grouping column, conditions, requirement.
   grouped <- cells[[match("group_condition_pass_example", ids)]]
@@ -1884,8 +1905,9 @@ test_that("every rule of the bundled clinical example is described in prose in d
 
   md <- paste(readLines(out_md, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
   .expect_no_rule_code(md)
-  for (rule in rules) {
-    expect_true(grepl(paste(.md_rule_block(rule), collapse = "\n"), md, fixed = TRUE), info = rule@id)
+  for (k in seq_along(rules)) {
+    block <- paste(.md_rule_block(rules[[k]], specs = .dta_rule_specs(dta)[[k]]), collapse = "\n")
+    expect_true(grepl(block, md, fixed = TRUE), info = rules[[k]]@id)
   }
 })
 

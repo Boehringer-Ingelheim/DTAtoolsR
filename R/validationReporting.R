@@ -540,6 +540,15 @@ S7::method(messages, DTA) <- function(
 #'   and \code{group_violation_}. Summary fields of the validation result are
 #'   added as \code{details_*} columns, and the class of the rule behind a
 #'   rule message as \code{rule_definition_class}.
+#'
+#'   A table held lazily (streamed) is read back typed by the column
+#'   specifications, as \code{check()} typed it, so the rows listed as failing
+#'   and the row context are those of the same data held in memory; one pass
+#'   over the table gives the row context of all the messages inspected. A rule
+#'   the table cannot answer (\code{check()} reports it as "could not be
+#'   evaluated") comes back as a record whose \code{failing_row_count} is
+#'   \code{NA} and whose \code{why} says so: not an error, and not a count of
+#'   zero.
 #' @seealso \code{\link{explain_messages}} for the same findings in plain language.
 #' @usage inspect(x, ...)
 #' @examples
@@ -576,6 +585,21 @@ dta_find_rule_def <- function(x, dataset_name, rule_id) {
         }
       }
       NULL
+    },
+    error = function(e) NULL
+  )
+}
+
+#' @keywords internal
+#' @title Find the Column Specifications Behind a Message
+#' @inheritParams dta_find_rule_def
+#' @return The dataset's `DTAColumnSpecCollection`, or `NULL` when it cannot be
+#'   resolved. The wording of a rule depends on the declared types of its columns.
+dta_find_dataset_specs <- function(x, dataset_name) {
+  tryCatch(
+    {
+      ds <- if (inherits(x, "DTAtools::DTA")) x@datasets[[dataset_name]] else x
+      if (is.null(ds)) NULL else ds@specs
     },
     error = function(e) NULL
   )
@@ -623,10 +647,17 @@ explain_messages <- function(x, id = NULL, n = 20) {
   msgs <- msgs[seq_len(min(nrow(msgs), n)), , drop = FALSE]
 
   # One batched call, as the report does: inspect() re-collects every message
-  # on each invocation. Failure falls back to the plain messages() row.
+  # on each invocation. Failure falls back to the plain messages() row -- except
+  # a delivery that cannot be read back: without its rows the explanation would
+  # call a value that is there missing.
   inspected <- tryCatch(
     inspect(x, id = msgs$id, as_tibble = FALSE),
-    error = function(e) NULL
+    error = function(e) {
+      if (dta_is_read_refusal(e)) {
+        stop(e)
+      }
+      NULL
+    }
   )
   by_id <- if (!is.null(inspected) && nrow(inspected) > 0) {
     split(seq_len(nrow(inspected)), inspected$id)
@@ -640,7 +671,10 @@ explain_messages <- function(x, id = NULL, n = 20) {
     if (identical(as.character(msg_row$source), "rule") && !is.na(msg_row$rule_id)) {
       rule_def <- dta_find_rule_def(x, as.character(msg_row$dataset), as.character(msg_row$rule_id))
     }
-    dta_explain_one(msg_row, detail, rule_def)
+    dta_explain_one(
+      msg_row, detail, rule_def,
+      specs = dta_find_dataset_specs(x, as.character(msg_row$dataset))
+    )
   })
 
   if (n_more > 0) {
@@ -693,11 +727,11 @@ dta_explain_rows_lines <- function(detail, prefix_pattern, max_rows = 5) {
 # Lines of the shared rule wording that .rule_summary() leaves out: the
 # author's purpose and the notes on missing and non-numeric values. List items
 # keep their bullet.
-dta_explain_rule_info <- function(rule_def) {
+dta_explain_rule_info <- function(rule_def, specs = NULL) {
   if (!.rule_is(rule_def, "DTARule")) {
     return(character(0))
   }
-  lines <- .rule_lines(rule_def)
+  lines <- .rule_lines(rule_def, specs)
   lines <- lines[lines$role %in% c("purpose", "missing", "nonnumeric"), , drop = FALSE]
   vapply(seq_len(nrow(lines)), function(i) {
     if (lines$bullet[[i]]) {
@@ -724,8 +758,10 @@ dta_explain_rule_info <- function(rule_def) {
 #' @param msg_row One row of `messages()`.
 #' @param detail `inspect()` rows for the same id (or `msg_row` as fallback).
 #' @param rule_def Rule object or `NULL`.
+#' @param specs The dataset's `DTAColumnSpecCollection`, or `NULL`: the wording
+#'   of a rule's notes depends on the declared types of its columns.
 #' @return A one-row data.frame as described in `explain_messages()`.
-dta_explain_one <- function(msg_row, detail, rule_def) {
+dta_explain_one <- function(msg_row, detail, rule_def, specs = NULL) {
   row1 <- detail[1, , drop = FALSE]
   type <- if ("type" %in% names(row1) && !is.na(row1[["type"]])) {
     as.character(row1[["type"]])
@@ -770,7 +806,7 @@ dta_explain_one <- function(msg_row, detail, rule_def) {
     actual <- .report_import_actual_text(row1, html = FALSE)
   } else if (identical(type, "rule")) {
     should_be <- .report_rule_should_be(rule_def, html = FALSE)
-    info <- dta_explain_rule_info(rule_def)
+    info <- dta_explain_rule_info(rule_def, specs)
     if (inherits(rule_def, "DTAtools::DTARuleGroupCondition")) {
       table_lines <- c(
         dta_explain_rows_lines(detail, "^group_violation_"),
@@ -780,7 +816,14 @@ dta_explain_one <- function(msg_row, detail, rule_def) {
       pattern <- if (any(grepl("^failing_", names(detail)))) "^failing_" else "^context_"
       table_lines <- dta_explain_rows_lines(detail, pattern)
     }
-    actual <- if (is.null(table_lines)) {
+    # A rule inspect() could not count rows for (it could not be evaluated, or
+    # the table is a spent stream) says why, instead of claiming that nothing
+    # offended.
+    count_unknown <- "failing_row_count" %in% names(row1) && is.na(row1[["failing_row_count"]]) &&
+      "why" %in% names(row1) && !is.na(row1[["why"]])
+    actual <- if (is.null(table_lines) && count_unknown) {
+      as.character(row1[["why"]])
+    } else if (is.null(table_lines)) {
       "No offending rows were captured."
     } else {
       paste(table_lines, collapse = "\n")
@@ -1043,8 +1086,14 @@ dta_inspect_records_to_df <- function(records) {
 dta_rule_failure_row_indices <- function(rule, df) {
   if (inherits(rule, "DTAtools::DTARuleColRange")) {
     col <- rule@columns[[1]]
+    # The refusal rule_check_range() makes, with its class: a rule the table
+    # cannot answer is not a rule with no failing rows. dta_inspect_tabular_message()
+    # turns it into a finding.
     if (!col %in% names(df)) {
-      return(integer(0))
+      cli::cli_abort(
+        "Column '{col}' not found in table.",
+        class = "dta_rule_not_applicable"
+      )
     }
 
     lower <- if (length(rule@min) > 0) rule@min[1] else -Inf
@@ -1062,8 +1111,12 @@ dta_rule_failure_row_indices <- function(rule, df) {
 
   if (inherits(rule, "DTAtools::DTARuleColUnique")) {
     cols <- rule@columns
-    if (!all(cols %in% names(df))) {
-      return(integer(0))
+    missing_cols <- setdiff(cols, names(df))
+    if (length(missing_cols) > 0) {
+      cli::cli_abort(
+        "Column{?s} not found in table: {paste(missing_cols, collapse = ', ')}",
+        class = "dta_rule_not_applicable"
+      )
     }
 
     dup_mask <- duplicated(df[, cols, drop = FALSE]) | duplicated(df[, cols, drop = FALSE], fromLast = TRUE)
@@ -1079,12 +1132,10 @@ dta_rule_failure_row_indices <- function(rule, df) {
   if (inherits(rule, "DTAtools::DTARuleGroupCondition")) {
     # A grouped constraint fails for a *group*, not for a row, so the rows come
     # from the violation records the check itself built. Re-running the check is
-    # what keeps the two in step; there is no cheaper mask to reproduce.
-    result <- tryCatch(
-      rule_check_group_condition(rule, df),
-      dta_rule_not_applicable = function(cnd) NULL
-    )
-    if (is.null(result) || isTRUE(result$valid)) {
+    # what keeps the two in step; there is no cheaper mask to reproduce. A
+    # condition it cannot evaluate propagates, like the other three kinds.
+    result <- rule_check_group_condition(rule, df)
+    if (isTRUE(result$valid)) {
       return(integer(0))
     }
 
@@ -1097,17 +1148,21 @@ dta_rule_failure_row_indices <- function(rule, df) {
 
 #' @keywords internal
 dta_build_inspect_row_context <- function(table_df, msg_row) {
-  if (is.na(msg_row$row) || msg_row$row < 1 || msg_row$row > nrow(table_df)) {
+  # A frame read for chosen rows carries their numbers in `.row`: row k of the
+  # table is then not row k of the frame. A frame read from the top is.
+  at <- if (".row" %in% names(table_df)) match(msg_row$row, table_df$.row) else msg_row$row
+  if (is.na(msg_row$row) || msg_row$row < 1 || is.na(at) || at > nrow(table_df)) {
     return(NULL)
   }
 
+  shown <- setdiff(names(table_df), ".row")
   useful_cols <- c("SUBJECT_ID", "VISIT", msg_row$column)
-  useful_cols <- useful_cols[useful_cols %in% names(table_df)]
+  useful_cols <- useful_cols[useful_cols %in% shown]
   if (length(useful_cols) == 0) {
-    useful_cols <- names(table_df)[seq_len(min(6, ncol(table_df)))]
+    useful_cols <- shown[seq_len(min(6, length(shown)))]
   }
 
-  out <- table_df[msg_row$row, useful_cols, drop = FALSE]
+  out <- table_df[at, useful_cols, drop = FALSE]
   out$.row <- msg_row$row
   out[, c(".row", setdiff(names(out), ".row")), drop = FALSE]
 }
@@ -1236,9 +1291,22 @@ dta_filter_import_matches <- function(import_errors, msg_row) {
 #' @param max_row Numeric, or `NULL`/non-finite for no row bound. When finite
 #'   and positive, only the first `max_row` rows are read, so row `k` of the
 #'   returned frame stays row `k` of the underlying table.
+#' @param rows Numeric row numbers, or `NULL`. When given, the table is read once,
+#'   up to the last of them, and only those rows are returned, each carrying its
+#'   own row number in a `.row` column: a frame of the rows many messages are
+#'   about costs one scan, where a frame per message cost one scan each and
+#'   made a report of N messages over R rows O(N * R). `max_row` is then
+#'   ignored.
+#' @param specs A `DTAColumnSpecCollection`, or `NULL`. A lazily held table is
+#'   untouched text: the scan types each batch by the specs before a rule or a
+#'   column check sees it, so a frame read for `inspect()` is typed the same way
+#'   (see [dta_coerce_table_to_specs()]), or it would show a value the verdict
+#'   never saw -- "abc" where the check read `NA`, "1.50" and "1.5" as two
+#'   values where it read one. A table in memory was typed when it was loaded,
+#'   so this changes nothing for it. `NULL` leaves the text as read.
 #' @return A data.frame, or `NULL` when `tbl` cannot be safely re-read.
 #' @keywords internal
-dta_inspect_table_frame <- function(tbl, columns = NULL, max_row = NULL) {
+dta_inspect_table_frame <- function(tbl, columns = NULL, max_row = NULL, specs = NULL, rows = NULL) {
   if (!dta_table_is_lazy(tbl)) {
     return(as.data.frame(tbl))
   }
@@ -1247,6 +1315,35 @@ dta_inspect_table_frame <- function(tbl, columns = NULL, max_row = NULL) {
     return(NULL)
   }
 
+  frame <- dta_read_lazy_frame(tbl, columns = columns, max_row = max_row, rows = rows)
+  if (is.null(specs)) {
+    return(frame)
+  }
+  # The scan hands the declared-numeric columns the reader pinned to text to the
+  # import typing, and the typing hands back the typed frame; the issues it
+  # records are the scan's business, not this frame's.
+  dta_coerce_table_to_specs(dta_replace_unspecified_columns(frame), specs)$table
+}
+
+#' @title Read Rows of a Lazily Held Table, as Text
+#' @description
+#' The read half of [dta_inspect_table_frame()]: the same ordered Scanner ->
+#' RecordBatchReader the validation scan numbers its rows from, narrowed to
+#' `columns` and, when `max_row` is finite and positive, stopped after the first
+#' `max_row` rows. Bytes that are not valid in the file's encoding stop it with
+#' `dta_encoding_invalid`, as they stop the load and the scan, instead of with
+#' Arrow's own error.
+#' @inheritParams dta_inspect_table_frame
+#' @return A data.frame.
+#' @keywords internal
+dta_read_lazy_frame <- function(tbl, columns = NULL, max_row = NULL, rows = NULL) {
+  dta_with_read_refusals(
+    dta_read_lazy_frame_unguarded(tbl, columns = columns, max_row = max_row, rows = rows),
+    path = dta_single_source_file(tbl)
+  )
+}
+
+dta_read_lazy_frame_unguarded <- function(tbl, columns = NULL, max_row = NULL, rows = NULL) {
   query <- tbl
   if (!is.null(columns) && length(columns) > 0) {
     # dta_build_inspect_row_context() falls back to the first six columns when
@@ -1264,6 +1361,9 @@ dta_inspect_table_frame <- function(tbl, columns = NULL, max_row = NULL) {
   # order across batches, so it was a different reader that merely agreed
   # on small inputs. The bounded case stops at the first `max_row` rows.
   reader <- arrow::Scanner$create(query)$ToRecordBatchReader()
+  if (!is.null(rows)) {
+    return(dta_read_rows_from_reader(reader, rows))
+  }
   if (is.null(max_row) || !is.finite(max_row) || max_row <= 0) {
     return(as.data.frame(as.data.frame(reader$read_table())))
   }
@@ -1284,6 +1384,45 @@ dta_inspect_table_frame <- function(tbl, columns = NULL, max_row = NULL) {
   }
   out <- as.data.frame(do.call(rbind, batches))
   out <- out[seq_len(min(nrow(out), max_row)), , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
+#' @title Pick Given Rows Out of a Record Batch Reader in One Pass
+#' @description
+#' Reads `reader` batch by batch, up to the last of `rows`, and keeps only those
+#' rows -- chosen inside Arrow, so the batches never become R vectors whole.
+#' Numbers rows from 1 across batches, as the validation scan does.
+#' @param reader An `arrow::RecordBatchReader`, positioned at the start.
+#' @param rows Numeric row numbers.
+#' @return A data.frame of the rows that exist, in table order, with their row
+#'   numbers in `.row`; zero rows, with the columns, when none does.
+#' @keywords internal
+dta_read_rows_from_reader <- function(reader, rows) {
+  rows <- sort(unique(as.numeric(rows)))
+  last <- max(rows)
+  kept <- list()
+  offset <- 0
+  while (offset < last) {
+    batch <- reader$read_next_batch()
+    if (is.null(batch)) {
+      break
+    }
+    n <- batch$num_rows
+    in_batch <- rows[rows > offset & rows <= offset + n]
+    if (length(in_batch) > 0) {
+      picked <- as.data.frame(batch$Take(arrow::Array$create(as.integer(in_batch - offset - 1))))
+      picked$.row <- in_batch
+      kept[[length(kept) + 1L]] <- picked
+    }
+    offset <- offset + n
+  }
+  if (length(kept) == 0) {
+    empty <- as.data.frame(arrow::arrow_table(schema = reader$schema))
+    empty$.row <- numeric(0)
+    return(empty)
+  }
+  out <- do.call(rbind, kept)
   rownames(out) <- NULL
   out
 }
@@ -1320,7 +1459,8 @@ dta_inspect_rule_needed_columns <- function(rule_def) {
 }
 
 #' @keywords internal
-dta_inspect_tabular_message <- function(x, msg_row, source = c("auto", "memory", "artifact")) {
+dta_inspect_tabular_message <- function(x, msg_row, source = c("auto", "memory", "artifact"),
+                                        row_frames = list()) {
   source <- match.arg(source)
   table_name <- as.character(msg_row$target)
   details <- validation_errors(x, table = table_name, source = source)
@@ -1349,9 +1489,12 @@ dta_inspect_tabular_message <- function(x, msg_row, source = c("auto", "memory",
     columnspec_full <- details$columnspec_errors$full_error
     schema_match <- dta_filter_columnspec_matches(columnspec_full, msg_row)
 
-    row_cols <- unique(c("SUBJECT_ID", "VISIT", as.character(msg_row$column)))
-    row_cols <- row_cols[!is.na(row_cols) & nzchar(row_cols)]
-    table_df <- if (has_row) dta_inspect_table_frame(raw_table, columns = row_cols, max_row = msg_row_no) else NULL
+    row_cols <- dta_inspect_row_columns(msg_row$column)
+    table_df <- if (has_row) {
+      dta_inspect_context_frame(x, raw_table, table_name, row_cols, msg_row_no, row_frames)
+    } else {
+      NULL
+    }
 
     out$type <- "columnspec"
     out$why <- "Column values violate JSON schema constraints (type/value/length/required)."
@@ -1369,9 +1512,12 @@ dta_inspect_tabular_message <- function(x, msg_row, source = c("auto", "memory",
   # Without an explicit branch an import message would fall through to the rule
   # branch below, look up rule_id = NA, and return a nonsense record.
   if (identical(as.character(msg_row$source), "import")) {
-    row_cols <- unique(c("SUBJECT_ID", "VISIT", as.character(msg_row$column)))
-    row_cols <- row_cols[!is.na(row_cols) & nzchar(row_cols)]
-    table_df <- if (has_row) dta_inspect_table_frame(raw_table, columns = row_cols, max_row = msg_row_no) else NULL
+    row_cols <- dta_inspect_row_columns(msg_row$column)
+    table_df <- if (has_row) {
+      dta_inspect_context_frame(x, raw_table, table_name, row_cols, msg_row_no, row_frames)
+    } else {
+      NULL
+    }
 
     out$type <- "import"
     out$why <- paste(
@@ -1407,7 +1553,11 @@ dta_inspect_tabular_message <- function(x, msg_row, source = c("auto", "memory",
   # branches above): the whole table -- narrowed to the columns this rule
   # actually reads -- has to be scanned regardless.
   table_df <- if (!is.null(rule_def)) {
-    dta_inspect_table_frame(raw_table, columns = dta_inspect_rule_needed_columns(rule_def))
+    dta_inspect_table_frame(
+      raw_table,
+      columns = dta_inspect_rule_needed_columns(rule_def),
+      specs = x@specs
+    )
   } else {
     NULL
   }
@@ -1430,7 +1580,31 @@ dta_inspect_tabular_message <- function(x, msg_row, source = c("auto", "memory",
     return(out)
   }
 
-  failing_rows <- if (!is.null(rule_def)) dta_rule_failure_row_indices(rule_def, table_df) else integer(0)
+  # A rule the table cannot answer -- check() reported "could not be evaluated"
+  # -- is a finding about the rule, not a reason to stop describing the others,
+  # and not "no failing rows", which reads as a pass. The count is unknown.
+  failing_rows <- if (!is.null(rule_def)) {
+    tryCatch(
+      dta_rule_failure_row_indices(rule_def, table_df),
+      dta_rule_not_applicable = function(cnd) NULL
+    )
+  } else {
+    integer(0)
+  }
+
+  if (is.null(failing_rows)) {
+    out$type <- "rule"
+    out$why <- paste(
+      "The rule could not be evaluated against this table, so no row can be named as failing.",
+      "The message above gives the reason."
+    )
+    out$rule_id <- rule_id
+    out$rule_definition <- rule_def
+    out$failing_row_count <- NA_integer_
+    out$failing_rows_preview <- NULL
+    out$group_violation_details <- NULL
+    return(out)
+  }
 
   row_preview <- NULL
   group_violation_details <- NULL
@@ -1507,12 +1681,105 @@ S7::method(inspect, DTADataSetTabular) <- function(
   msgs <- messages(x, source = source, as_tibble = FALSE)
   msg_rows <- dta_get_message_rows_by_id(msgs, id)
 
+  row_frames <- dta_inspect_row_frames(x, msg_rows)
   records <- lapply(seq_len(nrow(msg_rows)), function(i) {
-    dta_inspect_tabular_message(x, msg_rows[i, , drop = FALSE], source = source)
+    dta_inspect_tabular_message(x, msg_rows[i, , drop = FALSE], source = source, row_frames = row_frames)
   })
 
   out <- dta_inspect_records_to_df(records)
   dta_to_tibble_if_available(out, as_tibble = as_tibble)
+}
+
+#' @title The Columns a Message's Row Context Asks For
+#' @param column The column of a `messages()` row; `NA` for a finding about no
+#'   column.
+#' @return `SUBJECT_ID`, `VISIT` and the column, without missing or empty names.
+#' @keywords internal
+dta_inspect_row_columns <- function(column) {
+  wanted <- unique(c("SUBJECT_ID", "VISIT", as.character(column)))
+  wanted[!is.na(wanted) & nzchar(wanted)]
+}
+
+#' @title The Columns a Row Context Shows of a Table
+#' @description
+#' Those of `row_cols` the table has, and its first six columns when it has none
+#' of them -- a missing column's `required` finding in a table with no
+#' `SUBJECT_ID` or `VISIT`. The one rule the per-message read, the shared read
+#' and the preview of a table in memory all follow.
+#' @param row_cols The columns a message asks for.
+#' @param available The table's column names.
+#' @return Character.
+#' @keywords internal
+dta_inspect_shown_columns <- function(row_cols, available) {
+  shown <- row_cols[row_cols %in% available]
+  if (length(shown) == 0) {
+    shown <- utils::head(available, 6L)
+  }
+  shown
+}
+
+#' @title The Frame a Message's Row Context Is Taken From
+#' @description
+#' The frame the messages of a table share (see [dta_inspect_row_frames()]),
+#' narrowed to what this message shows, so that it is the frame the message
+#' would have read for itself; without a shared frame, that read.
+#' @param x A `DTADataSetTabular`.
+#' @param raw_table The table as held.
+#' @param table_name Its name.
+#' @param row_cols The columns the message asks for.
+#' @param msg_row_no The row the message is about.
+#' @param row_frames The shared frames by table name, possibly empty.
+#' @return A data frame, or `NULL` when the table cannot be re-read.
+#' @keywords internal
+dta_inspect_context_frame <- function(x, raw_table, table_name, row_cols, msg_row_no, row_frames) {
+  shared <- row_frames[[table_name]]
+  if (is.null(shared)) {
+    return(dta_inspect_table_frame(raw_table, columns = row_cols, max_row = msg_row_no, specs = x@specs))
+  }
+  shared[, c(dta_inspect_shown_columns(row_cols, names(raw_table)), ".row"), drop = FALSE]
+}
+
+#' @title One Read of a Lazy Table for the Row Contexts of Many Messages
+#' @description
+#' A column-spec or import message is about one row, and `inspect()` shows that
+#' row's context. For a lazily held table each message used to open its own
+#' scanner and read rows 1 to its row, so a report of N messages over R rows
+#' cost O(N * R) -- ten thousand scans of a 60 GB delivery in the case the cap
+#' leaves. This reads every row the messages are about, in the columns they
+#' show, in one pass over each table, typed by the specs as the scan typed the
+#' batches.
+#'
+#' A table in memory needs none of it, and a spent stream cannot be read. The
+#' read takes every column any of the messages shows (see
+#' [dta_inspect_shown_columns()]), the table's first columns among them when a
+#' message has none of its own there: one `required` finding per row of a
+#' column that was not delivered is the usual way to have thousands of messages.
+#' @param x A `DTADataSetTabular`.
+#' @param msg_rows The `messages()` rows being inspected.
+#' @return A named list, by table name, of data frames carrying `.row`; see
+#'   `dta_inspect_table_frame()`.
+#' @keywords internal
+dta_inspect_row_frames <- function(x, msg_rows) {
+  row_no <- suppressWarnings(as.numeric(msg_rows$row))
+  about_a_row <- msg_rows$source %in% c("columnspec", "import") & !is.na(row_no) & row_no >= 1
+  out <- list()
+  for (table_name in unique(as.character(msg_rows$target[about_a_row]))) {
+    tbl <- x@tables[[table_name]]
+    if (!dta_table_is_lazy(tbl) || inherits(tbl, "RecordBatchReader")) {
+      next
+    }
+    mine <- about_a_row & as.character(msg_rows$target) == table_name
+    available <- names(tbl)
+    wanted <- unique(unlist(lapply(
+      unique(as.character(msg_rows$column[mine])),
+      function(column) dta_inspect_shown_columns(dta_inspect_row_columns(column), available)
+    )))
+    out[[table_name]] <- dta_inspect_table_frame(
+      tbl,
+      columns = wanted, rows = row_no[mine], specs = x@specs
+    )
+  }
+  out
 }
 
 #' @export
@@ -1571,6 +1838,20 @@ S7::method(inspect, DTA) <- function(
   msgs <- messages(x, source = source, as_tibble = FALSE)
   msg_rows <- dta_get_message_rows_by_id(msgs, id)
 
+  # One read of each lazily held table for the row contexts of all its
+  # messages, as the dataset method does (see dta_inspect_row_frames()).
+  row_frames <- lapply(
+    stats::setNames(nm = unique(as.character(msg_rows$dataset[!is.na(msg_rows$dataset)]))),
+    function(dataset_name) {
+      ds <- x@datasets[[dataset_name]]
+      if (inherits(ds, "DTAtools::DTADataSetTabular")) {
+        dta_inspect_row_frames(ds, msg_rows[as.character(msg_rows$dataset) %in% dataset_name, , drop = FALSE])
+      } else {
+        list()
+      }
+    }
+  )
+
   records <- lapply(seq_len(nrow(msg_rows)), function(i) {
     msg_row <- msg_rows[i, , drop = FALSE]
     if (is.na(msg_row$dataset) && identical(as.character(msg_row$target), "metadata")) {
@@ -1583,7 +1864,10 @@ S7::method(inspect, DTA) <- function(
     }
 
     if (inherits(ds, "DTAtools::DTADataSetTabular")) {
-      return(dta_inspect_tabular_message(ds, msg_row, source = source))
+      return(dta_inspect_tabular_message(
+        ds, msg_row,
+        source = source, row_frames = row_frames[[dataset_name]]
+      ))
     }
 
     if (inherits(ds, "DTAtools::DTADataSetFile")) {

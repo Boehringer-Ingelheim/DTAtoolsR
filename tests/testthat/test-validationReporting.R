@@ -153,8 +153,13 @@ test_that("dta_rule_failure_row_indices reports failing rows for a col_range rul
   rule_range <- DTARuleColRange(id = "r_range2", columns = "age", range = c(18, 65))
   expect_identical(dta_rule_failure_row_indices(rule_range, df), c(1L, 3L))
 
-  # missing column yields no failing rows rather than an error
-  expect_identical(dta_rule_failure_row_indices(rule_min_max, data.frame(x = 1:3)), integer(0))
+  # A missing column is a rule that cannot be evaluated, as check() reports it
+  # -- not "no failing rows", which reads as a pass. inspect() turns the
+  # condition into a finding.
+  expect_error(
+    dta_rule_failure_row_indices(rule_min_max, data.frame(x = 1:3)),
+    class = "dta_rule_not_applicable"
+  )
 
   # bounds are inclusive: only the value below the minimum is reported
   expect_identical(
@@ -174,9 +179,12 @@ test_that("dta_rule_failure_row_indices reports failing rows for a unique rule",
   unique_df <- data.frame(ID = c("A", "B", "C"), stringsAsFactors = FALSE)
   expect_identical(dta_rule_failure_row_indices(rule, unique_df), integer(0))
 
-  # a missing column yields no failing rows rather than an error
+  # one key column absent: the rule cannot be evaluated, not "no failing rows"
   multi_rule <- DTARuleColUnique(id = "r_unique_multi", columns = c("ID", "MISSING"))
-  expect_identical(dta_rule_failure_row_indices(multi_rule, df), integer(0))
+  expect_error(
+    dta_rule_failure_row_indices(multi_rule, df),
+    class = "dta_rule_not_applicable"
+  )
 })
 
 test_that("dta_rule_failure_row_indices reports failing rows for a condition rule", {
@@ -374,4 +382,22 @@ test_that("messages() orders datasets and targets bytewise, whatever the session
   msgs <- messages(ds, as_tibble = FALSE)
   # C order: "B" before "a" (session German collation would put "a" first).
   expect_identical(unique(msgs$target), c("B", "a"))
+})
+
+test_that("the row lookup of a grouped rule that cannot be evaluated says so instead of listing no rows", {
+  df <- data.frame(SUBJECT_ID = c("S1", "S1"), STATUS = c("FAILED", "FAILED"))
+  rule <- DTARuleGroupCondition(
+    id = "group_missing_column",
+    group_by = "SUBJECT_ID",
+    conditions = list(
+      c_failed = list(STATUS = list(equals = "FAILED")),
+      c_reported = list(RESULT = list(empty = FALSE))
+    ),
+    constraints = list(list(
+      type = "mutually_exclusive", left = "c_failed", right = "c_reported"
+    ))
+  )
+
+  # RESULT is not in the table: check() reports the rule as not evaluable.
+  expect_error(dta_rule_failure_row_indices(rule, df), class = "dta_rule_not_applicable")
 })

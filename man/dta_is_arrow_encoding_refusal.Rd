@@ -23,9 +23,10 @@ file, the header included. The re-encoder gives no position.
 
 Nothing in the condition says so otherwise. It is an \code{rlang_error} out of the
 in-memory reader and the dataset opener and a \code{simpleError} out of a scan, and
-a row of the wrong width or a truncated archive reaches the caller as the same
-kinds of condition. The words are all there is to tell this refusal from
-those.
+a row of the wrong width reaches the caller as the same kinds of condition
+(a truncated archive, too, until it was given a class of its own: see
+\code{\link[=dta_is_arrow_truncated_archive]{dta_is_arrow_truncated_archive()}}). The words are all there is to tell this
+refusal from those.
 
 They are Arrow's, written in C++, and are not translated with the system
 language the way an R message is -- the same footing as the causes

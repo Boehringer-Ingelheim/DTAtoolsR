@@ -408,7 +408,8 @@ test_that("{VALIDATION_RULES} renders each rule's plain-text description (.rule_
   expect_true("unique_subj_visit" %in% cell_text)
 
   descriptions <- .block_rule_table_descriptions(summary)
-  expect_identical(unname(descriptions[["age_range_check"]]), .rule_text(range_rule))
+  # The description depends on the declared types of the columns the rule reads.
+  expect_identical(unname(descriptions[["age_range_check"]]), .rule_text(range_rule, ds@specs))
 })
 
 test_that("a DTARuleGroupCondition renders its grouping column and constraints in the plain-text wording (.rule_text())", {
@@ -440,7 +441,7 @@ test_that("a DTARuleGroupCondition renders its grouping column and constraints i
 
   expect_match(cell_text, "SUBJID", fixed = TRUE)
   expect_match(cell_text, "must hold", fixed = TRUE)
-  expect_identical(unname(cell_text), .rule_text(rule))
+  expect_identical(unname(cell_text), .rule_text(rule, ds@specs))
 })
 
 # Rules of every type for the prose tests below.
@@ -513,7 +514,10 @@ test_that("{VALIDATION_RULES} and {DATASETS} describe each rule in prose and nev
     expect_identical(names(descriptions), vapply(rules, function(r) r@id, character(1)), info = token)
     for (rule in rules) {
       # The cell is the shared wording, line for line.
-      expect_identical(unname(descriptions[[rule@id]]), .rule_text(rule), info = paste(token, rule@id))
+      expect_identical(
+        unname(descriptions[[rule@id]]), .rule_text(rule, dta@datasets[[1]]@specs),
+        info = paste(token, rule@id)
+      )
     }
     expect_false("Definition" %in% .block_table_cells(summary), info = token)
 
@@ -1096,8 +1100,9 @@ test_that("{VALIDATION_RULES} words a rule over spaced columns with each id exac
   rules <- .block_spaced_rules()
   expect_identical(names(descriptions), c("ukey", "rg_dose"))
   # the cell is the shared wording line for line, and that wording names the ids
-  expect_identical(unname(descriptions[["ukey"]]), .rule_text(rules[[1]]))
-  expect_identical(unname(descriptions[["rg_dose"]]), .rule_text(rules[[2]]))
+  specs <- .block_spaced_dta()@datasets[[1]]@specs
+  expect_identical(unname(descriptions[["ukey"]]), .rule_text(rules[[1]], specs))
+  expect_identical(unname(descriptions[["rg_dose"]]), .rule_text(rules[[2]], specs))
   expect_true(grepl("Subject ID", descriptions[["ukey"]], fixed = TRUE))
   expect_true(grepl("Visit Date (UTC)", descriptions[["ukey"]], fixed = TRUE))
   expect_true(grepl("Dose mg/kg", descriptions[["rg_dose"]], fixed = TRUE))

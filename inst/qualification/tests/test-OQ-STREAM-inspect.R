@@ -1,0 +1,210 @@
+# What inspect() and the summary of a scan say about a streamed table.
+# REQ-STREAM-026 .. REQ-STREAM-028.
+#
+# A table held lazily is untouched text; check() types it batch by batch. The
+# cases below put the same file through both engines and compare what inspect()
+# and the scan report with literals worked out by hand from the rule and the
+# file, never with what either engine printed.
+
+ip2_chr <- function(id, nullable = TRUE) DTAColumnSpec(id = id, type = "SAS Char", nullable = nullable)
+ip2_num <- function(id) DTAColumnSpec(id = id, type = "SAS Num", nullable = TRUE)
+
+# `dir` comes from the test, not from here: qa_tempdir() removes its directory
+# when the function that asked for it returns, and a streamed table reads its
+# file again whenever it is inspected.
+ip2_run <- function(dir, specs, lines, stream, name = "ip2.csv") {
+  path <- file.path(dir, name)
+  writeLines(lines, path)
+  ds <- DTADataSetTabular(id = "ip2", specs = specs, files = list(DTAFileCSV(filename = basename(path))))
+  ds <- load_file(ds, file = path, handler_index = 1, stream = stream)
+  check(ds, persist = FALSE, quiet = TRUE)
+}
+
+# The rows inspect() lists as failing for the one rule message of a dataset.
+ip2_failing_rows <- function(ds) {
+  msgs <- messages(ds, as_tibble = FALSE)
+  info <- inspect(ds, id = msgs$id[msgs$source == "rule"], as_tibble = FALSE)
+  rows <- info[["failing_.row"]]
+  if (is.null(rows)) integer(0) else sort(unique(as.integer(rows)))
+}
+
+test_that("OQ-STREAM-033 | inspect() lists the rows check() counted, on the values as the column specifications type them, for a streamed table as for one in memory | REQ-STREAM-026", {
+  dir <- qa_tempdir()
+  cases <- list(
+    # AGE "abc" is an import error and a missing value; only 70 (row 3) is
+    # outside 18 to 65.
+    list(
+      what = "a range on a declared number: 30, abc, 70",
+      specs = DTAColumnSpecCollection(
+        columns = list(ID = ip2_chr("ID"), AGE = ip2_num("AGE")),
+        rules = list(DTARuleFactory("age_range", "col_range", columns = "AGE", min = 18, max = 65))
+      ),
+      lines = c("ID,AGE", "a,30", "b,abc", "c,70"), expected = 3L
+    ),
+    # 1.50 and 1.5 are one number, so rows 1 and 2 are a duplicate set.
+    list(
+      what = "a unique rule on a declared number: 1.50, 1.5, 2",
+      specs = DTAColumnSpecCollection(
+        columns = list(AMOUNT = ip2_num("AMOUNT")),
+        rules = list(DTARuleFactory("amount_unique", "col_unique", columns = "AMOUNT"))
+      ),
+      lines = c("AMOUNT", "1.50", "1.5", "2"), expected = c(1L, 2L)
+    ),
+    # IF AGE >= 18 THEN CONSENT is not empty. Row 2's AGE is missing, so its IF
+    # is not met; row 3 is 40 with no consent.
+    list(
+      what = "an IF/THEN whose IF column is a declared number: 25, abc, 40",
+      specs = DTAColumnSpecCollection(
+        columns = list(AGE = ip2_num("AGE"), CONSENT = ip2_chr("CONSENT")),
+        rules = list(DTARuleFactory(
+          "adult_consent", "col_condition",
+          condition = list(AGE = list(min = 18)), then = list(CONSENT = list(empty = FALSE))
+        ))
+      ),
+      lines = c("AGE,CONSENT", "25,Y", "abc,", "40,"), expected = 3L
+    ),
+    # A group of one row whose SCORE is missing requires nothing; s3 (15, N)
+    # is the one violation.
+    list(
+      what = "a grouped requirement whose IF column is a declared number",
+      specs = DTAColumnSpecCollection(
+        columns = list(SUBJ = ip2_chr("SUBJ"), SCORE = ip2_num("SCORE"), FLAG = ip2_chr("FLAG")),
+        rules = list(DTARuleFactory(
+          "high_needs_flag", "group_condition",
+          group_by = "SUBJ",
+          conditions = list(high = list(SCORE = list(min = 10)), flagged = list(FLAG = list(equals = "Y"))),
+          constraints = list(list(id = "k1", type = "requires", `if` = "high", then = "flagged"))
+        ))
+      ),
+      lines = c("SUBJ,SCORE,FLAG", "s1,12,Y", "s2,abc,N", "s3,15,N"), expected = 3L
+    ),
+    # A text column stays text: "007" is not "7".
+    list(
+      what = "an equality on a declared text column: 7, 007, x",
+      specs = DTAColumnSpecCollection(
+        columns = list(CODE = ip2_chr("CODE"), FLAG = ip2_chr("FLAG")),
+        rules = list(DTARuleFactory(
+          "code_needs_flag", "col_condition",
+          condition = list(CODE = list(equals = "7")), then = list(FLAG = list(equals = "Y"))
+        ))
+      ),
+      lines = c("CODE,FLAG", "7,N", "007,N", "x,N"), expected = 1L
+    )
+  )
+
+  for (case in cases) {
+    for (stream in c("never", "always")) {
+      ds <- ip2_run(dir, case$specs, case$lines, stream)
+      qa_step(
+        sprintf("%s: the failing rows listed for the %s engine", case$what, if (stream == "always") "streaming" else "in-memory"),
+        case$expected, ip2_failing_rows(ds)
+      )
+    }
+  }
+
+  # The row context of an import message is the typed value too: row 2 of the
+  # file, whose AGE the declared type turns into a missing value.
+  specs <- cases[[1]]$specs
+  for (stream in c("never", "always")) {
+    ds <- ip2_run(dir, specs, cases[[1]]$lines, stream)
+    msgs <- messages(ds, as_tibble = FALSE)
+    info <- inspect(ds, id = msgs$id[msgs$source == "import"], as_tibble = FALSE)
+    qa_step(
+      sprintf("the import message is about row 2 (%s engine)", stream),
+      "2", as.character(info[["context_.row"]][[1]])
+    )
+    qa_check(
+      sprintf("and shows its AGE as the missing value the declared type makes of it (%s engine)", stream),
+      is.na(info[["context_AGE"]][[1]])
+    )
+  }
+})
+
+test_that("OQ-STREAM-034 | inspect() describes a rule the table cannot answer without an error and without a count, and explain_messages() says why | REQ-STREAM-027", {
+  dir <- qa_tempdir()
+  chr <- function(id) DTAColumnSpec(id = id, type = "SAS Char", nullable = TRUE)
+  specs <- DTAColumnSpecCollection(
+    columns = list(
+      ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = FALSE), VISITDT = chr("VISITDT"),
+      AGE = ip2_num("AGE"), KEY = chr("KEY")
+    ),
+    rules = list(
+      DTARuleFactory("r_cond", "col_condition",
+        condition = list(VISITDT = list(equals = "x")), then = list(ID = list(equals = "y"))
+      ),
+      DTARuleFactory("r_range", "col_range", columns = "AGE", min = 0, max = 1),
+      DTARuleFactory("r_unique", "col_unique", columns = "KEY"),
+      DTARuleFactory("r_group", "group_condition",
+        group_by = "ID",
+        conditions = list(c1 = list(VISITDT = list(equals = "x")), c2 = list(VISITDT = list(equals = "y"))),
+        constraints = list(list(id = "k1", type = "mutually_exclusive", left = "c1", right = "c2"))
+      )
+    )
+  )
+
+  for (stream in c("never", "always")) {
+    # Only ID is delivered: VISITDT, AGE and KEY are declared and absent, so
+    # check() cannot evaluate any of the four rules.
+    ds <- ip2_run(dir, specs, c("ID", "a", "b"), stream, name = "unanswerable.csv")
+    msgs <- messages(ds, as_tibble = FALSE)
+    rule_msgs <- msgs[msgs$source == "rule", , drop = FALSE]
+    qa_step(
+      sprintf("check() could not evaluate each of the four rules (%s engine)", stream),
+      c("r_cond", "r_group", "r_range", "r_unique"), sort(rule_msgs$rule_id)
+    )
+
+    info <- tryCatch(inspect(ds, as_tibble = FALSE), error = function(e) e)
+    qa_check(sprintf("inspect() does not raise (%s engine)", stream), !inherits(info, "condition"))
+    for (rule_id in rule_msgs$rule_id) {
+      rec <- info[info$id == rule_msgs$id[rule_msgs$rule_id == rule_id], , drop = FALSE]
+      qa_check(
+        sprintf("%s: the record has no failing-row count, not a count of zero (%s engine)", rule_id, stream),
+        nrow(rec) > 0 && is.na(rec$failing_row_count[[1]])
+      )
+    }
+
+    explained <- suppressMessages(explain_messages(ds, n = Inf))
+    actual <- explained$actual[explained$source == "rule"]
+    qa_check(
+      sprintf("explain_messages() gives the reason for each of the four (%s engine)", stream),
+      length(actual) == 4L && all(grepl("could not be evaluated", actual, fixed = TRUE))
+    )
+    qa_check(
+      sprintf("and does not say that nothing offended (%s engine)", stream),
+      !any(grepl("No offending rows were captured", actual, fixed = TRUE))
+    )
+  }
+})
+
+test_that("OQ-STREAM-035 | the summary of a capped scan is the summary of every violation | REQ-STREAM-028", {
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 3, nullable = TRUE),
+    CODE = DTAColumnSpec(id = "CODE", type = "SAS Char", pattern = "^[A-Z]{2}$", nullable = TRUE)
+  ))
+  # Rows 1-8: ID "TOOLONG" is longer than 3. Rows 9-12: CODE "x1" breaks the
+  # pattern. Twelve violations in two groups, whatever is retained.
+  path <- file.path(qa_tempdir(), "capped.csv")
+  utils::write.csv(
+    data.frame(
+      ID = c(rep("TOOLONG", 8), rep("ok", 4)),
+      CODE = c(rep("AB", 8), rep("x1", 4)),
+      stringsAsFactors = FALSE
+    ),
+    path,
+    row.names = FALSE, quote = FALSE
+  )
+
+  for (max_errors in list(NULL, 100, 5, 1, 0)) {
+    label <- if (is.null(max_errors)) "no cap" else paste("max_errors =", max_errors)
+    details <- validate_file_stream(specs, path, max_errors = max_errors, verbose = FALSE)
+    summary <- details$columnspec_errors$summarised_error
+    summary <- summary[order(summary$column), , drop = FALSE]
+
+    qa_step(sprintf("%s: twelve violations are counted", label), 12L, as.integer(details$n_columnspec_errors))
+    qa_step(sprintf("%s: the groups are the pattern on CODE and the length on ID", label), c("pattern", "maxLength"), summary$keyword)
+    qa_step(sprintf("%s: first rows 9 and 1", label), c(9L, 1L), as.integer(summary$first.row.affected))
+    qa_step(sprintf("%s: last rows 12 and 8", label), c(12L, 8L), as.integer(summary$last.row.affected))
+    qa_step(sprintf("%s: counts 4 and 8", label), c(4L, 8L), as.integer(summary$n.rows.affected))
+    qa_check(sprintf("%s: nothing is marked as left out", label), is.null(attr(summary, "truncated")))
+  }
+})

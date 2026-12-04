@@ -314,7 +314,7 @@ method(print_short_info, DTADataSet) <- function(x, ...) {
 #' @export
 read_dataset_from_yaml <- function(file) {
   if (!file.exists(file)) {
-    cli_abort("YAML file does not exist: {.file {file}}")
+    cli_abort("YAML file does not exist: {.file {file}}", class = "dta_file_not_found")
   }
 
   # Lint first, as read_dta_from_yaml() does: every problem at once.

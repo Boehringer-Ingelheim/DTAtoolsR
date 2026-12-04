@@ -68,7 +68,11 @@ hold one row more than \code{max_errors}.}
 }
 \value{
 A \code{details} list of the same shape \code{validate_table_detailed()}
-returns, plus \code{import_typing_errors}: the import-typing frame on its own,
+returns (\code{columnspec_errors$summarised_error} is the summary of every
+violation the scan found, whatever \code{max_errors} retains; it holds at most
+as many groups as the larger of \code{max_errors} and 10000 and, when that left
+groups out, carries the attributes \code{truncated} and \code{unsummarised_errors}),
+plus \code{import_typing_errors}: the import-typing frame on its own,
 before it is merged with the rule-time import errors into \code{import_errors}.
 That is the axis a materialising load records in a dataset's
 \code{import_issues} property, so a caller wanting to record the same thing for

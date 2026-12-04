@@ -859,15 +859,194 @@ dta_columnspec_errors <- function(specs, table, schemas = NULL, summarise = TRUE
 #' the affected rows. An object-level finding -- a missing required column, or a
 #' column no spec describes -- is summarised by constraint alone, because
 #' reporting a row range for a fact about the table's shape adds nothing.
+#'
+#' One call over a whole frame is the same as feeding the frame to
+#' [dta_columnspec_summary_start()] in pieces and finishing it: the streaming
+#' scan has no frame to give, only the head it kept and the parts it spilled,
+#' and summarises those the second way.
 #' @param full_error A data frame of violations.
 #' @return A summarised data frame.
 #' @importFrom rlang .data
 #' @keywords internal
 dta_summarise_columnspec_errors <- function(full_error) {
+  acc <- dta_columnspec_summary_start()
+  dta_columnspec_summary_add(acc, full_error)
+  dta_columnspec_summary_finish(acc)
+}
+
+# The keywords that are a fact about the table's shape or the specification, not
+# about a row.
+dta_columnspec_object_level_keywords <- c("required", "additionalProperties", "dta_check_not_run")
+
+#' @title An Empty Accumulator for the Summary of Schema Violations
+#' @description
+#' The summary of a frame of violations is a grouped aggregate -- first row,
+#' last row and count per (column, constraint, message, column spec, value) --
+#' so it can be built a piece at a time and the pieces folded together, which is
+#' what lets a scan that keeps only a capped head of its violations still give
+#' the summary of all of them. The accumulator holds one row per group, not one
+#' per violation.
+#'
+#' Memory is the one thing that does not carry over: a group is a distinct bad
+#' VALUE, so a column of nothing but different bad values has as many groups as
+#' violations, and the cap on retained violations exists because that is too
+#' many. `max_groups` bounds the accumulator the same way. A group that is
+#' already held keeps counting, exactly; a group that arrives when the bound is
+#' reached is left out and its violations counted in `unsummarised_errors`, and
+#' the result carries `truncated` -- so a summary that is not complete says so,
+#' and every group it does list is exact.
+#' @param max_groups The most groups to hold; `Inf` for no bound.
+#' @return An environment, for [dta_columnspec_summary_add()] and
+#'   [dta_columnspec_summary_finish()].
+#' @keywords internal
+dta_columnspec_summary_start <- function(max_groups = Inf) {
+  acc <- new.env(parent = emptyenv())
+  acc$groups <- NULL
+  # The object-level (keyword, message) pairs in the order they first arrived,
+  # which is the order the summary of a table with a missing column lists them.
+  acc$object <- NULL
+  acc$has_required <- FALSE
+  acc$max_groups <- max_groups
+  acc$unsummarised <- 0
+  acc
+}
+
+#' @title The Group Bound of a Summary Under a Retention Cap
+#' @description
+#' `NULL` and `Inf` retain everything, so they bound nothing. Otherwise the
+#' summary may hold as many groups as the retained detail may hold rows, and
+#' never fewer than `dta_columnspec_summary_min_groups`: a cap of 5 on the rows
+#' kept is a cap on how much detail to keep, not a reason to summarise six
+#' different bad values as five.
+#' @param max_errors The retention cap, or `NULL`.
+#' @return A number.
+#' @keywords internal
+dta_columnspec_summary_max_groups <- function(max_errors) {
+  if (is.null(max_errors) || !is.finite(max_errors)) {
+    return(Inf)
+  }
+  max(max_errors, dta_columnspec_summary_min_groups)
+}
+
+dta_columnspec_summary_min_groups <- 10000
+
+#' @title Group One Frame of Schema Violations
+#' @param full_error A non-empty frame of violations.
+#' @return A data frame with the grouping columns -- everything but `row` --
+#'   and `first.row.affected`, `last.row.affected` and `n.rows.affected`,
+#'   ordered by the groups.
+#' @keywords internal
+dta_group_columnspec_errors <- function(full_error) {
+  grouped <- full_error %>%
+    dplyr::group_by(dplyr::across(-"row")) %>%
+    dplyr::summarise(
+      first.row.affected = min(.data$row),
+      last.row.affected = max(.data$row),
+      n.rows.affected = dplyr::n(),
+      .groups = "drop"
+    )
+  as.data.frame(grouped, stringsAsFactors = FALSE)
+}
+
+#' @title Add a Frame of Schema Violations to a Summary
+#' @param acc An accumulator from [dta_columnspec_summary_start()]; modified in
+#'   place.
+#' @param full_error A frame of violations, or `NULL`.
+#' @return `acc`, invisibly.
+#' @keywords internal
+dta_columnspec_summary_add <- function(acc, full_error) {
   if (is.null(full_error) || nrow(full_error) == 0) {
-    return(NULL)
+    return(invisible(acc))
   }
 
+  if (any(full_error$keyword == "required")) {
+    acc$has_required <- TRUE
+  }
+  object_level <- full_error$keyword %in% dta_columnspec_object_level_keywords
+  if (any(object_level)) {
+    pairs <- unique(full_error[object_level, c("keyword", "message"), drop = FALSE])
+    acc$object <- unique(rbind(acc$object, pairs))
+  }
+  # With a required column absent the summary is the object-level findings alone
+  # (see dta_columnspec_summary_finish()), so nothing else is grouped: not even
+  # the one `required` error per row that the absent column itself produces.
+  if (acc$has_required) {
+    return(invisible(acc))
+  }
+
+  held <- acc$groups
+  if (!is.null(held) && nrow(held) >= acc$max_groups) {
+    # Held to the bound, only a group already held can still count, so the
+    # frame is cut to the rows of those groups, by key, before anything is
+    # grouped. Grouping every row of a part whose values are all different, only
+    # to leave nearly all of them out, is what this avoids: it made the scan of a
+    # file of nothing but different bad values nine times slower.
+    keys <- setdiff(names(full_error), "row")
+    known_rows <- dta_columnspec_group_key(full_error, keys) %in% dta_columnspec_group_key(held, keys)
+    acc$unsummarised <- acc$unsummarised + sum(!known_rows)
+    full_error <- full_error[known_rows, , drop = FALSE]
+    if (nrow(full_error) == 0) {
+      return(invisible(acc))
+    }
+  }
+
+  incoming <- dta_group_columnspec_errors(full_error)
+  if (is.null(held)) {
+    admitted <- incoming
+  } else {
+    keys <- setdiff(names(incoming), c("first.row.affected", "last.row.affected", "n.rows.affected"))
+    known <- dta_columnspec_group_key(incoming, keys) %in% dta_columnspec_group_key(held, keys)
+    room <- max(acc$max_groups - nrow(held), 0)
+    # Groups already held always count on; new ones only while there is room.
+    admit <- known | cumsum(!known) <= room
+    admitted <- incoming[admit, , drop = FALSE]
+    acc$unsummarised <- acc$unsummarised + sum(as.double(incoming$n.rows.affected[!admit]))
+  }
+  if (is.null(held) && nrow(admitted) > acc$max_groups) {
+    keep <- seq_len(acc$max_groups)
+    acc$unsummarised <- acc$unsummarised + sum(as.double(admitted$n.rows.affected[-keep]))
+    admitted <- admitted[keep, , drop = FALSE]
+  }
+
+  combined <- rbind(held, admitted)
+  if (!is.null(held) && nrow(admitted) > 0) {
+    combined <- dta_merge_columnspec_groups(combined)
+  }
+  acc$groups <- combined
+  invisible(acc)
+}
+
+# One string per row of the grouping columns, in which a missing value is not
+# the text "NA".
+dta_columnspec_group_key <- function(frame, keys) {
+  do.call(paste, c(
+    lapply(frame[keys], function(v) ifelse(is.na(v), "\001", as.character(v))),
+    sep = "\002"
+  ))
+}
+
+# Groups that appear more than once -- the same group from two pieces -- folded
+# into one: earliest first row, latest last row, counts added.
+dta_merge_columnspec_groups <- function(groups) {
+  keys <- setdiff(names(groups), c("first.row.affected", "last.row.affected", "n.rows.affected"))
+  merged <- groups %>%
+    dplyr::group_by(dplyr::across(dplyr::all_of(keys))) %>%
+    dplyr::summarise(
+      first.row.affected = min(.data$first.row.affected),
+      last.row.affected = max(.data$last.row.affected),
+      n.rows.affected = sum(as.double(.data$n.rows.affected)),
+      .groups = "drop"
+    )
+  as.data.frame(merged, stringsAsFactors = FALSE)
+}
+
+#' @title The Summary an Accumulator Holds
+#' @param acc An accumulator from [dta_columnspec_summary_start()].
+#' @return The summarised data frame, or `NULL` when no violation was added.
+#'   When the bound left groups out it carries `truncated = TRUE` and
+#'   `unsummarised_errors`, the number of violations in the groups left out.
+#' @keywords internal
+dta_columnspec_summary_finish <- function(acc) {
   # `required` alone triggers the object-level summary, exactly as it always
   # has: a declared column that is absent makes a row range for the rest of the
   # table beside the point.
@@ -883,24 +1062,27 @@ dta_summarise_columnspec_errors <- function(full_error) {
   # that branch reports every object-level finding it has. So is a column whose
   # checks could not be run: it is a fact about the specification, and a missing
   # column must not be able to hide it.
-  if (any(full_error$keyword == "required")) {
-    object_level <- full_error$keyword %in%
-      c("required", "additionalProperties", "dta_check_not_run")
-    out <- unique(full_error[object_level, c("keyword", "message"), drop = FALSE])
+  if (isTRUE(acc$has_required)) {
+    out <- acc$object
     rownames(out) <- NULL
     return(out)
   }
+  if (is.null(acc$groups)) {
+    return(NULL)
+  }
 
-  grouped <- full_error %>%
-    dplyr::group_by(dplyr::across(-"row")) %>%
-    dplyr::summarise(
-      first.row.affected = min(.data$row),
-      last.row.affected = max(.data$row),
-      n.rows.affected = dplyr::n(),
-      .groups = "drop"
-    )
-
-  as.data.frame(grouped, stringsAsFactors = FALSE)
+  out <- acc$groups
+  # Whole numbers stay integers where they fit, as the grouped aggregate over
+  # one frame gives them.
+  for (col in c("first.row.affected", "last.row.affected", "n.rows.affected")) {
+    out[[col]] <- dta_narrow_rows(out[[col]])
+  }
+  rownames(out) <- NULL
+  if (acc$unsummarised > 0) {
+    attr(out, "truncated") <- TRUE
+    attr(out, "unsummarised_errors") <- acc$unsummarised
+  }
+  out
 }
 
 # ---- per-check reporting ----------------------------------------------------
