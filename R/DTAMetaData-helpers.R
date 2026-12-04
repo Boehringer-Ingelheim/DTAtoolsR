@@ -9,6 +9,91 @@
     (!is.null(nms) && !anyNA(nms) && all(nzchar(nms)) && !anyDuplicated(nms))
 }
 
+# The keys of the mappings nested in `metadata:`: the one list the class,
+# validate_template() and the template library schema are held to.
+.dta_metadata_keys <- list(
+  party = c("affiliation", "contacts"),
+  affiliation = c("name", "address", "country"),
+  contact = c(
+    "name", "role", "email", "phone", "department", "address", "company",
+    "signature", "reviewer", "backup"
+  ),
+  transmission = c(
+    "type", "frequency", "notification", "test_upload", "blinded_transfer",
+    "date_first_transfer", "date_last_transfer", "extent", "scope",
+    "packaging", "security", "checksum", "test_requirements",
+    "blinding_requirements"
+  ),
+  version_history = c("version", "date", "changes")
+)
+
+# Refuses a nested metadata mapping that is none, writes a key twice or holds a
+# key it does not have. NULL and an empty list are an unfilled mapping. Paths
+# and key names are printed, never a value.
+.dta_metadata_check_mapping <- function(value, path, keys) {
+  if (is.null(value) || (is.list(value) && length(value) == 0L)) {
+    return(invisible(NULL))
+  }
+  if (!is.list(value) || is.object(value) || is.null(names(value))) {
+    cli::cli_abort("{.field {path}} must be a mapping.", class = "dta_metadata_invalid_shape")
+  }
+  dta_abort_duplicate_keys(names(value), path)
+  unknown <- unique(setdiff(names(value), keys))
+  if (length(unknown) > 0L) {
+    shown <- ifelse(nzchar(unknown), unknown, "(no name)")
+    cli::cli_abort(
+      c(
+        "Unknown key(s) {.val {shown}} in {.field {path}}.",
+        i = "It accepts exactly {.val {keys}}; a name is not completed from its first letters."
+      ),
+      class = "dta_metadata_unknown_key", keys = unknown
+    )
+  }
+}
+
+# The shapes and keys of every mapping nested in the metadata fields. The keys
+# of the template engine's own record are not closed, but none is written twice.
+.dta_metadata_check_nested <- function(receiver, supplier, transmission, version_history,
+                                       authorized_for_corrections, template) {
+  dta_abort_duplicate_keys(names(template), "template")
+  keys <- .dta_metadata_keys
+  parties <- list(receiver = receiver, supplier = supplier)
+  for (side in names(parties)) {
+    party <- parties[[side]]
+    .dta_metadata_check_mapping(party, side, keys$party)
+    .dta_metadata_check_mapping(party[["affiliation"]], paste0(side, "$affiliation"), keys$affiliation)
+    contacts <- party[["contacts"]]
+    path <- paste0(side, "$contacts")
+    if (length(contacts) > 0L && (!is.list(contacts) || !is.null(names(contacts)))) {
+      cli::cli_abort("{.field {path}} must be a list of contacts.", class = "dta_metadata_invalid_shape")
+    }
+    for (i in seq_along(contacts)) {
+      .dta_metadata_check_mapping(contacts[[i]], paste0(path, "[[", i, "]]"), keys$contact)
+    }
+  }
+  .dta_metadata_check_mapping(transmission, "transmission", keys$transmission)
+  if (is.list(version_history)) {
+    for (i in seq_along(version_history)) {
+      # A record that is no list at all is the validator's own finding.
+      if (is.list(version_history[[i]])) {
+        .dta_metadata_check_mapping(version_history[[i]], paste0("version_history[[", i, "]]"), keys$version_history)
+      }
+    }
+  }
+  # Names, or contacts: one mapping, or a list holding mappings among names.
+  auth <- authorized_for_corrections
+  if (is.list(auth)) {
+    if (!is.null(names(auth))) {
+      .dta_metadata_check_mapping(auth, "authorized_for_corrections", keys$contact)
+    } else {
+      for (i in which(vapply(auth, is.list, logical(1)))) {
+        .dta_metadata_check_mapping(auth[[i]], paste0("authorized_for_corrections[[", i, "]]"), keys$contact)
+      }
+    }
+  }
+  invisible(NULL)
+}
+
 # Validate without trimming or otherwise changing the author's stored text.
 .dta_metadata_is_text <- function(value, blank = TRUE) {
   is.character(value) && length(value) == 1L && is.null(dim(value)) &&
@@ -79,8 +164,6 @@
     "test_requirements", "blinding_requirements"
   )
   errors <- character()
-  # Index occurrences, not unique names: an invalid duplicate must not escape
-  # validation. Do not impose a closed schema on existing extension fields.
   for (i in which(names(transmission) %in% fields)) {
     if (!.dta_metadata_is_text(transmission[[i]])) {
       errors <- c(errors, paste0(

@@ -1729,6 +1729,7 @@ dta_containers_from_list <- function(x) {
     if (!is.list(el) || is.null(names(el))) {
       cli_abort("Container {i} must be a mapping.", class = "dta_container_invalid")
     }
+    dta_abort_duplicate_keys(names(el), paste("Container", i))
     unknown <- setdiff(names(el), allowed)
     if (length(unknown) > 0L) {
       msg <- sprintf(

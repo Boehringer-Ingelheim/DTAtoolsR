@@ -393,13 +393,44 @@ test_that("the schema's key lists are the reader's, so neither can drift", {
   expected <- list(
     column = column,
     row_label = c(column, "header"),
-    dataset_body = c(dataset, "remove", "as", "options", "patch")
+    dataset_body = c(dataset, "remove", "as", "options", "patch"),
+    file_entry = DTAtools:::dta_file_entry_keys(),
+    patch = app_env()$dta_template_patch_keys,
+    party_profile = app_env()$dta_party_profile_keys,
+    party = DTAtools:::.dta_metadata_keys$party,
+    affiliation = DTAtools:::.dta_metadata_keys$affiliation,
+    contact = DTAtools:::.dta_metadata_keys$contact,
+    transmission = DTAtools:::.dta_metadata_keys$transmission,
+    version_record = DTAtools:::.dta_metadata_keys$version_history
   )
   for (name in names(expected)) {
     definition <- schema_definition(name)
     expect_setequal(names(definition$properties), expected[[name]])
     expect_false(definition$additionalProperties, info = name)
   }
+})
+
+test_that("a misspelt file, patch or nested metadata key is flagged where the author wrote it", {
+  skip_without_jsonvalidate()
+  v <- schema_validator("dta-template-library.schema.json")
+  metadata <- function(...) creation(base = paste0("base:\n  metadata:\n", paste0("    ", c(...), "\n", collapse = "")))
+  files_of <- function(files) dataset_template(paste0("dataset:\n  id: d\n  type: file\n  files: ", files, "\n"))
+  imported <- function(patch) creation(datasets = paste0("datasets:\n  - template: ds@1.0\n    patch: ", patch, "\n"))
+
+  expect_flagged(v, files_of("{typ: csv, filename: a.csv}"), "/dataset/files", "additionalProperties", "typ")
+  expect_flagged(v, files_of("[{type: csv, filename: a.csv, delimeter: x}]"), "/dataset/files/0", "additionalProperties", "delimeter")
+  expect_flagged(v, metadata("receiver: {nme: x}"), "/base/metadata/receiver", "additionalProperties", "nme")
+  expect_flagged(v, metadata("supplier: {contacts: [{nme: x}]}"), "/base/metadata/supplier/contacts/0", "additionalProperties", "nme")
+  expect_flagged(v, metadata("transmission: {frequncy: x}"), "/base/metadata/transmission", "additionalProperties", "frequncy")
+  expect_flagged(v, metadata("version_history: [{chnges: x}]"), "/base/metadata/version_history/0", "additionalProperties", "chnges")
+  expect_flagged(v, metadata("authorized_for_corrections: [{nme: x}]"), "/base/metadata/authorized_for_corrections/0", "additionalProperties", "nme")
+  expect_flagged(v, party("contacts: [{nme: x}]\n"), "/contacts/0", "additionalProperties", "nme")
+  expect_flagged(v, party("affiliation: {nme: x}\n"), "/affiliation", "additionalProperties", "nme")
+  expect_flagged(v, imported("{remove_column: [A]}"), "/datasets/0/patch", "additionalProperties", "remove_column")
+
+  expect_accepted(v, metadata("authorized_for_corrections: [Jane, {name: J}]", "supplier: ~", "transmission: {}"))
+  expect_accepted(v, files_of("[{type: csv, filename: a.csv, encoding: x}]"))
+  expect_accepted(v, imported("~"))
 })
 
 test_that("per dataset type, the schema accepts exactly the keys the reader takes", {

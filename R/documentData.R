@@ -197,9 +197,9 @@
   )
 }
 
-# Affiliation rows of a party (organization, country, address and every
-# extension field) as key/value pairs; zero rows when there are none. `org` is
-# DTAMetaData@supplier or @receiver.
+# Affiliation rows of a party (organization, country and address) as key/value
+# pairs; zero rows when there are none. `org` is DTAMetaData@supplier or
+# @receiver.
 .party_facts <- function(org) {
   pairs <- .affiliation_pairs(org$affiliation)
   if (length(pairs) == 0) {

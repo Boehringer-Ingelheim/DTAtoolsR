@@ -26,7 +26,8 @@ A dataset accepts exactly the keys of its type: \code{id}, \code{type},
 \code{rules} for a \code{"tabular"} dataset, or \code{row_labels},
 \code{matrix} and \code{rules} for a \code{"matrix"} one. A name that is no
 dataset key is an error of class \code{dta_dataset_unknown_key}, which names
-it without its value; a name is never completed from its first letters.
+it without its value; a name is never completed from its first letters. A key
+written twice is an error of class \code{dta_duplicate_key}.
 }
 \examples{
 file <- system.file("extdata", "gf_dataset.yaml", package = "DTAtools")

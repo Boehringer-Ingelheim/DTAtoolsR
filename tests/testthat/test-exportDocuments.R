@@ -2181,7 +2181,7 @@ test_that("write_dta md escapes author text in title, error handling, transmissi
   md <- metadata(dta)
   S7::prop(md, "title") <- "Study *Alpha* <b>x</b>"
   S7::prop(md, "error_handling") <- "# Not a heading\n- not a bullet"
-  S7::prop(md, "transmission") <- list(method = "<i>sftp</i> *fast*")
+  S7::prop(md, "transmission") <- list(type = "<i>sftp</i> *fast*")
   S7::prop(md, "version_history") <- list(
     list(version = "1.0", date = Sys.Date(), changes = "added <b>col</b> *x*")
   )

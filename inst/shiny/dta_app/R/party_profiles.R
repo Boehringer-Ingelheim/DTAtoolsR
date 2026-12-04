@@ -49,6 +49,12 @@
 
 # ---- Reading ----------------------------------------------------------------
 
+# The keys of a party profile, as the template library schema lists them.
+dta_party_profile_keys <- c(
+  "kind", "id", "version", "role", "label", "description", "date",
+  "affiliation", "contacts"
+)
+
 # Drop a contact that is not a named list (a bare string, an unnamed sequence
 # entry, an empty list), warning once with a count rather than once per
 # malformed entry. A contact without field names cannot be rendered by any of
@@ -95,6 +101,8 @@ read_party_profile <- function(path) {
     if (!identical(kind, "dta_party_profile")) {
       stop("Party profile 'kind' must be 'dta_party_profile'.")
     }
+    # Before anything below reads a key with `$`, which would complete one.
+    dta_template_check_keys(def, dta_party_profile_keys, "a party profile")
 
     id <- as.character(def$id %||% "")
     if (!nzchar(id)) {
@@ -127,8 +135,23 @@ read_party_profile <- function(path) {
     def$role <- role
     def$label <- as.character(def$label %||% def$id)
     def$description <- as.character(def$description %||% "")
-    def$affiliation <- def$affiliation %||% list()
-    def$contacts <- .normalise_party_contacts(def$contacts %||% list(), def$id)
+    def$affiliation <- def[["affiliation"]] %||% list()
+    contacts <- def[["contacts"]] %||% list()
+    # A mapping where the list belongs is not a set of malformed contacts to
+    # drop, which would take its keys with it: the metadata class refuses it.
+    def$contacts <- if (is.list(contacts) && !is.null(names(contacts))) {
+      contacts
+    } else {
+      .normalise_party_contacts(contacts, def$id)
+    }
+    # The metadata class judges the block this profile fills, so a misspelt key
+    # is reported here and not when a document is created from it.
+    block <- party_profile_block(def)
+    if (identical(role, "receiver")) {
+      DTAtools::DTAMetaData(receiver = block)
+    } else {
+      DTAtools::DTAMetaData(supplier = block)
+    }
 
     def
   })

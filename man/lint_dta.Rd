@@ -35,7 +35,9 @@ itself, so an inconsistent specification can never exist as an object.
 Errors: \code{yaml_unreadable}, \code{document_field_unknown} (a top-level key other
 than \code{metadata}, \code{containers} and \code{datasets}), \code{metadata_invalid},
 \code{dataset_invalid}, \code{dataset_field_unknown} (a dataset key no dataset type
-has, a misspelt or abbreviated one included), \code{dataset_id_missing},
+has, a misspelt or abbreviated one included), \code{key_duplicate} (the document,
+its metadata, a dataset, a file entry or a container writes a key twice,
+which only a list built in R can do), \code{dataset_id_missing},
 \code{dataset_id_duplicate}, \code{column_spec_invalid},
 \code{column_id_duplicate}, \code{rule_invalid}, \code{rule_id_duplicate},
 \code{rule_column_undeclared}, \code{rule_range_non_numeric},
@@ -54,7 +56,10 @@ no rows, so they would never be evaluated), a code named
 after the matrix reader's own condition for a \verb{matrix:} block it refuses
 (\code{matrix_field_unknown}, \code{matrix_header_invalid}, ...; \code{matrix_invalid} when
 it has none), \code{file_container_invalid},
-\code{file_field_unknown}, \code{file_container_misplaced}, \code{file_count_bound_invalid},
+\code{file_field_unknown} (a key the entry's \code{type} does not take; without a
+supported \code{type}, one no file type takes), \code{file_type_invalid} (a file entry
+without a \code{type}, or with an unsupported one), \code{file_container_misplaced},
+\code{file_count_bound_invalid},
 \code{date_pattern_invalid} (a \code{filename}'s \verb{<<date-mask>>} is malformed),
 \code{file_pattern_invalid} (a \code{filename} with \code{pattern: true} is not a regular
 expression, so no file name could ever be matched against it; the

@@ -20,7 +20,7 @@ areas:
     min_tests: 23
   - area: SPEC
     title: Specifications, YAML and factories
-    min_tests: 49
+    min_tests: 51
   - area: TYPE
     title: Declared types and typing at read
     min_tests: 47
@@ -44,10 +44,10 @@ areas:
     min_tests: 35
   - area: META
     title: Transfer metadata
-    min_tests: 23
+    min_tests: 24
   - area: TMPL
     title: Templates, inheritance and controlled vocabulary
-    min_tests: 176
+    min_tests: 178
   - area: EXPORT
     title: Document and data export
     min_tests: 82

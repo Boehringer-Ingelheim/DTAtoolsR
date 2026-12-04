@@ -9,7 +9,8 @@
 #' @param version current version string
 #' @param date current date
 #' @param header header/organization name
-#' @param version_history list of version records; each record must be a list with:
+#' @param version_history list of version records; each record must be a list with
+#'   exactly:
 #'   \itemize{
 #'     \item \code{version}: version string (e.g. "1.0")
 #'     \item \code{date}: Date object for this version; a character string
@@ -17,16 +18,23 @@
 #'     \item \code{changes}: one or more non-empty character descriptions (a
 #'       character vector or list of strings) of what was changed in this version
 #'   }
-#' @param receiver list with affiliation and contacts (authorized to request corrections)
-#' @param supplier list with affiliation and contacts
-#' @param transmission list with type, frequency, notification, dates (first/last
-#'   transfer), and flags. Optional text fields \code{extent}, \code{scope},
-#'   \code{packaging}, \code{security}, \code{checksum}, \code{test_requirements},
-#'   and \code{blinding_requirements} must each be a single non-\code{NA}
-#'   character string; blank strings are allowed for drafts. Existing fields
-#'   and other extensions, including structured values, retain their semantics.
+#' @param receiver list with \code{affiliation} (\code{name}, \code{address},
+#'   \code{country}) and \code{contacts} (authorized to request corrections), an
+#'   unnamed list of contacts. A contact accepts \code{name}, \code{role},
+#'   \code{email}, \code{phone}, \code{department}, \code{address},
+#'   \code{company}, \code{signature}, \code{reviewer} and \code{backup}.
+#' @param supplier list with affiliation and contacts, as \code{receiver}
+#' @param transmission list with \code{type}, \code{frequency},
+#'   \code{notification}, \code{test_upload}, \code{blinded_transfer},
+#'   \code{date_first_transfer}, \code{date_last_transfer} and the optional text
+#'   fields \code{extent}, \code{scope}, \code{packaging}, \code{security},
+#'   \code{checksum}, \code{test_requirements} and
+#'   \code{blinding_requirements}, which must each be a single non-\code{NA}
+#'   character string; blank strings are allowed for drafts.
 #' @param error_handling character description of error handling procedures
-#' @param authorized_for_corrections character or list indicating BI contact(s) authorized to request corrections
+#' @param authorized_for_corrections character or list indicating BI contact(s)
+#'   authorized to request corrections; a contact given as a list accepts the
+#'   keys of a contact above
 #' @param template A machine-owned provenance record written by the template
 #'   engine that generated this document, e.g. \code{list(id = "...", version = "...")}.
 #'   Never set by a specification author. When non-empty, \code{id} and
@@ -55,6 +63,13 @@
 #' @return An object of class DTAMetaData.
 #'
 #' @details
+#' The keys of the nested mappings above are closed, at construction and on every
+#' later assignment: any other key, an abbreviated one included, is an error of
+#' class \code{dta_metadata_unknown_key}; a value that is not the mapping or list
+#' expected there one of class \code{dta_metadata_invalid_shape}; and a key
+#' written twice one of class \code{dta_duplicate_key}. The messages name keys,
+#' never values.
+#'
 #' Date-valued metadata fields (\code{date}, \code{transmission$date_first_transfer}
 #' and \code{transmission$date_last_transfer}) may be supplied as strings. A string
 #' that is exactly an ISO date becomes a \code{Date}.
@@ -112,6 +127,12 @@ DTAMetaData <- S7::new_class(
   ) {
     import_issues <- list()
 
+    # First: the date processing below fails on a transmission that is no
+    # mapping with a message about its own subscripts.
+    .dta_metadata_check_nested(
+      receiver, supplier, transmission, version_history, authorized_for_corrections, template
+    )
+
     if (is.character(date)) {
       parsed <- .parse_metadata_date(date, field = "date", require_date = TRUE)
       date <- parsed$value
@@ -164,6 +185,12 @@ DTAMetaData <- S7::new_class(
     import_issues = S7::new_property(S7::class_list, default = list())
   ),
   validator = function(self) {
+    # Here too: a property assigned after construction passes no constructor.
+    .dta_metadata_check_nested(
+      self@receiver, self@supplier, self@transmission, self@version_history,
+      self@authorized_for_corrections, self@template
+    )
+
     errors <- c(
       .dta_metadata_validate_study(self@study),
       .dta_metadata_validate_sections(self@sections),
