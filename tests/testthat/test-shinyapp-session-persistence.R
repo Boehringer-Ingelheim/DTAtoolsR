@@ -148,3 +148,82 @@ test_that("autosave stores tables once; restore needs the same user; Start over 
     expect_false(dir.exists(staged))
   })
 })
+
+# ---- a failing autosave ------------------------------------------------------
+
+test_that("a failed autosave is reported once per outage and keeps the last good snapshot", {
+  skip_if_not_installed("shiny")
+  clean_session_file()
+  on.exit(clean_session_file(), add = TRUE)
+  shiny::testServer(app_server_dir(), {
+    shown <- list()
+    removed <- character(0)
+    session$sendNotification <- function(type, message) {
+      if (identical(type, "show")) shown[[length(shown) + 1L]] <<- message
+      if (identical(type, "remove")) removed <<- c(removed, message$id %||% message)
+      invisible()
+    }
+    failures <- function() Filter(function(m) identical(m$id, "dta_autosave_failed"), shown)
+
+    session$setInputs(dta_client_id = strrep("7", 32))
+    session$setInputs(dta_file = app_file_input("clinical_dta.yaml"))
+    session$setInputs(up_1_1 = app_file_input("clinical_data.csv"))
+    good <- saved_session()
+    before <- unname(tools::md5sum(good$path))
+    table_file <- good$value$dump$tables$clinical_data$clinical_data
+    expect_length(failures(), 0)
+
+    # A write that dies half-way: some bytes land in whatever file it was
+    # given, then the disk is full.
+    helpers <- environment(dta_dump_session)
+    assign("saveRDS", function(object, file, ...) {
+      writeBin(charToRaw("half"), file)
+      stop("disk full (test)")
+    }, envir = helpers)
+    withr::defer(if (exists("saveRDS", envir = helpers, inherits = FALSE)) {
+      rm("saveRDS", envir = helpers)
+    })
+
+    expect_message(session$setInputs(stop_editing = 1), "disk full (test)", fixed = TRUE)
+    expect_identical(unname(tools::md5sum(good$path)), before)
+    expect_true(file.exists(table_file))
+    expect_length(failures(), 1)
+    expect_null(failures()[[1]]$duration)
+    expect_false(grepl(basename(good$path), failures()[[1]]$html, fixed = TRUE))
+    # No half-written file is left beside the snapshot.
+    expect_identical(
+      list.files(tempdir(), pattern = "^dtatools_app_session.*[.]rds."),
+      character(0)
+    )
+
+    # The same outage says nothing new, but is still logged.
+    expect_message(session$setInputs(stop_editing = 2), "disk full (test)", fixed = TRUE)
+    expect_length(failures(), 1)
+
+    # A write that works ends the outage and takes the notification down ...
+    rm("saveRDS", envir = helpers)
+    session$setInputs(stop_editing = 3)
+    expect_true("dta_autosave_failed" %in% removed)
+    expect_identical(saved_session()$path, good$path)
+
+    # ... so the next outage is reported again.
+    assign("saveRDS", function(object, file, ...) stop("disk full again (test)"), envir = helpers)
+    expect_message(session$setInputs(stop_editing = 4), "disk full again (test)", fixed = TRUE)
+    expect_length(failures(), 2)
+  })
+})
+
+test_that("a snapshot that cannot be moved into place is an error and leaves nothing behind", {
+  write <- app_fn("dta_write_snapshot")
+  dir <- withr::local_tempdir()
+  # The target is a directory: the bytes can be written, the rename cannot.
+  target <- file.path(dir, "dtatools_app_session_x.rds")
+  dir.create(target)
+  writeLines("keep", file.path(target, "keep"))
+  expect_error(suppressWarnings(write(list(a = 1), target)), regexp = "snapshot")
+  expect_identical(list.files(dir), basename(target))
+  ok <- file.path(dir, "dtatools_app_session_y.rds")
+  write(list(a = 1), ok)
+  write(list(a = 2), ok)
+  expect_identical(readRDS(ok), list(a = 2))
+})
