@@ -537,6 +537,12 @@
 .tgc_path_text <- function(path, ds_titles = character(0)) {
   path <- sub("^base\\.", "", as.character(path))
   parts <- strsplit(path, ".", fixed = TRUE)[[1]]
+  f <- regmatches(path, regexec(.dta_template_engine_get("dta_template_files_path_pattern")(), path, perl = TRUE))[[1]]
+  if (length(f) == 3) {
+    title <- if (f[[2]] %in% names(ds_titles)) ds_titles[[f[[2]]]] else f[[2]]
+    what <- if (nzchar(f[[3]])) paste("File", gsub("_", " ", f[[3]], fixed = TRUE)) else "Files"
+    return(paste(what, "of", title))
+  }
   m <- regmatches(path, regexec("^datasets?\\.(?:([^.]+)\\.)?(columns|row_labels)\\.(.+)$", path, perl = TRUE))[[1]]
   if (length(m) == 4) {
     where <- if (nzchar(m[[2]])) {

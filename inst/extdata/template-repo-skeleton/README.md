@@ -469,8 +469,9 @@ These option fields are supported:
 - `effects` maps selected values to one or more `{path, value}` operations.
 - `effects_all` adds operations that apply regardless of the selected value.
 
-For a simple one-field update, use `target:` instead of writing an `effects:` block. When `effects:` is present, it takes precedence over
-`target:`. Each operation uses `path` and `value`:
+For a simple one-field update, use `target:` instead of writing an `effects:` block. An `effects:` block that writes metadata takes the place of
+`target:`, which is then not written. One that writes only [a dataset's files](#writing-a-datasets-files-from-an-option) is added to it: the
+`target:` is still written. Each operation uses `path` and `value`, or `set:` with a mapping of several paths to values:
 
 ```yaml
 options:
@@ -492,6 +493,65 @@ have coerced by YAML 1.1; quoted string keys or `true`/`false` values avoid surp
 
 A target rooted at `metadata.` must resolve to a real, non-machine-owned metadata field. Unknown fields produce `target_invalid` as a warning;
 machine-owned fields produce `target_machine_owned` as an error. Conditional effects must use paths the app can set.
+
+#### Writing a dataset's files from an option
+
+Besides metadata, a creation-template option may write the file entry of a dataset the document builds, so that the answer to "which data format?"
+also changes which files the dataset accepts. Two paths are accepted:
+
+- `datasets.<id>.files` replaces the whole entry with a mapping, or a list of mappings;
+- `datasets.<id>.files.<field>` sets one field, such as `type`, `filename`, `pattern`, `pattern_description` or `container`. `value: ~` removes the
+  field. A field path needs a single file handler; with several, write `datasets.<id>.files`.
+
+`<id>` is the id of the dataset as built, which is the `as:` name when the entry has one. The dataset must be given inline or by `template:`: a
+`source:` or file-name entry cannot be written. There is no wildcard, and columns and rules cannot be written this way. A path that matches no
+dataset of the selected variant stops the document from being created, a `target:` included whether or not it is answered.
+
+A base template can ask the question and write the answer into the metadata:
+
+```yaml
+options:
+  - id: data_format
+    label: Data format
+    type: textarea
+    target: metadata.transmission.packaging
+    choices: [Tab-delimited text, SAS dataset, SAS transport, Zipped text]
+    help: Choosing one of the listed formats also sets the expected data file.
+```
+
+A concrete child then adds what each choice does to its dataset. The inherited `target:` is still written:
+
+```yaml
+options:
+  modify:
+    - id: data_format
+      effects:
+        SAS dataset:
+          - set:
+              datasets.starter_data.files.type: sas7bdat
+              datasets.starter_data.files.filename: '^s${study.id_underscore}_data\.sas7bdat$'
+              datasets.starter_data.files.pattern: true
+        SAS transport:
+          - set:
+              datasets.starter_data.files.type: xpt
+              datasets.starter_data.files.filename: '^data\.xpt$'
+              datasets.starter_data.files.pattern: true
+        Zipped text:
+          - {path: datasets.starter_data.files.container, value: 'data_*.zip'}
+```
+
+- A field no effect writes keeps the dataset's value. A regular-expression file name therefore needs `pattern: true` when the dataset declares a
+  literal one, and a dataset with a `pattern_description` needs a new one in each choice that changes the format.
+- An `effects:` key must equal the choice's `value:`, not its `label:`. An answer that matches no key, an edited suggestion included, writes the
+  `target:` and leaves the files as the dataset declares them, so say in `help:` which answers change the files.
+- A `target:` that is itself a dataset path leaves the field alone while the option is unanswered or blank. A checkbox and a number field are never
+  blank in the app, so give a `boolean` or `number` option with such a target a `default:`; without one the untouched control writes `false` or `0`.
+- Study tokens work in effect values and are escaped inside a pattern file name. A `container:` written this way behaves as one written in a
+  dataset template.
+- `validate_template()` builds the template once more for every choice and effect key (`true` and `false` for a boolean) of each option that
+  writes a dataset, one option at a time, and starts those findings with `[option=value]`. Combinations of two such options are not built.
+- A rebase reports dataset differences but does not apply them, and it reads an answer back from the metadata: an option that writes only dataset
+  files, with no metadata `target:`, cannot be read back.
 
 There is no option-level `required`, `order`, or `min` control in the creation-option input model. `required` is a creation-template path
 requirement, `order` belongs to collection inheritance, and `min` belongs to a vocabulary slot. Do not add these to an option expecting them to
@@ -1206,6 +1266,11 @@ descendant adds or changes whose effect would write a sealed field when a docume
 values and drops the column's `values_from:` binding, so sealing the column, its `values` or its `values_from` stops a descendant from adding a
 slot on it.
 
+A seal on a dataset or its `files` stops an option's effect or `target:` that writes those [files](#writing-a-datasets-files-from-an-option). The
+seal names the dataset as the definition keys it (its `as:` name, else the template id of a `template:` entry, else its `source:` or `id`), while
+the effect names the built dataset's id, so give an imported dataset an `as:` when the two differ. An imported entry declares no `files` of its
+own, so seal the whole entry there (`datasets.<id>`): a deeper seal is reported as `sealed_path_unknown`.
+
 `required` lists paths that must have a value when the resulting document is created. For example:
 
 ```yaml
@@ -1734,6 +1799,7 @@ It also passes on the `lint_dta()` codes of the columns and rules it builds (`?v
 | `template_misplaced` | error | A template file is outside the folder for its kind, for example at the repository root, or a party profile in `templates/`. | Move it into `templates/`, `parties/` or `vocabulary/` as its kind requires, and update related paths. |
 | `library_subfolder_given` | error | The path given to the validator is itself `templates/`, `parties/` or `vocabulary/`. | Validate its parent, the library root; if it is a flat library, move its files into the kind sub-folders instead. |
 | `target_invalid` | warning | An option target is unknown, malformed, or does not resolve in its dataset body. | Correct the target path and use a supported metadata or dataset field. |
+| `target_ignored` | warning | An option's `target:` is switched off: its `effects:` writes metadata (or names no path), which takes the place of the target, and neither `effects_all:` nor every `effects:` branch writes the target itself. | Write the target in every branch or in `effects_all:`, or drop `target:`. |
 | `target_machine_owned` | error | An option targets `metadata.template`, `metadata.import_issues` or `metadata.dtatools_version`. | Remove the option/effect; these fields are written by DTAtools. |
 | `prior_versions_invalid` | error | A `prior_versions:` entry lacks a version or changes text, has a bad date or unknown key, repeats a version, or is not older than the template's first version in the library. | Fix the entry; see "Versions from before the library: `prior_versions:`". |
 | `party_slot_invalid` | warning | A party slot is malformed or names a profile ID not found in the library. | Check target, slot fields, role, and profile IDs. |

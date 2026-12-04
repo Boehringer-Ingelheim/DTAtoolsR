@@ -417,11 +417,11 @@
   # names() to iterate, so this branch happens to contribute zero paths either
   # way), not by design.
   eff <- opt[["effects"]] %||% list()
-  if (!is.null(eff[["path"]])) {
+  if (.dta_template_engine_get("dta_template_is_op")(eff)) {
     # A single operation written directly as a map, not keyed by value --
-    # mirrors collect_option_effects()'s own "eff[['path']]" branch
+    # mirrors collect_option_effects()'s own direct-map branch
     # (template_core.R).
-    paths <- c(paths, as.character(eff[["path"]]))
+    paths <- c(paths, .dta_template_effect_op_paths(eff))
   } else if (is.list(eff)) {
     for (key in names(eff)) {
       paths <- c(paths, .dta_template_effect_op_paths(eff[[key]]))
@@ -440,7 +440,7 @@
   if (!is.list(ops)) {
     return(paths)
   }
-  for (op in ops) {
+  for (op in .dta_template_engine_get("dta_template_op_list")(ops)) {
     if (!is.list(op)) next
     if (!is.null(op[["set"]]) && is.list(op[["set"]])) {
       paths <- c(paths, names(op[["set"]]))
@@ -657,12 +657,22 @@
   variant_choices <- def[["variants"]][["choices"]] %||% list()
   if (is.list(variant_choices)) {
     opts <- c(opts, unlist(lapply(variant_choices, function(choice) {
-      if (is.list(choice)) choice[["options"]] %||% list() else list()
+      if (is.list(choice)) .dta_template_own_entries(choice[["options"]]) else list()
     }), recursive = FALSE))
   }
   if (is.list(opts)) {
     for (opt in opts) {
       for (p in .dta_template_option_targets(opt)) {
+        # A dataset's files; whether that dataset exists, and whether the value
+        # builds, is for the dry run below.
+        if (startsWith(p, "datasets.")) {
+          if (!grepl(.dta_template_engine_get("dta_template_files_path_pattern")(), p, perl = TRUE)) {
+            add("warning", "target_invalid", sprintf(
+              "target '%s' is not a dataset's files: of a dataset, only datasets.<id>.files or datasets.<id>.files.<field> can be written.", p
+            ))
+          }
+          next
+        }
         cls <- .dta_template_classify_metadata_target(p, allowed_fields, machine_fields)
         if (identical(cls, "machine")) {
           add(
@@ -734,6 +744,30 @@
       },
       resolved$def[[section]] %||% list()
     )
+  }
+
+  # ---- target_ignored -------------------------------------------------------
+  # Judged on the merged option, since a child may add the `effects:` to an
+  # option whose `target:` it inherits; a variant choice is merged the same way.
+  merged_options <- own_slots("options")
+  for (choice in if (is.list(variant_choices)) variant_choices else list()) {
+    if (!is.list(choice) || !is.list(choice[["options"]])) next
+    option_key <- .dta_template_engine_get("dta_template_option_key")
+    mine <- vapply(.dta_template_own_entries(choice[["options"]]), option_key, character(1))
+    # Unresolved, `def` is the file as written, which may use the verb form.
+    base_options <- if (is.null(resolved) || inherits(resolved, "error")) {
+      .dta_template_own_entries(def[["options"]])
+    } else {
+      resolved$def[["options"]]
+    }
+    merged <- tryCatch(
+      .dta_template_engine_get("dta_template_merge_options")(base_options %||% list(), choice[["options"]]),
+      error = function(e) list()
+    )
+    merged_options <- c(merged_options, Filter(function(o) isTRUE(option_key(o) %in% mine), merged))
+  }
+  for (message in unique(unlist(lapply(merged_options, .dta_template_target_ignored)))) {
+    add("warning", "target_ignored", message)
   }
 
   # ---- party_slot_invalid --------------------------------------------------
@@ -940,64 +974,137 @@
       }
       for (selection in selections) {
         selected_def <- .dta_template_engine_get("resolve_template_variant")(resolved$def, selection)
-        dry_study <- .dta_template_engine_get("dta_template_dry_study")(selected_def)
-        build_res <- .dta_template_engine_get("create_dta_from_template")(
-          selected_def, path, selections = selection,
-          index = index_df,
-          vocab_selections = .dta_template_vocab_dry_selections(selected_def, index_df),
-          # Nobody answers the study identity in a dry run, so a dataset body
-          # using ${study.id} / ${study.protocol_id} would fail on the
-          # unanswered question rather than on anything wrong with it.
-          study_fallback = dry_study,
-          # The one stand-in the guide, the history and a rebase use too.
-          party_selections = .dta_template_engine_get("dta_template_party_dry_selections")(selected_def, index_df)
-        )
         prefix <- if (is.null(spec)) "" else paste0("[", selection[[spec[["id"]]]], "] ")
-        study_used <- .dta_template_study_tokens_used(selected_def, index_df)
-        if (!isTRUE(build_res$ok)) {
-          add("error", "instantiate_failed", paste0(
-            prefix, build_res$error, .dta_template_dry_study_hint(build_res$error, dry_study, study_used)
-          ))
-        } else {
-          unanswered <- .dta_template_unanswered_study_tokens(selected_def, study_used)
-          for (key in names(unanswered)) {
-            add(
-              "warning", "study_token_unanswered",
-              paste0(prefix, sprintf(
-                "The document uses %s, but no option and no base metadata of this template supplies it, so creating a new document fails; only a draft carrying the study identity over from an existing document gets one. Add an option with `target: %s`.",
-                unanswered[[key]], paste0("metadata.study.", key)
-              ))
-            )
-          }
-          # Lint only what built: a failed build is already instantiate_failed.
-          # The class invariant keeps errors out of a built DTA, so in practice
-          # these are the linter's warnings.
-          lint <- .dta_template_lint_rows(build_res$value)
-          for (i in seq_len(if (is.null(lint)) 0L else nrow(lint))) {
-            add(
-              # A template library must not ship overlapping file names: the
-              # linter's warning is an error here (D16).
-              if (identical(lint$code[[i]], "file_name_conflict")) "error" else lint$severity[[i]],
-              lint$code[[i]],
-              .dta_template_lint_message(prefix, lint[i, , drop = FALSE])
-            )
-          }
-          # The BUILT datasets, not the raw `datasets:` entries: a `modify:` or
-          # `remove: true` entry, a mixin or an inherited dataset is only part
-          # of what is declared, and a patch may add the file. What reaches a
-          # person creating a document is the built dataset, so that is judged.
-          built <- datasets(build_res$value)
-          for (ds_id in names(built)) {
-            if (length(built[[ds_id]]@files) == 0L) {
-              add("warning", "dataset_no_files", paste0(prefix, .dta_template_no_files_message(ds_id)))
-            }
-          }
+        found <- .dta_template_dry_build(selected_def, path, selection, index_df)
+        for (f in found) add(f[[1]], f[[2]], paste0(prefix, f[[3]]))
+        # Another answer to an option that writes a dataset's files builds
+        # another document, so each is built too; only what the build above did
+        # not already report is added.
+        for (answer in .dta_template_dataset_answers(selected_def)) {
+          again <- .dta_template_dry_build(selected_def, path, c(selection, answer), index_df)
+          answered <- paste0(prefix, "[", names(answer), "=", format(answer[[1]]), "] ")
+          for (f in setdiff(again, found)) add(f[[1]], f[[2]], paste0(answered, f[[3]]))
         }
       }
     }
   }
 
   rows
+}
+
+# The answers a dry run tries besides the defaults: every listed choice and
+# effect key of each option that writes a dataset's files.
+# ponytail: one option at a time, so two options that only clash together are
+# not seen; a cross product would be the upgrade.
+.dta_template_dataset_answers <- function(def) {
+  write_paths <- .dta_template_engine_get("dta_template_entry_metadata_paths")
+  out <- list()
+  for (opt in def[["options"]] %||% list()) {
+    id <- as.character(opt[["id"]] %||% "")
+    if (!nzchar(id) || !any(startsWith(write_paths(opt), "datasets."))) next
+    values <- if (identical(tolower(as.character(opt[["type"]] %||% "")), "boolean")) {
+      list(TRUE, FALSE)
+    } else {
+      listed <- tryCatch(
+        unname(.dta_template_engine_get("dta_template_choices")(opt)),
+        error = function(e) character(0)
+      )
+      eff <- opt[["effects"]]
+      keys <- if (.dta_template_engine_get("dta_template_is_op")(eff)) {
+        character(0)
+      } else {
+        setdiff(names(eff), c("", "__selection__"))
+      }
+      as.list(unique(c(listed, keys)))
+    }
+    for (value in values) out[[length(out) + 1L]] <- stats::setNames(list(value), id)
+  }
+  out
+}
+
+# Why `target:` of `opt` is never written for some answer, or NULL. `effects:`
+# that write metadata replace it (dta_template_target_applies()), which is only
+# harmless when `effects_all:` or every branch writes the target itself.
+.dta_template_target_ignored <- function(opt) {
+  if (!is.list(opt)) {
+    return(NULL)
+  }
+  target <- as.character(opt[["target"]] %||% "")
+  if (!nzchar(target) || .dta_template_engine_get("dta_template_target_applies")(opt)) {
+    return(NULL)
+  }
+  if (target %in% .dta_template_effect_op_paths(opt[["effects_all"]] %||% list())) {
+    return(NULL)
+  }
+  eff <- opt[["effects"]]
+  # A single operation written directly as a map is its own only branch.
+  branches <- if (.dta_template_engine_get("dta_template_is_op")(eff)) list(eff) else eff
+  if (all(vapply(branches, function(ops) target %in% .dta_template_effect_op_paths(ops), logical(1)))) {
+    return(NULL)
+  }
+  sprintf(
+    "option '%s': `target: %s` is not written, because `effects:` replaces it. Write the target in every branch or in `effects_all:`, or drop `target:`.",
+    as.character(opt[["id"]] %||% ""), target
+  )
+}
+
+# One dry-run build of a resolved creation definition with `selections`, and
+# what it finds, each as c(severity, code, message).
+.dta_template_dry_build <- function(def, path, selections, index_df) {
+  dry_study <- .dta_template_engine_get("dta_template_dry_study")(def)
+  build_res <- .dta_template_engine_get("create_dta_from_template")(
+    def, path, selections = selections,
+    index = index_df,
+    vocab_selections = .dta_template_vocab_dry_selections(def, index_df),
+    # Nobody answers the study identity in a dry run, so a dataset body
+    # using ${study.id} / ${study.protocol_id} would fail on the
+    # unanswered question rather than on anything wrong with it.
+    study_fallback = dry_study,
+    # The one stand-in the guide, the history and a rebase use too.
+    party_selections = .dta_template_engine_get("dta_template_party_dry_selections")(def, index_df)
+  )
+  study_used <- .dta_template_study_tokens_used(def, index_df)
+  if (!isTRUE(build_res$ok)) {
+    return(list(c(
+      "error", "instantiate_failed",
+      paste0(build_res$error, .dta_template_dry_study_hint(build_res$error, dry_study, study_used))
+    )))
+  }
+  found <- list()
+  unanswered <- .dta_template_unanswered_study_tokens(def, study_used)
+  for (key in names(unanswered)) {
+    found[[length(found) + 1L]] <- c(
+      "warning", "study_token_unanswered",
+      sprintf(
+        "The document uses %s, but no option and no base metadata of this template supplies it, so creating a new document fails; only a draft carrying the study identity over from an existing document gets one. Add an option with `target: %s`.",
+        unanswered[[key]], paste0("metadata.study.", key)
+      )
+    )
+  }
+  # Lint only what built: a failed build is already instantiate_failed.
+  # The class invariant keeps errors out of a built DTA, so in practice
+  # these are the linter's warnings.
+  lint <- .dta_template_lint_rows(build_res$value)
+  for (i in seq_len(if (is.null(lint)) 0L else nrow(lint))) {
+    found[[length(found) + 1L]] <- c(
+      # A template library must not ship overlapping file names: the
+      # linter's warning is an error here (D16).
+      if (identical(lint$code[[i]], "file_name_conflict")) "error" else lint$severity[[i]],
+      lint$code[[i]],
+      .dta_template_lint_message("", lint[i, , drop = FALSE])
+    )
+  }
+  # The BUILT datasets, not the raw `datasets:` entries: a `modify:` or
+  # `remove: true` entry, a mixin or an inherited dataset is only part
+  # of what is declared, and a patch may add the file. What reaches a
+  # person creating a document is the built dataset, so that is judged.
+  built <- datasets(build_res$value)
+  for (ds_id in names(built)) {
+    if (length(built[[ds_id]]@files) == 0L) {
+      found[[length(found) + 1L]] <- c("warning", "dataset_no_files", .dta_template_no_files_message(ds_id))
+    }
+  }
+  found
 }
 
 # The study tokens (`${study.id}`, `${study.protocol_id}` and their
@@ -1997,14 +2104,19 @@
 #' `lint_failed`, carrying the cause, rather than as a template without
 #' findings.
 #' The linter codes come from the columns and rules of a dataset template's
-#' body, and from every instantiated variant of a creation template.
+#' body, and from every instantiated variant of a creation template. A variant
+#' is also built once for every choice of each option that writes a dataset's
+#' files (`datasets.<id>.files…`), one option at a time; what only such a build
+#' finds is reported with a leading `[option=value]`.
 #' Warnings: the linter's `rules_without_columns`, `rule_not_checkable`,
 #' `format_narrower_than_length`, `column_id_shadows_field` (a column `X.<field>`
 #' beside a column `X`, where `<field>` is a column field such as `values`) and,
 #' in the cases that are not errors, `rule_condition_numeric_on_text` (the column
 #' is a date, which a file read holds as text) and `rule_condition_value_unfit`
 #' (a number is written where the column holds text), plus `kind_unknown`, `id_missing`, `version_missing`,
-#' `version_unparseable`, `target_invalid`, `party_slot_invalid`,
+#' `version_unparseable`, `target_invalid`, `target_ignored` (an option's
+#' `target:` is not written because its `effects:` writes metadata, which takes
+#' its place, without writing that field in every branch), `party_slot_invalid`,
 #' `vocab_slot_unresolved`, `dataset_template_unresolved`, `patch_incoherent`,
 #' `dataset_no_files` (a dataset template body, or a dataset built by a
 #' non-abstract creation template, that declares no files, so nothing can be
