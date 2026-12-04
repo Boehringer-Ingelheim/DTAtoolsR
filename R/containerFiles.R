@@ -237,8 +237,8 @@ dta_zip_entry_count <- function(path) {
 # The zip library's reason for a failure, without what must not reach a user:
 # the archive's server path (as given and as normalised, with either kind of
 # separator) and the C source location the text ends with, e.g.
-# " @rzip.c:115 (R_zip_list)". Only the archive's base name is left.
-dta_zip_reason <- function(e, path) {
+# " @rzip.c:115 (R_zip_list)". Only the archive's base name (`label`) is left.
+dta_zip_reason <- function(e, path, label = basename(path)) {
   full <- normalizePath(path, mustWork = FALSE)
   spellings <- unique(c(
     path, gsub("\\", "/", path, fixed = TRUE), gsub("/", "\\", path, fixed = TRUE),
@@ -248,7 +248,7 @@ dta_zip_reason <- function(e, path) {
   # Longest first: a relative path is also a piece of its absolute spelling,
   # and replacing it there first would leave the rest of the directory behind.
   spellings <- spellings[nzchar(spellings)]
-  for (s in spellings[order(-nchar(spellings))]) reason <- gsub(s, basename(path), reason, fixed = TRUE)
+  for (s in spellings[order(-nchar(spellings))]) reason <- gsub(s, label, reason, fixed = TRUE)
   sub(" @[^ ]+:[0-9]+ \\([^()]*\\)$", "", reason)
 }
 

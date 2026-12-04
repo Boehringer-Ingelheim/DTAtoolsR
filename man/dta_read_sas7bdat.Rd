@@ -16,8 +16,8 @@ An Arrow Table.
 }
 \description{
 Reads \code{path} with \code{\link[haven:read_sas]{haven::read_sas()}} and hands the result to
-\code{\link[=dta_sas7bdat_normalise]{dta_sas7bdat_normalise()}}. haven reads a gzip-compressed file by unpacking
-it to a temporary file in \code{tempdir()}.
+\code{\link[=dta_sas7bdat_normalise]{dta_sas7bdat_normalise()}}. A gzip-compressed file is unpacked to a temporary
+file in \code{tempdir()} first, which is removed once read.
 
 ReadStat prints its own failure text to standard output, which is captured
 here so a refused file produces one condition and no stray console output.
