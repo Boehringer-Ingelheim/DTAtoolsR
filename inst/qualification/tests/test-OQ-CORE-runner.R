@@ -764,3 +764,29 @@ test_that("OQ-CORE-015 | the report names the hash manifest and quotes the comma
     any(startsWith(report, sprintf("`%s` lists every file in this evidence bundle", manifest)))
   )
 })
+
+test_that("OQ-CORE-016 | the scale generator's clean rows satisfy its own specification up to the largest tier | REQ-CORE-016", {
+  # No row of a 1e7-row file is generated here: each case builds only the last
+  # two rows of that tier's largest table, with no defect injected into them.
+  # They are clean by construction, so the specification the generator ships
+  # with allows no column-specification error on them, whatever the row number.
+  largest <- vapply(
+    c("quick", "standard", "full"),
+    function(tier) max(qa_tier_rows(tier)),
+    numeric(1)
+  )
+  for (tier in names(largest)) {
+    n <- largest[[tier]]
+    frame <- qa_frame(2L, plan = list(), offset = n - 2, n_total = n)
+    path <- qa_write_csv(frame, file.path(qa_tempdir(), "tail.csv"))
+    checked <- check(qa_dta(path, qa_specs()), persist = FALSE, quiet = TRUE)
+    qa_step(
+      sprintf("the last two rows of the %s tier have no column-specification error", tier),
+      0L, as.integer(validation_status(checked)$n_columnspec_errors)
+    )
+    qa_step(
+      sprintf("their subject ids differ at the %s tier", tier),
+      2L, length(unique(frame$SUBJID))
+    )
+  }
+})

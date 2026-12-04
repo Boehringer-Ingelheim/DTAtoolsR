@@ -207,3 +207,19 @@ requirements:
     notes: >
       The report was written before the manifest name was recorded, so every
       real report told the auditor to run "sha256sum -c " with no file.
+
+  - id: REQ-CORE-016
+    text: >
+      Every row the suite's scale generator writes without an injected defect
+      shall satisfy the specification the generator ships with, and the subject
+      ids of different rows shall differ, up to the largest row count of every
+      scale tier.
+    risk: high
+    category: integrity
+    covers: [run_qualification]
+    source: inst/qualification/tests/helper-generators.R (qa_oracle); helper-00-qa.R (qa_tier_rows)
+    notes: >
+      The closed-form oracle counts only the injected defects, at every tier. A
+      subject id one digit short of row 10,000,000 made the clean last row of
+      the full tier violate its own specification, so the default tier of
+      run_qualification() would have failed for a defect of the fixture.
