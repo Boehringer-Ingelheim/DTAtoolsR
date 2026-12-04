@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **A creation-template option can change the files a dataset accepts.**
+  `effects:`, `effects_all:` and `target:` may write
+  `datasets.<id>.files` or `datasets.<id>.files.<field>` (`type`, `filename`,
+  `container`, …; `value: ~` removes a field), so answering "which data
+  format?" also sets the file handler instead of only the sentence that
+  describes it. `effects:` that writes only dataset files is added to the
+  option's `target:`; `effects:` that writes metadata still takes its place. A
+  path that matches no dataset of the document stops creation, a seal on a
+  dataset or its files covers such writes when both name the dataset by the
+  same id, and `validate_template()` builds the template once for every choice
+  of such an option.
+- `validate_template()` warns with `target_ignored` when an option's `target:`
+  is not written because its `effects:` writes metadata without writing that
+  field in every branch.
+
 ### Removed
 
 - **Breaking: the layer that read objects saved by an older version.**
@@ -284,6 +301,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Qualification: the scale generator wrote a nine-character subject id at row
   10,000,000**, so the largest tier reported a column-specification error that
   nobody had injected.
+- `validate_template()` no longer warns "Dropping … parent entry with a missing
+  or empty id" for a creation template that has `variants:` beside
+  `options: {add: …, modify: …}`.
+- `validate_template()` now checks the `target:` and effect paths of variant
+  options written with `options: {add: …, modify: …}`. They were skipped.
+- An option effect written as one operation instead of a list of them
+  (`<choice>: {path: …, value: …}`, `effects: {set: …}`, or `effects_all:` as a
+  single mapping) is now applied. It was ignored without a message, and took the
+  place of the option's `target:` as well.
 - **`inspect()` of a streamed table agrees with `check()`.** A table held lazily
   is untouched text that `check()` types batch by batch, and `inspect()` and
   `explain_messages()` re-read it as text before recomputing the rows a rule

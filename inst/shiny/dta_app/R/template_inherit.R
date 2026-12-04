@@ -655,10 +655,11 @@ dta_template_union_paths <- function(parent_paths, child_paths) {
   merged
 }
 
-# Every metadata path ONE options:/party_slots: entry could write once the
-# template is instantiated -- its `target:`, and every `path:` and every name
-# of a `set:` map inside `effects:` (the "__selection__" catch-all and the
-# direct single-map form included) and inside `effects_all:`. This mirrors
+# Every path ONE options:/party_slots: entry could write once the template is
+# instantiated (metadata, or a dataset's files) -- its `target:` where that is
+# written (dta_template_target_applies(), template_core.R), and every `path:`
+# and every name of a `set:` map inside `effects:` (the "__selection__"
+# catch-all and the direct single-map form included) and inside `effects_all:`. This mirrors
 # collect_option_effects() and dta_template_option_path() (template_core.R)
 # structurally rather than reading either helper's return value, because both
 # of those resolve to what ONE selected value does -- a seal has to hold for
@@ -673,29 +674,24 @@ dta_template_entry_metadata_paths <- function(entry) {
   }
 
   ops <- list()
-  target <- as.character(entry[["target"]] %||% "")
   # `[[` rather than `$`: `$effects` partially matches `effects_all`, which
   # would hide a `target:` declared next to an `effects_all:` block.
   eff <- entry[["effects"]] %||% list()
-  if (length(eff) == 0 && nzchar(target)) {
-    eff <- list("__selection__" = list(list(path = target)))
+  if (dta_template_target_applies(entry)) {
+    ops <- list(list(path = as.character(entry[["target"]])))
   }
   if (length(eff) > 0) {
-    if (!is.null(eff[["path"]]) || !is.null(eff[["set"]])) {
+    if (dta_template_is_op(eff)) {
       # The whole `effects:` block is ONE operation, not keyed by value.
       ops <- c(ops, list(eff))
     } else {
       for (block in eff) {
-        if (is.list(block) && (!is.null(block$path) || !is.null(block$set))) {
-          ops <- c(ops, list(block))
-        } else if (is.list(block)) {
-          ops <- c(ops, block)
-        }
+        if (is.list(block)) ops <- c(ops, dta_template_op_list(block))
       }
     }
   }
   if (length(entry[["effects_all"]] %||% list()) > 0) {
-    ops <- c(ops, entry[["effects_all"]])
+    ops <- c(ops, dta_template_op_list(entry[["effects_all"]]))
   }
 
   paths <- character(0)
@@ -711,18 +707,20 @@ dta_template_entry_metadata_paths <- function(entry) {
   unique(paths)
 }
 
-# Map one of the doc-space paths above ("metadata.…", the vocabulary
-# apply_template_metadata_path() consumes) into the address space `sealed:`
-# paths use ("base.metadata.…", since `base:` is the metadata seed --
+# Map one of the paths above into the address space `sealed:` paths use: a
+# "metadata.…" path becomes "base.metadata.…" (`base:` is the metadata seed --
 # dta_template_check_required() makes exactly this same correspondence in the
-# other direction). Anything not rooted at "metadata" is not something an
-# option effect could actually apply (apply_template_metadata_path() rejects
-# it), so it maps to NA and is filtered out.
+# other direction), and a "datasets.…" path is already in it. Anything else is
+# not something an option effect could apply, so it maps to NA and is filtered
+# out. As with vocabulary slots, a dataset seal matches only a path naming the
+# dataset by the same id as the definition does.
 dta_template_entry_seal_paths <- function(entry) {
   doc_paths <- dta_template_entry_metadata_paths(entry)
   seal_paths <- vapply(doc_paths, function(p) {
     if (identical(p, "metadata") || startsWith(p, "metadata.")) {
       paste0("base.", p)
+    } else if (startsWith(p, "datasets.")) {
+      p
     } else {
       NA_character_
     }

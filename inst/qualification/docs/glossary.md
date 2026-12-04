@@ -76,7 +76,8 @@ failure fails the run.
 **Requirement status**. `verified` (every test case of the requirement ran and
 passed), `verified_with_deviation` (the same, with a registered defect against
 it), `partially_verified` (some passed, others did not run), `not_verified`
-(none passed), `failed` or `uncovered`.
+(none passed), `not_executed` (none of its cases was run), `failed` or
+`uncovered`.
 
 **Row key**. The row label column(s) that identify a row of a matrix and must be
 unique; by default the first row label.

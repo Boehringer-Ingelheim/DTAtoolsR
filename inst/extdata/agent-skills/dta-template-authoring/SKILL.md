@@ -94,7 +94,7 @@ broken by a one-line edit.
 | "Like template X, but supplier/study Y differs in a few defaults, texts or columns" | A child: `extends: X@latest` plus only the differences (`options: {modify: …}`, a `base:` override, a dataset `patch:`) | Copying X and editing the copy |
 | "Every DTA of family F (and maybe others) also needs block B" (a clause, an assay dataset with its slot, a transfer-method set) | A **mixin** listed in `mixins:` | Adding B to a parent that families without B also extend |
 | "Every DTA we create must say Z" | The abstract company standard at the root of the `extends:` chain; `sealed:` if governance owns the wording; `required:` if each concrete template must supply it | Repeating Z in every template |
-| "The author chooses a value" | An option with `target:` (or `effects:` when one choice sets several fields) | A separate template per value |
+| "The author chooses a value" | An option with `target:` (or `effects:` when one choice sets several fields, or also changes a dataset's file entry through `datasets.<id>.files…`) | A separate template per value |
 | "The author chooses one of a few *structures* (platform A or B)" | `variants:` | Separate near-identical templates |
 | "The author chooses which codes apply to a column" | `vocabulary_slots:` on the creation template | Asking for free text |
 | "This column only allows these codes" | A vocabulary plus `values_from:` on the column | Literal `values:` copied into several dataset templates |
