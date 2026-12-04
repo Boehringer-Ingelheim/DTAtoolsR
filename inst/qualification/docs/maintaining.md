@@ -421,9 +421,10 @@ Each of these cost real time. None is hypothetical.
   connection when generating a tracked file.
 
 - **`R CMD INSTALL --md5` is not a thing.** The checksum manifest that
-  `tools::checkMD5sums()` needs comes from `R CMD INSTALL --build` or from
-  installing a binary package. `R CMD build --md5` leaves it in the tarball,
-  where install does not carry it forward.
+  `tools::checkMD5sums()` needs comes from `R CMD INSTALL --build` on Windows,
+  or from installing a binary built that way; on Linux and macOS `--build`
+  writes none. `R CMD build --md5` leaves it in the tarball, where install does
+  not carry it forward.
 
 - **A guard that checks one item out of many checks nothing.** The bundle
   verification originally recomputed a single hash from the manifest and passed

@@ -224,21 +224,19 @@ test_that("IQ-ENV-014 | the exported API matches the frozen manifest | REQ-ENV-0
 
 test_that("IQ-ENV-015 | installed files match their recorded MD5 checksums | REQ-ENV-015", {
   # An installed library holds an MD5 file only when the installation wrote
-  # one, and only two routes do: installing a binary package, or installing
-  # from source with `R CMD INSTALL --build`, which writes the sums into the
-  # library as well as into the binary it packages. A plain source install
-  # does not, and neither does a tarball built with `R CMD build --md5` --
-  # that manifest stays in the tarball. The absence therefore says nothing
-  # about whether the installation is sound, only that this check has nothing
-  # to compare against; IQ-ENV-016 checks the installed inst/ tree against its
-  # own manifest.
+  # one. R writes it when `R CMD INSTALL --build` packages a binary on Windows,
+  # and a package installed from such a binary carries it. A source install
+  # does not otherwise -- on Linux and macOS not even with --build -- and
+  # neither does a tarball built with `R CMD build --md5`: that manifest stays
+  # in the tarball. The absence therefore says nothing about whether the
+  # installation is sound, only that this check has nothing to compare against;
+  # IQ-ENV-016 checks the installed inst/ tree against its own manifest.
   result <- tools::checkMD5sums("DTAtools")
   if (is.na(result)) {
     testthat::skip(paste(
-      "no MD5 manifest in the installed library: one is written by a binary",
-      "install or by `R CMD INSTALL --build`, not by a plain source install.",
-      "IQ-ENV-016 checks the installed inst/ tree against its own manifest",
-      "(R 4.5 or later)."
+      "no MD5 manifest in the installed library: R writes one for a Windows",
+      "binary or `R CMD INSTALL --build` on Windows only. IQ-ENV-016 checks",
+      "the installed inst/ tree against its own manifest (R 4.5 or later)."
     ))
   }
   qa_check("tools::checkMD5sums(\"DTAtools\") reports every file intact", isTRUE(result))

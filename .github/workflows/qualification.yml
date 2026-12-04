@@ -104,8 +104,9 @@ jobs:
       # The built package, not the source directory: only the build step makes
       # the vignettes, and the installation stage fails without one.
       # --install-tests so the run can report the developer suite as
-      # supplementary evidence, and --build so the installation writes the
-      # checksum manifest IQ-ENV-015 verifies the installed files against.
+      # supplementary evidence, and --build so that on Windows the installation
+      # writes the MD5 sums IQ-ENV-015 verifies the installed files against
+      # (R writes none elsewhere, so that skip is on the allow-list).
       - name: Build and install the package
         run: |
           R CMD build .

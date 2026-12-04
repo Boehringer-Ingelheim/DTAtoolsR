@@ -71,7 +71,7 @@ else is optional and its absence is recorded rather than fatal:
 | `shinytest2`, `chromote` + Chrome | browser tests of the application | reported as not executed |
 | `ps` | memory measurements | those figures are blank |
 | package installed with `--install-tests` | the developer suite as supplementary evidence | reported as unavailable |
-| installed from a binary, or with `--build` | a checksum check of every installed file | reported as not executed |
+| Windows: installed from a binary, or with `--build` | a check of every installed file against R's MD5 sums | reported as not executed |
 
 A test that cannot run is never silently dropped. It appears in the report
 under "Tests not executed" with the reason, and a requirement it names reads
@@ -84,11 +84,12 @@ To get the fullest evidence from a target system, install like this:
 R CMD INSTALL --install-tests --build DTAtools_<version>.tar.gz
 ```
 
-`--install-tests` ships the developer suite; `--build` writes a checksum
-manifest into the library, which is what the installation stage compares the
-installed files against. Without them those cases and that evidence are missing
-and nothing else changes. A package installed from a binary already carries the
-checksum manifest.
+`--install-tests` ships the developer suite. On Windows, `--build` writes R's
+MD5 sums into the library, which IQ-ENV-015 compares the installed files
+against, and a package installed from such a binary carries them. R writes none
+on Linux or macOS, where that case is reported as not executed; IQ-ENV-016
+checks the installed files against the suite's own manifest on every
+platform.
 
 ### Time and space
 
