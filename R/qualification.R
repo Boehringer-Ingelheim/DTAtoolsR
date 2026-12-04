@@ -827,7 +827,7 @@ qual_meta_checks <- function(req_df, dev_df, lim_df, disc_df, tests_df, exp_df,
   covered_symbols <- unique(unlist(req_df$covers))
   missing_cover <- setdiff(api, covered_symbols)
   add(
-    "M5", "Every exported symbol is covered by at least one requirement",
+    "M5", "Every exported symbol is listed in the covers of at least one requirement",
     length(missing_cover) == 0, paste(missing_cover, collapse = ", ")
   )
 
