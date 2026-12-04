@@ -648,7 +648,15 @@ test_that("OQ-SPEC-069 | a dataset key that is not exactly a key of its type is 
   qa_step(
     "and the message lists every key a tabular dataset accepts",
     setNames(rep(TRUE, length(accepted)), accepted),
-    vapply(accepted, function(key) grepl(key, conditionMessage(typo), fixed = TRUE), logical(1))
+    # Quoted, as the message lists them: the bare word "name" is also in its hint.
+    vapply(accepted, function(key) grepl(paste0("\"", key, "\""), conditionMessage(typo), fixed = TRUE), logical(1))
+  )
+  misnamed <- sy_cond(dta_dataset_from_list(list(idd = "t", type = "tabular", files = list(type = "csv", filename = "t.csv"))))
+  qa_step("a misspelt id is named, not reported as a missing one", "idd", misnamed$keys)
+  for_file <- sy_cond(DTADataSetFactory("file", id = "report", zz = 1))
+  qa_check(
+    "DTADataSetFactory() lists the keys of the type it was asked for, not those of a matrix",
+    inherits(for_file, "dta_dataset_unknown_key") && !grepl("\"row_labels\"", conditionMessage(for_file), fixed = TRUE)
   )
 
   # R completes a name from its first letters; the specification does not.

@@ -5,7 +5,9 @@ specification is **one YAML file** that is both the human-readable Data
 Transfer Agreement (DTA) document and the machine contract that every
 delivered file is validated against. You will not have the package, its docs or
 its website: everything you need is here. Follow it literally — the parser
-rejects unknown keys at every level, and never completes an abbreviated one.
+rejects an unknown key of the specification, of a dataset, a column, a rule or
+a constraint, and completes no abbreviated one there. Not every misspelling
+inside `files:` and `metadata:` is caught, so write those keys exactly as shown.
 
 **Your goal is a spec that would catch real data errors and that a reviewer
 could sign.** That means: every column precisely typed and constrained, rules

@@ -497,13 +497,16 @@ requirements:
       key that is not one of its type's keys shall be refused with a condition
       of class dta_group_constraint_unknown_key, a constraint without its left,
       right, if or then with dta_group_constraint_missing_condition, a scope
-      that is not one of any and all with
-      dta_group_constraint_invalid_scope, and a type other than
-      mutually_exclusive and requires, the aliases not_both and implies
+      that is not one of the plain text values any and all, a named or classed
+      value or a mapping or list holding one of them included, with
+      dta_group_constraint_invalid_scope, a type other than the plain text
+      values mutually_exclusive and requires, the aliases not_both and implies
       included, which only construction translates, with
-      dta_group_constraint_unsupported_type. The rule shall then keep the
-      constraints it had. Construction shall refuse such a scope and a type
-      that is neither a type nor an alias with the same two classes.
+      dta_group_constraint_unsupported_type, and a constraint without an id
+      written as plain text with dta_group_constraint_missing_id. The rule
+      shall then keep the constraints it had. Construction shall refuse such a
+      scope with the same class, and a type that is neither a type nor an alias
+      with dta_group_constraint_unsupported_type.
     risk: high
     category: functional
     covers: [DTARuleGroupCondition]

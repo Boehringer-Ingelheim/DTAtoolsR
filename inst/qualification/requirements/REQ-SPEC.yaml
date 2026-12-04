@@ -670,7 +670,9 @@ requirements:
       description) included, shall be refused with a condition of class
       dta_dataset_unknown_key that names every such key, lists the keys the
       dataset's type accepts (those of all three types where the list names no
-      known type) and never prints the value of an unknown key. A key of
+      known type) and never prints the value of an unknown key; a list holding
+      one of id, name or type shall be refused so ahead of reporting a missing
+      id or type. A key of
       another dataset type keeps its own refusal (REQ-SPEC-038,
       REQ-MATRIX-049), and DTADataSetFactory() additionally takes its R
       arguments paths and tables.

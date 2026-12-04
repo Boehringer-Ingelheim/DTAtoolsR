@@ -548,6 +548,8 @@ test_that("OQ-RULE-062 | DTARuleFactory() refuses an argument name that is not w
   err <- cond(DTARuleFactory("u", "col_unique", columns = "A", min = 1))
   qa_check("an argument of another rule type is refused with the same class", inherits(err, "dta_rule_unknown_argument"))
   qa_step("and named", "min", err$keys)
+  err <- cond(DTARuleFactory("u", "col_unique", columns = "A", min = 1, zz = 1))
+  qa_step("every refused argument is named at once", c("min", "zz"), sort(err$keys, method = "radix"))
 
   rule <- DTARuleFactory("u", "col_unique", columns = "A")
   qa_step("id and type are still taken positionally", "u", rule@id)

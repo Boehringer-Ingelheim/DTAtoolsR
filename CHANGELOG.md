@@ -82,7 +82,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - A dataset takes exactly the keys of its type. A misspelt key (`colums:`)
     linted clean and then failed with R's own "unused argument" message, which
     printed the whole value; an abbreviation was completed by the builder
-    (`desc:` for `description:`, `templ_version:`, `ty =` in
+    (`desc:` for `description:`, `template_vers:`, `ty =` in
     `DTADataSetFactory()`, and `row_label:`, which only the lint remarked on,
     as missing row labels); a singular `file:` or `column:` was read as the
     plural; and a
@@ -104,11 +104,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     at the top level (a YAML anchor block such as `x-common:`) is refused like
     any other: define the anchor where it is first used instead.
   - A constraint list assigned to `rule@constraints` is held to the keys,
-    scopes and types of the constructor. An alias (`not_both`, `implies`) or an
-    unknown type assigned this way was stored and never evaluated, so the rule
-    passed on data that violates it
-    (`dta_group_constraint_unsupported_type`; an invalid scope is
-    `dta_group_constraint_invalid_scope`, at construction too).
+    scopes and types of the constructor and is stored as assigned. An alias
+    (`not_both`, `implies`) or an unknown type assigned this way was stored and
+    never evaluated, so the rule passed on data that violates it
+    (`dta_group_constraint_unsupported_type`; the same for a factor or a named
+    value holding the word). Each assigned constraint needs its `id`
+    (`dta_group_constraint_missing_id`).
+  - A group-condition scope must be the plain word `any` or `all`, at
+    construction and in YAML too: a mapping, a list, a factor or a named value
+    holding `all` (`left_scope: {x: all}`) was stored as written and read as
+    `any` (`dta_group_constraint_invalid_scope`; the message shows a scope only
+    where it is one plain word). A constraint `type` given as a list or mapping
+    is refused (`dta_group_constraint_unsupported_type`).
   - The editor schema of a template library accepts only the keys of a
     dataset, a column and a row label, and no columns or rules on a file
     dataset.

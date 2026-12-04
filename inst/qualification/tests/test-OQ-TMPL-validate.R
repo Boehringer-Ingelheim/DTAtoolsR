@@ -1883,6 +1883,9 @@ test_that("OQ-TMPL-173 | validate_template() reports an unknown dataset key of a
   unnamed <- target("dataset.desc")
   qa_step("an option target that names no dataset key is a target_invalid warning", "warning", unnamed$severity[unnamed$code == "target_invalid"])
   qa_step("while dataset.description is a target", 0L, sum(target("dataset.description")$code == "target_invalid"))
+  deeper <- target("dataset.colums.A.label")
+  qa_step("also where that name is not the last of the target", "warning", deeper$severity[deeper$code == "target_invalid"])
+  qa_step("while a column of the template is a target", 0L, sum(target("dataset.columns.A.label")$code == "target_invalid"))
 
   qa_step("the exact keys are clean", 0L, nrow(validate(c(head, files, columns, "description: x"))))
 })

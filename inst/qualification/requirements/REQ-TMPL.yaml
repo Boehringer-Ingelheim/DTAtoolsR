@@ -1807,9 +1807,9 @@ requirements:
       dataset key, a singular file included, shall be a finding of code
       dataset_field_unknown at severity "error" naming it (a template whose only
       files entry is written file thereby has no files, dataset_no_files), and
-      an option of the template whose target is dataset.<key> with a key that is
-      no dataset key shall be a finding of code target_invalid at severity
-      "warning".
+      an option of the template whose target names, directly after dataset., a
+      name that is no dataset key (dataset.desc, dataset.colums.A.label) shall
+      be a finding of code target_invalid at severity "warning".
     risk: medium
     category: functional
     covers: [validate_template]
