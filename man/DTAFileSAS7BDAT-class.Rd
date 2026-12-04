@@ -133,10 +133,10 @@ size, and says so with a message of class \code{dta_sas7bdat_in_memory};
 peak of about three times the size of the data, and more for a file SAS wrote
 compressed, which can be far larger in memory than on disk. A file near the
 app's upload limit can exhaust a worker. A \code{.sas7bdat.gz} needs no
-separate decompression step, but \pkg{haven} unpacks it to a temporary file
-in \code{tempdir()} of the full uncompressed size, which is removed when it
-is garbage collected. Catalog files (\code{.sas7bcat}) are not read; ship
-them as a \code{type: file} deliverable.
+separate decompression step, but it is unpacked to a temporary file in
+\code{tempdir()} of the full uncompressed size, which is removed once it is
+read. Catalog files (\code{.sas7bcat}) are not read; ship them as a
+\code{type: file} deliverable.
 }
 
 \examples{
