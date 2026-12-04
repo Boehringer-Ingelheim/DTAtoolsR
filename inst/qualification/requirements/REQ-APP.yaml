@@ -1167,3 +1167,64 @@ requirements:
       warning raised inside a Shiny handler reaches only the server's console,
       so the person exporting read "exported successfully" for a document with
       the literal placeholder in it.
+
+  - id: REQ-APP-067
+    text: >
+      Renaming a named condition of a grouped-condition rule in the rule editor
+      shall move every constraint side that refers to it to the new name,
+      leaving the sides that refer to another condition as they are, also when
+      the name typed passes through another condition's name on the way. A
+      condition built from several rows keeps its name in the constraints until
+      the last of those rows carries another.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (gconstr_bind); R/utils_dta.R (dta_follow_condition)
+    notes: >
+      Before this requirement a rename unselected the condition in every
+      constraint that used it. testServer has no browser, so the case reads what
+      the application sends to one.
+
+  - id: REQ-APP-068
+    text: >
+      Saving a grouped-condition rule that holds a constraint with an identifier,
+      a side or a message but without both a left (IF) and a right (THEN)
+      condition shall be refused with a message that names the constraint, and
+      the rules of the dataset shall be left unchanged. A constraint row left
+      entirely empty is not a constraint.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (collect_group_constraints)
+    notes: >
+      The constraint without an identifier is named constraint_<row number>, the
+      identifier it would be saved under. Before this requirement such a row was
+      left out of the saved rule and the save was reported as successful.
+
+  - id: REQ-APP-069
+    text: >
+      The application shall not read an uploaded specification, on the landing
+      page or as a carry-over file, whose name does not end in .yaml or .yml or
+      whose size on the server exceeds the limit
+      (option dta_app.max_spec_bytes, 5 MB by default). The message that refuses
+      it shall not contain the file's text, no dialog with the text shall open,
+      and the open document shall stay as it is.
+    risk: medium
+    category: security
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/utils_dta.R (dta_spec_upload_problem)
+    notes: >
+      A file within the limit that cannot be loaded still opens the dialog that
+      holds its text for correction; that is what the dialog is for.
+
+  - id: REQ-APP-070
+    text: >
+      When the autosave of a session cannot be written, the application shall
+      keep the last snapshot that was written, whole, show one notification that
+      stays until dismissed for as long as the failure lasts, and write the
+      reason to the log. The first autosave that works shall remove the
+      notification, and a later failure shall be reported again.
+    risk: medium
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (autosave); R/utils_dta.R (dta_write_snapshot)

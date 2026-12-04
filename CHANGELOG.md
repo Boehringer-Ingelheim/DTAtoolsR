@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- App: renaming a named condition in the grouped-condition rule editor moves
+  every constraint that used it to the new name. Before, the constraint
+  selectors lost the condition.
+- App: **a constraint with an empty Left or Right is a save error that names
+  it.** Before, such a row was left out of the saved rule and the save was
+  reported as successful. A constraint row left entirely empty is still
+  ignored.
+- App: an uploaded specification (landing page and carry-over file) is judged
+  by its name (`.yaml`, `.yml`) and its size before anything reads it; the
+  limit is `options(dta_app.max_spec_bytes)`, 5 MB by default. Before, any
+  dropped file up to the upload cap was read, parsed and sent back in the
+  failure dialog.
+- App: a failing autosave is reported (one notification per outage, the reason
+  in the log) instead of swallowed, and the snapshot is written beside the old
+  one and renamed over it, so a write that dies half-way keeps the last good
+  state.
+
 ### Added
 
 - **A creation-template option can change the files a dataset accepts.**

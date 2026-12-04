@@ -1086,3 +1086,202 @@ test_that("OQ-APP-060 | a file-input value that is not an upload from Shiny's ow
     )
   })
 })
+
+# ---- REQ-APP-067 .. 070: rename, half-filled constraints, uploads, autosave ----
+
+# Collect what the application would send to a browser's inputs and show to its
+# user. testServer() has no browser.
+qapp_open_group_rule <- function(session) {
+  session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
+  qapp_unlock_editing(session)
+  session$setInputs(edit_rules = 1)
+  session$setInputs(rule_add = 1)
+  session$setInputs(rule_type = "group_condition")
+  session$setInputs(rule_id = "oq_app_rename", rule_group_by = "SUBJECT_ID")
+  session$setInputs(
+    gcond_name_1 = "c1", gcond_col_1 = "STATUS", gcond_op_1 = "equals", gcond_val_1 = "DROPPED"
+  )
+  session$setInputs(gcond_add = 1)
+  session$setInputs(
+    gcond_name_2 = "c2", gcond_col_2 = "VISIT", gcond_op_2 = "equals", gcond_val_2 = "SCR"
+  )
+}
+
+test_that("OQ-APP-086 | a renamed condition keeps its place in every constraint, through another condition's name | REQ-APP-067", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+
+  shiny::testServer(app, {
+    sent <- list()
+    session$sendInputMessage <- function(inputId, message) {
+      sent[[inputId]] <<- message
+      invisible()
+    }
+    qapp_open_group_rule(session)
+    session$setInputs(gconstr_type_1 = "requires", gconstr_left_1 = "c1", gconstr_right_1 = "c2")
+    session$setInputs(gconstr_add = 1)
+    session$setInputs(gconstr_type_2 = "mutually_exclusive", gconstr_left_2 = "c2", gconstr_right_2 = "c1")
+
+    # c2 is retyped as c10, passing through "c1", the name of the other one.
+    session$setInputs(gcond_name_2 = "c")
+    session$setInputs(gcond_name_2 = "c1")
+    session$setInputs(gcond_name_2 = "c10")
+    qa_step(
+      "the selectors that meant c2 are sent the new name, the others keep c1",
+      list(left_1 = "c1", right_1 = "c10", left_2 = "c10", right_2 = "c1"),
+      list(
+        left_1 = sent$gconstr_left_1$value, right_1 = sent$gconstr_right_1$value,
+        left_2 = sent$gconstr_left_2$value, right_2 = sent$gconstr_right_2$value
+      )
+    )
+
+    session$setInputs(rule_save = 1)
+    qa_check("the save reports no error", is.null(rv$rule_msg))
+    rules <- DTAtools::datasets(rv$dta, "clinical_data")@specs@rules
+    saved <- rules[[length(rules)]]
+    qa_step("the saved conditions carry the new name", c("c1", "c10"), names(saved@conditions))
+    qa_step(
+      "and both saved constraints refer to it",
+      c("c1", "c10", "c10", "c1"),
+      c(
+        saved@constraints[[1]][["if"]], saved@constraints[[1]]$then,
+        saved@constraints[[2]]$left, saved@constraints[[2]]$right
+      )
+    )
+  })
+})
+
+test_that("OQ-APP-087 | a constraint missing one side is refused by name instead of being left out | REQ-APP-068", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+
+  shiny::testServer(app, {
+    qapp_open_group_rule(session)
+    before <- length(DTAtools::datasets(rv$dta, "clinical_data")@specs@rules)
+    session$setInputs(
+      gconstr_id_1 = "first", gconstr_type_1 = "mutually_exclusive",
+      gconstr_left_1 = "c1", gconstr_right_1 = "c2"
+    )
+    session$setInputs(gconstr_add = 1)
+    session$setInputs(
+      gconstr_id_2 = "second_half", gconstr_type_2 = "requires",
+      gconstr_left_2 = "c2", gconstr_right_2 = ""
+    )
+    session$setInputs(rule_save = 1)
+    qa_check(
+      "the save is refused with a message that names the constraint",
+      isFALSE(rv$rule_msg$ok) && grepl("second_half", rv$rule_msg$error, fixed = TRUE)
+    )
+    qa_step(
+      "and the dataset keeps its rules",
+      before, length(DTAtools::datasets(rv$dta, "clinical_data")@specs@rules)
+    )
+
+    # Control: the same row left entirely empty is no constraint.
+    session$setInputs(gconstr_id_2 = "", gconstr_left_2 = "")
+    session$setInputs(rule_save = 2)
+    qa_check("with the row empty the rule saves", is.null(rv$rule_msg))
+    rules <- DTAtools::datasets(rv$dta, "clinical_data")@specs@rules
+    qa_step(
+      "holding the one complete constraint",
+      "first", vapply(rules[[length(rules)]]@constraints, function(x) x$id, "")
+    )
+  })
+})
+
+test_that("OQ-APP-088 | an oversized or wrongly named specification upload is refused without its text | REQ-APP-069", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  withr::local_options(list(dta_app.max_spec_bytes = 20000))
+
+  notices <- character(0)
+  dialogs <- 0L
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ...) {
+      notices <<- c(notices, paste(as.character(ui), collapse = ""))
+      invisible(NULL)
+    },
+    showModal = function(ui, ...) {
+      dialogs <<- dialogs + 1L
+      invisible(NULL)
+    },
+    .package = "shiny"
+  )
+  upload <- function(name, lines) {
+    source_file <- tempfile()
+    writeLines(lines, source_file)
+    qapp_upload_value(source_file, name)
+  }
+  # Neither is a specification: read, each would fail and open the dialog that
+  # holds the file's text.
+  too_large <- rep("QAMARKER,value", 2000)
+  wrong_name <- c("QAMARKER,value", "x,y")
+
+  shiny::testServer(app, {
+    session$setInputs(dta_file = upload("delivery.yaml", too_large))
+    session$setInputs(dta_file = upload("delivery.csv", wrong_name))
+    qa_check("no document is opened", is.null(rv$dta))
+  })
+  qa_step("each upload is refused with one message", 2L, length(notices))
+  qa_step("no dialog opens", 0L, dialogs)
+  qa_check("and no message holds the file's text", !any(grepl("QAMARKER", notices, fixed = TRUE)))
+
+  # Control: within the limit and named .yaml, the same kind of file is read,
+  # fails, and gets the dialog.
+  qapp_clean_session_files()
+  shiny::testServer(app, {
+    session$setInputs(dta_file = upload("delivery.yaml", wrong_name))
+  })
+  qa_step("control: a small .yaml file is read and gets the dialog", 1L, dialogs)
+})
+
+test_that("OQ-APP-089 | a failing autosave keeps the last snapshot and is reported once per outage | REQ-APP-070", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+
+  shown <- list()
+  removed <- character(0)
+  shiny::testServer(app, {
+    session$sendNotification <- function(type, message) {
+      if (identical(type, "show")) shown[[length(shown) + 1L]] <<- message
+      if (identical(type, "remove")) removed <<- c(removed, message)
+      invisible()
+    }
+    ours <- function() Filter(function(m) identical(m$id, "dta_autosave_failed"), shown)
+
+    session$setInputs(dta_client_id = strrep("e", 32))
+    session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
+    snapshot <- list.files(tempdir(), "^dtatools_app_session.*[.]rds$", full.names = TRUE)
+    qa_step("the loaded document is autosaved", 1L, length(snapshot))
+    before <- unname(tools::md5sum(snapshot))
+
+    # A write that dies half-way, injected where the application looks it up.
+    helpers <- environment(get("dta_dump_session", envir = environment(autosave)))
+    assign("saveRDS", function(object, file, ...) {
+      writeBin(charToRaw("half"), file)
+      stop("qualification: disk full")
+    }, envir = helpers)
+    logged <- character(0)
+    withCallingHandlers(
+      {
+        session$setInputs(stop_editing = 1)
+        session$setInputs(stop_editing = 2)
+      },
+      message = function(m) {
+        logged <<- c(logged, conditionMessage(m))
+        invokeRestart("muffleMessage")
+      }
+    )
+    qa_step("the last snapshot is unchanged", before, unname(tools::md5sum(snapshot)))
+    qa_step("two failed autosaves show one notification", 1L, length(ours()))
+    qa_check("that stays until dismissed", is.null(ours()[[1]]$duration))
+    qa_step(
+      "and each failure is logged with its reason",
+      2L, sum(grepl("qualification: disk full", logged, fixed = TRUE))
+    )
+
+    rm("saveRDS", envir = helpers)
+    session$setInputs(stop_editing = 3)
+    qa_check("the next autosave that works removes it", "dta_autosave_failed" %in% removed)
+  })
+})
