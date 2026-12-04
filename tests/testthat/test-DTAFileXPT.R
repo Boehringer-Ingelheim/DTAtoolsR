@@ -285,9 +285,10 @@ test_that("a non-ASCII UTF-8 value still reads", {
 
 # ---- trailing blank rows ---------------------------------------------------------
 
-# ReadStat takes trailing all-blank observations of a transport file for the
-# padding that fills the last 80-byte record, so haven drops them. The reader
-# gets the true count from the file and restores them as blank values.
+# ReadStat can take trailing all-blank observations of a transport file for the
+# padding that fills the last 80-byte record and drop them (how often depends on
+# the haven version). The reader gets the true count from the file and restores
+# them as blank values.
 blank_tail <- function(width) {
   data.frame(
     SUBJID = c("S1", "S2", "", ""), TERM = c("A", strrep("x", width), "", ""),
@@ -312,7 +313,6 @@ test_that("trailing blank rows are restored when the row is 80 bytes or longer (
   for (case in list(list(v = 5, w = 100), list(v = 8, w = 100), list(v = 8, w = 5))) {
     d <- blank_tail(case$w)
     p <- xpt_write(d, version = case$v)
-    expect_lt(nrow(haven::read_xpt(p)), 4) # the defect haven alone has
 
     t <- as.data.frame(read_file(DTAFileXPT("t.xpt"), p))
     expect_identical(nrow(t), 4L, info = paste("version", case$v, "width", case$w))
@@ -372,6 +372,67 @@ test_that("a V8 row count the file's bytes cannot hold is not believed", {
     t <- as.data.frame(read_file(DTAFileXPT("t.xpt"), p))
     expect_identical(t$A, c("x", "y", "z"), info = cnt)
   }
+})
+
+# haven 2.6.0 believes the V8 count outright, so the reader keeps it from haven:
+# a count below the rows stored must neither cut rows off nor have them replaced
+# by blank ones.
+xpt_set_count <- function(p, count) {
+  b <- readBin(p, "raw", file.size(p))
+  at <- grepRaw("OBSV8   HEADER RECORD!!!!!!!", b, fixed = TRUE)
+  # Bytes 49-63 of the OBSV8 record are the field ReadStat reads.
+  b[at + 28:42] <- charToRaw(formatC(count, width = 15))
+  writeBin(b, p)
+}
+
+test_that("a V8 count below the rows stored loses and blanks no row", {
+  long <- paste0(c("a", "b", "c"), strrep("x", 99))
+  p <- xpt_write(data.frame(A = long, stringsAsFactors = FALSE), version = 8)
+  xpt_set_count(p, "1")
+  gz <- paste0(p, ".gz")
+  con <- gzfile(gz, "wb")
+  writeBin(readBin(p, "raw", file.size(p)), con)
+  close(con)
+  for (f in c(p, gz)) {
+    expect_identical(as.data.frame(read_file(DTAFileXPT("t.xpt"), f))$A, long, info = f)
+  }
+
+  # Short rows: two of three rows fit the bytes, so the count is believed and
+  # the file is refused for holding more.
+  p <- xpt_write(data.frame(A = c("x", "y", "z"), stringsAsFactors = FALSE), version = 8)
+  xpt_set_count(p, "2")
+  e <- expect_error(read_file(DTAFileXPT("t.xpt"), p), class = "dta_xpt_read_error")
+  expect_match(xpt_flat(e), "announces 2", fixed = TRUE)
+})
+
+# Holds on every haven version: haven 2.6.0 refuses a count field of blanks.
+test_that("the copy haven reads differs from a V8 file only in the count, set to 0", {
+  p <- xpt_write(data.frame(A = c("x", "y", "z"), stringsAsFactors = FALSE), version = 8)
+  xpt_set_count(p, "")
+  copy <- dta_sas_haven_file(p, ".xpt", forget_count = TRUE)
+  withr::defer(unlink(copy))
+  a <- readBin(p, "raw", file.size(p))
+  b <- readBin(copy, "raw", file.size(copy))
+  field <- grepRaw("OBSV8   HEADER RECORD!!!!!!!", a, fixed = TRUE) + 28:42
+  expect_identical(rawToChar(b[field]), sprintf("%15d", 0L))
+  expect_identical(b[-field], a[-field])
+  expect_identical(as.data.frame(read_file(DTAFileXPT("t.xpt"), p))$A, c("x", "y", "z"))
+})
+
+test_that("reading leaves no temporary copy behind and names none in a failure", {
+  copies <- function() list.files(tempdir(), "^dta-sas-")
+  before <- copies()
+  p <- xpt_write(data.frame(A = "x", stringsAsFactors = FALSE), version = 8)
+  read_file(DTAFileXPT("t.xpt"), p)
+  expect_identical(copies(), before)
+
+  testthat::local_mocked_bindings(
+    read_xpt = function(file, ...) stop(paste0("Failed to parse ", normalizePath(file), ": boom")),
+    .package = "haven"
+  )
+  e <- expect_error(read_file(DTAFileXPT("t.xpt"), p), class = "dta_xpt_read_error")
+  expect_match(xpt_flat(e), "Failed to parse t.xpt: boom", fixed = TRUE)
+  expect_identical(copies(), before)
 })
 
 # Regression (round-3 review): "1e7 " in the NAMESTR header's variable count

@@ -743,6 +743,22 @@ test_that("a gzipped SAS dataset reads identically and the archive is left alone
   expect_identical(names(tables(ds)), "iris")
 })
 
+test_that("a damaged gzipped SAS dataset is refused and leaves no temporary copy", {
+  gz <- file.path(withr::local_tempdir(), "iris.sas7bdat.gz")
+  con <- gzfile(gz, "wb")
+  writeBin(readBin(sas_fx("iris.sas7bdat"), "raw", n = file.size(sas_fx("iris.sas7bdat"))), con)
+  close(con)
+  writeBin(readBin(gz, "raw", n = file.size(gz) %/% 2), gz)
+  before <- list.files(tempdir(), "^dta-sas-")
+
+  e <- expect_error(
+    read_file(DTAFileSAS7BDAT(filename = "iris.sas7bdat"), gz),
+    class = "dta_sas7bdat_read_error"
+  )
+  expect_match(gsub("[[:space:]]+", " ", conditionMessage(e)), "truncated or damaged", fixed = TRUE)
+  expect_identical(list.files(tempdir(), "^dta-sas-"), before)
+})
+
 test_that("a path with non-ASCII characters is readable", {
   tmp <- withr::local_tempdir()
   dir <- file.path(tmp, "d\u00e9j\u00e0 vu")
