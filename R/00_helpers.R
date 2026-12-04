@@ -765,7 +765,7 @@ DTADataSetFactory <- function(
   # to `type` and `desc` to `description` without a word. `paths` and `tables`
   # are for R callers only; a specification cannot set them.
   unknown <- setdiff(dta_written_names(sys.call(), parent.frame()), c("", dta_dataset_keys(), "paths", "tables"))
-  if (length(unknown) > 0L) dta_abort_unknown_dataset_keys(unknown)
+  if (length(unknown) > 0L) dta_abort_unknown_dataset_keys(unknown, type = if (!missing(type)) type)
   # check that type is not NULL and
   if (!type %in% `__DTAtools_supported_dataset_types__`) {
     cli_abort(

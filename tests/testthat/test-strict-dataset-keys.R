@@ -39,9 +39,12 @@ test_that("a misspelt dataset key is refused by name, with the keys of its type 
     class = "dta_dataset_unknown_key"
   )
   expect_identical(e$keys, "colums")
-  for (key in sd_keys$tabular) expect_match(conditionMessage(e), key, fixed = TRUE)
+  # Quoted, as the message lists them: the bare word "name" is also in its hint.
+  for (key in sd_keys$tabular) expect_match(conditionMessage(e), paste0("\"", key, "\""), fixed = TRUE)
   # ... and none that only a matrix dataset has.
-  for (key in setdiff(sd_keys$matrix, sd_keys$tabular)) expect_no_match(conditionMessage(e), key, fixed = TRUE)
+  for (key in setdiff(sd_keys$matrix, sd_keys$tabular)) {
+    expect_no_match(conditionMessage(e), paste0("\"", key, "\""), fixed = TRUE)
+  }
 })
 
 test_that("the error names an unknown dataset key and never prints its value", {
@@ -391,4 +394,90 @@ test_that("the constraints a rule holds can be read, changed within the grammar 
   kept[[1]]$left_scope <- "all"
   rule@constraints <- kept
   expect_identical(rule@constraints[[1]]$left_scope, "all")
+})
+
+# ---- Values the evaluation would not read as written ---------------------------
+
+sd_make_requires <- function(...) {
+  DTARuleGroupCondition(
+    id = "g", group_by = "A",
+    conditions = list(c1 = list(A = list(equals = "x"))),
+    constraints = list(list(id = "k", type = "requires", `if` = "c1", then = "c1", ...))
+  )
+}
+
+test_that("a scope that merely compares equal to a word is refused, since it would be read as any", {
+  for (scope in list(list(k = "all"), factor("all"), c(k = "all"))) {
+    expect_error(sd_make_requires(if_scope = scope), class = "dta_group_constraint_invalid_scope")
+  }
+  rule <- sd_group_rule()
+  for (scope in list(list("all"), factor("all"), c(k = "all"))) {
+    expect_error(rule@constraints[[1]]$left_scope <- scope, class = "dta_group_constraint_invalid_scope")
+  }
+})
+
+test_that("a scope that is not one plain word is refused without printing what it holds", {
+  holds <- list(token = "SENTINEL_VALUE_Q7", other = "SENTINEL_VALUE_Q8")
+  e <- expect_error(sd_make_requires(then_scope = holds), class = "dta_group_constraint_invalid_scope")
+  expect_no_match(conditionMessage(e), "SENTINEL", fixed = TRUE)
+  rule <- sd_group_rule()
+  e <- expect_error(
+    rule@constraints[[1]]$left_scope <- c("SENTINEL_VALUE_Q7", "any"),
+    class = "dta_group_constraint_invalid_scope"
+  )
+  expect_no_match(conditionMessage(e), "SENTINEL", fixed = TRUE)
+})
+
+test_that("an assigned type that is not the plain word is refused, not stored and never evaluated", {
+  rule <- sd_group_rule()
+  types <- list(
+    factor("mutually_exclusive"), c(k = "mutually_exclusive"), list("mutually_exclusive"),
+    c("mutually_exclusive", "requires"), list()
+  )
+  for (type in types) {
+    expect_error(rule@constraints[[1]]$type <- type, class = "dta_group_constraint_unsupported_type")
+  }
+  expect_error(
+    DTARuleGroupCondition(
+      id = "g", group_by = "A",
+      conditions = list(c1 = list(A = list(equals = "x"))),
+      constraints = list(list(type = c("requires", "requires"), `if` = "c1", then = "c1"))
+    ),
+    class = "dta_group_constraint_unsupported_type"
+  )
+})
+
+test_that("an assigned constraint without a plain id is refused: construction would have given it one", {
+  rule <- sd_group_rule()
+  expect_error(rule@constraints[[1]]$id <- NULL, class = "dta_group_constraint_missing_id")
+  expect_error(rule@constraints[[1]]$id <- factor("k"), class = "dta_group_constraint_missing_id")
+})
+
+test_that("a misspelt id or type is named, not reported as a missing one", {
+  e <- expect_error(
+    dta_dataset_from_list(list(idd = "t", type = "tabular", files = sd_files, columns = sd_columns)),
+    class = "dta_dataset_unknown_key"
+  )
+  expect_identical(e$keys, "idd")
+  e <- expect_error(dta_dataset_from_list(list(type = "tabular", colums = sd_columns)), class = "dta_dataset_unknown_key")
+  expect_identical(e$keys, "colums")
+})
+
+test_that("DTADataSetFactory() lists the keys of the type it was asked for", {
+  e <- expect_error(DTADataSetFactory("file", id = "f", zz = 1), class = "dta_dataset_unknown_key")
+  expect_no_match(conditionMessage(e), "\"row_labels\"", fixed = TRUE)
+})
+
+test_that("DTARuleFactory() names every refused argument at once", {
+  e <- expect_error(DTARuleFactory("u", "col_unique", columns = "A", min = 1, zz = 1), class = "dta_rule_unknown_argument")
+  expect_setequal(e$keys, c("min", "zz"))
+})
+
+test_that("validate_template() reports an option target below a name that is no dataset key", {
+  option <- function(target) c("options:", "  - id: o", paste0("    target: ", target))
+  for (target in c("dataset.colums.A.label", "dataset.rule.r.description")) {
+    res <- sd_validate_template(sd_template_body, option(target))
+    expect_identical(res$severity[res$code == "target_invalid"], "warning", info = target)
+  }
+  expect_false("target_invalid" %in% sd_validate_template(sd_template_body, option("dataset.columns.A.label"))$code)
 })

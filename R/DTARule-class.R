@@ -117,12 +117,25 @@ method(check, DTARule) <- function(x, index = 1) {
 #' DTARuleFactory("rule2", "col_range", columns = "score", min = 0, max = 100)
 #' DTARuleFactory("rule3", "col_unique", columns = "id")
 DTARuleFactory <- function(id, type, ...) {
-  # The names as written, before `id` or `type` is read: R completes `ty` to
-  # `type`, and a misspelt `tpye` would fail only as a missing argument.
-  ctors <- list(DTARuleColCondition, DTARuleColRange, DTARuleColUnique, DTARuleGroupCondition)
-  takes <- unique(c("id", "type", unlist(lapply(ctors, function(f) names(formals(f))))))
+  # The names as written, before `id` is read: R completes `ty` to `type`, and a
+  # misspelt `tpye` would fail only as a missing argument. A type that picks a
+  # constructor narrows the names to that constructor's, so one error names
+  # every argument refused.
+  ctors <- list(
+    col_condition = DTAtools::DTARuleColCondition, col_range = DTAtools::DTARuleColRange,
+    col_unique = DTAtools::DTARuleColUnique, group_condition = DTAtools::DTARuleGroupCondition
+  )
+  kind <- if (!missing(type)) as.character(type)
+  known <- length(kind) == 1L && kind %in% names(ctors)
+  takes <- unique(c("id", "type", unlist(
+    lapply(if (known) ctors[kind] else ctors, function(f) names(formals(f))),
+    use.names = FALSE
+  )))
   unknown <- setdiff(dta_written_names(sys.call(), parent.frame()), c("", takes))
-  if (length(unknown) > 0L) dta_abort_unknown_rule_arguments(unknown, takes, "a rule")
+  if (length(unknown) > 0L) {
+    rule <- if (known) paste("a", encodeString(kind, quote = "\""), "rule") else "a rule"
+    dta_abort_unknown_rule_arguments(unknown, takes, rule)
+  }
 
   id <- if (!is.null(id)) {
     gsub("[[:space:]]+", "_", as.character(id))

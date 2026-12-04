@@ -1525,10 +1525,10 @@
           add("warning", "target_invalid", sprintf("target '%s' is not rooted at 'dataset.'.", p))
           next
         }
-        # The engine sets any single top-level field, and the dataset is only
-        # built when a creation template imports it.
+        # The engine sets whatever name follows `dataset.`, and the dataset is
+        # only built when a creation template imports it.
         parts <- strsplit(p, ".", fixed = TRUE)[[1]]
-        if (length(parts) == 2L && !parts[[2]] %in% dta_dataset_keys()) {
+        if (length(parts) >= 2L && !parts[[2]] %in% dta_dataset_keys()) {
           add("warning", "target_invalid", sprintf("target '%s' names no dataset key.", p))
           next
         }

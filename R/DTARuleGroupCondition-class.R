@@ -26,10 +26,14 @@
 #'   type; any other key, a misspelt scope (`then_scop`) or a key of the other
 #'   type (`if_scope` on a `mutually_exclusive` constraint) included, is an
 #'   error of class `dta_group_constraint_unknown_key` that names it, never a
-#'   key read as its default. A list assigned to `@constraints` of a built rule
-#'   is held to the same keys, scopes and required condition names, and must
-#'   write the canonical types: the aliases are resolved only at construction
-#'   (`dta_group_constraint_unsupported_type`).
+#'   key read as its default. A scope is the plain word: a named or classed value,
+#'   or a mapping that merely holds the word, is refused
+#'   (`dta_group_constraint_invalid_scope`). A list assigned to `@constraints`
+#'   of a built rule is held to the same keys, scopes and required condition
+#'   names, and is stored as assigned, so it must write each `type` as the
+#'   canonical plain word -- the aliases are resolved only at construction
+#'   (`dta_group_constraint_unsupported_type`) -- and give each constraint a
+#'   plain text `id` (`dta_group_constraint_missing_id`).
 #' @return An object of class `DTARuleGroupCondition`.
 #'
 #' @examples
@@ -153,13 +157,13 @@ DTARuleGroupCondition <- S7::new_class(
     # evaluator reads the canonical type names alone, so an alias is refused
     # rather than stored and never evaluated. Condition names are not judged: a
     # rule naming an unknown one fails when it runs (dta_rule_not_applicable).
-    dta_normalize_group_constraints(self@constraints, condition_names = NULL, aliases = FALSE)
+    dta_normalize_group_constraints(self@constraints, condition_names = NULL, assigned = TRUE)
     NULL
   }
 )
 
 #' @keywords internal
-dta_normalize_group_constraints <- function(constraints, condition_names, aliases = TRUE) {
+dta_normalize_group_constraints <- function(constraints, condition_names, assigned = FALSE) {
   if (is.null(constraints) || !is.list(constraints) || length(constraints) < 1) {
     cli_abort(c(
       "Invalid {.arg constraints} for group_condition rule.",
@@ -168,13 +172,22 @@ dta_normalize_group_constraints <- function(constraints, condition_names, aliase
     ))
   }
 
+  is_plain_string <- function(x) is.character(x) && length(x) == 1L && is.null(attributes(x))
+
   normalize_scope <- function(scope, arg_name) {
     scope <- scope %||% "any"
-    if (length(scope) != 1L || !scope %in% c("any", "all")) {
+    # identical(), which is what the evaluation asks: a named or classed value,
+    # or a mapping that merely holds the word, would be stored and read as "any".
+    if (!identical(scope, "any") && !identical(scope, "all")) {
       cli_abort(
         c(
           "Invalid scope value in group_condition constraint.",
-          x = "Field {.field {arg_name}} has value {.val {scope}}.",
+          # Only a single plain word is shown: anything else may hold any amount.
+          x = if (is_plain_string(scope)) {
+            "Field {.field {arg_name}} has value {.val {scope}}."
+          } else {
+            "Field {.field {arg_name}} does not hold one plain word."
+          },
           i = "Allowed values are {.val any} or {.val all}."
         ),
         class = "dta_group_constraint_invalid_scope"
@@ -204,13 +217,19 @@ dta_normalize_group_constraints <- function(constraints, condition_names, aliase
       ))
     }
 
-    ctype <- as.character(cst[["type"]] %||% "")
-    if (aliases) {
+    # Only one atomic value is read as a type; anything else is none.
+    given_type <- cst[["type"]]
+    ctype <- if (is.atomic(given_type) && length(given_type) == 1L) as.character(given_type) else ""
+    if (!assigned) {
       ctype <- switch(ctype,
         not_both = "mutually_exclusive",
         implies = "requires",
         ctype
       )
+    } else if (!identical(given_type, ctype)) {
+      # An assigned list is stored as written, and the evaluation reads the
+      # plain word only.
+      ctype <- ""
     }
 
     cid <- cst[["id"]] %||% paste0("constraint_", i)
@@ -320,11 +339,19 @@ dta_normalize_group_constraints <- function(constraints, condition_names, aliase
       c(
         "Constraint {.val {cid}} uses unsupported type {.val {ctype}}.",
         x = "Supported types are {.val mutually_exclusive} and {.val requires}.",
-        i = "The aliases {.val not_both} and {.val implies} are resolved when a rule is constructed; {.code @constraints} holds the canonical names."
+        i = "The aliases {.val not_both} and {.val implies} are resolved when a rule is constructed; {.code @constraints} holds the canonical names as plain text."
       ),
       class = "dta_group_constraint_unsupported_type"
     )
   })
+
+  # Construction gives a constraint its id; an assigned list is not completed.
+  if (assigned && !all(vapply(constraints, function(x) is_plain_string(x[["id"]]), logical(1)))) {
+    cli_abort(
+      "Each constraint assigned to {.code @constraints} needs an {.field id} written as plain text.",
+      class = "dta_group_constraint_missing_id"
+    )
+  }
 
   ids <- vapply(out, function(x) x$id, character(1))
   if (anyDuplicated(ids)) {

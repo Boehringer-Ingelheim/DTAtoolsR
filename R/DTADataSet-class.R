@@ -365,12 +365,13 @@ dta_dataset_from_list <- function(x, recursive = TRUE) {
   }
 
   id <- x[["id"]]
-  if (is.null(id)) dta_abort_missing_dataset_id()
-  # Before any key is read, and before do.call(): that completes `desc` to
+  # Before a missing id or type is reported, since the key that should have said
+  # it may be the misspelt one, and before do.call(): that completes `desc` to
   # `description` without a word, and for a name it cannot place prints the
   # key's whole value, which never returns for a YAML alias bomb.
   unknown <- dta_dataset_unknown_keys(names(x))
   if (length(unknown) > 0L) dta_abort_unknown_dataset_keys(unknown, id, x[["type"]])
+  if (is.null(id)) dta_abort_missing_dataset_id()
   if (is.null(x[["type"]])) {
     cli_abort("Dataset {.val {id}} must contain a {.field type}.")
   }
