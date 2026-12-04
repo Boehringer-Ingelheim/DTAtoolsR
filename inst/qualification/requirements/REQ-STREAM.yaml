@@ -359,7 +359,77 @@ requirements:
       exactly what check() was streaming to avoid in the first place. The row
       context and failing-row preview it produced were otherwise the same
       values a reader would get from the in-memory path; the fix changes how
-      they are obtained, not what they say.
+      they are obtained, not what they say. What the values ARE, where a column
+      is declared as a number, is REQ-STREAM-026.
+
+  - id: REQ-STREAM-026
+    text: >
+      inspect() on a rule message of a lazily held (streamed) table shall list
+      as failing the rows that check() counted, evaluated on the table's values
+      as its column specifications type them: a value the declared type cannot
+      represent is a missing value, not the text it was written as, and numbers
+      written differently ("1.50" and "1.5") are equal. The row context it
+      shows for a column-specification or an import message shall be typed the
+      same way, so that inspect() of a streamed table and of the same data held
+      in memory agree on every message.
+    risk: high
+    category: functional
+    covers: [inspect, check, load_file]
+    source: R/validationReporting.R dta_inspect_table_frame(); R/importConversion.R dta_coerce_table_to_specs()
+    notes: >
+      A lazily held table is untouched text and is typed only per batch, by the
+      scan. inspect() re-read it as text, so for a declared-numeric column the
+      rule's failing rows contradicted the verdict: with AGE declared as a
+      number, a range of 18 to 65 and the values 30, abc and 70, check() counts
+      one violation (row 3) -- abc is an import error and a missing value -- and
+      inspect() listed rows 2 and 3; with 1.50, 1.5 and 2 in a unique AMOUNT,
+      check() counts a duplicate and inspect() found no failing row.
+
+  - id: REQ-STREAM-027
+    text: >
+      inspect() on a message of a rule the table cannot answer -- check()
+      reports "could not be evaluated", typically for a rule that names a
+      column the table lacks -- shall return a record of that message with no
+      failing-row count and a reason, for a range, a uniqueness, an IF/THEN and
+      a group rule alike and for a table in memory as for a streamed one. It
+      shall neither raise nor report a count of zero, which reads as a pass.
+      explain_messages() shall give that reason in place of "No offending rows
+      were captured".
+    risk: medium
+    category: functional
+    covers: [inspect, explain_messages, check]
+    source: R/validationReporting.R dta_rule_failure_row_indices(), dta_inspect_tabular_message()
+    notes: >
+      inspect() raised the evaluator's own refusal for an IF/THEN rule, which
+      stopped every message of the delivery behind it, and gave 0 failing rows
+      for a range or a uniqueness rule, which a reader takes for a rule that
+      passed.
+
+  # ---- the summary of a capped scan --------------------------------------------
+
+  - id: REQ-STREAM-028
+    text: >
+      The summary of the column-specification violations of a streamed scan
+      (summarised_error: first row, last row and count of each group) shall be
+      the summary of every violation the scan found, whatever max_errors
+      retains, as it is for a table held in memory. A summary that holds at
+      most as many groups as the larger of max_errors and 10000 -- the bound
+      that keeps a scan's memory bounded when every violation is a group of its
+      own -- shall list every group it holds exactly, and shall say that it is
+      not complete: the attribute truncated, and unsummarised_errors, the
+      violations of the groups left out.
+    risk: high
+    category: functional
+    covers: [validate_file_stream, check]
+    source: R/streamingValidation.R dta_validate_table_stream(); R/columnSpecChecks.R dta_columnspec_summary_add()
+    notes: >
+      The summary was built from the head of the violations the scan kept, so
+      past max_errors it under-counted every group and left the later ones out
+      with nothing to say so; with max_errors = 0 it was absent. A cap limits
+      the detail retained, never a count, a verdict or a summary. A group is a
+      distinct bad value, so a column of only different bad values has as many
+      groups as violations; the bound is what keeps that case from holding all
+      of them.
 
   # ---- file count under streaming ---------------------------------------------
 

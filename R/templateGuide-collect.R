@@ -1364,8 +1364,8 @@
   rules <- ds@specs@rules
   list(
     id = vapply(rules, function(r) r@id, character(1)),
-    rows = lapply(rules, function(r) c(r@id, .rule_text(r))),
-    lines = lapply(rules, .rule_lines)
+    rows = lapply(rules, function(r) c(r@id, .rule_text(r, ds@specs))),
+    lines = lapply(rules, .rule_lines, specs = ds@specs)
   )
 }
 

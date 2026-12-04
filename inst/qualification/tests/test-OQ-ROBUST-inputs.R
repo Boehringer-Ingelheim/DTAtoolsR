@@ -525,34 +525,88 @@ test_that("OQ-ROBUST-014 | two validations of one delivery agree, and so do two 
   )
 })
 
-test_that("OQ-ROBUST-015 | a user-facing failure carries a matchable condition class | REQ-ROBUST-015", {
+test_that("OQ-ROBUST-015 | an error raised for a user carries a package class a caller can match | REQ-ROBUST-015", {
   dir <- qa_tempdir()
-
   # This machine renders base R messages in German, which is exactly why a
-  # caller cannot match on message text. The class is the only portable handle.
-  conditions <- list(
-    missing_file = tryCatch(
-      validate_file_stream(ri_specs(), file.path(dir, "nope.csv"), verbose = FALSE),
-      error = function(e) e
-    ),
-    bad_rule_column = tryCatch(
-      rule_check_range(DTARuleColRange(id = "r", columns = "NOPE", range = c(0, 1)), data.frame(A = 1)),
-      error = function(e) e
-    ),
-    unknown_table = tryCatch(
-      get_table(ri_dataset(file.path(dir, "x.csv")), "no_such_table"),
-      error = function(e) e
+  # caller cannot match on message text. The class is the only portable handle,
+  # and it has to be the package's: every cli_abort() carries rlang_error, which
+  # says nothing about what went wrong.
+  #
+  # One failure from each function the requirement covers: load_file() and
+  # check() on a file that is not there, a file with no readable header and an
+  # archive cut short, whether the table is read in memory or streamed, and
+  # read_dta_from_yaml() on a file that is not there and on one that is not YAML.
+  withr::local_options(DTAtools.stream_block_size = 1024L)
+  classes_of <- function(run) if (is.null(run$refused_at)) character(0) else run$classes
+
+  nope <- file.path(dir, "nope.csv")
+  binary <- file.path(dir, "binary.csv")
+  writeBin(as.raw(rep(0:255, 3L)), binary)
+  cut <- ri_archive(dir, 20000L)$truncated
+
+  for (stream in c("never", "always")) {
+    route <- sprintf("stream = \"%s\"", stream)
+
+    run <- ri_run(nope, stream)
+    qa_step(sprintf("%s: a file that is not there is refused by load_file()", route), "load_file()", run$refused_at)
+    qa_check(
+      sprintf("%s: with the class dta_file_not_found", route),
+      "dta_file_not_found" %in% classes_of(run)
     )
+
+    run <- ri_run(binary, stream)
+    qa_check(sprintf("%s: a binary file is refused", route), !is.null(run$refused_at), detail = ri_run_detail(run))
+    qa_check(
+      sprintf("%s: with the class dta_header_unreadable", route),
+      "dta_header_unreadable" %in% classes_of(run)
+    )
+    qa_check(
+      sprintf("%s: and not as bytes that are not valid text", route),
+      !"dta_encoding_invalid" %in% classes_of(run)
+    )
+
+    run <- ri_run(cut, stream)
+    qa_check(sprintf("%s: an archive cut short is refused", route), !is.null(run$refused_at), detail = ri_run_detail(run))
+    qa_check(
+      sprintf("%s: with the class dta_archive_truncated", route),
+      "dta_archive_truncated" %in% classes_of(run)
+    )
+  }
+  # The streamed archive opens on its first block, which is whole: it is check()
+  # that meets the cut, and the class is the same there.
+  qa_step(
+    "a streamed archive cut short is refused by check()",
+    "check()", ri_run(cut, "always")$refused_at
   )
 
-  qa_step(
-    "each failure is an rlang condition rather than a bare base R error",
-    rep(TRUE, 3L),
-    vapply(conditions, function(e) inherits(e, "rlang_error"), logical(1), USE.NAMES = FALSE)
+  qa_check(
+    "validate_file_stream() refuses a path that is not there with dta_file_not_found",
+    inherits(tryCatch(validate_file_stream(ri_specs(), nope, verbose = FALSE), error = function(e) e), "dta_file_not_found")
   )
-  qa_step(
-    "and the rule failure carries the class that says it could not be evaluated",
-    TRUE, inherits(conditions$bad_rule_column, "dta_rule_not_applicable")
+  qa_check(
+    "and so does cache_as_parquet()",
+    inherits(tryCatch(cache_as_parquet(ri_specs(), nope), error = function(e) e), "dta_file_not_found")
+  )
+
+  missing_yaml <- tryCatch(read_dta_from_yaml(file.path(dir, "nope.yaml")), error = function(e) e)
+  qa_check(
+    "read_dta_from_yaml() refuses a file that is not there with dta_file_not_found",
+    inherits(missing_yaml, "dta_file_not_found")
+  )
+  bad_yaml <- file.path(dir, "bad.yaml")
+  writeLines(c("a: [1, 2", "b: : :"), bad_yaml)
+  qa_check(
+    "and a file that is not YAML with dta_lint_error",
+    inherits(tryCatch(read_dta_from_yaml(bad_yaml), error = function(e) e), "dta_lint_error")
+  )
+
+  bad_rule_column <- tryCatch(
+    rule_check_range(DTARuleColRange(id = "r", columns = "NOPE", range = c(0, 1)), data.frame(A = 1)),
+    error = function(e) e
+  )
+  qa_check(
+    "a rule that names a column the table lacks carries the class that says it could not be evaluated",
+    inherits(bad_rule_column, "dta_rule_not_applicable")
   )
 })
 
@@ -747,4 +801,68 @@ test_that("OQ-ROBUST-018 | the refusal of bytes that are not valid UTF-8 is a co
       )
     }
   }
+})
+
+test_that("OQ-ROBUST-019 | bytes that are not valid UTF-8 in a column the scan does not read are refused when the table is read back | REQ-ROBUST-018", {
+  dir <- qa_tempdir()
+  withr::local_options(DTAtools.stream_block_size = 1024L)
+
+  # The scan that check() runs reads the columns the validation uses, and EXTRA
+  # is one no specification declares, so the bytes FF FE in its last row are not
+  # met by it: the delivery is checked, and not given a clean verdict, because
+  # the column is undeclared (REQ-ROBUST-012; recorded as LIM-038). Reading
+  # every column of the table back -- the export of write_table_to_file() --
+  # meets them, and is refused with the same class as the other routes
+  # (REQ-ROBUST-018), not with Arrow's own error.
+  path <- file.path(dir, "undeclared.csv")
+  writeBin(
+    c(
+      charToRaw("ID,AGE,EXTRA\n"),
+      charToRaw(paste(sprintf("A%07d,30,x\n", seq_len(3000L)), collapse = "")),
+      charToRaw("A9999999,30,"), as.raw(c(0xff, 0xfe)), charToRaw("\n")
+    ),
+    path
+  )
+  checked <- check(ri_load(path, "always"), persist = FALSE, quiet = TRUE)
+  qa_check(
+    "the delivery is checked, and its verdict is not clean",
+    isFALSE(validation_status(checked)$ok)
+  )
+
+  out <- file.path(dir, "out.tsv")
+  err <- tryCatch(
+    write_table_to_file(checked, table = names(tables(checked))[[1]], filename = out, quiet = TRUE),
+    error = function(e) e
+  )
+  qa_check("the export of the table is refused with dta_encoding_invalid", inherits(err, "dta_encoding_invalid"))
+  qa_check("and writes no file", !file.exists(out))
+
+  # The row context of a message shows SUBJECT_ID, which here is the column
+  # nothing declares: the scan passes it by, and reading a message's row back
+  # meets the bytes in row 3001, whose ID is longer than its eight characters.
+  # Leaving the detail out would show that ID as missing, so inspect(),
+  # explain_messages() and the report each refuse instead.
+  context <- file.path(dir, "context.csv")
+  writeBin(
+    c(
+      charToRaw("SUBJECT_ID,ID,AGE\n"),
+      charToRaw(paste(sprintf("S%04d,A%07d,30\n", seq_len(3000L), seq_len(3000L)), collapse = "")),
+      charToRaw("S"), as.raw(c(0xff, 0xfe)), charToRaw(",TOOLONGTOOLONG,30\n")
+    ),
+    context
+  )
+  held <- check(ri_load(context, "always"), persist = FALSE, quiet = TRUE)
+  refused <- function(expr) inherits(tryCatch(expr, error = function(e) e), "dta_encoding_invalid")
+  qa_check("inspect() is refused with dta_encoding_invalid", refused(inspect(held, as_tibble = FALSE)))
+  qa_check(
+    "explain_messages() is refused with the same class",
+    refused(suppressMessages(explain_messages(held, n = Inf)))
+  )
+  report <- file.path(dir, "report.html")
+  dta <- DTA(datasets = list(robust = held), metadata = DTAMetaData(title = "bytes in a column"))
+  qa_check(
+    "write_validation_report() is refused with the same class",
+    refused(write_validation_report(dta, report, quiet = TRUE))
+  )
+  qa_check("and writes no report", !file.exists(report))
 })

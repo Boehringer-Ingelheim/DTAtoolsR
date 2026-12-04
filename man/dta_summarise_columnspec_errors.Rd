@@ -17,5 +17,10 @@ Collapses repeated violations of the same constraint into one row spanning
 the affected rows. An object-level finding -- a missing required column, or a
 column no spec describes -- is summarised by constraint alone, because
 reporting a row range for a fact about the table's shape adds nothing.
+
+One call over a whole frame is the same as feeding the frame to
+\code{\link[=dta_columnspec_summary_start]{dta_columnspec_summary_start()}} in pieces and finishing it: the streaming
+scan has no frame to give, only the head it kept and the parts it spilled,
+and summarises those the second way.
 }
 \keyword{internal}

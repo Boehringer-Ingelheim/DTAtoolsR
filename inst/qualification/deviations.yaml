@@ -1132,3 +1132,23 @@ limitations:
       template file, therefore validates. A delivery that must carry
       observations is guarded by its row count, which the delivering side reads
       from the loaded table with nrow().
+
+  - id: LIM-038
+    title: The scan of a streamed table does not read a column no specification declares
+    affects: [REQ-ROBUST-018, REQ-ROBUST-012]
+    reference: >
+      R/streamingScale.R (dta_scan_projection); R/streamingValidation.R
+      (dta_structure_findings); tests/test-OQ-ROBUST-inputs.R (OQ-ROBUST-019)
+    consequence: >
+      check() and validate_file_stream() read only the columns the
+      specifications declare or a rule reads, so bytes that are not valid in the
+      file's encoding in any other column are not met by the scan. The column is
+      reported as undeclared, which already makes the verdict not valid, so no
+      delivery passes on account of it. What differs from the in-memory reader
+      is that this one refuses such bytes outright with dta_encoding_invalid,
+      where the scan reports the undeclared column and goes on. A specification
+      that declares no column and no rule reads every column, so there the bytes
+      are met. Reading the table back afterwards, with write_table_to_file() for
+      example, reads every column and is refused with dta_encoding_invalid; so is
+      the read-back of inspect(). A delivery that must be refused for such bytes
+      wherever they stand is loaded with stream = "never".

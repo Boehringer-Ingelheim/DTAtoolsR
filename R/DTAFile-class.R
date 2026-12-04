@@ -659,7 +659,7 @@ dta_check_readable_file <- function(x, file, namecheck, .caller) {
   }
 
   if (!file.exists(file)) {
-    cli::cli_abort("File {.path {file}} cannot be found.")
+    cli::cli_abort("File {.path {file}} cannot be found.", class = "dta_file_not_found")
   }
 
   dta_assert_not_directory(file, .caller)

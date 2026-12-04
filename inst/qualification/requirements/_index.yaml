@@ -41,7 +41,7 @@ areas:
     min_tests: 58
   - area: STREAM
     title: Streaming validation and engine parity
-    min_tests: 32
+    min_tests: 35
   - area: META
     title: Transfer metadata
     min_tests: 23
@@ -59,7 +59,7 @@ areas:
     min_tests: 82
   - area: ROBUST
     title: Error handling, integrity and isolation
-    min_tests: 18
+    min_tests: 19
   - area: PERF
     title: End-to-end workflows and behaviour at scale
     min_tests: 25
