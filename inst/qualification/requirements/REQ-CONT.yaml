@@ -392,7 +392,7 @@ requirements:
     risk: high
     category: integrity
     covers: [DTAFileXPT, read_file, load_delivery]
-    source: R/DTAFileXPT-class.R (dta_read_xpt); R/containerFiles.R (dta_xpt_expected_rows)
+    source: R/DTAFileXPT-class.R (dta_read_xpt); R/containerFiles.R (dta_xpt_expected_rows); R/DTAFileSAS7BDAT-class.R (dta_sas_haven_file)
     notes: >
       A version 5 file whose rows are shorter than 80 bytes does not state how
       many rows it holds, and a transport file records no encoding (LIM-017,
