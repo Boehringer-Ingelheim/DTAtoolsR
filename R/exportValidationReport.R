@@ -116,6 +116,11 @@ write_validation_report <- function(
     inspect_all <- tryCatch(
       DTAtools::inspect(x, id = msgs$id, as_tibble = FALSE),
       error = function(e) {
+        # A delivery that cannot be read back is not detail a report may drop
+        # quietly: its panels would call values that are there missing.
+        if (dta_is_read_refusal(e)) {
+          stop(e)
+        }
         # Isolation: retry once per dataset group (the NA group, i.e. metadata,
         # on its own) so one failing group loses only its own detail. Not per
         # message id, which would bring back the O(n^2) re-collection.
@@ -123,7 +128,12 @@ write_validation_report <- function(
         parts <- lapply(groups, function(ids) {
           tryCatch(
             DTAtools::inspect(x, id = ids, as_tibble = FALSE),
-            error = function(e2) NULL
+            error = function(e2) {
+              if (dta_is_read_refusal(e2)) {
+                stop(e2)
+              }
+              NULL
+            }
           )
         })
         parts <- Filter(function(p) is.data.frame(p) && nrow(p) > 0, parts)
@@ -163,7 +173,10 @@ write_validation_report <- function(
     }
 
     # Build inspect panel
-    inspect_panels[i] <- .report_inspect_panel_html(inspect_rows, rule_def = rule_def)
+    inspect_panels[i] <- .report_inspect_panel_html(
+      inspect_rows,
+      rule_def = rule_def, specs = dta_find_dataset_specs(x, dataset_name)
+    )
   }
 
   inspect_panels_html <- paste0(inspect_panels, collapse = "\n")

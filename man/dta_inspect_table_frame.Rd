@@ -4,7 +4,13 @@
 \alias{dta_inspect_table_frame}
 \title{Table Frame for Inspection, Bounded and Column-Limited}
 \usage{
-dta_inspect_table_frame(tbl, columns = NULL, max_row = NULL)
+dta_inspect_table_frame(
+  tbl,
+  columns = NULL,
+  max_row = NULL,
+  specs = NULL,
+  rows = NULL
+)
 }
 \arguments{
 \item{tbl}{A table representation, as held in \code{x@tables[[table_name]]}.}
@@ -14,6 +20,21 @@ dta_inspect_table_frame(tbl, columns = NULL, max_row = NULL)
 \item{max_row}{Numeric, or \code{NULL}/non-finite for no row bound. When finite
 and positive, only the first \code{max_row} rows are read, so row \code{k} of the
 returned frame stays row \code{k} of the underlying table.}
+
+\item{specs}{A \code{DTAColumnSpecCollection}, or \code{NULL}. A lazily held table is
+untouched text: the scan types each batch by the specs before a rule or a
+column check sees it, so a frame read for \code{inspect()} is typed the same way
+(see \code{\link[=dta_coerce_table_to_specs]{dta_coerce_table_to_specs()}}), or it would show a value the verdict
+never saw -- "abc" where the check read \code{NA}, "1.50" and "1.5" as two
+values where it read one. A table in memory was typed when it was loaded,
+so this changes nothing for it. \code{NULL} leaves the text as read.}
+
+\item{rows}{Numeric row numbers, or \code{NULL}. When given, the table is read once,
+up to the last of them, and only those rows are returned, each carrying its
+own row number in a \code{.row} column: a frame of the rows many messages are
+about costs one scan, where a frame per message cost one scan each and
+made a report of N messages over R rows O(N * R). \code{max_row} is then
+ignored.}
 }
 \value{
 A data.frame, or \code{NULL} when \code{tbl} cannot be safely re-read.

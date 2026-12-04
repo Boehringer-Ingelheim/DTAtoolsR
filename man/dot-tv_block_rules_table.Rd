@@ -5,7 +5,10 @@
 \title{A validation-rules table for a block, preceded by the rule reading guide
 when the document does not hold it yet (once per document)}
 \usage{
-.tv_block_rules_table(doc, rules)
+.tv_block_rules_table(doc, rules, specs = NULL)
+}
+\arguments{
+\item{specs}{The \code{DTAColumnSpecCollection} the rules belong to, or \code{NULL}.}
 }
 \description{
 A validation-rules table for a block, preceded by the rule reading guide

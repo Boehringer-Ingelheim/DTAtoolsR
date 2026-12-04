@@ -194,3 +194,11 @@ test_that("dta_find_rule_def resolves a rule on a dataset, and returns NULL for 
   expect_equal(dta_find_rule_def(ds, "em", "age_range")@id, "age_range")
   expect_null(dta_find_rule_def(ds, "em", "nope"))
 })
+
+test_that("explain_messages() words a rule's notes by the declared types of its dataset", {
+  # em_specs() declares AGE as SAS Num and has a range rule on it.
+  ds <- em_dataset(age = c("30", "99"))
+  explained <- explain_capture(ds)
+  expect_true(grepl("cannot be read as the declared type", explained$text, fixed = TRUE))
+  expect_false(grepl("that is present but is not a number violates the rule", explained$text, fixed = TRUE))
+})

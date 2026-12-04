@@ -511,6 +511,9 @@ write_table_to_file <- function(
   }
 
   table_data <- DTADataSetTabular@tables[[table]]
+  # Named in a refusal, before arranging turns a lazy table into a query that
+  # no longer knows the file it reads.
+  source_file <- dta_single_source_file(table_data)
 
   # Arrange the table by specified columns
   if (!is.null(arrange_by)) {
@@ -550,7 +553,14 @@ write_table_to_file <- function(
   # `$to_data_frame()`, not via `data.frame()`), but check.names = FALSE is
   # passed anyway to say so explicitly. Once table_data is already a
   # data.frame, write.table()'s guard above is a no-op.
-  table_data <- as.data.frame(table_data, check.names = FALSE)
+  #
+  # A table held lazily is read here, every column of it: bytes that are not
+  # valid in its encoding in a column no spec declares were never met by
+  # check(), which reads only the columns it validates, and are met now.
+  table_data <- dta_with_read_refusals(
+    as.data.frame(table_data, check.names = FALSE),
+    path = source_file
+  )
 
   # Unquoted output is only a table again if no cell or column name contains
   # the separator, a line break or a quote: write.table() writes them raw, and

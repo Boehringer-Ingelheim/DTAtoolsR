@@ -350,9 +350,10 @@
 
 #' A validation-rules table for a block, preceded by the rule reading guide
 #' when the document does not hold it yet (once per document)
+#' @param specs The `DTAColumnSpecCollection` the rules belong to, or `NULL`.
 #' @keywords internal
-.tv_block_rules_table <- function(doc, rules) {
-  ft <- .build_rules_table(rules, width = NULL)
+.tv_block_rules_table <- function(doc, rules, specs = NULL) {
+  ft <- .build_rules_table(rules, width = NULL, specs = specs)
   if (!is.null(ft)) {
     doc <- .add_rule_reading_guide(doc)
   }
@@ -416,7 +417,7 @@
     if (isTRUE(heading)) {
       doc <- .tv_block_heading(doc, paste0("Validation Rules \u2014 ", dta_dataset_heading(sets[[nm]])), level = 2)
     }
-    doc <- .tv_block_rules_table(doc, sets[[nm]]@specs@rules)
+    doc <- .tv_block_rules_table(doc, sets[[nm]]@specs@rules, sets[[nm]]@specs)
   }
   doc
 }
@@ -481,7 +482,7 @@
         doc <- .tv_block_table(doc, .kv_table(.matrix_layout_rows(ds)), "")
       }
       doc <- .tv_block_heading(doc, "Validation Rules", level = 3)
-      doc <- .tv_block_rules_table(doc, ds@specs@rules)
+      doc <- .tv_block_rules_table(doc, ds@specs@rules, ds@specs)
     }
 
     doc <- .add_spacer(doc)

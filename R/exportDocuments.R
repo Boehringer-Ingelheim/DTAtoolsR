@@ -711,7 +711,7 @@ write_dta <- function(
       .md_section("Matrix layout", .md_kv_table(.matrix_layout_rows(dataset)))
     },
     if (tabular && isTRUE(include_rules)) {
-      .md_section("Validation Rules", .md_rules_body(rules, guide = guide_shown, level = level))
+      .md_section("Validation Rules", .md_rules_body(rules, guide = guide_shown, level = level, specs = dataset@specs))
     }
   )
   list(sections = sections, guide_shown = guide_shown, explained = explained)
@@ -773,13 +773,13 @@ write_dta <- function(
 
 # Body of a "Validation Rules" chapter: optionally the reading guide, then one
 # block per rule in the shared plain-English wording -- never as code.
-.md_rules_body <- function(rules, guide = FALSE, level = 5L) {
+.md_rules_body <- function(rules, guide = FALSE, level = 5L, specs = NULL) {
   if (length(rules) == 0) {
     return("No validation rules specified.")
   }
   blocks <- c(
     if (isTRUE(guide)) list(.md_rule_guide()),
-    lapply(rules, .md_rule_block, level = level)
+    lapply(rules, .md_rule_block, level = level, specs = specs)
   )
   do.call(.md_compose, blocks)
 }
@@ -794,8 +794,8 @@ write_dta <- function(
 # text", list items as a "-" list, other lines as paragraphs. Text that spans
 # several lines keeps its line breaks (hard breaks) and blank lines, exactly
 # like any other author text (.md_paragraphs()); everything is escaped.
-.md_rule_block <- function(rule, level = 5L) {
-  lines <- .rule_lines(rule)
+.md_rule_block <- function(rule, level = 5L, specs = NULL) {
+  lines <- .rule_lines(rule, specs)
   kind <- .rule_kind_label(rule)
   id <- tryCatch(rule@id, error = function(e) NULL)
   id <- if (is.character(id) && length(id) == 1L && !is.na(id)) .md_clean_title(id) else ""

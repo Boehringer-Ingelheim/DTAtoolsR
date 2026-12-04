@@ -10,6 +10,21 @@
 # R/streamingValidation.R) does, including where that is surprising; it never
 # describes what a rule was presumably meant to do.
 #
+# Declared types. The evaluator reads a value as text only where nothing has
+# typed the column: every validation pipeline types a column by its declared
+# type first, and a value the type cannot represent becomes a missing value,
+# reported as an import error. So for a column the specifications declare with
+# a type other than text, no rule ever meets a value that is not a number, and
+# the notes on non-numeric values (and the exceptions that a value that is not
+# a number makes to the notes on missing values) would say the opposite of what
+# happens. The wording functions take the specifications as an optional
+# argument; for such a column the note on non-numeric values reads "A value in C
+# that cannot be read as its declared type is an import error and counts as
+# missing." (a range rule: "A value that cannot be read as the declared type is
+# an import error and counts as missing."), and the exceptions are left out. Without the
+# specifications, or for a column they declare as text or not at all, the
+# wording is the one described below, which is what the evaluator does to text.
+#
 # ---------------------------------------------------------------------------
 # Notation
 # ---------------------------------------------------------------------------
@@ -597,6 +612,21 @@
   list(text = text, missing = missing)
 }
 
+# The columns the specifications declare with a type other than text: the ones
+# every pipeline types before a rule reads them. `specs` may be NULL.
+.rule_typed_columns <- function(specs) {
+  types <- tryCatch(dta_compile_spec_types(specs), error = function(e) character(0))
+  names(types)[!is.na(types) & types != "character"]
+}
+
+# The note on a value that cannot be read as the declared type of a typed column.
+.rule_typed_note <- function(col) {
+  paste0(
+    "A value in ", col, " that cannot be read as its declared type is an import error ",
+    "and counts as missing."
+  )
+}
+
 # One test on one column. Returns the condition form ("is ..."), the
 # requirement form ("must be ..."), what the test gives for a missing value
 # ("yes", "no", "undecided", "depends", "depends_not"), whether it compares
@@ -772,12 +802,12 @@
 
 # All tests on one column, as one phrase with the column as subject.
 # `form` is "if" (condition form) or "then" (requirement form).
-.rule_column_clause <- function(column, spec, form) {
+.rule_column_clause <- function(column, spec, form, typed = character(0)) {
   col <- .rule_name(column)
   bad <- function(phrase_is, phrase_must, problem) {
     list(
       text = paste0(col, " ", if (form == "if") phrase_is else phrase_must),
-      missing = "no", numeric = FALSE,
+      missing = "no", numeric = FALSE, typed_numeric = FALSE,
       problems = problem, defects = character(0)
     )
   }
@@ -824,18 +854,23 @@
   }
 
   forms <- vapply(preds, function(p) if (form == "if") p$is else p$must, character(1))
+  reads_numbers <- any(vapply(preds, function(p) isTRUE(p$numeric), logical(1)))
   list(
     text = paste0(col, " ", .rule_and(forms)),
     missing = .rule_missing_outcome(vapply(preds, function(p) p$missing, character(1))),
     kinds = vapply(preds, function(p) p$missing, character(1)),
-    numeric = any(vapply(preds, function(p) isTRUE(p$numeric), logical(1))),
+    # `numeric`: a value in this column can be a value that is not a number, and
+    # the evaluator keeps such a value in scope. `typed_numeric`: the tests
+    # compare numbers, but the column is typed, so that value is a missing one.
+    numeric = reads_numbers && !column %in% typed,
+    typed_numeric = reads_numbers && column %in% typed,
     problems = unlist(lapply(preds, function(p) p$problem), use.names = FALSE),
     defects = unlist(lapply(preds, function(p) p$defect), use.names = FALSE)
   )
 }
 
 # A whole clause (column -> tests).
-.rule_clause <- function(map, form) {
+.rule_clause <- function(map, form, typed = character(0)) {
   if (is.null(map) || length(map) == 0L) {
     return(list())
   }
@@ -844,12 +879,12 @@
     return(list(list(
       column = NA_character_,
       text = paste0("an entry without a column name (", .rule_and(.rule_values(map)), ")"),
-      missing = "no", numeric = FALSE,
+      missing = "no", numeric = FALSE, typed_numeric = FALSE,
       problems = "An entry does not name its column.", defects = character(0)
     )))
   }
   lapply(seq_along(map), function(i) {
-    out <- .rule_column_clause(cols[[i]], map[[i]], form)
+    out <- .rule_column_clause(cols[[i]], map[[i]], form, typed)
     out$column <- cols[[i]]
     out
   })
@@ -953,6 +988,8 @@
           "A value in ", col, " that is not a number does not by itself keep the row from meeting condition ",
           cond, "."
         ))
+      } else if (isTRUE(p$typed_numeric)) {
+        nonnum <- c(nonnum, .rule_typed_note(col))
       }
     } else if (identical(form, "if")) {
       part <- if (several) "this part of the condition" else "the condition"
@@ -980,6 +1017,8 @@
         nonnum <- c(nonnum, paste0(
           "A value in ", col, " that is not a number does not by itself exempt the row from the check."
         ))
+      } else if (isTRUE(p$typed_numeric)) {
+        nonnum <- c(nonnum, .rule_typed_note(col))
       }
     } else if (identical(form, "then")) {
       part <- if (several) "this part of the requirement" else "the requirement"
@@ -1000,6 +1039,8 @@
         nonnum <- c(nonnum, paste0(
           "A value in ", col, " that is not a number, in a row that meets the condition, violates the rule."
         ))
+      } else if (isTRUE(p$typed_numeric)) {
+        nonnum <- c(nonnum, .rule_typed_note(col))
       }
     } else {
       cond <- .rule_name(condition_name)
@@ -1025,6 +1066,8 @@
         nonnum <- c(nonnum, paste0(
           "A value in ", col, " that is not a number does not meet condition ", cond, "."
         ))
+      } else if (isTRUE(p$typed_numeric)) {
+        nonnum <- c(nonnum, .rule_typed_note(col))
       }
     }
   }
@@ -1083,7 +1126,7 @@
   }
 }
 
-.rule_describe_range <- function(rule) {
+.rule_describe_range <- function(rule, typed = character(0)) {
   cols <- rule@columns
   band <- .rule_band(rule@min, rule@max)
   band <- if (identical(band, "a number")) {
@@ -1099,7 +1142,12 @@
     )
     sections[[2]] <- .rule_section("missing", "Not checked.", "Missing values")
     sections[[3]] <- .rule_section(
-      "nonnumeric", "A value that is present but is not a number violates the rule.",
+      "nonnumeric",
+      if (cols %in% typed) {
+        "A value that cannot be read as the declared type is an import error and counts as missing."
+      } else {
+        "A value that is present but is not a number violates the rule."
+      },
       "Non-numeric values"
     )
   } else {
@@ -1140,9 +1188,9 @@
   )
 }
 
-.rule_describe_condition <- function(rule) {
-  if_parts <- .rule_clause(rule@condition, "if")
-  then_parts <- .rule_clause(rule@then, "then")
+.rule_describe_condition <- function(rule, typed = character(0)) {
+  if_parts <- .rule_clause(rule@condition, "if", typed)
+  then_parts <- .rule_clause(rule@then, "then", typed)
   if_text <- vapply(if_parts, function(p) p$text, character(1))
   then_text <- vapply(then_parts, function(p) p$text, character(1))
   problems <- c(
@@ -1288,7 +1336,7 @@
   )
 }
 
-.rule_describe_group <- function(rule) {
+.rule_describe_group <- function(rule, typed = character(0)) {
   group_by <- rule@group_by
   grouping <- if (length(group_by) == 1L) {
     paste0("the value in ", .rule_columns(group_by))
@@ -1309,7 +1357,7 @@
   missing <- "A missing value in a grouping column counts as a value of its own: rows missing it are grouped together."
   nonnum <- character(0)
   for (i in seq_along(conditions)) {
-    parts <- .rule_clause(conditions[[i]], "if")
+    parts <- .rule_clause(conditions[[i]], "if", typed)
     texts <- vapply(parts, function(p) p$text, character(1))
     cond_items <- c(cond_items, paste0(
       .rule_name(cond_names[[i]]), ": a row in which ",
@@ -1355,7 +1403,7 @@
 # Structured description of a rule: id, type, kind label, whether the rule
 # is free of problems (no Problem line: it can be evaluated and every part of
 # it works as written), and its sections (role, label, text, items).
-.rule_describe <- function(rule) {
+.rule_describe <- function(rule, specs = NULL) {
   if (!.rule_is(rule, "DTARule")) {
     cli::cli_abort(
       "{.arg rule} must be a {.cls DTARule} object, not {.cls {class(rule)}}.",
@@ -1373,12 +1421,13 @@
     list()
   }
 
+  typed <- .rule_typed_columns(specs)
   body <- if (.rule_is(rule, "DTARuleGroupCondition")) {
-    .rule_describe_group(rule)
+    .rule_describe_group(rule, typed)
   } else if (.rule_is(rule, "DTARuleColCondition")) {
-    .rule_describe_condition(rule)
+    .rule_describe_condition(rule, typed)
   } else if (.rule_is(rule, "DTARuleColRange")) {
-    .rule_describe_range(rule)
+    .rule_describe_range(rule, typed)
   } else if (.rule_is(rule, "DTARuleColUnique")) {
     .rule_describe_unique(rule)
   } else {
@@ -1412,8 +1461,8 @@
 
 # One row per output line: role, label ("" for none), text ("" for a label
 # that introduces a list) and bullet (TRUE for a list item).
-.rule_lines <- function(rule) {
-  desc <- .rule_describe(rule)
+.rule_lines <- function(rule, specs = NULL) {
+  desc <- .rule_describe(rule, specs)
   role <- character(0)
   label <- character(0)
   text <- character(0)
@@ -1439,8 +1488,8 @@
 }
 
 # Plain text, one line per row; list items start with a bullet.
-.rule_text <- function(rule) {
-  lines <- .rule_lines(rule)
+.rule_text <- function(rule, specs = NULL) {
+  lines <- .rule_lines(rule, specs)
   out <- ifelse(
     lines$bullet,
     paste0(.RULE_BULLET, " ", lines$text),
@@ -1490,8 +1539,8 @@
 
 # HTML <dt>/<dd> pairs for a definition list: each label starts a term,
 # unlabelled statements go under "Rule"; paragraphs are <p>, lists <ul>.
-.rule_html_dl <- function(rule) {
-  lines <- .rule_lines(rule)
+.rule_html_dl <- function(rule, specs = NULL) {
+  lines <- .rule_lines(rule, specs)
   esc <- .report_html_escape
   terms <- character(0)
   bodies <- list()
@@ -1540,8 +1589,8 @@
 
 # Word paragraph for a flextable cell: bold labels, bullet items, one line
 # per row. The concatenated text equals .rule_text().
-.rule_docx_paragraph <- function(rule) {
-  lines <- .rule_lines(rule)
+.rule_docx_paragraph <- function(rule, specs = NULL) {
+  lines <- .rule_lines(rule, specs)
   chunks <- list()
   for (i in seq_len(nrow(lines))) {
     if (i > 1L) {

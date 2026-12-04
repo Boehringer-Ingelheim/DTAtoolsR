@@ -250,13 +250,13 @@ test_that("the same files with valid bytes are read and checked", {
   }
 })
 
-test_that("dta_with_encoding_refusal() translates only Arrow's refusal of bad bytes and leaves everything else alone", {
+test_that("dta_with_read_refusals() translates only Arrow's refusal of bad bytes and leaves everything else alone", {
   # A value passes through.
-  expect_identical(dta_with_encoding_refusal(42L), 42L)
+  expect_identical(dta_with_read_refusals(42L), 42L)
 
   # An error that is not that refusal is the same error: same message, no
   # class added, nothing swallowed.
-  other <- tryCatch(dta_with_encoding_refusal(stop("boom", call. = FALSE)), error = function(e) e)
+  other <- tryCatch(dta_with_read_refusals(stop("boom", call. = FALSE)), error = function(e) e)
   expect_identical(conditionMessage(other), "boom")
   expect_false(inherits(other, "dta_encoding_invalid"))
 
@@ -264,7 +264,7 @@ test_that("dta_with_encoding_refusal() translates only Arrow's refusal of bad by
   # Arrow output is exercised above; this pins what the matcher keys on.
   arrow_words <- "Invalid: In CSV column #0: Row #2: CSV conversion error to string: invalid UTF8 data"
   translated <- tryCatch(
-    dta_with_encoding_refusal(stop(simpleError(arrow_words)), path = "delivery.csv"),
+    dta_with_read_refusals(stop(simpleError(arrow_words)), path = "delivery.csv"),
     error = function(e) e
   )
   expect_s3_class(translated, "dta_encoding_invalid")
@@ -273,14 +273,14 @@ test_that("dta_with_encoding_refusal() translates only Arrow's refusal of bad by
 
   # Without a path the message still reads.
   expect_s3_class(
-    tryCatch(dta_with_encoding_refusal(stop(simpleError(arrow_words))), error = function(e) e),
+    tryCatch(dta_with_read_refusals(stop(simpleError(arrow_words))), error = function(e) e),
     "dta_encoding_invalid"
   )
 
   # An error that merely has the refusal among its causes is not the refusal:
   # its own message is what is read, so it is not reclassified.
   wrapping <- tryCatch(
-    dta_with_encoding_refusal(
+    dta_with_read_refusals(
       cli::cli_abort("The reader failed.", class = "dta_other", parent = simpleError(arrow_words))
     ),
     error = function(e) e
@@ -305,4 +305,71 @@ test_that("dta_with_encoding_refusal() translates only Arrow's refusal of bad by
   )) {
     expect_false(dta_is_arrow_encoding_refusal(simpleError(words)), info = words)
   }
+})
+
+test_that("a lazy table's frame for inspect() and an export refuse bad bytes with the same class", {
+  dir <- withr::local_tempdir()
+  withr::local_options(DTAtools.stream_block_size = 1024L)
+
+  # inspect() and the report writer read a lazy table back, a column subset at a
+  # time, for the rows a message is about. The bytes are in the declared column
+  # ID, far behind the first block.
+  late_row <- enc_write(
+    dir, "late-row.csv", "ID,AGE\n", enc_valid_rows(), enc_bad_id, ",30\n"
+  )
+  lazy <- dta_open_normalized_dataset(late_row, delim = ",", quote = '"', has_header = TRUE)
+  err <- tryCatch(dta_inspect_table_frame(lazy, columns = "ID"), error = function(e) e)
+  expect_s3_class(err, "dta_encoding_invalid")
+  expect_match(conditionMessage(err), "late-row.csv", fixed = TRUE)
+
+  # check() does not read a column no spec declares, so the delivery below
+  # passes the scan; the export reads every column. The refusal is the same
+  # class and no file is left behind.
+  extra_row <- enc_write(
+    dir, "extra-row.csv", "ID,AGE,EXTRA\n",
+    paste(sprintf("A%07d,30,x\n", seq_len(3000L)), collapse = ""),
+    "A9999999,30,", as.raw(c(0xff, 0xfe)), "\n"
+  )
+  dataset <- check(enc_load(extra_row, "always"), persist = FALSE, quiet = TRUE)
+  expect_true(dta_table_is_lazy(tables(dataset)[[1]]))
+
+  out <- file.path(dir, "out.tsv")
+  err <- tryCatch(
+    write_table_to_file(dataset, table = names(tables(dataset))[[1]], filename = out, quiet = TRUE),
+    error = function(e) e
+  )
+  expect_s3_class(err, "dta_encoding_invalid")
+  expect_match(conditionMessage(err), "extra-row.csv", fixed = TRUE)
+  expect_false(file.exists(out))
+})
+
+test_that("the validation report and explain_messages() refuse bytes they cannot read back instead of dropping the detail", {
+  dir <- withr::local_tempdir()
+  withr::local_options(DTAtools.stream_block_size = 1024L)
+
+  # SUBJECT_ID is declared nowhere, so the scan does not read it and the
+  # delivery is checked; the row context of a message shows it, so inspect()
+  # reads it back and meets the bytes in row 3001, whose ID is too long.
+  path <- enc_write(
+    dir, "context.csv", "SUBJECT_ID,ID,AGE\n",
+    paste(sprintf("S%04d,A%07d,30\n", seq_len(3000L), seq_len(3000L)), collapse = ""),
+    "S", as.raw(c(0xff, 0xfe)), ",TOOLONGTOOLONG,30\n"
+  )
+  dataset <- check(enc_load(path, "always"), persist = FALSE, quiet = TRUE)
+  expect_true(dta_table_is_lazy(tables(dataset)[[1]]))
+
+  # Dropping the detail would report the value as missing, which it is not.
+  expect_error(inspect(dataset, as_tibble = FALSE), class = "dta_encoding_invalid")
+  expect_error(
+    suppressMessages(explain_messages(dataset, n = Inf)),
+    class = "dta_encoding_invalid"
+  )
+
+  report <- file.path(dir, "report.html")
+  dta <- DTA(datasets = list(enc = dataset), metadata = DTAMetaData(title = "context bytes"))
+  expect_error(
+    write_validation_report(dta, report, quiet = TRUE),
+    class = "dta_encoding_invalid"
+  )
+  expect_false(file.exists(report))
 })

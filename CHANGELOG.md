@@ -223,9 +223,105 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   which is written with 17 digits, so that a correctly rounding reader gets the
   double back (in a JSON file every number is then written with 17 digits).
   Qualification: REQ-EXPORT-050 (OQ-EXPORT-082).
+- **The description of a rule follows the declared type of its columns.** A
+  rule is evaluated on the table as its column specifications type it: a value
+  a declared number cannot be read as becomes a missing value and is reported
+  as an import error. The notes on non-numeric values said what happens to
+  text -- "A value that is present but is not a number violates the rule" --
+  and the notes on missing values told of an exception for a value that is not a
+  number, so for every column a specification declares as a number the wording
+  of the Word and Markdown exports, the template guide, the validation report
+  and `explain_messages()` said the opposite of what the check does. A
+  specification that passes validation cannot compare numbers in a text column,
+  so this was the wording of every rule such a document showed. For a column
+  declared as anything but text the description now says "A value in AGE that
+  cannot be read as its declared type is an import error and counts as
+  missing" (a range rule: "A value that cannot be read as the declared type is
+  an import error and counts as missing") and leaves the exception out. A rule
+  described without specifications, or over a column declared as text, reads as
+  before. Qualification: REQ-EXPORT-036, with OQ-EXPORT-073 and the wording
+  expectations that OQ-EXPORT-051, -056, -057 and -058 share rewritten.
+- **A file that is not there, a header that cannot be read and an archive cut
+  short are refused with classes of their own.** Arrow's refusals of an
+  unreadable file reached the caller as the same unclassed `rlang_error` (out of
+  `load_file()` of a file in memory) and `simpleError` (out of the scan that
+  `check()` runs), so a caller could only tell them apart by matching message
+  text. `load_file()` and `check()` now raise `dta_file_not_found` for a file
+  that does not exist (so do `read_dta_from_yaml()`, `read_dataset_from_yaml()`,
+  `lint_dta()` of a YAML path, `validate_file_stream()` and
+  `cache_as_parquet()`), `dta_header_unreadable` for a delimited file
+  whose first lines hold no usable header -- a binary file, an empty one, a row
+  of the wrong width among the first rows, repeated names -- and
+  `dta_archive_truncated` for a compressed archive that ends before its data
+  does, in memory or streamed, naming the file; Arrow's message stays the
+  condition's `parent`. The helper that gave bytes that are not valid in the
+  file's encoding their class now gives these theirs too. A row of the wrong
+  width further down a file is still refused without a class of its own.
+  Qualification: REQ-ROBUST-015 and REQ-ROBUST-018 amended, with OQ-ROBUST-015
+  rewritten (it asserted only `rlang_error`, which every package error carries)
+  and OQ-ROBUST-019.
 
 ### Fixed
 
+- **`inspect()` of a streamed table agrees with `check()`.** A table held lazily
+  is untouched text that `check()` types batch by batch, and `inspect()` and
+  `explain_messages()` re-read it as text before recomputing the rows a rule
+  failed on. With AGE declared as a number, a range of 18 to 65 and the values
+  30, abc and 70, `check()` counted one violation (row 3: abc is an import error
+  and a missing value) and `inspect()` listed rows 2 and 3; with 1.50, 1.5 and 2
+  in a unique AMOUNT, `check()` counted a duplicate and `inspect()` found no
+  failing row, and `explain_messages()` said "No offending rows were captured".
+  `inspect()` now types what it reads back by the column specifications, as the
+  scan does, for the rule rows and for the row context of a column-specification
+  or an import message alike. Qualification: REQ-STREAM-026 (OQ-STREAM-033).
+- **`inspect()` no longer stops at a rule the table cannot answer, and no longer
+  reports it as a rule with no failing rows.** For a rule that names a column
+  the table lacks, `check()` reports "could not be evaluated"; `inspect()` raised
+  the evaluator's refusal for an IF/THEN rule, which ended every message of the
+  delivery behind it (`explain_messages()` swallowed it and printed no detail at
+  all), and gave 0 failing rows for a range, a uniqueness and a group rule,
+  which reads as a pass. It now returns a record with no failing-row count and
+  a reason for each kind of rule, and `explain_messages()` gives the reason in
+  place of "No offending rows were captured" (so it does for a table held as
+  a one-shot stream already read to its end, which `inspect()` cannot re-read
+  and which got that sentence too).
+  Qualification: REQ-STREAM-027 (OQ-STREAM-034).
+- **The summary of the violations of a streamed scan no longer depends on
+  `max_errors`.** `summarised_error` (the first row, last row and count of each
+  group of violations) was built from the head the scan kept, so once more than
+  `max_errors` violations occurred it under-counted every group and left the
+  later ones out, and with `max_errors = 0` it was missing, where the summary of
+  a table in memory is exact at any cap. It is now the summary of every
+  violation, folded over the retained head and the spilled parts one part at a
+  time. A group is a distinct bad value, so the summary holds at most as many
+  groups as the larger of `max_errors` and 10000; a group it holds is exact, and
+  when groups were left out it carries `truncated` and `unsummarised_errors`.
+  Qualification: REQ-STREAM-028 (OQ-STREAM-035).
+- **`inspect()`, `explain_messages()` and the validation report read a streamed
+  table once, not once per message.** For a column-specification or an import
+  message `inspect()` opened a scanner and read the table from the first row to
+  the message's row, so the cost of a report grew with the number of messages
+  times the number of rows. The rows all the messages of a table are about are
+  now picked out in one pass. Measured on a 1,000,000-row delivery with 300
+  messages: `inspect()` took 60 s before and 1.4 s after, and
+  `write_validation_report()` 63 s before and 2.2 s after.
+- **Bytes that are not valid UTF-8, met when a streamed table is read back, are
+  refused with `dta_encoding_invalid`.** `write_table_to_file()` (which reads
+  every column, so it meets bytes in a column no specification declares, which
+  the scan does not read) and the read-back of `inspect()` gave Arrow's own
+  error. `explain_messages()` and `write_validation_report()` swallowed it: the
+  report was written without that dataset's detail and showed values that are
+  there as missing. Both now stop with the same class (and so for an archive cut
+  short, `dta_archive_truncated`), and the report is not written. `tables()` and
+  `get_table()` return the lazy table as it is, so converting it is the caller's
+  own read. The scan still does not read a column nothing declares; the column
+  is reported as undeclared, so no verdict is clean on account of it (LIM-038).
+  Qualification: REQ-ROBUST-018 (OQ-ROBUST-019).
+- **A row of the wrong width among the first rows of a file, holding bytes that
+  are not valid text, no longer stops in a base-R error.** `grepl()` on Arrow's
+  message, which quotes the row, ended in "input string 1 is invalid" in place
+  of the refusal naming the file. It is now `dta_header_unreadable`, with the
+  bytes spelled out in the message.
 - **SAS files read correctly with haven 2.6.0.** haven 2.6.0 no longer reads
   compressed files, so every `.sas7bdat.gz` and `.xpt.gz` delivery failed with a
   read error. It also believes the observation count in the header of a version 8
