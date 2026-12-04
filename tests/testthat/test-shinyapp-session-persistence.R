@@ -155,16 +155,24 @@ test_that("a failed autosave is reported once per outage and keeps the last good
   skip_if_not_installed("shiny")
   clean_session_file()
   on.exit(clean_session_file(), add = TRUE)
-  shiny::testServer(app_server_dir(), {
-    shown <- list()
-    removed <- character(0)
-    session$sendNotification <- function(type, message) {
-      if (identical(type, "show")) shown[[length(shown) + 1L]] <<- message
-      if (identical(type, "remove")) removed <<- c(removed, message)
-      invisible()
-    }
-    failures <- function() Filter(function(m) identical(m$id, "dta_autosave_failed"), shown)
+  shown <- list()
+  removed <- character(0)
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ..., duration = 5, id = NULL) {
+      shown[[length(shown) + 1L]] <<- list(
+        id = id, duration = duration, text = paste(as.character(ui), collapse = "")
+      )
+      invisible(id)
+    },
+    removeNotification = function(id, ...) {
+      removed <<- c(removed, id)
+      invisible(id)
+    },
+    .package = "shiny"
+  )
+  failures <- function() Filter(function(m) identical(m$id, "dta_autosave_failed"), shown)
 
+  shiny::testServer(app_server_dir(), {
     session$setInputs(dta_client_id = strrep("7", 32))
     session$setInputs(dta_file = app_file_input("clinical_dta.yaml"))
     session$setInputs(up_1_1 = app_file_input("clinical_data.csv"))
@@ -189,7 +197,7 @@ test_that("a failed autosave is reported once per outage and keeps the last good
     expect_true(file.exists(table_file))
     expect_length(failures(), 1)
     expect_null(failures()[[1]]$duration)
-    expect_false(grepl(basename(good$path), failures()[[1]]$html, fixed = TRUE))
+    expect_false(grepl(basename(good$path), failures()[[1]]$text, fixed = TRUE))
     # No half-written file is left beside the snapshot.
     expect_identical(
       list.files(tempdir(), pattern = "^dtatools_app_session.*[.]rds."),

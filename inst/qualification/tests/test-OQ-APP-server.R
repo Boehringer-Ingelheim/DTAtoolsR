@@ -1103,7 +1103,7 @@ qapp_open_group_rule <- function(session) {
   )
   session$setInputs(gcond_add = 1)
   session$setInputs(
-    gcond_name_2 = "c2", gcond_col_2 = "VISIT", gcond_op_2 = "equals", gcond_val_2 = "SCR"
+    gcond_name_2 = "c2", gcond_col_2 = "VISIT", gcond_op_2 = "equals", gcond_val_2 = "V01"
   )
 }
 
@@ -1241,14 +1241,20 @@ test_that("OQ-APP-089 | a failing autosave keeps the last snapshot and is report
 
   shown <- list()
   removed <- character(0)
-  shiny::testServer(app, {
-    session$sendNotification <- function(type, message) {
-      if (identical(type, "show")) shown[[length(shown) + 1L]] <<- message
-      if (identical(type, "remove")) removed <<- c(removed, message)
-      invisible()
-    }
-    ours <- function() Filter(function(m) identical(m$id, "dta_autosave_failed"), shown)
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ..., duration = 5, id = NULL) {
+      shown[[length(shown) + 1L]] <<- list(id = id, duration = duration)
+      invisible(id)
+    },
+    removeNotification = function(id, ...) {
+      removed <<- c(removed, id)
+      invisible(id)
+    },
+    .package = "shiny"
+  )
+  ours <- function() Filter(function(m) identical(m$id, "dta_autosave_failed"), shown)
 
+  shiny::testServer(app, {
     session$setInputs(dta_client_id = strrep("e", 32))
     session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
     snapshot <- list.files(tempdir(), "^dtatools_app_session.*[.]rds$", full.names = TRUE)
