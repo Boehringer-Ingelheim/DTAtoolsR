@@ -226,6 +226,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- **SAS files read correctly with haven 2.6.0.** haven 2.6.0 no longer reads
+  compressed files, so every `.sas7bdat.gz` and `.xpt.gz` delivery failed with a
+  read error. It also believes the observation count in the header of a version 8
+  transport file outright: a count above the rows stored turned the padding into
+  empty rows, and one below them cut rows off, which could then come back as
+  blank ones. DTAtools now unpacks a compressed file itself and keeps that count
+  from haven, counting the rows from the file's layout as before. Both happen in
+  a temporary copy in `tempdir()` that is removed once read. haven 2.5.2 and
+  later remain supported.
 - **A PDF that came from a fallback backend now says so.** `write_dta()`,
   `write_dta(template = )` and `write_dataset_metadata()` (and
   `write_template_guide()`) convert a Word document to PDF with the first

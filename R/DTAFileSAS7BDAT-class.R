@@ -75,10 +75,10 @@
 #' peak of about three times the size of the data, and more for a file SAS wrote
 #' compressed, which can be far larger in memory than on disk. A file near the
 #' app's upload limit can exhaust a worker. A \code{.sas7bdat.gz} needs no
-#' separate decompression step, but \pkg{haven} unpacks it to a temporary file
-#' in \code{tempdir()} of the full uncompressed size, which is removed when it
-#' is garbage collected. Catalog files (\code{.sas7bcat}) are not read; ship
-#' them as a \code{type: file} deliverable.
+#' separate decompression step, but it is unpacked to a temporary file in
+#' \code{tempdir()} of the full uncompressed size, which is removed once it is
+#' read. Catalog files (\code{.sas7bcat}) are not read; ship them as a
+#' \code{type: file} deliverable.
 #'
 #' @param filename Character vector of file names or regular expression patterns
 #'   to match files.
@@ -176,8 +176,8 @@ method(read_file_execution, DTAFileSAS7BDAT) <- function(x, ...) {
 #' @title Read a SAS Dataset into an Arrow Table
 #' @description
 #' Reads `path` with [haven::read_sas()] and hands the result to
-#' [dta_sas7bdat_normalise()]. haven reads a gzip-compressed file by unpacking
-#' it to a temporary file in `tempdir()`.
+#' [dta_sas7bdat_normalise()]. A gzip-compressed file is unpacked to a temporary
+#' file in `tempdir()` first, which is removed once read.
 #'
 #' ReadStat prints its own failure text to standard output, which is captured
 #' here so a refused file produces one condition and no stray console output.
@@ -191,10 +191,13 @@ method(read_file_execution, DTAFileSAS7BDAT) <- function(x, ...) {
 #' matched.
 #' @keywords internal
 dta_read_sas7bdat <- function(path, specs = NULL) {
+  input <- path
+  on.exit(if (!identical(input, path)) unlink(input))
   df <- tryCatch(
     {
+      input <- dta_sas_haven_file(path, ".sas7bdat")
       utils::capture.output(
-        df <- haven::read_sas(path, .name_repair = "check_unique")
+        df <- haven::read_sas(input, .name_repair = "check_unique")
       )
       df
     },
@@ -202,7 +205,7 @@ dta_read_sas7bdat <- function(path, specs = NULL) {
       # No `parent`: it would print haven's text a second time, with the full
       # server path. The bullet carries that text, path reduced to the base name.
       shown <- basename(path)
-      reason <- dta_zip_reason(e, path) # every spelling of the path, not only the given one
+      reason <- dta_zip_reason(e, input, shown) # every spelling of the path haven saw
       cli::cli_abort(
         c(
           "Cannot read {.file {shown}} as a SAS dataset.",
@@ -227,6 +230,60 @@ dta_read_sas7bdat <- function(path, specs = NULL) {
   df <- dta_sas7bdat_normalise(df, specs)
   arrow::as_arrow_table(as.data.frame(df))
 }
+
+# The file haven is given. haven 2.6.0 reads no compressed file, and believes
+# the observation count of a version 8 transport file outright: a count below the
+# rows stored cuts rows off, one above them turns the padding into rows. So a
+# gzip delivery is inflated, and with `forget_count` the V8 count is set to 0,
+# which means unknown (the reader counts the rows itself, see
+# dta_xpt_expected_rows()), into a temporary file every haven version reads
+# alike. Returns `path` itself when neither applies; otherwise the caller
+# unlinks the result.
+dta_sas_haven_file <- function(path, ext, forget_count = FALSE) {
+  compressed <- tolower(tools::file_ext(path)) %in% dta_compression_extensions()
+  if (!compressed && !forget_count) {
+    return(path)
+  }
+  out <- tempfile("dta-sas-", fileext = ext)
+  done <- FALSE
+  con <- gzfile(path, "rb") # reads a plain file as it is
+  oc <- file(out, "wb")
+  on.exit({
+    close(con)
+    close(oc)
+    if (!done) unlink(out)
+  })
+  damaged <- function() cli::cli_abort("The compressed file is truncated or damaged.")
+  marker <- charToRaw("HEADER RECORD*******OBSV8   HEADER RECORD!!!!!!!")
+  n <- 0
+  repeat {
+    # A chunk is a whole number of 80-byte records, so none straddles two.
+    b <- dta_read_stream(con, `__DTAtools_container_chunk__`)
+    if (is.null(b)) damaged()
+    if (!length(b)) break
+    if (forget_count) {
+      at <- grepRaw(marker, b, fixed = TRUE, all = TRUE)
+      at <- at[(at - 1) %% 80 == 0]
+      if (length(at)) {
+        # Bytes 49-63 of the record. Not blanks: haven 2.6.0 refuses those.
+        b[at[1] + 48:62] <- charToRaw(sprintf("%15d", 0L))
+        forget_count <- FALSE
+      }
+    }
+    writeBin(b, oc)
+    n <- n + length(b)
+  }
+  if (compressed && dta_gzip_file(path) && !dta_gzip_trailer_ok(path, n)) damaged()
+  # A full disk only warns, and a short copy of text rows would be read with the
+  # missing ones restored as blank.
+  flush(oc)
+  if (!isTRUE(file.size(out) == n)) {
+    cli::cli_abort("The temporary copy could not be written in full; check the free space in {.code tempdir()}.")
+  }
+  done <- TRUE
+  out
+}
+
 
 # Refuses a freshly read SAS data frame whose variable names or text values are
 # not valid UTF-8, naming the first column and row but never printing the bad

@@ -383,7 +383,7 @@ test_that("OQ-CONT-030 | transport text that is not valid UTF-8 is refused namin
 })
 
 test_that("OQ-CONT-031 | trailing all-blank text rows are counted from the file's own layout, so a required column reports them | REQ-CONT-018", {
-  # Four rows are written, the last two all blank. haven alone returns fewer rows.
+  # Four rows are written, the last two all blank.
   # The V8 header records the count; V5 does only when a row is 80 bytes or longer.
   # Expected: 4 rows, with SUBJID c("S1", "S2", NA, NA) (a blank value is missing,
   # REQ-FILE-036), and two missing values in each of two required columns, which
@@ -395,7 +395,6 @@ test_that("OQ-CONT-031 | trailing all-blank text rows are counted from the file'
   for (case in list(list(v = 5, w = 100), list(v = 8, w = 100), list(v = 8, w = 5))) {
     label <- sprintf("version %d, a value of %d characters", case$v, case$w)
     p <- xp_file(written(case$w), version = case$v)
-    qa_check(sprintf("%s: the file written holds more rows than haven alone returns", label), nrow(haven::read_xpt(p)) < 4)
     t <- as.data.frame(DTAtools::read_file(DTAtools::DTAFileXPT("ae.xpt"), p))
     qa_step(sprintf("%s: four rows are read", label), 4L, nrow(t))
     qa_step(sprintf("%s: SUBJID holds S1, S2 and two missing values", label), c("S1", "S2", NA, NA), t$SUBJID)
@@ -424,6 +423,21 @@ test_that("OQ-CONT-031 | trailing all-blank text rows are counted from the file'
       as.data.frame(DTAtools::read_file(DTAtools::DTAFileXPT("ae.xpt"), p))$A
     )
   }
+
+  # Three rows of 100 characters take 320 bytes. A V8 count of 1 would leave 220
+  # of them over, more than the padding can be, so it is not believed either, and
+  # the observation bytes divided by the row length give the three rows written.
+  long <- paste0(c("a", "b", "c"), strrep("x", 99))
+  p <- xp_file(data.frame(A = long, stringsAsFactors = FALSE), version = 8)
+  b <- readBin(p, "raw", file.size(p))
+  at <- grepRaw("OBSV8   HEADER RECORD!!!!!!!", b, fixed = TRUE)
+  b[(at + 28L):(at + 42L)] <- charToRaw(formatC("1", width = 15))
+  writeBin(b, p)
+  qa_step(
+    "a V8 header that states 1 row for three rows of 100 characters written is ignored: the three rows are read",
+    long,
+    as.data.frame(DTAtools::read_file(DTAtools::DTAFileXPT("ae.xpt"), p))$A
+  )
 
   # LIM-017: a V5 row of 4 bytes cannot be told from the padding of the last 80-byte
   # record, so the two trailing blank rows stay lost. Pinned, not endorsed.
