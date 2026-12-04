@@ -289,12 +289,10 @@ apply_dataset_template_path <- function(ds, path, value) {
   parts <- dataset_template_path_parts(path)
   ds_name <- as.character(ds$id %||% "?")
 
-  # A single tail part is a bare top-level field -- `dataset.description`, or
-  # any other key a template author adds. There is no allow-list here (unlike
-  # DTAMetaData's fixed S7 property set in apply_template_metadata_path()):
-  # a dataset spec is a plain list forwarded whole via do.call(
-  # DTADataSetFactory, x), so an unrecognised key is simply an argument the
-  # factory itself will reject -- nothing here needs to re-validate that.
+  # A single tail part is a bare top-level field -- `dataset.description`.
+  # There is no allow-list here: dta_dataset_from_list() refuses a name no
+  # dataset has (dta_dataset_unknown_key), and validate_template() reports such
+  # a target before a creation reaches it.
   if (length(parts) == 1) {
     return(list_set_path(ds, parts, value))
   }

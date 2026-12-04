@@ -14,6 +14,11 @@ An object of class DTA
 }
 \description{
 Constructs a DTA object from a list.
+
+A document has the keys \code{metadata}, \code{containers} and
+\code{datasets}, read by exact name; any other is an error. A single dataset,
+or a list of datasets, is not a document: \code{\link{dta_dataset_from_list}()}
+and \code{\link{read_dataset_from_yaml}()} read those.
 }
 \examples{
 file <- system.file("extdata", "clinical_dta.yaml", package = "DTAtools")

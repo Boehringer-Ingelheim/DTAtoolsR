@@ -1520,10 +1520,8 @@
     add("error", identity$code, identity$message)
   }
   # A "warning", not an "error": a creation template's patch may still supply
-  # the file, so a body without one is not by itself unusable. The singular
-  # `file:` is read as well because DTADataSetFactory() accepts it (R's partial
-  # argument matching), so a template that spells it that way does build a file.
-  if (length(dta_lint_file_entries(ds_body[["files"]] %||% ds_body[["file"]])) == 0L) {
+  # the file, so a body without one is not by itself unusable.
+  if (length(dta_lint_file_entries(ds_body[["files"]])) == 0L) {
     # The body's own id when it is one usable text, else the template's: an
     # `id: []` gets here too (dataset_field_invalid reports that one) and must
     # not abort the run on the way to naming itself. `%||%` here is rlang's, so
@@ -1602,12 +1600,16 @@
     list(columns = cols, rules = plain_ds[["rules"]] %||% list())
   }
   lint <- .dta_template_lint_rows(lint_input)
-  # A file dataset reads no rows and refuses columns and rules when it is built;
-  # the bare columns + rules input above never meets that rule, so say so here.
-  if (identical(plain_ds[["type"]], "file")) {
+  # Neither input above holds the body's own names, so the two checks that turn
+  # on them run here: a name no dataset has, and, on a file dataset, which reads
+  # no rows, columns and rules.
+  if (is.list(plain_ds)) {
     body_id <- plain_ds[["id"]]
     label <- if (is.character(body_id) && length(body_id) == 1L && !is.na(body_id) && nzchar(body_id)) body_id else id
-    lint <- rbind(lint, dta_lint_file_keys(plain_ds, label))
+    lint <- rbind(lint, dta_lint_dataset_names(plain_ds, label))
+    if (identical(plain_ds[["type"]], "file")) {
+      lint <- rbind(lint, dta_lint_file_keys(plain_ds, label))
+    }
   }
   for (i in seq_len(if (is.null(lint)) 0L else nrow(lint))) {
     row <- lint[i, , drop = FALSE]
@@ -1628,6 +1630,13 @@
         root <- strsplit(p, "\\.")[[1]][[1]]
         if (!identical(root, "dataset")) {
           add("warning", "target_invalid", sprintf("target '%s' is not rooted at 'dataset.'.", p))
+          next
+        }
+        # The engine sets whatever name follows `dataset.`, and the dataset is
+        # only built when a creation template imports it.
+        parts <- strsplit(p, ".", fixed = TRUE)[[1]]
+        if (length(parts) >= 2L && !parts[[2]] %in% dta_dataset_keys()) {
+          add("warning", "target_invalid", sprintf("target '%s' names no dataset key.", p))
           next
         }
         # Delegate resolution FULLY to the engine's own grammar (id-addressed

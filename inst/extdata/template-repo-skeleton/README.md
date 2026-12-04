@@ -1704,8 +1704,9 @@ Where the editor and the validator differ:
   as a parent. A file without an `id` or a `version` is marked; the validator only warns (`id_missing`, `version_missing`), although the app
   skips such a file (a party profile and a vocabulary are refused by their readers instead: `party_profile_invalid`, `vocabulary_invalid`).
   A vocabulary slot's `min` must be an integer; DTAtools cuts a fraction off without a finding (`min: 1.5` is read as `1`).
-- **Looser.** A dataset (`dataset:` in a dataset template, or one written out in `datasets:`) is checked for its outline only: `id`, `type`,
-  `files` and `columns`. Its columns and rules are not described by the schema. A vocabulary slot without a `target` or a `vocabulary`, and a
+- **Looser.** Of a dataset (`dataset:` in a dataset template, or one written out in `datasets:`) the schema checks the keys, the keys of its
+  columns and row labels, and that a file dataset has no columns or rules. Their values, the rules and the file entries are not described by
+  the schema. A vocabulary slot without a `target` or a `vocabulary`, and a
   party slot without a `target`, pass the schema, but the app's reader aborts on them (`vocab_slot_invalid`, `party_slot_invalid`). A variant
   choice whose `value` is `__blank__` or `__custom__` passes too; the validator reports it as `variant_invalid`. Options, party slots and
   vocabulary slots are open: the schema accepts any key in such an entry, and `validate_template()` does not flag one either, so a misspelt key

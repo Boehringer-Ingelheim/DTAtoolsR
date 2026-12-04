@@ -469,5 +469,51 @@ requirements:
       A scope that was misspelt was read as its default, any, where the author
       wrote all, so the rule enforced something other than what it said and
       nothing said so (REQ-RULE-026 rejects the other mistyped constraints at
-      construction for the same reason). A rule whose conditions are read from a
-      slot assigned after construction is not normalised and is not covered.
+      construction for the same reason). A constraint list assigned after
+      construction is held to the same keys (REQ-RULE-040); conditions assigned
+      after construction are not normalised and are not covered.
+
+  - id: REQ-RULE-039
+    text: >
+      DTARuleFactory() shall accept only id, type and the arguments of the four
+      rule types, written exactly; type and id may also be given positionally,
+      in that order. Any other argument name, an abbreviation of id or type
+      included (ty, typ, i), and an argument that belongs to another rule type
+      than the one built, shall be refused with a condition of class
+      dta_rule_unknown_argument that names every such argument.
+    risk: medium
+    category: interface
+    covers: [DTARuleFactory]
+    source: R/DTARule-class.R (DTARuleFactory)
+    notes: >
+      R completes an abbreviated name to an argument that precedes the dots
+      before the function can see it, so a rule written with ty: for type: was
+      built, while the same abbreviation of any other key was refused.
+
+  - id: REQ-RULE-040
+    text: >
+      A constraint list assigned to a group-condition rule after construction
+      (rule@constraints <- value) shall be held to the keys of REQ-RULE-038: a
+      key that is not one of its type's keys shall be refused with a condition
+      of class dta_group_constraint_unknown_key, a constraint without its left,
+      right, if or then with dta_group_constraint_missing_condition, a scope
+      that is not one of the plain text values any and all, a named or classed
+      value or a mapping or list holding one of them included, with
+      dta_group_constraint_invalid_scope, a type other than the plain text
+      values mutually_exclusive and requires, the aliases not_both and implies
+      included, which only construction translates, with
+      dta_group_constraint_unsupported_type, and a constraint without an id
+      written as plain text with dta_group_constraint_missing_id. The rule
+      shall then keep the constraints it had. Construction shall refuse such a
+      scope with the same class, and a type that is neither a type nor an alias
+      with dta_group_constraint_unsupported_type.
+    risk: high
+    category: functional
+    covers: [DTARuleGroupCondition]
+    source: R/DTARuleGroupCondition-class.R (validator, dta_normalize_group_constraints)
+    notes: >
+      Only the constructor normalised the list, so a constraint assigned with
+      an alias type was stored as written and matched no branch of the
+      evaluation: the rule passed on data that violates it and nothing said so.
+      The names an assigned constraint refers to are not judged on assignment;
+      a name that is no condition of the rule fails when the rule is run.
