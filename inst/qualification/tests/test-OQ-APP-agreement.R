@@ -8,11 +8,14 @@ test_that("OQ-APP-029 | agreement metadata edits preserve the document and respe
     session$setInputs(check_all = 1)
     qapp_enter_edit_mode(session)
 
-    # The extension is authored test input, not an expected value harvested
-    # from a saved document. Editing a known field must leave it alone.
-    rv$dta <- qapp_fn("dta_set_transmission_field")(
-      rv$dta, "vendor_extension", list(route = "retain")
-    )$value
+    # A field REQ-META-024 does not name: the setter reports it, and hands
+    # back nothing that could replace the document.
+    extension <- qapp_fn("dta_set_transmission_field")(
+      rv$dta, "vendor_extension", list(route = "x")
+    )
+    qa_step("a transmission field outside the documented ones is a failure", FALSE, extension$ok)
+    qa_check("that names it", grepl("vendor_extension", extension$error, fixed = TRUE))
+    qa_check("with no document to replace the one in the session", is.null(extension$value))
     saved_datasets <- DTAtools::datasets(rv$dta)
     saved_status <- rv$status
     session$setInputs(
@@ -42,10 +45,6 @@ test_that("OQ-APP-029 | agreement metadata edits preserve the document and respe
         blinding_requirements = "Keep treatment allocation concealed."
       ),
       md@transmission[fields]
-    )
-    qa_step(
-      "custom transmission extensions remain intact",
-      list(route = "retain"), md@transmission[["vendor_extension"]]
     )
     qa_step(
       "existing yes and no choices remain logical flags",

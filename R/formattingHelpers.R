@@ -221,7 +221,7 @@ TEXT_WIDTH <- list(portrait = 6.3, landscape = 9.7)
 }
 
 #' Reader-facing labels for the transmission fields the class documents.
-#' Unknown (extension) keys fall back to `.title_case_field()`.
+#' A key without a label of its own falls back to `.title_case_field()`.
 #' @keywords internal
 .transmission_label <- function(key) {
   labels <- c(

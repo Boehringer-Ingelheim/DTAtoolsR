@@ -2522,7 +2522,7 @@ test_that("OQ-EXPORT-069 | text without special characters is written unchanged 
 
 test_that("OQ-EXPORT-070 | transmission details and dataset name and description are written escaped | REQ-EXPORT-043", {
   bs <- "\\"
-  lines <- et_md_written(et_with_meta(transmission = list(method = "sftp *fast* <b>")), "trans.md")
+  lines <- et_md_written(et_with_meta(transmission = list(type = "sftp *fast* <b>")), "trans.md")
   qa_check(
     "transmission value escaped",
     any(grepl(paste0("sftp ", bs, "*fast", bs, "* &lt;b&gt;"), lines, fixed = TRUE))
@@ -2542,8 +2542,8 @@ test_that("OQ-EXPORT-070 | transmission details and dataset name and description
 })
 
 test_that("OQ-EXPORT-071 | a missing metadata field is shown as (not specified) in the Markdown file | REQ-EXPORT-044", {
-  lines <- et_md_written(et_with_meta(transmission = list(method = NA_character_, frequency = "weekly")), "na.md")
-  qa_check("the NA field reads (not specified)", any(grepl("^\\| Method \\| \\(not specified\\) \\|$", lines, ignore.case = TRUE)))
+  lines <- et_md_written(et_with_meta(transmission = list(notification = NA_character_, frequency = "weekly")), "na.md")
+  qa_check("the NA field reads (not specified)", any(grepl("^\\| Notification \\| \\(not specified\\) \\|$", lines, ignore.case = TRUE)))
   qa_check("a present sibling is unaffected", any(grepl("^\\| Frequency \\| weekly \\|$", lines, ignore.case = TRUE)))
   qa_check("the text NA is never written as a value", !any(grepl("\\| NA \\|", lines)))
 })

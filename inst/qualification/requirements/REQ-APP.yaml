@@ -319,9 +319,11 @@ requirements:
     text: >
       In edit mode, the metadata editor shall update study identifiers and
       the documented additional transmission text fields. Empty input shall
-      remove a field. Other metadata, custom transmission extensions,
-      datasets and loaded data shall be retained. Read-only mode shall reject
-      mutation events, not merely hide their controls.
+      remove a field. Other metadata, datasets and loaded data shall be
+      retained. Its transmission field setter shall report a field that
+      REQ-META-024 does not name as a failure and leave the document unchanged.
+      Read-only mode shall reject mutation events, not merely hide their
+      controls.
     risk: high
     category: integrity
     covers: [run_dta_app]

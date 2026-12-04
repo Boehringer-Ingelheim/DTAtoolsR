@@ -148,10 +148,11 @@ template_dataset_entry_kind <- function(ref) {
     return("path")
   }
   if (is.list(ref)) {
-    if (nzchar(as.character(ref$template %||% ""))) {
+    # `[[`, not `$`: `$` would read `templatex:` as `template:`.
+    if (nzchar(as.character(ref[["template"]] %||% ""))) {
       return("template")
     }
-    if (nzchar(as.character(ref$source %||% ""))) {
+    if (nzchar(as.character(ref[["source"]] %||% ""))) {
       return("source")
     }
     return("inline")
@@ -217,11 +218,12 @@ build_template_datasets <- function(def, index, selections, source_label = NULL,
 
   for (i in seq_along(ds_refs)) {
     ref <- ds_refs[[i]]
+    dta_template_check_entry(ref)
     entry_kind <- template_dataset_entry_kind(ref)
     ds <- NULL
 
     if (identical(entry_kind, "template")) {
-      tpl_ref <- as.character(ref$template)
+      tpl_ref <- as.character(ref[["template"]])
       row <- resolve_template_ref(index, tpl_ref, kind = "dta_dataset_template")
       if (is.null(row)) {
         cli::cli_abort(
@@ -234,11 +236,12 @@ build_template_datasets <- function(def, index, selections, source_label = NULL,
         cli::cli_abort("Dataset template {.val {tpl_ref}} could not be read: {read$error}")
       }
 
+      dta_template_check_entry_options(ref[["options"]], read$value)
       built <- build_dataset_from_template(
         read$value,
-        selections = ref$options %||% list(),
-        patch = ref$patch,
-        as_name = ref$as,
+        selections = ref[["options"]] %||% list(),
+        patch = ref[["patch"]],
+        as_name = ref[["as"]],
         source_label = source_label,
         resolve_vocab = resolve_vocab
       )
@@ -262,7 +265,7 @@ build_template_datasets <- function(def, index, selections, source_label = NULL,
       ds <- DTAtools::read_dataset_from_yaml(p)
     } else if (identical(entry_kind, "source")) {
       # Verbatim from create_dta_from_template()'s original {source: ...} branch.
-      src <- as.character(ref$source %||% "")
+      src <- as.character(ref[["source"]] %||% "")
       p <- resolve_template_dataset_path(src, template_path)
       if (!nzchar(p)) {
         stop(sprintf("Could not resolve dataset source '%s' for template '%s'.", src, def$label %||% ""))

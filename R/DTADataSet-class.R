@@ -336,7 +336,8 @@ read_dataset_from_yaml <- function(file) {
 #' \code{rules} for a \code{"tabular"} dataset, or \code{row_labels},
 #' \code{matrix} and \code{rules} for a \code{"matrix"} one. A name that is no
 #' dataset key is an error of class \code{dta_dataset_unknown_key}, which names
-#' it without its value; a name is never completed from its first letters.
+#' it without its value; a name is never completed from its first letters. A key
+#' written twice is an error of class \code{dta_duplicate_key}.
 #' @param x List
 #' @param recursive Unused. It is only set to \code{FALSE} by the function's
 #'   own recursive call for a list of datasets and is never read; leave it at
@@ -371,6 +372,7 @@ dta_dataset_from_list <- function(x, recursive = TRUE) {
   # key's whole value, which never returns for a YAML alias bomb.
   unknown <- dta_dataset_unknown_keys(names(x))
   if (length(unknown) > 0L) dta_abort_unknown_dataset_keys(unknown, id, x[["type"]])
+  dta_abort_duplicate_keys(names(x), "A dataset")
   if (is.null(id)) dta_abort_missing_dataset_id()
   if (is.null(x[["type"]])) {
     cli_abort("Dataset {.val {id}} must contain a {.field type}.")

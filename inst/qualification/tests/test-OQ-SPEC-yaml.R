@@ -1,6 +1,6 @@
 # Reading and writing a specification. REQ-SPEC-001 .. REQ-SPEC-006,
 # REQ-SPEC-014 .. REQ-SPEC-017, REQ-SPEC-025, REQ-SPEC-038, REQ-SPEC-039,
-# REQ-SPEC-041 and REQ-SPEC-042.
+# REQ-SPEC-041 .. REQ-SPEC-044.
 #
 # The specification is the agreement between the two parties to a transfer.
 # Everything the package later decides follows from how it was read, so a
@@ -812,4 +812,123 @@ test_that("OQ-SPEC-071 | a specification with a fourth top-level key is refused,
   )
   qa_check("and the file is not read", inherits(sy_cond(read_dta_from_yaml(two)), "dta_lint_error"))
   qa_step("without them it is read", "report", names(datasets(read_dta_from_yaml(write("ok.yaml", character())))))
+})
+
+# ---- the keys of a file entry, and a key written twice -------------------------
+
+test_that("OQ-SPEC-072 | a file entry with an abbreviated, misspelt or missing type is refused, and no message prints a value | REQ-SPEC-043", {
+  dir <- qa_tempdir()
+  write <- function(name, entry) {
+    path <- file.path(dir, name)
+    writeLines(
+      c(
+        "metadata:", "  title: File keys", "  version: \"1\"",
+        "datasets:", "  - id: t", "    type: tabular", "    files:", paste0("      ", entry),
+        "    columns:", "      - id: ID", "        type: SAS Char", "        length: 8"
+      ),
+      path
+    )
+    path
+  }
+  secret <- "SENTINEL_Q43"
+
+  for (key in c("typ", "t")) {
+    entry <- stats::setNames(list("csv", "t.csv"), c(key, "filename"))
+    path <- write(paste0(key, ".yaml"), c(paste0(key, ": csv"), "filename: t.csv", paste0("delimeter: ", secret)))
+    found <- lint_dta(path)
+    unknown <- found[found$code == "file_field_unknown", ]
+    qa_check(paste(key, "is a file_field_unknown error"), "error" %in% unknown$severity)
+    qa_check("naming it and the misspelt key", all(vapply(
+      c(key, "delimeter"),
+      function(k) any(grepl(k, unknown$message, fixed = TRUE)), logical(1)
+    )))
+    qa_check("without a value", !any(grepl(secret, found$message, fixed = TRUE)))
+    qa_check("and the file is not read", inherits(sy_cond(read_dta_from_yaml(path)), "dta_lint_error"))
+
+    refused <- sy_cond(dta_file_handlers_from_list(entry))
+    qa_check("the handler builder refuses it too", inherits(refused, "dta_file_unknown_key"))
+    qa_step("naming the key", key, refused$keys)
+  }
+
+  factory <- sy_cond(DTAFileFactory(type = "csv", file = "t.csv"))
+  qa_check("DTAFileFactory() does not complete file to filename", inherits(factory, "dta_file_unknown_key"))
+  qa_step("and names it", "file", factory$keys)
+  qa_step("it still takes its arguments by position", "t.csv", DTAFileFactory("csv", "t.csv")@filename)
+
+  for (case in list(missing = "filename: t.csv", unsupported = c("type: csvx", "filename: t.csv"))) {
+    path <- write("type.yaml", case)
+    found <- lint_dta(path)
+    qa_step("the type is one file_type_invalid error", "error", found$severity[found$code == "file_type_invalid"])
+    qa_check("and the file is not read", inherits(sy_cond(read_dta_from_yaml(path)), "dta_lint_error"))
+  }
+  qa_check(
+    "and the builder says so by class",
+    inherits(sy_cond(dta_file_handlers_from_list(list(filename = "t.csv"))), "dta_file_type_invalid")
+  )
+
+  qa_step("the exact keys lint without an error", 0L, sum(lint_dta(write("ok.yaml", c("type: csv", "filename: t.csv")))$severity == "error"))
+})
+
+test_that("OQ-SPEC-073 | a specification list that writes a key twice is refused, not read as the first | REQ-SPEC-044", {
+  secret <- "SENTINEL_Q44"
+  dataset <- list(id = "report", type = "file", files = list(type = "any", filename = "report.pdf"))
+  metadata <- list(title = "Twice", version = "1")
+  refused <- function(label, document, code) {
+    found <- lint_dta(document)
+    qa_check(paste(label, "is a", code, "error"), "error" %in% found$severity[found$code == code])
+    failed <- sy_cond(dta_from_list(document))
+    qa_check("and the list is refused", inherits(failed, "dta_lint_error"))
+    qa_check("with no value printed", !any(grepl(secret, c(found$message, conditionMessage(failed)), fixed = TRUE)))
+  }
+
+  refused("a second datasets section", list(metadata = metadata, datasets = list(), datasets = list(dataset)), "key_duplicate")
+  refused(
+    "a second title",
+    list(metadata = c(metadata, list(title = secret)), datasets = list(dataset)),
+    "key_duplicate"
+  )
+  described <- c(dataset, list(description = "a", description = secret))
+  refused("a second description", list(metadata = metadata, datasets = list(described)), "key_duplicate")
+  twice <- dataset
+  twice$files <- list(type = "any", filename = "report.pdf", filename = secret)
+  refused("a second file name", list(metadata = metadata, datasets = list(twice)), "key_duplicate")
+  refused(
+    "a second container file name",
+    list(metadata = metadata, containers = list(list(id = "c", filename = "a.zip", filename = secret)), datasets = list(dataset)),
+    "key_duplicate"
+  )
+  nested <- c(metadata, list(transmission = list(type = "a", type = secret)))
+  refused("a second transmission type", list(metadata = nested, datasets = list(dataset)), "metadata_invalid")
+  recorded <- c(metadata, list(template = list(id = "a", id = secret, version = "1")))
+  refused("a second id of the template record", list(metadata = recorded, datasets = list(dataset)), "metadata_invalid")
+  table <- list(id = "t", type = "tabular", files = list(type = "csv", filename = "a.csv"))
+  column <- c(table, list(columns = list(list(id = "A", type = "SAS Char", type = secret))))
+  refused("a second type of a column", list(metadata = metadata, datasets = list(column)), "key_duplicate")
+  rule <- c(table, list(
+    columns = list(list(id = "A", type = "SAS Char")),
+    rules = list(list(id = "r", type = "col_unique", columns = "A", columns = secret))
+  ))
+  refused("a second columns key of a rule", list(metadata = metadata, datasets = list(rule)), "key_duplicate")
+  for (case in list(list(column, "type"), list(rule, "columns"))) {
+    failed <- sy_cond(dta_dataset_from_list(case[[1]]))
+    qa_check("dta_dataset_from_list() refuses it by class", inherits(failed, "dta_duplicate_key"))
+    qa_step("naming the key", case[[2]], failed$keys)
+    qa_check("with no value printed", !grepl(secret, conditionMessage(failed), fixed = TRUE))
+  }
+  failed <- sy_cond(DTAMetaData(template = recorded$template))
+  qa_check("DTAMetaData() refuses the template record by class", inherits(failed, "dta_duplicate_key"))
+  qa_step("naming the key", "id", failed$keys)
+
+  built <- sy_cond(dta_dataset_from_list(described))
+  qa_check("dta_dataset_from_list() refuses it by class", inherits(built, "dta_duplicate_key"))
+  qa_step("naming the key", "description", built$keys)
+  handlers <- sy_cond(dta_file_handlers_from_list(twice$files))
+  qa_check("so does dta_file_handlers_from_list()", inherits(handlers, "dta_duplicate_key"))
+  qa_step("naming the key", "filename", handlers$keys)
+  md <- sy_cond(DTAMetaData(transmission = list(type = "a", type = secret)))
+  qa_check("and DTAMetaData()", inherits(md, "dta_duplicate_key"))
+  qa_check(
+    "none printing a value",
+    !any(grepl(secret, vapply(list(built, handlers, md), conditionMessage, character(1)), fixed = TRUE))
+  )
 })

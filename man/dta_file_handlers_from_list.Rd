@@ -8,7 +8,12 @@ dta_file_handlers_from_list(files)
 }
 \arguments{
 \item{files}{\code{NULL}, a named list (one handler), or an unnamed list of
-named lists (one per handler).}
+named lists (one per handler). A handler accepts \code{type} and the
+arguments of its type's constructor, read exactly as written: any other
+key, an abbreviated one included, or a value without a key is an error of
+class \code{dta_file_unknown_key}, a key written twice one of class
+\code{dta_duplicate_key}, and a missing or unsupported \code{type} one of
+class \code{dta_file_type_invalid}.}
 }
 \value{
 A list of \code{DTAFile} objects, empty when \code{files} is

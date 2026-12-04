@@ -231,9 +231,9 @@ history_variant_dataset <- function(columns = "COL_A") {
 history_variant_definition <- function(version = "1.0") {
   list(
     kind = "dta_creation_template", id = "platforms", version = version,
-    base = list(metadata = list(title = "Demo", transmission = list(method = "EDT"))),
+    base = list(metadata = list(title = "Demo", transmission = list(type = "EDT"))),
     options = list(list(
-      id = "medium", type = "text", target = "metadata.transmission.method",
+      id = "medium", type = "text", target = "metadata.transmission.type",
       choices = list("EDT")
     )),
     variants = list(
@@ -242,7 +242,7 @@ history_variant_definition <- function(version = "1.0") {
         list(value = "brave", label = "BRAVE", datasets = list(history_variant_dataset())),
         list(
           value = "veeva", label = "Veeva",
-          base = list(metadata = list(transmission = list(method = "CDB"))),
+          base = list(metadata = list(transmission = list(type = "CDB"))),
           options = list(list(id = "medium", choices = list("EDT", "CDB"))),
           datasets = list(history_variant_dataset())
         )
@@ -279,11 +279,11 @@ test_that("variant history builds every choice and reports only the changed real
     expect_null(builds[[2]]$error)
     expect_setequal(names(builds[[1]]$value$variants), paste("trial_platform", c("brave", "veeva"), sep = "\n"))
     expect_identical(
-      metadata(builds[[1]]$value$variants[["trial_platform\nbrave"]]$dta)@transmission$method,
+      metadata(builds[[1]]$value$variants[["trial_platform\nbrave"]]$dta)@transmission$type,
       "EDT"
     )
     expect_identical(
-      metadata(builds[[1]]$value$variants[["trial_platform\nveeva"]]$dta)@transmission$method,
+      metadata(builds[[1]]$value$variants[["trial_platform\nveeva"]]$dta)@transmission$type,
       "CDB"
     )
     e <- entry_for(app_fn("template_history")(idx, "platforms"), "version", "2.0")

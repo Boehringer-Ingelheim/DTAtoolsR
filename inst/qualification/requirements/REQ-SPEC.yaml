@@ -716,3 +716,62 @@ requirements:
       exact names, had judged no dataset. A misspelt datsets, or a dataset file
       given as a specification, built a document with nothing in it, and a
       delivery checked against it had nothing to fail.
+
+  - id: REQ-SPEC-043
+    text: >
+      A file entry, whether a YAML files entry, an entry given to
+      dta_file_handlers_from_list() or a call of DTAFileFactory(), shall carry
+      only type and the arguments of its type's constructor, written exactly.
+      Any other key, an abbreviation (typ, t, file) and a misspelling
+      (delimeter) included, and a value without a key, shall be refused with a
+      condition of class dta_file_unknown_key that names every such key, lists
+      the keys the type accepts (those of every type where no supported type is
+      named) and never prints the value of a key. A missing or unsupported type
+      shall be refused with a condition of class dta_file_type_invalid;
+      DTAFileFactory() shall still take its arguments by position. lint_dta()
+      shall judge every file entry, one without a known type included, and
+      report an unknown key as file_field_unknown and a missing or unsupported
+      type as file_type_invalid, each at severity error, so that
+      dta_from_list() and read_dta_from_yaml() refuse the specification with a
+      condition of class dta_lint_error.
+    risk: high
+    category: interface
+    covers: [DTAFileFactory, dta_file_handlers_from_list, lint_dta, dta_from_list]
+    source: R/00_helpers.R (dta_check_file_keys, DTAFileFactory); R/lintDTA.R
+    notes: >
+      The lint checked the fields of an entry only when it already named a known
+      type, and the factory completed the name, so typ: csv linted clean and
+      built. With a further misspelt key the build failed with R's own
+      "unused argument" error, which prints the value. An entry without a type,
+      and an abbreviated key of one, used to be accepted and are now refused
+      (CHANGELOG, Unreleased).
+
+  - id: REQ-SPEC-044
+    text: >
+      A key written twice in a mapping named here shall be refused and not read
+      as its first occurrence. For a specification given as an R list,
+      lint_dta() shall report a key written twice at the top level, in
+      metadata, in a dataset, in a column or row label, in a rule, in a file
+      entry or in a container as key_duplicate at severity error, and one
+      written twice in a mapping nested in metadata as metadata_invalid, so that
+      dta_from_list() refuses the list with a condition of class dta_lint_error.
+      dta_dataset_from_list() and dta_file_handlers_from_list() shall refuse
+      such a dataset, column, rule or file entry, and DTAMetaData() such a
+      receiver, supplier, affiliation, contact, transmission, version_history
+      record or template record, with a condition of class dta_duplicate_key
+      that names the key. No message shall print the value of either occurrence.
+    risk: medium
+    category: integrity
+    covers: [lint_dta, dta_from_list, dta_dataset_from_list, dta_file_handlers_from_list, DTAMetaData]
+    source: >
+      R/00_helpers.R (dta_abort_duplicate_keys); R/lintDTA.R
+      (dta_lint_duplicate_rows); R/DTAColumnSpecCollection-class.R
+      (dta_column_spec_from_list, dta_rule_from_list)
+    notes: >
+      A YAML file with a duplicated key is already refused by the YAML reader. A
+      list built in R was not: of two datasets sections the first, empty one was
+      read and the document built without a dataset, a duplicated description
+      linted clean and then failed with R's "matched by multiple arguments", a
+      column or rule did so in the lint itself, and a repeated key of the
+      template record was accepted. The blocks of a matrix specification and the
+      condition and then mappings of a rule are not covered by this requirement.
