@@ -204,21 +204,82 @@ test_that("a failed autosave is reported once per outage and keeps the last good
       character(0)
     )
 
-    # The same outage says nothing new, but is still logged.
+    # The same outage says nothing new, but is still logged. A table replaced
+    # meanwhile must not cost the old snapshot the file it points at.
+    d <- rv$dta
+    replaced <- d@datasets[["clinical_data"]]@tables[["clinical_data"]]$Slice(0, 1)
+    d@datasets[["clinical_data"]]@tables[["clinical_data"]] <- replaced
+    rv$dta <- d
     expect_message(session$setInputs(stop_editing = 2), "disk full (test)", fixed = TRUE)
     expect_length(failures(), 1)
+    expect_true(file.exists(table_file))
 
     # A write that works ends the outage and takes the notification down ...
     rm("saveRDS", envir = helpers)
     session$setInputs(stop_editing = 3)
     expect_true("dta_autosave_failed" %in% removed)
     expect_identical(saved_session()$path, good$path)
+    expect_false(file.exists(table_file))
 
     # ... so the next outage is reported again.
     assign("saveRDS", function(object, file, ...) stop("disk full again (test)"), envir = helpers)
     expect_message(session$setInputs(stop_editing = 4), "disk full again (test)", fixed = TRUE)
     expect_length(failures(), 2)
   })
+})
+
+test_that("a table that cannot be written fails the autosave and keeps the last good snapshot", {
+  skip_if_not_installed("shiny")
+  clean_session_file()
+  on.exit(clean_session_file(), add = TRUE)
+  shown <- list()
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ..., duration = 5, id = NULL) {
+      shown[[length(shown) + 1L]] <<- id
+      invisible(id)
+    },
+    .package = "shiny"
+  )
+  disk <- new.env()
+  disk$full <- FALSE
+  write_ipc <- arrow::write_ipc_file
+  testthat::local_mocked_bindings(
+    write_ipc_file = function(...) if (disk$full) stop("no room for the table (test)") else write_ipc(...),
+    .package = "arrow"
+  )
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_client_id = strrep("8", 32))
+    session$setInputs(dta_file = app_file_input("clinical_dta.yaml"))
+    session$setInputs(up_1_1 = app_file_input("clinical_data.csv"))
+    good <- saved_session()
+    before <- unname(tools::md5sum(good$path))
+    table_file <- good$value$dump$tables$clinical_data$clinical_data
+
+    d <- rv$dta
+    replaced <- d@datasets[["clinical_data"]]@tables[["clinical_data"]]$Slice(0, 1)
+    d@datasets[["clinical_data"]]@tables[["clinical_data"]] <- replaced
+    rv$dta <- d
+    disk$full <- TRUE
+    expect_message(session$setInputs(stop_editing = 1), "no room for the table (test)", fixed = TRUE)
+    expect_identical(unname(tools::md5sum(good$path)), before)
+    expect_true(file.exists(table_file))
+    expect_true("dta_autosave_failed" %in% unlist(shown))
+  })
+})
+
+test_that("a snapshot that was not written completely does not replace the old one", {
+  write <- app_fn("dta_write_snapshot")
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "snapshot.rds")
+  saveRDS("old", path)
+  # A write that loses its tail without saying so, as a flush at close can.
+  helpers <- environment(write)
+  assign("saveRDS", function(object, file, ...) writeBin(charToRaw("half"), file), envir = helpers)
+  withr::defer(rm("saveRDS", envir = helpers))
+  expect_error(write(list(1), path), "not written completely")
+  expect_identical(readRDS(path), "old")
+  expect_identical(list.files(dir), "snapshot.rds")
 })
 
 test_that("a snapshot that cannot be moved into place is an error and leaves nothing behind", {

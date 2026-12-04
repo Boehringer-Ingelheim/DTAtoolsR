@@ -152,11 +152,20 @@ dta_follow_condition <- function(b, reported, row_names) {
   }
   if (nzchar(b$value)) {
     rows <- intersect(b$rows, names(row_names))
-    if (length(rows) == 0) rows <- names(row_names)[row_names == b$value]
+    carry <- names(row_names)[row_names == b$value]
+    if (length(rows) == 0) {
+      rows <- carry
+    } else if (any(rows %in% carry)) {
+      # A row given the name since joins in, one that left it drops out. A row
+      # that already had it when the selector arrived there does not join.
+      was <- if (is.null(b$seen)) row_names else b$seen
+      rows <- carry[carry %in% rows | !(was[carry] %in% b$value)]
+    }
     mine <- row_names[rows]
     if (!b$value %in% mine && any(nzchar(mine))) b$value <- mine[nzchar(mine)][[1]]
     b$rows <- rows
   }
+  b$seen <- row_names
   b
 }
 
@@ -5341,10 +5350,13 @@ dta_dump_session <- function(dta, table_ref = NULL) {
     if (length(tb) > 0) {
       tables[[nm]] <- lapply(stats::setNames(names(tb), names(tb)), function(tn) {
         t <- tb[[tn]]
-        tryCatch(
-          if (is.function(table_ref)) table_ref(nm, tn, t) else as.data.frame(t),
-          error = function(e) NULL
-        )
+        # A table_ref that cannot write fails the dump: an autosave that
+        # quietly left a table out would replace one that still has it.
+        if (is.function(table_ref)) {
+          table_ref(nm, tn, t)
+        } else {
+          tryCatch(as.data.frame(t), error = function(e) NULL)
+        }
       })
       vindex[[nm]] <- tryCatch(ds@validation_index, error = function(e) list()) %||% list()
       vstore[[nm]] <- tryCatch(ds@validation_store, error = function(e) list()) %||% list()
@@ -5435,6 +5447,31 @@ dta_session_key <- function(client_id, user = NULL) {
   rlang::hash(c(user, client_id))
 }
 
+# Write an autosave snapshot beside its final name and move it into place, so a
+# write that dies half-way (a full disk, a killed worker) leaves the previous
+# snapshot whole. The temporary file keeps the snapshot's name as its prefix:
+# the retention sweep takes an orphaned one, and nothing reads it back.
+dta_write_snapshot <- function(object, path) {
+  tmp <- tempfile(paste0(basename(path), "."), tmpdir = dirname(path), fileext = ".tmp")
+  on.exit(unlink(tmp), add = TRUE)
+  saveRDS(object, tmp)
+  # A write can lose its tail without an error (the flush at close, on a full
+  # disk), so the file is read back before it may replace anything.
+  if (!tryCatch(
+    {
+      readRDS(tmp)
+      TRUE
+    },
+    error = function(e) FALSE
+  )) {
+    stop("The snapshot was not written completely.", call. = FALSE)
+  }
+  if (!isTRUE(file.rename(tmp, path))) {
+    stop("The snapshot was written but could not be moved into place.", call. = FALSE)
+  }
+  invisible(path)
+}
+
 # Per-session writer for dta_dump_session(table_ref = ). Each bound table is
 # written to `dir` ONCE, as an Arrow IPC file, and that file is re-used for as
 # long as the same table object stays bound -- identical() on the R6 object is
@@ -5445,20 +5482,6 @@ dta_session_key <- function(client_id, user = NULL) {
 # Superseded files are only queued by dump() and deleted by commit(), which
 # the caller runs once the autosave that stops referring to them is safely on
 # disk -- until then the previous autosave still points at them.
-# Write an autosave snapshot beside its final name and move it into place, so a
-# write that dies half-way (a full disk, a killed worker) leaves the previous
-# snapshot whole. The temporary file keeps the snapshot's name as its prefix:
-# the retention sweep takes an orphaned one, and nothing reads it back.
-dta_write_snapshot <- function(object, path) {
-  tmp <- tempfile(paste0(basename(path), "."), tmpdir = dirname(path), fileext = ".tmp")
-  on.exit(unlink(tmp), add = TRUE)
-  saveRDS(object, tmp)
-  if (!isTRUE(file.rename(tmp, path))) {
-    stop("The snapshot was written but could not be moved into place.", call. = FALSE)
-  }
-  invisible(path)
-}
-
 dta_table_store <- function(dir) {
   seen <- new.env(parent = emptyenv()) # "dataset\001table" -> list(obj, path)
   used <- character(0)

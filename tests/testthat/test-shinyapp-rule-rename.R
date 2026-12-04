@@ -149,3 +149,38 @@ test_that("a constraint with an empty side is a save error naming it, not droppe
     expect_identical(vapply(rules[[n_rules + 1L]]@constraints, function(x) x$id, ""), "K1")
   })
 })
+
+test_that("a row given the name later keeps the references when the first row moves on", {
+  follow <- app_fn("dta_follow_condition")
+  step <- function(b, ...) follow(b, "c1", c(...))
+  picked <- list(value = "c1", rows = "1", input = "c1", sent = character(0))
+
+  b <- step(picked, "1" = "c1", "2" = "c2", "3" = "")
+  b <- step(b, "1" = "c1", "2" = "c2", "3" = "c1")
+  b <- step(b, "1" = "c9", "2" = "c2", "3" = "c1")
+  expect_identical(b$value, "c1")
+  b <- step(b, "1" = "c9", "2" = "c2", "3" = "c5")
+  expect_identical(b$value, "c5")
+
+  # A row only passing through the name leaves the references where they were.
+  b <- step(picked, "1" = "c1", "2" = "c2")
+  b <- step(b, "1" = "c1", "2" = "c1")
+  b <- step(b, "1" = "c1", "2" = "c10")
+  b <- step(b, "1" = "x", "2" = "c10")
+  expect_identical(b$value, "x")
+})
+
+test_that("a condition renamed a moment ago still cannot be removed while a constraint uses it", {
+  clean_session_file()
+  shiny::testServer(app_server_dir(), {
+    session$sendInputMessage <- function(inputId, message) invisible()
+    rr_open(session, c("c1", "c2"))
+    session$setInputs(gconstr_type_1 = "requires", gconstr_left_1 = "c1", gconstr_right_1 = "c2")
+    # The selectors have not reported the new name back.
+    session$setInputs(gcond_name_1 = "renamed")
+    session$setInputs(gcond_remove_1 = 1)
+    expect_false(isTRUE(rv$rule_msg$ok))
+    expect_match(rv$rule_msg$error, "renamed", fixed = TRUE)
+    expect_false(1 %in% rv$gcond_removed)
+  })
+})

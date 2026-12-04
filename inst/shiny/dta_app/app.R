@@ -6703,8 +6703,8 @@ server <- function(input, output, session) {
 
     deps <- character(0)
     for (j in visible_group_constraint_rows()) {
-      left <- trimws(input[[paste0("gconstr_left_", j)]] %||% "")
-      right <- trimws(input[[paste0("gconstr_right_", j)]] %||% "")
+      left <- gconstr_value(paste0("gconstr_left_", j))
+      right <- gconstr_value(paste0("gconstr_right_", j))
       if (identical(left, condition_name) || identical(right, condition_name)) {
         cid <- trimws(input[[paste0("gconstr_id_", j)]] %||% "")
         deps <- c(deps, if (nzchar(cid)) cid else paste0("constraint_", j))

@@ -1252,11 +1252,22 @@ test_that("OQ-APP-089 | a failing autosave keeps the last snapshot and is report
     },
     .package = "shiny"
   )
+  disk <- new.env()
+  disk$full <- FALSE
+  write_ipc <- arrow::write_ipc_file
+  testthat::local_mocked_bindings(
+    write_ipc_file = function(...) {
+      if (disk$full) stop("qualification: no room for the table")
+      write_ipc(...)
+    },
+    .package = "arrow"
+  )
   ours <- function() Filter(function(m) identical(m$id, "dta_autosave_failed"), shown)
 
   shiny::testServer(app, {
     session$setInputs(dta_client_id = strrep("e", 32))
     session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
+    session$setInputs(up_1_1 = qapp_file_input("clinical_data.csv"))
     snapshot <- list.files(tempdir(), "^dtatools_app_session.*[.]rds$", full.names = TRUE)
     qa_step("the loaded document is autosaved", 1L, length(snapshot))
     before <- unname(tools::md5sum(snapshot))
@@ -1289,5 +1300,23 @@ test_that("OQ-APP-089 | a failing autosave keeps the last snapshot and is report
     rm("saveRDS", envir = helpers)
     session$setInputs(stop_editing = 3)
     qa_check("the next autosave that works removes it", "dta_autosave_failed" %in% removed)
+
+    # A table that cannot be written fails the autosave as a whole.
+    before <- unname(tools::md5sum(snapshot))
+    d <- rv$dta
+    shorter <- d@datasets[["clinical_data"]]@tables[["clinical_data"]]$Slice(0, 1)
+    d@datasets[["clinical_data"]]@tables[["clinical_data"]] <- shorter
+    rv$dta <- d
+    disk$full <- TRUE
+    suppressMessages(session$setInputs(stop_editing = 4))
+    qa_step("a table that cannot be written leaves the snapshot", before, unname(tools::md5sum(snapshot)))
+    qa_step("and the new outage is reported", 2L, length(ours()))
+
+    # So does a write that loses its tail without raising anything.
+    disk$full <- FALSE
+    assign("saveRDS", function(object, file, ...) writeBin(charToRaw("half"), file), envir = helpers)
+    suppressMessages(session$setInputs(stop_editing = 5))
+    qa_step("a snapshot that cannot be read back replaces nothing", before, unname(tools::md5sum(snapshot)))
+    rm("saveRDS", envir = helpers)
   })
 })

@@ -1223,7 +1223,9 @@ requirements:
       keep the last snapshot that was written, whole, show one notification that
       stays until dismissed for as long as the failure lasts, and write the
       reason to the log. The first autosave that works shall remove the
-      notification, and a later failure shall be reported again.
+      notification, and a later failure shall be reported again. A bound table
+      that cannot be written, and a snapshot that cannot be read back after
+      writing, count as an autosave that cannot be written.
     risk: medium
     category: integrity
     covers: [run_dta_app]
