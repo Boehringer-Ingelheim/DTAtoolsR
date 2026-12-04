@@ -65,8 +65,10 @@ YAML as \code{type: xpt}.
 The file is read through \pkg{haven} and normalised exactly like a
 \code{.sas7bdat} file: values as stored, blanks missing, temporal columns per
 the declared format (see \link{DTAFileSAS7BDAT}). It is always read into
-memory. A library holding several datasets is refused by this handler and
-split by \link{load_delivery}(), which offers member AE as \code{ae.xpt}.
+memory; a version 8 or gzip-compressed file is read from a temporary copy in
+\code{tempdir()}, which is removed once it is read. A library holding several
+datasets is refused by this handler and split by \link{load_delivery}(),
+which offers member AE as \code{ae.xpt}.
 The option \code{DTAtools.container_max_member_bytes} bounds the size of the
 dataset this handler reads, and \code{DTAtools.container_max_bytes} bounds
 what a gzip-compressed file inflates to, whether it is read through

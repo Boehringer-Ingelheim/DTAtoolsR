@@ -10,8 +10,10 @@
 #' The file is read through \pkg{haven} and normalised exactly like a
 #' \code{.sas7bdat} file: values as stored, blanks missing, temporal columns per
 #' the declared format (see \link{DTAFileSAS7BDAT}). It is always read into
-#' memory. A library holding several datasets is refused by this handler and
-#' split by \link{load_delivery}(), which offers member AE as \code{ae.xpt}.
+#' memory; a version 8 or gzip-compressed file is read from a temporary copy in
+#' \code{tempdir()}, which is removed once it is read. A library holding several
+#' datasets is refused by this handler and split by \link{load_delivery}(),
+#' which offers member AE as \code{ae.xpt}.
 #' The option \code{DTAtools.container_max_member_bytes} bounds the size of the
 #' dataset this handler reads, and \code{DTAtools.container_max_bytes} bounds
 #' what a gzip-compressed file inflates to, whether it is read through
@@ -149,14 +151,17 @@ dta_read_xpt <- function(path, specs = NULL) {
   if (size > cap) {
     dta_container_too_large(path, "DTAtools.container_max_member_bytes", size, cap)
   }
+  input <- path
+  on.exit(if (!identical(input, path)) unlink(input))
   df <- tryCatch(
     {
-      utils::capture.output(df <- haven::read_xpt(path, .name_repair = "check_unique"))
+      input <- dta_sas_haven_file(path, ".xpt", forget_count = members$version == 8L)
+      utils::capture.output(df <- haven::read_xpt(input, .name_repair = "check_unique"))
       df
     },
     error = function(e) {
       # No `parent`: the bullet already carries haven's text, path reduced.
-      reason <- dta_zip_reason(e, path) # every spelling of the path, not only the given one
+      reason <- dta_zip_reason(e, input, shown) # every spelling of the path haven saw
       cli::cli_abort(
         c(
           "Cannot read {.file {shown}} as a SAS transport file.",
@@ -176,8 +181,8 @@ dta_read_xpt <- function(path, specs = NULL) {
     )
   }
 
-  # ReadStat takes trailing all-blank observations for the padding that fills
-  # the last 80-byte record and drops them, so a delivery would lose rows that
+  # ReadStat can take trailing all-blank observations for the padding that fills
+  # the last 80-byte record and drop them, so a delivery would lose rows that
   # nullable: false must see. The member's own layout says how many there are;
   # blank text rows are restored so they take the same road as blank values
   # read from the file. Anything else that disagrees is not guessed at.
