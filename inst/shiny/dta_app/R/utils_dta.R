@@ -162,7 +162,7 @@ dta_follow_condition <- function(b, reported, row_names) {
       rows <- carry[carry %in% rows | !(was[carry] %in% b$value)]
     }
     mine <- row_names[rows]
-    if (!b$value %in% mine && any(nzchar(mine))) b$value <- mine[nzchar(mine)][[1]]
+    if (any(nzchar(mine))) b$value <- mine[nzchar(mine)][[1]]
     b$rows <- rows
   }
   b$seen <- row_names

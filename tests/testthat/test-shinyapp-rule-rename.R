@@ -128,12 +128,14 @@ test_that("a constraint with an empty side is a save error naming it, not droppe
     session$setInputs(rule_save = 1)
     expect_false(rv$rule_msg$ok)
     expect_match(rv$rule_msg$error, "K2_half", fixed = TRUE)
+    expect_match(rv$rule_msg$error, "needs[[:space:]]+both")
     expect_length(DTAtools::datasets(rv$dta, "clinical_data")@specs@rules, n_rules)
 
     # Without an id it is named by the id it would have been saved under.
     session$setInputs(gconstr_id_2 = "", gconstr_left_2 = "", gconstr_right_2 = "c1")
     session$setInputs(rule_save = 2)
     expect_match(rv$rule_msg$error, "constraint_2", fixed = TRUE)
+    expect_match(rv$rule_msg$error, "needs[[:space:]]+both")
 
     # A message alone is already a constraint the user started.
     session$setInputs(gconstr_right_2 = "", gconstr_msg_2 = "text")
@@ -182,5 +184,59 @@ test_that("a condition renamed a moment ago still cannot be removed while a cons
     expect_false(isTRUE(rv$rule_msg$ok))
     expect_match(rv$rule_msg$error, "renamed", fixed = TRUE)
     expect_false(1 %in% rv$gcond_removed)
+  })
+})
+
+test_that("a condition picked afterwards is the one the selector follows", {
+  follow <- app_fn("dta_follow_condition")
+  bound <- list(value = "c1", rows = "1", input = "c1", sent = character(0))
+  b <- follow(bound, "c2", c("1" = "c1", "2" = "c2"))
+  b <- follow(b, "c2", c("1" = "c1", "2" = "d"))
+  expect_identical(b$value, "d")
+})
+
+test_that("a selector arriving at a name another row has stays with the row it came with", {
+  follow <- app_fn("dta_follow_condition")
+  b <- list(value = "c", rows = "2", input = "c", sent = character(0))
+  b <- follow(b, "c", c("1" = "c1", "2" = "c1"))
+  b <- follow(b, "c", c("1" = "c1", "2" = "c1"))
+  b <- follow(b, "c", c("1" = "c1", "2" = "c10"))
+  expect_identical(b$value, "c10")
+})
+
+test_that("a condition without a name for a moment stays offered, and a removed constraint stays empty", {
+  clean_session_file()
+  shiny::testServer(app_server_dir(), {
+    sent <- list()
+    session$sendInputMessage <- function(inputId, message) {
+      sent[[inputId]] <<- message
+      invisible()
+    }
+    rr_open(session, c("c1", "c2"))
+    session$setInputs(gconstr_type_1 = "requires", gconstr_left_1 = "c1", gconstr_right_1 = "c2")
+    session$setInputs(gcond_name_1 = "")
+    expect_identical(sent[["gconstr_left_1"]]$value, "c1")
+    expect_match(sent[["gconstr_left_1"]]$options, "\"c1\"", fixed = TRUE)
+    session$setInputs(gcond_name_1 = "c1")
+
+    # Removing the only constraint row empties it; a later rename leaves it so.
+    session$setInputs(gconstr_remove_1 = 1)
+    sent <- list()
+    session$setInputs(gcond_name_1 = "back")
+    expect_identical(sent[["gconstr_left_1"]]$value, "")
+  })
+})
+
+test_that("a rename that arrives together with Save is saved under the new name", {
+  clean_session_file()
+  shiny::testServer(app_server_dir(), {
+    session$sendInputMessage <- function(inputId, message) invisible()
+    rr_open(session, c("c1", "c2"))
+    session$setInputs(gconstr_type_1 = "requires", gconstr_left_1 = "c1", gconstr_right_1 = "c2")
+    session$setInputs(rule_save = 1, gcond_name_1 = "at_once")
+    expect_null(rv$rule_msg)
+    rules <- DTAtools::datasets(rv$dta, "clinical_data")@specs@rules
+    cst <- rules[[length(rules)]]@constraints[[1]]
+    expect_identical(c(cst[["if"]], cst$then), c("at_once", "c2"))
   })
 })

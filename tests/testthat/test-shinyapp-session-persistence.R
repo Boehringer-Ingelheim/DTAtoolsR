@@ -185,6 +185,7 @@ test_that("a failed autosave is reported once per outage and keeps the last good
     # given, then the disk is full.
     helpers <- environment(get("dta_dump_session", envir = environment(autosave)))
     assign("saveRDS", function(object, file, ...) {
+      force(object)
       writeBin(charToRaw("half"), file)
       stop("disk full (test)")
     }, envir = helpers)

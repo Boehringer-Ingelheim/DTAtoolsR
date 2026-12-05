@@ -1275,9 +1275,17 @@ test_that("OQ-APP-089 | a failing autosave keeps the last snapshot and is report
     # A write that dies half-way, injected where the application looks it up.
     helpers <- environment(get("dta_dump_session", envir = environment(autosave)))
     assign("saveRDS", function(object, file, ...) {
+      force(object)
       writeBin(charToRaw("half"), file)
       stop("qualification: disk full")
     }, envir = helpers)
+    # The table is replaced during the outage; the last snapshot still needs
+    # the file it points at.
+    table_file <- readRDS(snapshot)$dump$tables$clinical_data$clinical_data
+    d <- rv$dta
+    first <- d@datasets[["clinical_data"]]@tables[["clinical_data"]]$Slice(0, 2)
+    d@datasets[["clinical_data"]]@tables[["clinical_data"]] <- first
+    rv$dta <- d
     logged <- character(0)
     withCallingHandlers(
       {
@@ -1290,6 +1298,7 @@ test_that("OQ-APP-089 | a failing autosave keeps the last snapshot and is report
       }
     )
     qa_step("the last snapshot is unchanged", before, unname(tools::md5sum(snapshot)))
+    qa_check("and the table file it points at is still there", file.exists(table_file))
     qa_step("two failed autosaves show one notification", 1L, length(ours()))
     qa_check("that stays until dismissed", is.null(ours()[[1]]$duration))
     qa_step(
