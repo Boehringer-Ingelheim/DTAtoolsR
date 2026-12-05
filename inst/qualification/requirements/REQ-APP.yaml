@@ -1250,3 +1250,13 @@ requirements:
     category: integrity
     covers: [run_dta_app]
     source: inst/shiny/dta_app/app.R (restore_session); R/utils_dta.R (dta_restore_lost)
+
+  - id: REQ-APP-073
+    text: >
+      A field of the metadata form that reports the value the document already
+      holds, a blank for a value the document does not have included, shall
+      leave the document and the text of the Raw YAML editor unchanged.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (save_md, save_tr, save_study, save_affiliation); R/utils_dta.R (dta_form_unchanged)

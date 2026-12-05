@@ -8956,6 +8956,9 @@ server <- function(input, output, session) {
   save_md <- function(field, value) {
     req(editing())
     req(rv$dta)
+    if (dta_form_unchanged(S7::prop(DTAtools::metadata(rv$dta), field), value)) {
+      return()
+    }
     r <- dta_set_metadata_field(rv$dta, field, value)
     if (r$ok) {
       rv$dta <- r$value
@@ -8971,6 +8974,9 @@ server <- function(input, output, session) {
   save_tr <- function(field, value) {
     req(editing()) # same reasoning as save_md() above
     req(rv$dta)
+    if (dta_form_unchanged(DTAtools::metadata(rv$dta)@transmission[[field]], value)) {
+      return()
+    }
     r <- dta_set_transmission_field(rv$dta, field, value)
     if (r$ok) {
       rv$dta <- r$value
@@ -8983,6 +8989,9 @@ server <- function(input, output, session) {
   }
   save_study <- function(field, value) {
     req(editing(), rv$dta)
+    if (dta_form_unchanged(DTAtools::metadata(rv$dta)@study[[field]], value)) {
+      return()
+    }
     r <- dta_set_study_field(rv$dta, field, value)
     if (r$ok) {
       rv$dta <- r$value
@@ -9467,6 +9476,9 @@ server <- function(input, output, session) {
   save_affiliation <- function(side, field, value) {
     req(editing()) # same reasoning as save_md() above
     req(rv$dta)
+    if (dta_form_unchanged(dta_affiliation(rv$dta, side)[[field]], value)) {
+      return()
+    }
     kv <- list()
     kv[[field]] <- value %||% ""
     r <- do.call(dta_set_affiliation, c(list(rv$dta, side), kv))

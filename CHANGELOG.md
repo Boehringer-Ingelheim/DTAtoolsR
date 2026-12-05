@@ -360,6 +360,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   since loading. Before, a date corrected in the app's metadata editor kept the
   import notice and a failing metadata check until the document was saved and
   loaded again.
+- App: opening the metadata form in edit mode no longer rewrites the
+  document. Before, the values the fields reported on first rendering were saved
+  as edits, which overwrote text typed in the Raw YAML editor and not yet
+  applied.
 - A delimited file whose header (or a run of empty lines before it) does not
   end within 64 MiB is refused with a condition of class
   `dta_header_too_large`. Before, a matrix header without a line end was read

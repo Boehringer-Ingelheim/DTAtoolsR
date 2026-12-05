@@ -1360,3 +1360,21 @@ test_that("OQ-APP-091 | a restored dataset whose saved table is gone is pending 
   })
   qapp_clean_session_files()
 })
+
+test_that("OQ-APP-092 | a metadata field reporting the stored value leaves unapplied Raw YAML text alone | REQ-APP-073", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  shiny::testServer(app, {
+    session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
+    qapp_unlock_editing(session)
+    title <- as.character(DTAtools::metadata(rv$dta)@title)
+    rv$yaml_text <- "typed but not applied"
+    session$setInputs(md_title = title)
+    session$elapse(1000)
+    qa_step("the unapplied text is still there", "typed but not applied", rv$yaml_text)
+    session$setInputs(md_title = "Changed on purpose")
+    session$elapse(1000)
+    qa_step("a real edit is saved", "Changed on purpose", as.character(DTAtools::metadata(rv$dta)@title))
+  })
+  qapp_clean_session_files()
+})
