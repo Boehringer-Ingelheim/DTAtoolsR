@@ -353,6 +353,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   selection writes nothing. Before, it deleted what its `target:` or effect
   named, such as a column's permitted values, so values that should fail
   passed, and `validate_template()` reported nothing.
+- A delimited file whose header (or a run of empty lines before it) does not
+  end within 64 MiB is refused with a condition of class
+  `dta_header_too_large`. Before, a matrix header without a line end was read
+  into memory whole before any size limit, also from a small gzip upload in
+  the app.
 - App: renaming a named condition in the grouped-condition rule editor moves
   every constraint that used it to the new name. Before, the constraint
   selectors lost the condition.

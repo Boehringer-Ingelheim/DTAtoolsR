@@ -779,3 +779,13 @@ requirements:
     notes: >
       The SAS statements of REQ-MATRIX-024 to REQ-MATRIX-039 are not repeated;
       the cases here check that the R cell types are read the same way.
+
+  - id: REQ-MATRIX-062
+    text: >
+      A matrix file whose header does not end within 64 MiB of text, after
+      decompression, shall be refused with a condition of class
+      dta_header_too_large instead of being read to its end.
+    risk: high
+    category: security
+    covers: [load_file]
+    source: R/DTAFileTabular-class.R (dta_head_records)

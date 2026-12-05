@@ -10,7 +10,8 @@ dta_head_records(
   quote = "\\"",
   delim = ",",
   newlines_in_values = FALSE,
-  max_scan = 64 * 1048576
+  max_scan = 64 * 1048576,
+  max_head = 64 * 1048576
 )
 }
 \arguments{
@@ -26,6 +27,8 @@ dta_head_records(
 line breaks.}
 
 \item{max_scan}{Bytes a record after the first may span before it is given up.}
+
+\item{max_head}{Bytes the first record, or one run of empty lines, may span.}
 }
 \value{
 A list: \code{records} (a list of raw vectors, without the line
@@ -34,11 +37,14 @@ lines before the first record) and \code{multiline} (per record, whether it
 holds a line break inside quotes; \code{NA} when unknown).
 }
 \description{
-Reads the head of a (possibly gzip-compressed) delimited file in chunks, with
-no size cap on the first record, until \code{n} records are complete or the file
-ends: a header of 60,000 quoted labels is several MiB, and reading a fixed
-first block would mistake the cut for an open quote. Each byte is classified
-once: the scan state is kept between chunks.
+Reads the head of a (possibly gzip-compressed) delimited file in chunks until
+\code{n} records are complete or the file ends: a header of 60,000 quoted labels is
+several MiB, and reading a fixed first block would mistake the cut for an open
+quote. Each byte is classified once: the scan state is kept between chunks.
+A first record, or a run of empty lines, still unfinished after \code{max_head}
+bytes is refused with a condition of class \code{dta_header_too_large}: the head
+is read before any size limit on the data applies, so a small gzip file
+without a line end would otherwise be inflated into memory whole.
 
 A leading UTF-8 BOM is dropped, and empty lines (LF, CRLF or a lone CR) are
 skipped before the first record and between records, as Arrow does with
