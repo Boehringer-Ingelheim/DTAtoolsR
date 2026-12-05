@@ -5427,6 +5427,15 @@ dta_restore_session <- function(dump, table_dir = NULL) {
   dta
 }
 
+# The datasets of which dta_restore_session() could not rebuild every saved
+# table.
+dta_restore_lost <- function(dump, dta) {
+  as.character(Filter(
+    function(nm) length(dta@datasets[[nm]]@tables) < length(dump$tables[[nm]]),
+    names(dump$tables)
+  ))
+}
+
 # What a snapshot is stamped with: restore reads back only a snapshot written
 # by the version that is running.
 dta_snapshot_version <- function() {

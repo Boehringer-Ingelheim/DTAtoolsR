@@ -1329,3 +1329,34 @@ test_that("OQ-APP-089 | a failing autosave keeps the last snapshot and is report
     rm("saveRDS", envir = helpers)
   })
 })
+
+test_that("OQ-APP-091 | a restored dataset whose saved table is gone is pending | REQ-APP-072", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ..., id = NULL) invisible(id),
+    .package = "shiny"
+  )
+  client <- strrep("9", 31)
+  client <- paste0(client, "a")
+  tables <- NULL
+
+  shiny::testServer(app, {
+    session$setInputs(dta_client_id = client)
+    session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
+    session$setInputs(up_1_1 = qapp_file_input("clinical_data.csv"))
+    session$setInputs(check_all = 1)
+    qa_check("the dataset has a verdict before the session ends", !identical(rv$status[["clinical_data"]], "pending"))
+    snapshot <- list.files(tempdir(), "^dtatools_app_session.*[.]rds$", full.names = TRUE)
+    tables <<- sub("[.]rds$", "_tables", snapshot)
+    session$close()
+  })
+  unlink(list.files(tables, full.names = TRUE))
+
+  shiny::testServer(app, {
+    session$setInputs(dta_client_id = client)
+    session$setInputs(restore_session = 1)
+    qa_step("the restored dataset is pending", "pending", rv$status[["clinical_data"]])
+  })
+  qapp_clean_session_files()
+})

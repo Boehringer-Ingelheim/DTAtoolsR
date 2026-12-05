@@ -900,6 +900,38 @@ test_that("the autosave keeps the last delivery and the provenance, and Start ov
   })
 })
 
+test_that("a restored dataset whose table is gone is pending again, and the user is told", {
+  clean_session_file()
+  ct_clean_autosave()
+  spec <- ct_spec()
+  id <- paste0(strrep("4", 31), "b")
+  ct_notes()
+  tables <- NULL
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_client_id = id)
+    session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
+    session$setInputs(up_1_1 = ct_fi(cont_write("ae.csv", CONT_AE_CSV), "ae.csv"))
+    session$setInputs(check_all = 1)
+    expect_false(identical(rv$status[["ae"]], "pending"))
+    rds <- list.files(tempdir(), "^dtatools_app_session.*[.]rds$", full.names = TRUE)
+    tables <<- sub("[.]rds$", "_tables", rds)
+    session$close()
+  })
+  files <- list.files(tables, "[.]arrow$", full.names = TRUE)
+  expect_gt(length(files), 0)
+  unlink(files)
+
+  shown <- character(0)
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_client_id = id)
+    session$setInputs(restore_session = 1)
+    expect_length(rv$dta@datasets[["ae"]]@tables, 0)
+    expect_identical(rv$status[["ae"]], "pending")
+  })
+  expect_true(any(grepl("could not be restored", shown, fixed = TRUE) & grepl("ae", shown, fixed = TRUE)))
+})
+
 test_that("a restore refuses a snapshot saved by another version of the package", {
   clean_session_file()
   ct_clean_autosave()

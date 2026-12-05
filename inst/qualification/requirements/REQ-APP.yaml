@@ -1240,3 +1240,13 @@ requirements:
     category: integrity
     covers: [run_dta_app]
     source: inst/shiny/dta_app/R/dataset_template.R (build_dataset_from_template)
+
+  - id: REQ-APP-072
+    text: >
+      A dataset of a restored session whose saved table cannot be read back
+      shall be pending, whatever verdict was saved with it, and the application
+      shall name the dataset in a warning.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (restore_session); R/utils_dta.R (dta_restore_lost)

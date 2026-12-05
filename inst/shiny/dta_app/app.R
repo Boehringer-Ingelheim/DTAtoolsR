@@ -11205,6 +11205,9 @@ server <- function(input, output, session) {
       rep("pending", length(restored_names)),
       restored_names
     )
+    # A table that could not be read back takes its verdict with it.
+    lost <- dta_restore_lost(saved$dump, restored)
+    rv$status[lost] <- "pending"
     # character(0)[1] is not zero-length -- it is a length-one
     # NA_character_ -- and this app's %||% only substitutes for NULL or a
     # genuinely zero-length value, so for a document with no datasets that
@@ -11266,6 +11269,15 @@ server <- function(input, output, session) {
     rv$contacts_token <- rv$contacts_token + 1
     rv$doc_token <- rv$doc_token + 1
     showNotification("Previous session restored.", type = "message", duration = 5)
+    if (length(lost) > 0) {
+      showNotification(
+        paste0(
+          "The saved data of ", paste(lost, collapse = ", "),
+          " could not be restored. Load it and check again."
+        ),
+        type = "warning", duration = NULL
+      )
+    }
     # A restored RDS object skips every constructor, so it is checked here
     # rather than trusted; the findings stay listed in the Spec check panel.
     notify_spec_check(restored, "Restored session")

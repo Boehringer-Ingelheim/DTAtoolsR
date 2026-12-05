@@ -353,6 +353,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   selection writes nothing. Before, it deleted what its `target:` or effect
   named, such as a column's permitted values, so values that should fail
   passed, and `validate_template()` reported nothing.
+- App: a restored session sets a dataset whose saved table cannot be read
+  back to pending and says so. Before, it kept its verdict, and the summary
+  showed "VALIDATION PASSED" for data that was gone.
 - A delimited file whose header (or a run of empty lines before it) does not
   end within 64 MiB is refused with a condition of class
   `dta_header_too_large`. Before, a matrix header without a line end was read
