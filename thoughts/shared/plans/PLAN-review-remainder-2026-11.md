@@ -219,6 +219,56 @@ Vier bis fünf PRs, nach Bereich der Testdatei. Jeder Fall bekommt ein Orakel vo
 - **62 dead-code:** W12 und der Folge-PR (3.12).
 - **65 inconsistency, 30 design, 6 perf:** Rückstand. Nach W13 erneut sichten; ein Plan dafür lohnt erst nach dem Zweitlesen, weil dort die Funde mit echtem Fehlerpotenzial herauskommen.
 
+### 4a. Ergebnis des Zweitlesens (Q9, 05.12.2026)
+
+Sechs unabhängige Leser, jeder ohne früheres Urteil und mit dem Auftrag zu widerlegen, gegen `dev` @ `0377271d`. Alle 141 Befunde sind gelesen: **97 bestätigt, 29 teilweise, 9 widerlegt, 6 schon behoben**. Von den 126 offenen: 0 blocker, 5 major, 71 minor, 50 nit. Belege je Befund (Fundstelle, Probe oder "reading only") in `../reviews/2026-11/verify/results-Q9-1.md` bis `-6.md`.
+
+`*` = nur teilweise bestätigt (was gilt, steht in der Ergebnisdatei).
+
+| Welle | major | minor | nit |
+| --- | --- | --- | --- |
+| **N1a** (neu): Majors außerhalb der App-Serverdateien | `c2-data-09`, `s2-shiny-r-37` | – | – |
+| **N1b** (neu): Majors in der App, nach #256 | `s2-shiny-r-10`, `s1-app-29`, `c1-spec-61` | – | – |
+| **N2** (neu): Spezifikation, Regeln, Metadaten: Eingaben prüfen statt abstürzen oder still durchlassen | – | `c1-spec-11`, `c1-spec-14`, `c1-spec-19`, `c1-spec-21`, `c1-spec-32`\*, `c1-spec-33`, `c1-spec-42`, `c1-spec-43`, `c1-spec-44`, `c1-spec-45`, `c1-spec-53`\*, `c1-spec-56`, `c1-spec-58`, `c1-spec-59`, `c2-data-12`, `c2-data-26`, `c2-data-30`, `c2-data-33`\*, `c2-data-34`, `c2-data-47`, `c2-data-48`\*, `t-core-1-22`, `t-core-1-36` | `c1-spec-01`, `c1-spec-04`, `c1-spec-20`\*, `c1-spec-22`, `c1-spec-23`, `c1-spec-24`, `c1-spec-37`, `c1-spec-46`\*, `c1-spec-52`, `c1-spec-60`, `c2-data-05`, `c2-data-14`, `c2-data-35`, `t-core-1-17` |
+| **N3** (neu): Export, Word-Import, Berichte | – | `c1-spec-39`, `c2-data-17`, `c2-data-42`, `c3-stream-10`, `c3-stream-20`, `c3-stream-21`, `c4-tmpl-export-17`, `c4-tmpl-export-25`, `c4-tmpl-export-30`\*, `c4-tmpl-export-34`, `c4-tmpl-export-37`\*, `c4-tmpl-export-40`, `c4-tmpl-export-41`\*, `c4-tmpl-export-50`\*, `t-core-2-23`, `t-core-2-24`, `t-core-2-39`\* | `c3-stream-24`, `t-core-2-17`\* |
+| **N4** (neu): App und Template-Engine, nach #256 | – | `s1-app-08`, `s1-app-09`, `s1-app-10`\*, `s1-app-11`, `s1-app-15`\*, `s1-app-17`, `s1-app-18`, `s2-shiny-r-01`, `s2-shiny-r-08`, `s2-shiny-r-09`, `s2-shiny-r-22`, `s2-shiny-r-29`\*, `s2-shiny-r-30`, `s2-shiny-r-33`, `s2-shiny-r-46`, `s2-shiny-r-48`, `s2-shiny-r-53`\*, `t-shiny-1-18` | `s1-app-12`, `s1-app-14`\*, `s1-app-16`, `s2-shiny-r-07`\*, `s2-shiny-r-42` |
+| **N5** (neu): CI und Benchmarks | – | – | `d2-meta-ci-03`, `d2-meta-ci-10`, `d2-meta-ci-14`, `d2-meta-ci-26`, `d2-meta-ci-27`, `d2-meta-ci-33`\* |
+| **W9**: Qualifikations-Runner und -Bericht | – | `c4-tmpl-export-04`, `c4-tmpl-export-10`, `c4-tmpl-export-12`, `c4-tmpl-export-24`, `c4-tmpl-export-54`\*, `q1-qual-infra-22`\* | – |
+| **W10**: Fälle, die zu wenig prüfen | – | `q1-qual-infra-09`, `q1-qual-infra-12`, `q2-qual-tests-a-03`, `q2-qual-tests-a-22`, `q3-qual-tests-b-54`, `q3-qual-tests-b-61` | `q2-qual-tests-a-28`, `q2-qual-tests-a-33`, `q3-qual-tests-b-08`, `q3-qual-tests-b-50` |
+| **W11**: testthat | – | `t-core-3-19` | `t-core-1-14`, `t-core-2-07`, `t-core-2-38`, `t-shiny-1-34`\*, `t-shiny-2-28`, `t-shiny-2-41`\*, `t-shiny-2-44`\* |
+| **W13**: Dokumentation | – | – | `c1-spec-50`\* |
+| **Rückstand** | – | – | `c1-spec-08`, `c1-spec-25`, `c1-spec-30`, `c2-data-13`, `c2-data-39`\*, `c3-stream-22`\*, `c4-tmpl-export-36`, `c4-tmpl-export-38`, `s2-shiny-r-06`\*, `t-core-1-19`, `t-core-3-07`\* |
+
+**Die fünf Majors** (jeweils mit Probe in R belegt, bei `s1-app-29` ist das Verhalten des Browsers gefolgert):
+
+- `s2-shiny-r-10`: Eine wiederhergestellte Sitzung behält den Status "pass" und zeigt "VALIDATION PASSED", obwohl die Tabelle verloren ist; der Aufräumlauf beim Start kann den Tabellenordner löschen und den Schnappschuss behalten.
+- `s2-shiny-r-37`: Eine unbeantwortete Option eines Dataset-Templates ohne `default:` löscht ihr Ziel, etwa die erlaubten Werte einer Spalte; `validate_template()` meldet nichts.
+- `c2-data-09`: Ein Matrix-Header ohne Zeilenende wird vor jeder Größengrenze vollständig in den Speicher gelesen, auch beim Upload in der App (gzip-Bombe).
+- `s1-app-29`: Das erste Rendern des Metadaten-Formulars im Bearbeitungsmodus überschreibt nicht angewendeten Text im Raw-YAML-Editor.
+- `c1-spec-61`: Ein im Editor korrigiertes Metadaten-Datum behält Importhinweis und fehlschlagende Metadatenprüfung bis zum Speichern und Neuladen.
+
+**Reihenfolge (Vorschlag):** N1a sofort, N1b und N4 nach dem Merge von #256 (gleiche Dateien; vor dem Beginn gegen den gemergten Stand prüfen, ob #256 einzelne Punkte miterledigt), N2/N3/N5 parallel zu W9/W11. Doppelte Befunde, je einmal beheben: `c1-spec-14` = `t-core-1-22`; `c1-spec-39` = `t-core-2-23`; `c4-tmpl-export-25` = `t-core-2-24`; `c4-tmpl-export-37` = `t-core-2-39`; `s1-app-18` = `s2-shiny-r-46`.
+
+**Widerlegt:** `c1-spec-13`, `t-core-1-11`, `c1-spec-57`, `t-core-2-32`, `c2-data-23`, `t-core-3-26`, `t-core-3-43`, `c4-tmpl-export-21`, `t-shiny-1-26`.
+
+**Schon behoben:** `c1-spec-34` und `c2-data-31` (#250), `s2-shiny-r-15` (#254), `c4-tmpl-export-48` (#247), `c4-tmpl-export-55` (#255), `q1-qual-infra-05` (#247, #255).
+
+**Offene Entscheidungen** (mit Empfehlung; die jeweilige Welle braucht sie):
+
+| Nr. | Befund | Frage | Empfehlung | Welle |
+| --- | --- | --- | --- | --- |
+| E1 | `c4-tmpl-export-30` | Soll der Rückfall auf das eingebaute Layout auch bei `quiet = TRUE` warnen? Ändert REQ-EXPORT-017. | ja, wie beim PDF-Rückfall (Q7) | N3 |
+| E2 | `c4-tmpl-export-41` | `kind_unknown`/`id_missing`/`version_missing` als Fehler, wenn die Datei eine Template-Endung hat? Ändert REQ-TMPL-004 und Tests. | ja | N3 |
+| E3 | `c1-spec-43` | Ist ein unmögliches Datum allein (`2026-02-30`) freier Text? | nein, Importhinweis | N2 |
+| E4 | `c1-spec-39`, `t-core-2-23` | Welche Nullable-Wörter akzeptiert der Word-Import? | feste Ja- und Nein-Liste, alles andere bricht ab | N3 |
+| E5 | `c1-spec-59` | Eigene Match-Limits für Spalten-`pattern`? | ja, denselben begrenzten Matcher wie für Dateinamen | N2 |
+| E6 | `c1-spec-50` (`t-core-1-11`, `t-core-2-32` widerlegt) | Leerzeichen in Regel-IDs weiter zu Unterstrichen? | behalten (dokumentiert und gepinnt), nur die Hilfe ergänzen | W13 |
+| E7 | `s2-shiny-r-53` | Token über `http://` an nicht lokale Quellen? | nur Loopback; ändert die Vignette | N4 |
+| E8 | `s2-shiny-r-30` | `\|` in der Versionshistorie erhalten? Ändert zwei Tests. | ja | N4 |
+| E9 | `s1-app-15` | Eingefügte Versionsänderungen bei "Apply changes" melden oder ablehnen? | melden | N4 |
+| E10 | `q1-qual-infra-12` | Paritätsfälle mit undeklariertem Schlüssel auf ein unterstütztes Objekt verlegen oder die Achse samt Satz in REQ-STREAM-021 streichen? | verlegen | W10 |
+| E11 | `q3-qual-tests-b-54` | Die Zahlen-Klassifikation in REQ-TYPE-012 ausschreiben? | ja, aus dem Guide, nicht aus der Software | W10 |
+
 ## 5. Reihenfolge und Parallelität
 
 Gründe wie im Blocker-Plan: höchstens zwei Sessions gleichzeitig (das 5-Stunden-Limit hat Review und Umsetzung mehrfach unterbrochen; zuletzt haben die Sessions es von selbst überstanden), und jeder PR braucht eigene Test- und Review-Läufe. Wiederkehrende Rebase-Konflikte nur in `CHANGELOG.md` und `inst/qualification/baseline/inst-files.sha256`: CHANGELOG von der neueren Seite neu aufbauen (git kann Einträge in einen datierten Abschnitt verschieben), das Manifest nie von Hand mergen, sondern mit `sync_qualification_manifest.R` neu erzeugen.
