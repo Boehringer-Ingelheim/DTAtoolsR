@@ -253,7 +253,7 @@ Sechs unabhängige Leser, jeder ohne früheres Urteil und mit dem Auftrag zu wid
 
 **Schon behoben:** `c1-spec-34` und `c2-data-31` (#250), `s2-shiny-r-15` (#254), `c4-tmpl-export-48` (#247), `c4-tmpl-export-55` (#255), `q1-qual-infra-05` (#247, #255).
 
-**Offene Entscheidungen** (mit Empfehlung; die jeweilige Welle braucht sie):
+**Entscheidungen E1–E11, entschieden am 05.12.2026: alle Empfehlungen angenommen.** Umgesetzt werden sie mit ihrer jeweiligen Welle, nicht mit den fünf Majors.
 
 | Nr. | Befund | Frage | Empfehlung | Welle |
 | --- | --- | --- | --- | --- |
