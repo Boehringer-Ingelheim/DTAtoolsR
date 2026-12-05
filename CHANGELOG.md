@@ -356,6 +356,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - App: a restored session sets a dataset whose saved table cannot be read
   back to pending and says so. Before, it kept its verdict, and the summary
   showed "VALIDATION PASSED" for data that was gone.
+- `metadata_import_errors()` no longer reports a date that has been changed
+  since loading. Before, a date corrected in the app's metadata editor kept the
+  import notice and a failing metadata check until the document was saved and
+  loaded again.
 - A delimited file whose header (or a run of empty lines before it) does not
   end within 64 MiB is refused with a condition of class
   `dta_header_too_large`. Before, a matrix header without a line end was read

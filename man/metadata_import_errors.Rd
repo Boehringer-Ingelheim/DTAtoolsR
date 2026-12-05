@@ -19,6 +19,9 @@ type, in the same shape as the per-table import errors on the validation
 axis (\code{row}, \code{column}, \code{raw}, \code{declared_type},
 \code{reason}).
 
+An issue about a date whose value has been changed since loading is no longer
+reported.
+
 Metadata has no rows or columns, so \code{row} is always \code{NA} and
 \code{column} carries the metadata field path, e.g.
 \code{"transmission$date_last_transfer"}.
