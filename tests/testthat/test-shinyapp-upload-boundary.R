@@ -192,8 +192,10 @@ test_that("a specification upload is judged by extension and size on disk", {
   expect_false(is.null(problem("spec.yaml", file.path(tempdir(), "no-such.yaml"))))
 })
 
-# Record every read of a specification and everything shown to the user.
-ub_spy <- function(server_env, env = parent.frame()) {
+# Record every read of a specification and everything shown to the user. `env`
+# is the test's own frame: nothing deferred to testServer()'s expression is ever
+# run, so a mock or an option scoped there stays for every later test.
+ub_spy <- function(server_env, env) {
   env$read <- character(0)
   env$shown <- character(0)
   real_read <- get("dta_read_yaml", envir = server_env)
@@ -229,9 +231,10 @@ ub_upload <- function(name, lines) {
 
 test_that("an oversized or wrongly named drop is refused unread and never echoed", {
   clean_session_file()
+  withr::local_options(dta_app.max_spec_bytes = 1000)
+  test_frame <- environment()
   shiny::testServer(app_server_dir(), {
-    ub_spy(environment(finish_file_load))
-    withr::local_options(dta_app.max_spec_bytes = 1000)
+    ub_spy(environment(finish_file_load), test_frame)
     lines <- c("# dta-w7-marker", rep("key_MARKERROW: value", 200))
 
     session$setInputs(dta_file = ub_upload("big.yaml", lines))
@@ -253,9 +256,10 @@ test_that("an oversized or wrongly named drop is refused unread and never echoed
 
 test_that("a carry-over file past the limit is refused before it is read", {
   clean_session_file()
+  withr::local_options(dta_app.max_spec_bytes = 1000)
+  test_frame <- environment()
   shiny::testServer(app_server_dir(), {
-    ub_spy(environment(finish_file_load))
-    withr::local_options(dta_app.max_spec_bytes = 1000)
+    ub_spy(environment(finish_file_load), test_frame)
     session$setInputs(
       tmpl_carry_source = "file",
       tmpl_carry_file = ub_upload("old.yaml", c("# dta-w7-marker", rep("k: v", 500)))

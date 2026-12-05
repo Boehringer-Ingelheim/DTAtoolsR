@@ -171,6 +171,7 @@ test_that("a failed autosave is reported once per outage and keeps the last good
     .package = "shiny"
   )
   failures <- function() Filter(function(m) identical(m$id, "dta_autosave_failed"), shown)
+  test_frame <- environment()
 
   shiny::testServer(app_server_dir(), {
     session$setInputs(dta_client_id = strrep("7", 32))
@@ -191,7 +192,7 @@ test_that("a failed autosave is reported once per outage and keeps the last good
     }, envir = helpers)
     withr::defer(if (exists("saveRDS", envir = helpers, inherits = FALSE)) {
       rm("saveRDS", envir = helpers)
-    })
+    }, envir = test_frame)
 
     expect_message(session$setInputs(stop_editing = 1), "disk full (test)", fixed = TRUE)
     expect_identical(unname(tools::md5sum(good$path)), before)
