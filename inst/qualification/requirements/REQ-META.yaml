@@ -340,3 +340,13 @@ requirements:
       document then lacked the contact list or the frequency its author had
       written. Further keys under transmission, an affiliation or a contact,
       which used to be kept, are now refused (CHANGELOG, Unreleased).
+
+  - id: REQ-META-025
+    text: >
+      Once a metadata date that raised an import issue is changed to another
+      date, metadata_import_errors() shall no longer report that issue, without
+      the document being saved and read again.
+    risk: medium
+    category: functional
+    covers: [metadata_import_errors]
+    source: R/DTAMetaData-helpers.R (metadata_import_errors)

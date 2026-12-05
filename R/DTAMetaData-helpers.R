@@ -241,19 +241,7 @@ method(as.list, DTAMetaData) <- function(x, ...) {
   # holds what that text resolved to; a value changed since load is written as is.
   for (issue in x@import_issues) {
     if (!issue$reason %in% c("trailing_residue", "not_convertible")) next
-    current <- switch(issue$column,
-      "date" = x@date,
-      "transmission$date_first_transfer" = x@transmission$date_first_transfer,
-      "transmission$date_last_transfer" = x@transmission$date_last_transfer,
-      next
-    )
-    resolved <- .parse_metadata_date(issue$raw, issue$column, require_date = TRUE)$value
-    unchanged <- if (identical(issue$reason, "not_convertible")) {
-      length(current) == 0 || is.na(current)
-    } else {
-      inherits(current, "Date") && identical(current, resolved)
-    }
-    if (!unchanged) next
+    if (!isTRUE(.dta_metadata_issue_stands(x, issue))) next
     if (identical(issue$column, "date")) {
       result$date <- issue$raw
     } else {
@@ -267,6 +255,22 @@ method(as.list, DTAMetaData) <- function(x, ...) {
     logical(1)
   )
   result[keep]
+}
+
+# Whether the date field an import issue is about still holds what the text
+# that raised it resolved to. NA for an issue about no known date field.
+.dta_metadata_issue_stands <- function(x, issue) {
+  current <- switch(issue$column,
+    "date" = x@date,
+    "transmission$date_first_transfer" = x@transmission$date_first_transfer,
+    "transmission$date_last_transfer" = x@transmission$date_last_transfer,
+    return(NA)
+  )
+  if (identical(issue$reason, "not_convertible")) {
+    return(length(current) == 0 || is.na(current))
+  }
+  resolved <- .parse_metadata_date(issue$raw, issue$column, require_date = TRUE)$value
+  inherits(current, "Date") && identical(current, resolved)
 }
 
 # Properties whose UNSET representation is an empty list rather than NULL, so
@@ -533,6 +537,9 @@ validate_transmission_dates <- function(x) {
 #' axis (\code{row}, \code{column}, \code{raw}, \code{declared_type},
 #' \code{reason}).
 #'
+#' An issue about a date whose value has been changed since loading is no longer
+#' reported.
+#'
 #' Metadata has no rows or columns, so \code{row} is always \code{NA} and
 #' \code{column} carries the metadata field path, e.g.
 #' \code{"transmission$date_last_transfer"}.
@@ -559,6 +566,11 @@ metadata_import_errors <- function(x) {
       )
     }
   )
+
+  # An issue about a date that was changed since loading is settled.
+  if (is.list(issues)) {
+    issues <- Filter(function(i) !isFALSE(.dta_metadata_issue_stands(x, i)), issues)
+  }
 
   if (!is.list(issues) || length(issues) == 0) {
     return(dta_empty_import_errors())

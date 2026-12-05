@@ -8956,6 +8956,9 @@ server <- function(input, output, session) {
   save_md <- function(field, value) {
     req(editing())
     req(rv$dta)
+    if (dta_form_unchanged(S7::prop(DTAtools::metadata(rv$dta), field), value)) {
+      return()
+    }
     r <- dta_set_metadata_field(rv$dta, field, value)
     if (r$ok) {
       rv$dta <- r$value
@@ -8971,6 +8974,9 @@ server <- function(input, output, session) {
   save_tr <- function(field, value) {
     req(editing()) # same reasoning as save_md() above
     req(rv$dta)
+    if (dta_form_unchanged(DTAtools::metadata(rv$dta)@transmission[[field]], value)) {
+      return()
+    }
     r <- dta_set_transmission_field(rv$dta, field, value)
     if (r$ok) {
       rv$dta <- r$value
@@ -8983,6 +8989,9 @@ server <- function(input, output, session) {
   }
   save_study <- function(field, value) {
     req(editing(), rv$dta)
+    if (dta_form_unchanged(DTAtools::metadata(rv$dta)@study[[field]], value)) {
+      return()
+    }
     r <- dta_set_study_field(rv$dta, field, value)
     if (r$ok) {
       rv$dta <- r$value
@@ -9467,6 +9476,9 @@ server <- function(input, output, session) {
   save_affiliation <- function(side, field, value) {
     req(editing()) # same reasoning as save_md() above
     req(rv$dta)
+    if (dta_form_unchanged(dta_affiliation(rv$dta, side)[[field]], value)) {
+      return()
+    }
     kv <- list()
     kv[[field]] <- value %||% ""
     r <- do.call(dta_set_affiliation, c(list(rv$dta, side), kv))
@@ -11205,6 +11217,9 @@ server <- function(input, output, session) {
       rep("pending", length(restored_names)),
       restored_names
     )
+    # A table that could not be read back takes its verdict with it.
+    lost <- dta_restore_lost(saved$dump, restored)
+    rv$status[lost] <- "pending"
     # character(0)[1] is not zero-length -- it is a length-one
     # NA_character_ -- and this app's %||% only substitutes for NULL or a
     # genuinely zero-length value, so for a document with no datasets that
@@ -11266,6 +11281,15 @@ server <- function(input, output, session) {
     rv$contacts_token <- rv$contacts_token + 1
     rv$doc_token <- rv$doc_token + 1
     showNotification("Previous session restored.", type = "message", duration = 5)
+    if (length(lost) > 0) {
+      showNotification(
+        paste0(
+          "The saved data of ", paste(lost, collapse = ", "),
+          " could not be restored. Load it and check again."
+        ),
+        type = "warning", duration = NULL
+      )
+    }
     # A restored RDS object skips every constructor, so it is checked here
     # rather than trusted; the findings stay listed in the Spec check panel.
     notify_spec_check(restored, "Restored session")

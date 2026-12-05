@@ -661,14 +661,21 @@ build_dataset_from_template <- function(def, selections = list(), patch = NULL, 
         if (!is.null(op$set) && is.list(op$set)) {
           for (p in names(op$set)) {
             val <- op$set[[p]]
-            if (is.character(val) && identical(val, "__selection__")) val <- chosen
+            if (is.character(val) && identical(val, "__selection__")) {
+              # No selection and no default: a write of NULL would delete the key.
+              if (is.null(chosen)) next
+              val <- chosen
+            }
             ds <- apply_dataset_template_path(ds, p, val)
           }
         } else {
           p <- as.character(op$path %||% "")
           if (!nzchar(p)) next
           val <- op$value
-          if (is.character(val) && identical(val, "__selection__")) val <- chosen
+          if (is.character(val) && identical(val, "__selection__")) {
+            if (is.null(chosen)) next
+            val <- chosen
+          }
           ds <- apply_dataset_template_path(ds, p, val)
         }
       }

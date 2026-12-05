@@ -1230,3 +1230,33 @@ requirements:
     category: integrity
     covers: [run_dta_app]
     source: inst/shiny/dta_app/app.R (autosave); R/utils_dta.R (dta_write_snapshot)
+
+  - id: REQ-APP-071
+    text: >
+      An option of a dataset template that declares no default and for which no
+      value is selected shall write nothing: the field its target or effect
+      names shall keep what the dataset template itself says there.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/dataset_template.R (build_dataset_from_template)
+
+  - id: REQ-APP-072
+    text: >
+      A dataset of a restored session whose saved table cannot be read back
+      shall be pending, whatever verdict was saved with it, and the application
+      shall name the dataset in a warning.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (restore_session); R/utils_dta.R (dta_restore_lost)
+
+  - id: REQ-APP-073
+    text: >
+      A field of the metadata form that reports the value the document already
+      holds, a blank for a value the document does not have included, shall
+      leave the document and the text of the Raw YAML editor unchanged.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (save_md, save_tr, save_study, save_affiliation); R/utils_dta.R (dta_form_unchanged)

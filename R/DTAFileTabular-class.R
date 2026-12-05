@@ -1316,11 +1316,14 @@ dta_refresh_transcoded_dataset <- function(table) {
 
 #' @title The First Records of a Delimited File, as Raw Bytes
 #' @description
-#' Reads the head of a (possibly gzip-compressed) delimited file in chunks, with
-#' no size cap on the first record, until `n` records are complete or the file
-#' ends: a header of 60,000 quoted labels is several MiB, and reading a fixed
-#' first block would mistake the cut for an open quote. Each byte is classified
-#' once: the scan state is kept between chunks.
+#' Reads the head of a (possibly gzip-compressed) delimited file in chunks until
+#' `n` records are complete or the file ends: a header of 60,000 quoted labels is
+#' several MiB, and reading a fixed first block would mistake the cut for an open
+#' quote. Each byte is classified once: the scan state is kept between chunks.
+#' A first record, or a run of empty lines, still unfinished after `max_head`
+#' bytes is refused with a condition of class `dta_header_too_large`: the head
+#' is read before any size limit on the data applies, so a small gzip file
+#' without a line end would otherwise be inflated into memory whole.
 #'
 #' A leading UTF-8 BOM is dropped, and empty lines (LF, CRLF or a lone CR) are
 #' skipped before the first record and between records, as Arrow does with
@@ -1344,6 +1347,7 @@ dta_refresh_transcoded_dataset <- function(table) {
 #' @param newlines_in_values Whether records after the first may hold quoted
 #'   line breaks.
 #' @param max_scan Bytes a record after the first may span before it is given up.
+#' @param max_head Bytes the first record, or one run of empty lines, may span.
 #' @return A list: `records` (a list of raw vectors, without the line
 #'   terminator; fewer than `n` at end of file or after a cut), `blank` (empty
 #'   lines before the first record) and `multiline` (per record, whether it
@@ -1355,7 +1359,8 @@ dta_head_records <- function(
   quote = '"',
   delim = ",",
   newlines_in_values = FALSE,
-  max_scan = 64 * 1048576
+  max_scan = 64 * 1048576,
+  max_head = 64 * 1048576
 ) {
   input <- if (tolower(tools::file_ext(path)) %in% dta_compression_extensions()) {
     gzfile(path, open = "rb")
@@ -1470,11 +1475,23 @@ dta_head_records <- function(
   multiline <- logical(0)
   blank <- 0L
 
+  too_large <- function() {
+    cli::cli_abort(
+      c(
+        "The header of {.path {path}} does not end within {format(max_head, scientific = FALSE, big.mark = ',')} bytes.",
+        "i" = "Check the file: its line ends may be missing, or this is not a delimited file."
+      ),
+      class = "dta_header_too_large"
+    )
+  }
+
   while (length(records) < n) {
+    gap <- pos
     repeat {
       len <- length(buf)
       if (pos > len) {
         if (eof) break
+        if (len - gap >= max_head) too_large()
         more()
       } else if (buf[[pos]] != lf && buf[[pos]] != cr) {
         break
@@ -1491,6 +1508,7 @@ dta_head_records <- function(
     repeat {
       r <- scan_record(pos, later && isTRUE(newlines_in_values))
       if (!is.null(r)) break
+      if (!later && length(buf) - pos + 1L >= max_head) too_large()
       if (later && length(buf) - pos + 1L >= max_scan) {
         r <- list(end = length(buf), nxt = length(buf) + 1L, multiline = NA, cut = TRUE)
         break

@@ -349,6 +349,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- App: an option of a dataset template that has no `default:` and gets no
+  selection writes nothing. Before, it deleted what its `target:` or effect
+  named, such as a column's permitted values, so values that should fail
+  passed, and `validate_template()` reported nothing.
+- App: a restored session sets a dataset whose saved table cannot be read
+  back to pending and says so. Before, it kept its verdict, and the summary
+  showed "VALIDATION PASSED" for data that was gone.
+- `metadata_import_errors()` no longer reports a date that has been changed
+  since loading. Before, a date corrected in the app's metadata editor kept the
+  import notice and a failing metadata check until the document was saved and
+  loaded again.
+- App: opening the metadata form in edit mode no longer rewrites the
+  document. Before, the values the fields reported on first rendering were saved
+  as edits, which overwrote text typed in the Raw YAML editor and not yet
+  applied.
+- A delimited file whose header (or a run of empty lines before it) does not
+  end within 64 MiB is refused with a condition of class
+  `dta_header_too_large`. Before, a matrix header without a line end was read
+  into memory whole before any size limit, also from a small gzip upload in
+  the app.
 - App: renaming a named condition in the grouped-condition rule editor moves
   every constraint that used it to the new name. Before, the constraint
   selectors lost the condition.

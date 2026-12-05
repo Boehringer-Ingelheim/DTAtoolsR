@@ -5207,6 +5207,19 @@ dta_flag_to_choice <- function(v) {
 
 # Inverse of dta_flag_to_choice: dropdown choice -> stored flag.
 # "yes" -> TRUE, "no" -> FALSE, "undefined" -> NULL (field is left UNSET).
+# Whether a form field reports what the document already holds, absent and
+# blank being the same thing to a form. A freshly rendered field reports its
+# value, which is no edit.
+dta_form_unchanged <- function(stored, value) {
+  norm <- function(v) {
+    v <- as.character(unlist(v))
+    trimws(gsub("
+", "", paste(v[!is.na(v)], collapse = "
+"), fixed = TRUE))
+  }
+  identical(norm(stored), norm(value))
+}
+
 dta_choice_to_flag <- function(x) {
   if (identical(x, "yes")) TRUE else if (identical(x, "no")) FALSE else NULL
 }
@@ -5425,6 +5438,15 @@ dta_restore_session <- function(dump, table_dir = NULL) {
     dta@datasets[[nm]] <- ds
   }
   dta
+}
+
+# The datasets of which dta_restore_session() could not rebuild every saved
+# table.
+dta_restore_lost <- function(dump, dta) {
+  as.character(Filter(
+    function(nm) length(dta@datasets[[nm]]@tables) < length(dump$tables[[nm]]),
+    names(dump$tables)
+  ))
 }
 
 # What a snapshot is stamped with: restore reads back only a snapshot written
