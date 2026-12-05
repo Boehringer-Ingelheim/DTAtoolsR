@@ -842,7 +842,8 @@ The `{template:, as:, options:, patch:}` shape a creation template's
   can be imported twice into one DTA under two different ids.
 - `options:` — selections for the dataset template's own `options:` (here,
   `vendor_name`); anything not selected falls back to that option's
-  `default:`.
+  `default:`. Without one, the option writes nothing and the dataset template's
+  own text stays.
 - `patch:` — free-form column add/remove/modify plus general field sets, for
   a deviation that does not warrant its own dataset-template version.
 

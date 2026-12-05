@@ -1230,3 +1230,13 @@ requirements:
     category: integrity
     covers: [run_dta_app]
     source: inst/shiny/dta_app/app.R (autosave); R/utils_dta.R (dta_write_snapshot)
+
+  - id: REQ-APP-071
+    text: >
+      An option of a dataset template that declares no default and for which no
+      value is selected shall write nothing: the field its target or effect
+      names shall keep what the dataset template itself says there.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/dataset_template.R (build_dataset_from_template)

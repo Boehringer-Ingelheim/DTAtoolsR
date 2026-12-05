@@ -649,6 +649,43 @@ test_that("build_dataset_from_template() writes an option's selected value into 
   expect_equal(res$value$dataset$columns[[2]]$values, "Acme Corp")
 })
 
+test_that("build_dataset_from_template() leaves a target alone when its option has no default and no selection", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "template.yaml")
+  writeLines(
+    c(
+      "kind: dta_dataset_template",
+      "id: gf_smrnaseq",
+      'version: "1.0"',
+      "options:",
+      "  - id: vendor_name",
+      "    type: text",
+      "    target: dataset.columns.GFNAM.values",
+      "  - id: vendor_label",
+      "    type: text",
+      "    effects:",
+      "      __selection__:",
+      "        path: dataset.columns.GFNAM.label",
+      "        value: __selection__",
+      "dataset:",
+      "  id: ds1",
+      "  type: tabular",
+      "  files: { filename: gf.tsv, type: tsv }",
+      "  columns:",
+      "    - { id: GFNAM, label: Vendor Name, type: SAS Char, values: [ExternalSupplierName] }",
+      "  rules: []"
+    ),
+    path
+  )
+  def <- app_fn("read_dataset_template")(path)$value
+
+  res <- app_fn("build_dataset_from_template")(def)
+
+  expect_true(res$ok)
+  expect_equal(res$value$dataset$columns[[1]]$values, "ExternalSupplierName")
+  expect_equal(res$value$dataset$columns[[1]]$label, "Vendor Name")
+})
+
 test_that("build_dataset_from_template() falls back to the option default when no selection is made", {
   dir <- withr::local_tempdir()
   path <- file.path(dir, "template.yaml")

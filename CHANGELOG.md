@@ -349,6 +349,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- App: an option of a dataset template that has no `default:` and gets no
+  selection writes nothing. Before, it deleted what its `target:` or effect
+  named, such as a column's permitted values, so values that should fail
+  passed, and `validate_template()` reported nothing.
 - App: renaming a named condition in the grouped-condition rule editor moves
   every constraint that used it to the new name. Before, the constraint
   selectors lost the condition.
