@@ -16,13 +16,14 @@ skip_if(
 )
 
 # The app in a background R process. From a source tree that process loads the
-# tree (an installed DTAtools may be another version); under R CMD check there
-# is no tree and the installed package is the one under test.
+# tree (an installed DTAtools may be another version); under R CMD check and
+# covr there is no tree and the installed package is the one under test. A
+# DESCRIPTION does not tell the two apart: covr runs the tests from inside the
+# installation, which has one.
 rename_app <- function(env = parent.frame()) {
   dir <- withr::local_tempdir(.local_envir = env)
-  root <- testthat::test_path("..", "..")
-  root <- if (file.exists(file.path(root, "DESCRIPTION")) && requireNamespace("pkgload", quietly = TRUE)) {
-    normalizePath(root, winslash = "/")
+  root <- if (length(source_r_files()) > 0 && requireNamespace("pkgload", quietly = TRUE)) {
+    normalizePath(testthat::test_path("..", ".."), winslash = "/")
   } else {
     NA_character_
   }
