@@ -786,3 +786,21 @@ test_that("a metadata object with an NA date survives a YAML round trip", {
   back <- do.call(DTAMetaData, yaml::read_yaml(path))
   expect_null(back@date)
 })
+
+test_that("a date corrected after loading leaves no import error behind", {
+  md <- DTAMetaData(
+    title = "Corrected Dates",
+    date = "tbd",
+    transmission = list(date_last_transfer = "2026-12-31 at the earliest")
+  )
+  expect_identical(metadata_import_errors(md)$column, c("date", "transmission$date_last_transfer"))
+
+  md@date <- as.Date("2026-01-15")
+  expect_identical(metadata_import_errors(md)$column, "transmission$date_last_transfer")
+
+  transmission <- md@transmission
+  transmission$date_last_transfer <- as.Date("2027-01-31")
+  md@transmission <- transmission
+  expect_identical(nrow(metadata_import_errors(md)), 0L)
+  expect_identical(names(metadata_import_errors(md)), names(dta_empty_import_errors()))
+})

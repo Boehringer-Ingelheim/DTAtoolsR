@@ -381,9 +381,6 @@ test_that("rebase_derive_selections() reads options a variant choice contributes
   sel <- derive(dta, prov, list(def))
   expect_identical(sel$hdr, "Variant header")
   expect_identical(sel$platform, "a")
-
-  # A document still carrying recorded selections replays exactly those.
-  expect_identical(derive(dta, c(prov, list(selections = list(hdr = "old"))), list(def)), list(hdr = "old"))
 })
 
 test_that("rebase_plan() re-derives option answers from the document, so they survive a rebase", {
@@ -656,20 +653,21 @@ build_vh_current <- function(idx) {
   built$value
 }
 
-test_that("list_set_path() corrupts a positional version_history key", {
-  # THE REASON version_history is excluded from a rebase. The leaf key is
-  # positional -- `version_history.1.version` -- but list_set_path() indexes a
-  # list by NAME. Writing that key does not update entry one: it APPENDS a
-  # second, stub entry literally named "1" holding only that field, turning a
-  # one-entry history into a corrupt two-entry one.
+test_that("list_set_path() writes a positional version_history key into the entry it names", {
+  # The leaf key is positional -- `version_history.1.version`. list_set_path()
+  # used to index a list by NAME, so writing that key did not update entry one:
+  # it APPENDED a second, stub entry literally named "1" holding only that
+  # field. It now addresses the position, which is what lets a rebase write any
+  # other array (a supplier's contacts) at all. version_history stays out of a
+  # rebase for its MEANING (next test), not because it cannot be written.
   set_path <- app_fn("list_set_path")
   vh <- list(list(version = "1.0", date = "2026-01-01", changes = "Initial"))
 
-  corrupted <- set_path(vh, c("1", "version"), "1.1")
+  updated <- set_path(vh, c("1", "version"), "1.1")
 
-  expect_length(corrupted, 2)
-  expect_true("1" %in% names(corrupted))
-  expect_equal(corrupted[[1]]$version, "1.0")
+  expect_length(updated, 1)
+  expect_null(names(updated))
+  expect_equal(updated[[1]], list(version = "1.1", date = "2026-01-01", changes = "Initial"))
 })
 
 test_that("rebase_plan() never offers a version_history key as a change or conflict", {
@@ -717,7 +715,7 @@ test_that("rebase_apply() leaves the existing version history intact and appends
   # event in this document's history, never a rewrite of what already happened.
   expect_length(after, length(before) + 1L)
   expect_equal(after[[1]], before[[1]])
-  # No stub entry named "1" -- the corruption pinned above did not occur.
+  # No stub entry named "1": a rebase appends one entry to the history.
   expect_null(names(after))
 })
 
@@ -824,4 +822,531 @@ test_that("rebase_plan() answers a study token from the document's own study ide
   expect_identical(DTAtools::metadata(applied$value)@header, "Header 1.1")
   f <- DTAtools::datasets(applied$value)[["stu_ds"]]@files[[1]]
   expect_identical(f@filename, "^s1199\\.187_[0-9]+\\.csv$")
+})
+
+# ---- a required party slot ----------------------------------------------------
+
+# A creation template whose supplier is a required party slot. validate_template()
+# fills such a slot with the first suitable profile in its dry run and passes the
+# template; the rebase builds the target and the ancestor the same way, so it
+# does not stop at "Party slot ... is required".
+write_required_slot_rb <- function(root, version, header, slot = TRUE, allow = character(0)) {
+  writeLines(
+    c(
+      "kind: dta_creation_template",
+      "id: req_rb",
+      sprintf('version: "%s"', version),
+      "label: Required slot",
+      "base:",
+      "  metadata:",
+      '    title: "Required Title"',
+      sprintf('    header: "%s"', header),
+      if (slot) {
+        c(
+          "party_slots:",
+          "  - id: supplier_choice",
+          "    target: metadata.supplier",
+          "    role: supplier",
+          "    required: true",
+          if (length(allow) > 0) sprintf("    profiles: [%s]", paste(allow, collapse = ", "))
+        )
+      },
+      "datasets:",
+      "  - id: mini_ds",
+      "    type: file",
+      "    files: { filename: mini.csv, type: csv }",
+      "options: []"
+    ),
+    lib_path(root, paste0("req_rb_", gsub("[.]", "_", version), ".dta-template.yaml"))
+  )
+}
+
+write_rb_party <- function(root, id, label) {
+  writeLines(
+    c(
+      "kind: dta_party_profile", paste0("id: ", id), 'version: "1.0"', "role: supplier",
+      paste0("label: ", label), "affiliation:", paste0("  name: ", label)
+    ),
+    lib_path(root, paste0(id, ".dta-party.yaml"))
+  )
+}
+
+# The document as the app makes it: from req_rb@1.0 with the supplier the author
+# chose, provenance stamped.
+build_required_slot_current <- function(idx, party) {
+  loaded <- app_fn("load_template_definition")("req_rb@1.0", index = idx)
+  testthat::expect_true(loaded$ok)
+  built <- app_fn("create_dta_from_template")(
+    loaded$value$def, loaded$value$path,
+    selections = list(), index = idx,
+    party_selections = if (!is.null(party)) list(supplier_choice = party),
+    provenance = app_fn("template_provenance")(loaded$value$def, loaded$value)
+  )
+  testthat::expect_true(built$ok, info = built$error)
+  built$value
+}
+
+test_that("a template with a required party slot can be rebased, and the document keeps the supplier its author chose", {
+  root <- withr::local_tempdir()
+  write_required_slot_rb(root, "1.0", "Header A")
+  write_required_slot_rb(root, "1.1", "Header B")
+  # By label the picker lists Alpha first; the document's author chose Beta.
+  write_rb_party(root, "p_alpha", "Alpha Labs")
+  write_rb_party(root, "p_beta", "Beta Corp")
+  idx <- index_over(root)
+  current <- build_required_slot_current(idx, "p_beta")
+  expect_equal(DTAtools::metadata(current)@supplier$affiliation$name, "Beta Corp")
+
+  plan <- app_fn("rebase_plan")(current, "1.1", index = idx)
+
+  expect_true(plan$ok, info = plan$error)
+  expect_true(plan$ancestor_available)
+  expect_equal(plan$changes$key[plan$changes$resolution == "take_template"], "header")
+  expect_equal(nrow(plan$conflicts), 0)
+
+  applied <- app_fn("rebase_apply")(current, plan, resolutions = list())
+  expect_true(applied$ok, info = applied$error)
+  md <- DTAtools::metadata(applied$value)
+  expect_equal(md@header, "Header B")
+  # The template never knew which supplier the author picked; the rebase must
+  # not replace it with the stand-in the builds used.
+  expect_equal(md@supplier$affiliation$name, "Beta Corp")
+  # What the supplier slot fills is the author's own choice, so the plan lists
+  # it as not rebased instead of reporting "you changed the supplier".
+  expect_false(any(grepl("^supplier", plan$changes$key)))
+  expect_true(any(grepl("^supplier", plan$not_rebased$key)))
+})
+
+test_that("a supplier a new version starts to REQUIRE is not filled in with the stand-in profile", {
+  root <- withr::local_tempdir()
+  write_required_slot_rb(root, "1.0", "Header A", slot = FALSE)
+  write_required_slot_rb(root, "1.1", "Header B")
+  write_rb_party(root, "p_alpha", "Alpha Labs")
+  idx <- index_over(root)
+  current <- build_required_slot_current(idx, party = NULL)
+  expect_length(DTAtools::metadata(current)@supplier, 0)
+
+  plan <- app_fn("rebase_plan")(current, "1.1", index = idx)
+
+  expect_true(plan$ok, info = plan$error)
+  expect_false(any(grepl("^supplier", c(plan$changes$key, plan$conflicts$key))))
+  applied <- app_fn("rebase_apply")(current, plan, resolutions = list())
+  expect_true(applied$ok, info = applied$error)
+  md <- DTAtools::metadata(applied$value)
+  expect_equal(md@header, "Header B")
+  # Nobody chose Alpha Labs; a rebase has no way to, so the document is left
+  # without a supplier for its author to fill in.
+  expect_length(md@supplier, 0)
+})
+
+test_that("a supplier the author chose survives a new version that no longer has the slot", {
+  root <- withr::local_tempdir()
+  write_required_slot_rb(root, "1.0", "Header A")
+  write_required_slot_rb(root, "1.1", "Header B", slot = FALSE)
+  write_rb_party(root, "p_alpha", "Alpha Labs")
+  idx <- index_over(root)
+  # The author chose the very profile the ancestor build stood in with, so the
+  # document equals the ancestor on every supplier leaf and the target (no
+  # supplier at all) would, compared leaf by leaf, take it away.
+  current <- build_required_slot_current(idx, "p_alpha")
+
+  plan <- app_fn("rebase_plan")(current, "1.1", index = idx)
+
+  expect_true(plan$ok, info = plan$error)
+  expect_false(any(grepl("^supplier", c(plan$changes$key, plan$conflicts$key))))
+  applied <- app_fn("rebase_apply")(current, plan, resolutions = list())
+  expect_true(applied$ok, info = applied$error)
+  expect_equal(DTAtools::metadata(applied$value)@header, "Header B")
+  expect_equal(DTAtools::metadata(applied$value)@supplier$affiliation$name, "Alpha Labs")
+})
+
+test_that("a supplier the author chose survives a new version that narrows the profiles the slot offers", {
+  root <- withr::local_tempdir()
+  write_required_slot_rb(root, "1.0", "Header A", allow = c("p_alpha", "p_beta"))
+  write_required_slot_rb(root, "1.1", "Header B", allow = "p_beta")
+  write_rb_party(root, "p_alpha", "Alpha Labs")
+  write_rb_party(root, "p_beta", "Beta Corp")
+  idx <- index_over(root)
+  # The stand-in is Alpha for 1.0 but Beta for 1.1; the author chose Alpha.
+  current <- build_required_slot_current(idx, "p_alpha")
+
+  plan <- app_fn("rebase_plan")(current, "1.1", index = idx)
+
+  expect_true(plan$ok, info = plan$error)
+  expect_false(any(grepl("^supplier", c(plan$changes$key, plan$conflicts$key))))
+  applied <- app_fn("rebase_apply")(current, plan, resolutions = list())
+  expect_true(applied$ok, info = applied$error)
+  expect_equal(DTAtools::metadata(applied$value)@supplier$affiliation$name, "Alpha Labs")
+})
+
+test_that("a rebase of a required-slot template stops, saying so, when no profile can fill the slot", {
+  root <- withr::local_tempdir()
+  write_required_slot_rb(root, "1.0", "Header A")
+  write_required_slot_rb(root, "1.1", "Header B")
+  write_rb_party(root, "p_alpha", "Alpha Labs")
+  idx <- index_over(root)
+  current <- build_required_slot_current(idx, "p_alpha")
+  # The profile is withdrawn from the directory after the document was made.
+  unlink(lib_path(root, "p_alpha.dta-party.yaml"))
+  idx <- index_over(root)
+
+  plan <- app_fn("rebase_plan")(current, "1.1", index = idx)
+
+  expect_false(plan$ok)
+  expect_match(gsub("\\s+", " ", plan$error), "is required", fixed = TRUE)
+})
+
+# ---- positional metadata keys -------------------------------------------------
+
+# supplier.contacts is an array of records, so its leaves are keyed by position
+# (`supplier.contacts.1.email`). A rebase writes a leaf back through
+# list_set_path(); before it understood positions it appended an element
+# literally named "1" holding that one field.
+write_contacts_ct <- function(root, version, contacts) {
+  lines <- unlist(lapply(contacts, function(ct) {
+    c(
+      paste0("        - name: ", ct[["name"]]),
+      paste0("          email: ", ct[["email"]])
+    )
+  }))
+  writeLines(
+    c(
+      "kind: dta_creation_template",
+      "id: ct_contacts",
+      sprintf('version: "%s"', version),
+      "label: Contacts",
+      "base:",
+      "  metadata:",
+      '    title: "Contacts Title"',
+      "    supplier:",
+      "      contacts:",
+      lines,
+      "datasets:",
+      "  - id: mini_ds",
+      "    type: file",
+      "    files: { filename: mini.csv, type: csv }",
+      "options: []"
+    ),
+    lib_path(root, paste0("ct_contacts_", gsub("[.]", "_", version), ".dta-template.yaml"))
+  )
+}
+
+contact <- function(name, email) c(name = name, email = email)
+
+build_contacts_current <- function(idx) {
+  loaded <- app_fn("load_template_definition")("ct_contacts@1.0", index = idx)
+  testthat::expect_true(loaded$ok)
+  built <- app_fn("create_dta_from_template")(
+    loaded$value$def, loaded$value$path,
+    selections = list(), index = idx,
+    provenance = app_fn("template_provenance")(loaded$value$def, loaded$value)
+  )
+  testthat::expect_true(built$ok, info = built$error)
+  built$value
+}
+
+# The contacts of a document as plain name/email pairs, whatever order the
+# fields of one record were written in.
+contacts_of <- function(dta) {
+  contacts <- DTAtools::metadata(dta)@supplier$contacts
+  lapply(contacts, function(ct) ct[c("name", "email")])
+}
+
+test_that("rebasing a changed contact field updates that contact instead of appending a record named '1'", {
+  root <- withr::local_tempdir()
+  write_contacts_ct(root, "1.0", list(contact("Data Desk", "dd@acme.com")))
+  write_contacts_ct(root, "1.1", list(contact("Data Desk", "desk@acme.com")))
+  idx <- index_over(root)
+  current <- build_contacts_current(idx)
+
+  plan <- app_fn("rebase_plan")(current, "1.1", index = idx)
+  expect_true(plan$ok, info = plan$error)
+  expect_equal(plan$changes$key[plan$changes$resolution == "take_template"], "supplier.contacts.1.email")
+
+  applied <- app_fn("rebase_apply")(current, plan, resolutions = list())
+  expect_true(applied$ok, info = applied$error)
+  contacts <- DTAtools::metadata(applied$value)@supplier$contacts
+  expect_null(names(contacts))
+  expect_length(contacts, 1)
+  expect_equal(contacts[[1]]$name, "Data Desk")
+  expect_equal(contacts[[1]]$email, "desk@acme.com")
+})
+
+test_that("the rebased contacts are written to YAML as a sequence of records, and read back as one", {
+  root <- withr::local_tempdir()
+  write_contacts_ct(root, "1.0", list(contact("Data Desk", "dd@acme.com")))
+  write_contacts_ct(root, "1.1", list(contact("Data Desk", "desk@acme.com"), contact("Backup", "bk@acme.com")))
+  idx <- index_over(root)
+  current <- build_contacts_current(idx)
+
+  plan <- app_fn("rebase_plan")(current, "1.1", index = idx)
+  applied <- app_fn("rebase_apply")(current, plan, resolutions = list())
+  expect_true(applied$ok, info = applied$error)
+
+  # What the app saves, read the way the file would be read by anyone else.
+  text <- app_fn("dta_to_yaml_text")(applied$value)
+  expect_true(text$ok, info = text$error)
+  contacts <- yaml::yaml.load(text$value)$metadata$supplier$contacts
+  expect_null(names(contacts))
+  expect_equal(
+    lapply(contacts, function(ct) ct[c("name", "email")]),
+    list(
+      list(name = "Data Desk", email = "desk@acme.com"),
+      list(name = "Backup", email = "bk@acme.com")
+    )
+  )
+})
+
+test_that("a contact the new template version adds is appended whole, one record, in order", {
+  root <- withr::local_tempdir()
+  write_contacts_ct(root, "1.0", list(contact("Data Desk", "dd@acme.com")))
+  write_contacts_ct(root, "1.1", list(
+    contact("Data Desk", "dd@acme.com"), contact("Backup", "bk@acme.com"), contact("Third", "t@acme.com")
+  ))
+  idx <- index_over(root)
+  current <- build_contacts_current(idx)
+
+  plan <- app_fn("rebase_plan")(current, "1.1", index = idx)
+  applied <- app_fn("rebase_apply")(current, plan, resolutions = list())
+
+  expect_true(applied$ok, info = applied$error)
+  expect_null(names(DTAtools::metadata(applied$value)@supplier$contacts))
+  expect_equal(contacts_of(applied$value), list(
+    list(name = "Data Desk", email = "dd@acme.com"),
+    list(name = "Backup", email = "bk@acme.com"),
+    list(name = "Third", email = "t@acme.com")
+  ))
+})
+
+test_that("a contact the new template version drops is removed whole, and no empty record is left behind", {
+  root <- withr::local_tempdir()
+  write_contacts_ct(root, "1.0", list(
+    contact("Data Desk", "dd@acme.com"), contact("Backup", "bk@acme.com"), contact("Third", "t@acme.com")
+  ))
+  write_contacts_ct(root, "1.1", list(contact("Data Desk", "dd@acme.com")))
+  idx <- index_over(root)
+  current <- build_contacts_current(idx)
+
+  plan <- app_fn("rebase_plan")(current, "1.1", index = idx)
+  applied <- app_fn("rebase_apply")(current, plan, resolutions = list())
+
+  expect_true(applied$ok, info = applied$error)
+  expect_equal(contacts_of(applied$value), list(list(name = "Data Desk", email = "dd@acme.com")))
+})
+
+test_that("a hand edit to one field of a contact survives a template change to another field of it", {
+  root <- withr::local_tempdir()
+  write_contacts_ct(root, "1.0", list(contact("Data Desk", "dd@acme.com")))
+  write_contacts_ct(root, "1.1", list(contact("Data Desk", "desk@acme.com")))
+  idx <- index_over(root)
+  current <- build_contacts_current(idx)
+  md <- DTAtools::metadata(current)
+  supplier <- md@supplier
+  supplier$contacts[[1]]$name <- "Jane Doe"
+  md@supplier <- supplier
+  current@metadata <- md
+
+  plan <- app_fn("rebase_plan")(current, "1.1", index = idx)
+  applied <- app_fn("rebase_apply")(current, plan, resolutions = list())
+
+  expect_true(applied$ok, info = applied$error)
+  expect_equal(contacts_of(applied$value), list(list(name = "Jane Doe", email = "desk@acme.com")))
+})
+
+test_that("a conflict on a contact field is written to the contact when resolved to the template", {
+  root <- withr::local_tempdir()
+  write_contacts_ct(root, "1.0", list(contact("Data Desk", "dd@acme.com")))
+  write_contacts_ct(root, "1.1", list(contact("Data Desk", "desk@acme.com")))
+  idx <- index_over(root)
+  current <- build_contacts_current(idx)
+  md <- DTAtools::metadata(current)
+  supplier <- md@supplier
+  supplier$contacts[[1]]$email <- "mine@acme.com"
+  md@supplier <- supplier
+  current@metadata <- md
+
+  plan <- app_fn("rebase_plan")(current, "1.1", index = idx)
+  expect_equal(plan$conflicts$key, "supplier.contacts.1.email")
+
+  to_template <- app_fn("rebase_apply")(current, plan, list(supplier.contacts.1.email = "target"))
+  expect_true(to_template$ok, info = to_template$error)
+  expect_equal(contacts_of(to_template$value), list(list(name = "Data Desk", email = "desk@acme.com")))
+
+  keep_mine <- app_fn("rebase_apply")(current, plan, list(supplier.contacts.1.email = "current"))
+  expect_true(keep_mine$ok, info = keep_mine$error)
+  expect_equal(contacts_of(keep_mine$value), list(list(name = "Data Desk", email = "mine@acme.com")))
+})
+
+test_that("a conflict resolved to the template and an addition after it are written in position order", {
+  # The author removed contact 2 of the ancestor's two; the new version changes
+  # that contact's email AND adds a third. Contact 2 comes back through the
+  # conflict (resolved to the template), so contact 3 can only be appended once
+  # it has: written the other way round, position 3 would leave a gap.
+  root <- withr::local_tempdir()
+  write_contacts_ct(root, "1.0", list(contact("Data Desk", "dd@acme.com"), contact("Backup", "bk@acme.com")))
+  write_contacts_ct(root, "1.1", list(
+    contact("Data Desk", "dd@acme.com"), contact("Backup", "bk2@acme.com"), contact("Third", "t@acme.com")
+  ))
+  idx <- index_over(root)
+  current <- build_contacts_current(idx)
+  md <- DTAtools::metadata(current)
+  supplier <- md@supplier
+  supplier$contacts <- supplier$contacts[1]
+  md@supplier <- supplier
+  current@metadata <- md
+
+  plan <- app_fn("rebase_plan")(current, "1.1", index = idx)
+  expect_true(plan$ok, info = plan$error)
+  expect_equal(plan$conflicts$key, "supplier.contacts.2.email")
+
+  applied <- app_fn("rebase_apply")(current, plan, list(supplier.contacts.2.email = "target"))
+
+  expect_true(applied$ok, info = applied$error)
+  got <- DTAtools::metadata(applied$value)@supplier$contacts
+  expect_null(names(got))
+  expect_length(got, 3)
+  expect_equal(got[[1]][c("name", "email")], list(name = "Data Desk", email = "dd@acme.com"))
+  expect_equal(got[[2]]$email, "bk2@acme.com")
+  expect_equal(got[[3]][c("name", "email")], list(name = "Third", email = "t@acme.com"))
+})
+
+test_that("a rebase that would leave a gap in the contacts fails, naming the position, and writes nothing", {
+  # The author removed contact 2 of the ancestor's two; the new version keeps it
+  # and adds a third. The removal is the author's and stands (keep_user), so
+  # contact 3 would land at position 3 of a list of one.
+  root <- withr::local_tempdir()
+  both <- list(contact("Data Desk", "dd@acme.com"), contact("Backup", "bk@acme.com"))
+  write_contacts_ct(root, "1.0", both)
+  write_contacts_ct(root, "1.1", c(both, list(contact("Third", "t@acme.com"))))
+  idx <- index_over(root)
+  current <- build_contacts_current(idx)
+  md <- DTAtools::metadata(current)
+  supplier <- md@supplier
+  supplier$contacts <- supplier$contacts[1]
+  md@supplier <- supplier
+  current@metadata <- md
+  before <- contacts_of(current)
+
+  plan <- app_fn("rebase_plan")(current, "1.1", index = idx)
+  expect_true(plan$ok, info = plan$error)
+  applied <- app_fn("rebase_apply")(current, plan, resolutions = list())
+
+  expect_false(applied$ok)
+  expect_match(gsub("\\s+", " ", applied$error), "position 3", fixed = TRUE)
+  expect_equal(contacts_of(current), before)
+})
+
+test_that("positions past nine are written in numeric order, so ten contacts rebase as one list", {
+  root <- withr::local_tempdir()
+  base <- lapply(1:2, function(i) contact(paste0("C", i), paste0("c", i, "@acme.com")))
+  more <- lapply(1:11, function(i) contact(paste0("C", i), paste0("c", i, "@acme.com")))
+  write_contacts_ct(root, "1.0", base)
+  write_contacts_ct(root, "1.1", more)
+  idx <- index_over(root)
+  current <- build_contacts_current(idx)
+
+  plan <- app_fn("rebase_plan")(current, "1.1", index = idx)
+  applied <- app_fn("rebase_apply")(current, plan, resolutions = list())
+
+  expect_true(applied$ok, info = applied$error)
+  got <- contacts_of(applied$value)
+  expect_length(got, 11)
+  expect_equal(vapply(got, `[[`, "", "name"), paste0("C", 1:11))
+  expect_equal(vapply(got, `[[`, "", "email"), paste0("c", 1:11, "@acme.com"))
+})
+
+# ---- a vocabulary slot that must be filled --------------------------------------
+
+# The vocabulary counterpart of a required party slot: `min: 1` and no default
+# means "the author must pick", so a build nobody answers has to pick for them
+# or it stops at "requires at least 1 selection".
+write_min_vocab_ct <- function(root, version, header) {
+  writeLines(
+    c(
+      "kind: dta_creation_template",
+      "id: vocab_rb",
+      sprintf('version: "%s"', version),
+      "label: Vocabulary slot",
+      "base:",
+      "  metadata:",
+      '    title: "Vocab Title"',
+      sprintf('    header: "%s"', header),
+      "datasets:",
+      "  - id: ds",
+      "    name: ds",
+      "    type: tabular",
+      "    files: { filename: a.csv, type: csv }",
+      "    columns:",
+      "      - { id: VISIT, type: SAS Char }",
+      "    rules: []",
+      "vocabulary_slots:",
+      "  - id: visit_terms",
+      "    target: datasets.ds.columns.VISIT.values",
+      "    vocabulary: visit@1.0",
+      "    mode: closed",
+      "    min: 1"
+    ),
+    lib_path(root, paste0("vocab_rb_", gsub("[.]", "_", version), ".dta-template.yaml"))
+  )
+}
+
+test_that("a template whose vocabulary slot must be filled can be rebased", {
+  root <- withr::local_tempdir()
+  writeLines(
+    c(
+      "kind: dta_vocabulary", "id: visit", 'version: "1.0"', "label: Visits",
+      "terms:", "  - code: SCR", "  - code: EOT"
+    ),
+    lib_path(root, "visit.dta-vocabulary.yaml")
+  )
+  write_min_vocab_ct(root, "1.0", "Header A")
+  write_min_vocab_ct(root, "1.1", "Header B")
+  idx <- index_over(root)
+  loaded <- app_fn("load_template_definition")("vocab_rb@1.0", index = idx)
+  expect_true(loaded$ok)
+  built <- app_fn("create_dta_from_template")(
+    loaded$value$def, loaded$value$path,
+    selections = list(), index = idx, vocab_selections = list(visit_terms = "EOT"),
+    provenance = app_fn("template_provenance")(loaded$value$def, loaded$value)
+  )
+  expect_true(built$ok, info = built$error)
+
+  plan <- app_fn("rebase_plan")(built$value, "1.1", index = idx)
+
+  expect_true(plan$ok, info = plan$error)
+  expect_equal(plan$changes$key[plan$changes$resolution == "take_template"], "header")
+  applied <- app_fn("rebase_apply")(built$value, plan, resolutions = list())
+  expect_true(applied$ok, info = applied$error)
+  expect_equal(DTAtools::metadata(applied$value)@header, "Header B")
+  # The datasets are reported, never rebased: the author's pick stays.
+  expect_identical(applied$value@datasets[[1]]@specs@columns[[1]]@values, "EOT")
+})
+
+test_that("dropping eleven contacts removes them from the highest position down, so none is left behind", {
+  root <- withr::local_tempdir()
+  write_contacts_ct(root, "1.0", lapply(1:12, function(i) contact(paste0("C", i), sprintf("c%d@acme.com", i))))
+  write_contacts_ct(root, "1.1", list(contact("C1", "c1@acme.com")))
+  idx <- index_over(root)
+  current <- build_contacts_current(idx)
+
+  plan <- app_fn("rebase_plan")(current, "1.1", index = idx)
+  applied <- app_fn("rebase_apply")(current, plan, resolutions = list())
+
+  expect_true(applied$ok, info = applied$error)
+  expect_equal(contacts_of(applied$value), list(list(name = "C1", email = "c1@acme.com")))
+})
+
+test_that("a contact the new version adds keeps the order of its fields in the template", {
+  root <- withr::local_tempdir()
+  write_contacts_ct(root, "1.0", list(contact("Data Desk", "dd@acme.com")))
+  write_contacts_ct(root, "1.1", list(contact("Data Desk", "dd@acme.com"), contact("Backup", "bk@acme.com")))
+  idx <- index_over(root)
+  current <- build_contacts_current(idx)
+
+  plan <- app_fn("rebase_plan")(current, "1.1", index = idx)
+  applied <- app_fn("rebase_apply")(current, plan, resolutions = list())
+
+  expect_true(applied$ok, info = applied$error)
+  contacts <- DTAtools::metadata(applied$value)@supplier$contacts
+  expect_equal(names(contacts[[2]]), c("name", "email"))
 })

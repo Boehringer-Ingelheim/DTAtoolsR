@@ -267,14 +267,16 @@ requirements:
       The optional transmission fields extent, scope, packaging, security,
       checksum, test_requirements and blinding_requirements shall accept
       scalar non-missing character values, including empty draft text, and
-      reject invalid types or lengths. Previously supported transmission
-      fields and unknown extensions shall remain supported. These metadata
-      statements shall not execute transfers, encryption, checksums or
-      redaction.
+      reject invalid types or lengths. The other transmission fields of
+      REQ-META-024 shall remain supported. These metadata statements shall not
+      execute transfers, encryption, checksums or redaction.
     risk: medium
     category: functional
     covers: [DTAMetaData]
     source: R/DTAMetaData-class.R
+    notes: >
+      Until REQ-META-024 the transmission mapping also kept unknown extension
+      keys, which could not be told apart from a misspelt documented one.
 
   - id: REQ-META-022
     text: >
@@ -308,3 +310,43 @@ requirements:
       every save (REQ-APP-062). A stamp that is not text, or is not a version
       number, is reported by lint_dta() as metadata_invalid, because it is
       rejected by this class on the way in.
+
+  - id: REQ-META-024
+    text: >
+      The keys of the mappings nested in metadata shall be closed. receiver and
+      supplier shall accept affiliation and contacts; an affiliation name,
+      address and country; contacts shall be an unnamed list, and a contact,
+      one in authorized_for_corrections included, shall accept name, role,
+      email, phone, department, address, company, signature, reviewer and
+      backup; transmission shall accept type, frequency, notification,
+      test_upload, blinded_transfer, date_first_transfer, date_last_transfer,
+      extent, scope, packaging, security, checksum, test_requirements and
+      blinding_requirements; a version_history record version, date and
+      changes. An empty or absent mapping shall be accepted. DTAMetaData shall
+      refuse, both at construction and when a property is assigned afterwards,
+      any other key, an abbreviated one included, with a condition of class
+      dta_metadata_unknown_key that names it, and a value that is not the
+      mapping or list expected there with a condition of class
+      dta_metadata_invalid_shape. lint_dta() shall report either as
+      metadata_invalid at severity error. No message shall print the value of a
+      key.
+    risk: high
+    category: interface
+    covers: [DTAMetaData, lint_dta]
+    source: R/DTAMetaData-helpers.R (.dta_metadata_keys, .dta_metadata_check_nested); R/DTAMetaData-class.R
+    notes: >
+      The nested mappings were stored as given, so a misspelt receiver.nme,
+      supplier.contcts or transmission.frequncy linted clean and built, and the
+      document then lacked the contact list or the frequency its author had
+      written. Further keys under transmission, an affiliation or a contact,
+      which used to be kept, are now refused (CHANGELOG, Unreleased).
+
+  - id: REQ-META-025
+    text: >
+      Once a metadata date that raised an import issue is changed to another
+      date, metadata_import_errors() shall no longer report that issue, without
+      the document being saved and read again.
+    risk: medium
+    category: functional
+    covers: [metadata_import_errors]
+    source: R/DTAMetaData-helpers.R (metadata_import_errors)

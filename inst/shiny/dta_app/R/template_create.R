@@ -148,10 +148,11 @@ template_dataset_entry_kind <- function(ref) {
     return("path")
   }
   if (is.list(ref)) {
-    if (nzchar(as.character(ref$template %||% ""))) {
+    # `[[`, not `$`: `$` would read `templatex:` as `template:`.
+    if (nzchar(as.character(ref[["template"]] %||% ""))) {
       return("template")
     }
-    if (nzchar(as.character(ref$source %||% ""))) {
+    if (nzchar(as.character(ref[["source"]] %||% ""))) {
       return("source")
     }
     return("inline")
@@ -168,7 +169,9 @@ template_dataset_entry_kind <- function(ref) {
 #
 # `selections` resolves a structural variant before building its datasets.
 # Dataset-template options still come only from each entry's static `options:`
-# map, not from implicit propagation of creation metadata options.
+# map, not from implicit propagation of creation metadata options. What a
+# creation option does write here arrives as `dataset_effects`, the
+# `datasets.<id>.files…` operations create_dta_from_template() collected.
 # `template_path` locates the `path:`/`source:` dataset files relative to the
 # template file. It defaults to NULL, under which
 # resolve_template_dataset_path() skips the relative-to-template-file lookup
@@ -180,7 +183,7 @@ template_dataset_entry_kind <- function(ref) {
 # forms contribute NOTHING to `provenance` -- they carry no template identity
 # to record, unlike an entry built from a dataset template.
 build_template_datasets <- function(def, index, selections, source_label = NULL, template_path = NULL,
-                                    vocab_overrides = list(), token_env = NULL) {
+                                    vocab_overrides = list(), token_env = NULL, dataset_effects = list()) {
   def <- resolve_template_variant(def, selections)
   # The tokens every plain dataset body is resolved with, last, just before it
   # becomes S7 objects -- so a value a `patch:`, a dataset option or a
@@ -215,11 +218,12 @@ build_template_datasets <- function(def, index, selections, source_label = NULL,
 
   for (i in seq_along(ds_refs)) {
     ref <- ds_refs[[i]]
+    dta_template_check_entry(ref)
     entry_kind <- template_dataset_entry_kind(ref)
     ds <- NULL
 
     if (identical(entry_kind, "template")) {
-      tpl_ref <- as.character(ref$template)
+      tpl_ref <- as.character(ref[["template"]])
       row <- resolve_template_ref(index, tpl_ref, kind = "dta_dataset_template")
       if (is.null(row)) {
         cli::cli_abort(
@@ -232,11 +236,12 @@ build_template_datasets <- function(def, index, selections, source_label = NULL,
         cli::cli_abort("Dataset template {.val {tpl_ref}} could not be read: {read$error}")
       }
 
+      dta_template_check_entry_options(ref[["options"]], read$value)
       built <- build_dataset_from_template(
         read$value,
-        selections = ref$options %||% list(),
-        patch = ref$patch,
-        as_name = ref$as,
+        selections = ref[["options"]] %||% list(),
+        patch = ref[["patch"]],
+        as_name = ref[["as"]],
         source_label = source_label,
         resolve_vocab = resolve_vocab
       )
@@ -245,6 +250,7 @@ build_template_datasets <- function(def, index, selections, source_label = NULL,
       }
 
       ds_plain <- apply_vocabulary_slot_overrides(built$value$dataset, vocab_overrides)
+      ds_plain <- apply_dataset_files_effects(ds_plain, dataset_effects)
       ds_plain <- resolve_dataset_tokens(ds_plain, token_env, ds_plain$id)
       ds <- DTAtools::dta_dataset_from_list(ds_plain)
       built_names <- c(built_names, as.character(ds_plain$id %||% ""))
@@ -259,7 +265,7 @@ build_template_datasets <- function(def, index, selections, source_label = NULL,
       ds <- DTAtools::read_dataset_from_yaml(p)
     } else if (identical(entry_kind, "source")) {
       # Verbatim from create_dta_from_template()'s original {source: ...} branch.
-      src <- as.character(ref$source %||% "")
+      src <- as.character(ref[["source"]] %||% "")
       p <- resolve_template_dataset_path(src, template_path)
       if (!nzchar(p)) {
         stop(sprintf("Could not resolve dataset source '%s' for template '%s'.", src, def$label %||% ""))
@@ -279,10 +285,12 @@ build_template_datasets <- function(def, index, selections, source_label = NULL,
       # column to a vocabulary too, and the binding has to be expanded BEFORE
       # the list is serialised. read_dataset_from_yaml() builds real
       # DTAColumnSpec objects, which know nothing of `values_from` -- an
-      # unexpanded binding would reach do.call(DTAColumnSpec, x) and fail
-      # there, naming an "unused argument" rather than the template.
+      # unexpanded binding would reach specs_from_list() and be refused there
+      # as an unknown column field (dta_column_unknown_field), naming the key
+      # rather than the template.
       ref <- expand_column_vocabularies(ref, resolve_vocab, dataset_name = ref$id)
       ref <- apply_vocabulary_slot_overrides(ref, vocab_overrides)
+      ref <- apply_dataset_files_effects(ref, dataset_effects)
       ref <- resolve_dataset_tokens(ref, token_env, ref$id)
       built_names <- c(built_names, as.character(ref$id %||% ""))
       tf <- tempfile(fileext = ".yaml")
@@ -306,6 +314,24 @@ build_template_datasets <- function(def, index, selections, source_label = NULL,
       "Vocabulary slot target{?s} name{?s/} dataset{?s} this template does not build: {.val {unreached}}.",
       "i" = "Datasets built here: {.val {built_names}}."
     ))
+  }
+
+  # Every effect must have landed: a typo, a path outside `files`, a `path:`/
+  # `source:` entry or a variant without the dataset would otherwise be ignored.
+  lost <- Filter(
+    function(effect) !any(vapply(built_names, dta_template_files_effect_hits, logical(1), path = effect$path)),
+    dataset_effects
+  )
+  if (length(lost) > 0) {
+    paths <- unique(vapply(lost, function(effect) effect$path, character(1)))
+    cli::cli_abort(
+      c(
+        "Option effect path{?s} {?matches/match} no dataset files here: {.val {paths}}.",
+        "i" = "Write {.code datasets.<id>.files} or {.code datasets.<id>.files.<field>}, for a dataset given inline or by {.field template:}.",
+        "i" = "Datasets built here: {.val {built_names}}."
+      ),
+      class = "dta_template_effect_unmatched"
+    )
   }
 
   list(datasets = ds_list, provenance = provenance)

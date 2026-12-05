@@ -609,3 +609,109 @@ test_that("a required slot with a selection applies normally", {
 
   expect_equal(DTAtools::metadata(dta2)@supplier$affiliation$name, "ACME Labs")
 })
+
+# ---- dta_template_party_dry_selections() -----------------------------------
+#
+# The ONE stand-in for "somebody picked a supplier" that every build nobody
+# answers uses: validate_template()'s instantiate dry run, the template guide's
+# sample build, the template history and a rebase. Before it was shared, the
+# validator had a private copy and the other three built without any, so a
+# template with a `required: true` party slot passed validation and then could
+# not be guided, tracked in the history or rebased.
+
+party_index_over <- function(root, .local_envir = parent.frame()) {
+  local_clean_template_env(.local_envir = .local_envir)
+  withr::local_envvar(
+    DTATOOLS_TEMPLATE_SOURCES = paste0("t=dir:", root),
+    .local_envir = .local_envir
+  )
+  app_fn("dta_template_index_invalidate")()
+  app_fn("build_template_index")()
+}
+
+write_dry_party <- function(root, id, role, label) {
+  writeLines(
+    c(
+      "kind: dta_party_profile", paste0("id: ", id), 'version: "1.0"',
+      paste0("role: ", role), paste0("label: ", label),
+      "affiliation:", paste0("  name: ", label)
+    ),
+    lib_path(root, paste0(id, ".dta-party.yaml"))
+  )
+}
+
+dry_party_def <- function(...) list(party_slots = list(...))
+
+test_that("a required party slot is filled with the profile the picker lists first, by label and not by id", {
+  root <- withr::local_tempdir()
+  # Alphabetical by id is a_two first; by label (what party_profiles_for_slot()
+  # orders the dropdown by) it is z_one. The expected id is read off the
+  # fixture's labels, not off the function.
+  write_dry_party(root, "z_one", "supplier", "Alpha Labs")
+  write_dry_party(root, "a_two", "supplier", "Zulu Labs")
+  idx <- party_index_over(root)
+
+  def <- dry_party_def(list(id = "sup", target = "metadata.supplier", required = TRUE))
+
+  expect_identical(app_fn("dta_template_party_dry_selections")(def, idx), list(sup = "z_one"))
+})
+
+test_that("an optional party slot is left unselected, as for a person who picked the minimum", {
+  root <- withr::local_tempdir()
+  write_dry_party(root, "p_one", "supplier", "Alpha Labs")
+  idx <- party_index_over(root)
+
+  def <- dry_party_def(
+    list(id = "opt", target = "metadata.supplier"),
+    list(id = "req", target = "metadata.supplier", required = TRUE)
+  )
+
+  expect_identical(app_fn("dta_template_party_dry_selections")(def, idx), list(req = "p_one"))
+})
+
+test_that("the profile must suit the slot: its role and its allow-list both count", {
+  root <- withr::local_tempdir()
+  write_dry_party(root, "s_first", "supplier", "Alpha Supplier")
+  write_dry_party(root, "r_a", "receiver", "Bravo Receiver")
+  write_dry_party(root, "r_b", "receiver", "Charlie Receiver")
+  idx <- party_index_over(root)
+
+  def <- dry_party_def(
+    list(id = "to", target = "metadata.receiver", required = TRUE),
+    list(id = "only_b", target = "metadata.receiver", required = TRUE, profiles = "r_b")
+  )
+
+  expect_identical(
+    app_fn("dta_template_party_dry_selections")(def, idx),
+    list(to = "r_a", only_b = "r_b")
+  )
+})
+
+test_that("a required slot that no profile can fill gets no entry, and the others are still filled", {
+  root <- withr::local_tempdir()
+  write_dry_party(root, "s_one", "supplier", "Alpha Supplier")
+  idx <- party_index_over(root)
+
+  def <- dry_party_def(
+    list(id = "sup", target = "metadata.supplier", required = TRUE),
+    list(id = "rcv", target = "metadata.receiver", required = TRUE)
+  )
+
+  # No entry for rcv: the build then fails on it, which is right -- the app
+  # could not fill it from this directory either.
+  expect_identical(app_fn("dta_template_party_dry_selections")(def, idx), list(sup = "s_one"))
+})
+
+test_that("a template without party slots, or with a malformed one, gets an empty selection and no error", {
+  root <- withr::local_tempdir()
+  write_dry_party(root, "s_one", "supplier", "Alpha Supplier")
+  idx <- party_index_over(root)
+  fn <- app_fn("dta_template_party_dry_selections")
+
+  expect_identical(fn(list(), idx), list())
+  expect_identical(fn(dry_party_def(), idx), list())
+  # A target the engine refuses is reported by the build that follows; the
+  # stand-in must not pre-empt that with an error of its own.
+  bad <- dry_party_def(list(id = "sup", target = "metadata.nonsense", required = TRUE))
+  expect_identical(fn(bad, idx), list())
+})

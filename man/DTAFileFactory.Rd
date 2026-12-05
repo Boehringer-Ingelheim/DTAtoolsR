@@ -8,11 +8,15 @@ DTAFileFactory(type, ...)
 }
 \arguments{
 \item{type}{Character. File type, \code{"csv"}, \code{"tsv"},
-\code{"sas7bdat"}, \code{"xpt"} or \code{"any"}.}
+\code{"sas7bdat"}, \code{"xpt"} or \code{"any"}. A missing or unsupported
+one is an error of class \code{dta_file_type_invalid}.}
 
 \item{...}{Additional arguments passed to the specific backend constructor.
 For \code{type = "any"} this includes the optional \code{extensions} restriction; see
-\code{\link{DTAFileAny}}.}
+\code{\link{DTAFileAny}}. Every argument name, \code{type} included, is
+read exactly as written: an abbreviation (\code{typ}, \code{file}), a name
+the file type does not take or one written twice is an error of class
+\code{dta_file_unknown_key} or \code{dta_duplicate_key}.}
 }
 \value{
 An object derived from class \code{DTAFile}, depending on the backend specified.

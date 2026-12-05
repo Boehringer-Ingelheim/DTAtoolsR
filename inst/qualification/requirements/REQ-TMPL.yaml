@@ -386,27 +386,41 @@ requirements:
       whole-section replacement) or indirectly, through an `options:` or
       `party_slots:` entry the descendant adds or changes whose `target:`, or
       whose `effects:`/`effects_all:` (any `set:` map included), would write
-      that sealed field once the template is instantiated -- a seal must hold
-      for every value such an entry lets an author pick, not only whichever
-      happens to be selected at merge time. An entry inherited unchanged from
-      an ancestor is not itself a violation even when its effect reaches a
-      sealed field, because a template's own seals do not bind itself. A
-      sealed path that resolves to nothing in the fully-resolved definition
-      shall be reported sealed_path_unknown at severity "warning", because
-      such a seal protects nothing and only a typo produces one.
+      that sealed field once the template is instantiated, or through a
+      `vocabulary_slots:` entry the descendant adds or changes (or brings in
+      a mixin) whose `target:` is a column's `values:` -- a slot replaces the
+      column's permitted values and drops its `values_from:` binding when the
+      document is created, so a seal on the column, on its `values:` or on its
+      `values_from:` (or on the dataset or column list containing it) is
+      violated by the slot, while a seal on another field of the column, or
+      on a sibling column whose id merely begins with this column's id, is
+      not. A seal must hold for every value such an entry lets an author
+      pick, not only whichever happens to be selected at merge time. An entry
+      inherited unchanged from an ancestor is not itself a violation even
+      when its effect reaches a sealed field, because a template's own seals
+      do not bind itself. A sealed path that resolves to nothing in the
+      fully-resolved definition shall be reported sealed_path_unknown at
+      severity "warning", because such a seal protects nothing and only a
+      typo produces one.
     risk: high
     category: functional
     covers: [validate_template]
     source: >
       R/validateTemplate.R:672-694;
-      inst/shiny/dta_app/R/template_inherit.R:761-820 (dta_template_check_sealed),
+      inst/shiny/dta_app/R/template_inherit.R (dta_template_check_sealed),
       578-627 (dta_template_path_get), 663-736 (dta_template_entry_metadata_paths,
-      dta_template_entry_seal_paths, dta_template_paths_overlap)
+      dta_template_entry_seal_paths, dta_template_paths_overlap),
+      dta_template_vocabulary_slot_paths, dta_template_vocabulary_slot_hits_seal;
+      inst/shiny/dta_app/R/vocabulary.R (apply_vocabulary_slot_overrides)
     notes: >
       A sealed path into a column whose id contains spaces or dots reads that
       id whole (REQ-TMPL-056): a seal on such a column is enforced, a
       descendant that changes it is a sealed_violation, and the path is not
       reported sealed_path_unknown while it resolves. Pinned in OQ-TMPL-127.
+      The vocabulary-slot half was missing until OQ-TMPL-167: the seal compared
+      the definition tree, which a slot never changes, and the paths an option
+      or party slot writes, which it does not write, so a deviation template
+      could replace a sealed column's values by adding a slot.
 
   - id: REQ-TMPL-022
     text: >
@@ -586,8 +600,14 @@ requirements:
     category: functional
     covers: [validate_template]
     source: >
-      R/validateTemplate.R (.dta_template_party_dry_selections);
-      inst/shiny/dta_app/R/party_profiles.R (party_profiles_for_slot, apply_party_selections)
+      R/validateTemplate.R (validate_template);
+      inst/shiny/dta_app/R/party_profiles.R (dta_template_party_dry_selections,
+      party_profiles_for_slot, apply_party_selections)
+    notes: >
+      The selection is one function shared with the template guide, the
+      template history and the rebase (REQ-TMPL-072, REQ-TMPL-073), so that a
+      template this requirement says is buildable is buildable everywhere a
+      build nobody answers is made.
 
   - id: REQ-TMPL-062
     text: >
@@ -640,7 +660,8 @@ requirements:
       What the schemas accept and reject is covered by the developer suite
       (tests/testthat/test-templateLibrarySchema.R), which needs the optional
       jsonvalidate package. This requirement covers what is shipped, so the
-      qualification run does not depend on an optional package.
+      qualification run does not depend on an optional package. The key lists
+      of the library schema are REQ-TMPL-076.
 
   - id: REQ-TMPL-030
     text: >
@@ -1410,11 +1431,11 @@ requirements:
       a dataset template whose dataset body has no files entry or an empty one,
       and for each dataset that a non-abstract creation template builds, with
       the variant's value in square brackets before the message when the
-      template has variants. A files entry written as a mapping, as a sequence
-      or as the singular file shall not be reported; an abstract creation
-      template shall not be judged; a creation template whose patch supplies
-      the files shall not be reported for them; and strict validation shall not
-      abort on the warning.
+      template has variants. A files entry written as a mapping or as a
+      sequence shall not be reported (the singular file is not the files key,
+      REQ-TMPL-075); an abstract creation template shall not be judged; a
+      creation template whose patch supplies the files shall not be reported
+      for them; and strict validation shall not abort on the warning.
     risk: medium
     category: functional
     covers: [validate_template]
@@ -1583,3 +1604,350 @@ requirements:
       a slot with no default that is left alone builds its column with no
       permitted values; a template that needs the column constrained gives the
       slot a min of 1.
+
+  - id: REQ-TMPL-067
+    text: >
+      validate_template() shall report, for a dataset template of type file
+      that declares a non-empty columns or a non-empty rules, the code
+      file_columns_key or file_rules_key at severity "error", the same codes and
+      severity lint_dta() reports for the same dataset; a dataset template of
+      type file that declares neither, or an empty list of either, shall not be
+      reported for them.
+    risk: medium
+    category: functional
+    covers: [validate_template, lint_dta]
+    source: R/validateTemplate.R (.dta_template_check_dataset_tpl); REQ-SPEC-038
+
+  - id: REQ-TMPL-068
+    text: >
+      validate_template() shall report a column of a dataset template that
+      carries a key other than the eleven keys of REQ-SPEC-039, values_from and,
+      for a matrix row label, header, a misspelt key and an abbreviation such
+      as example included, as
+      column_spec_invalid at severity "error" naming the key, the same finding
+      lint_dta() reports for the same column; a column that carries values_from
+      and no other unknown key shall not be reported for it.
+    risk: medium
+    category: functional
+    covers: [validate_template, lint_dta]
+    source: R/validateTemplate.R (.dta_template_check_dataset_tpl); REQ-SPEC-039
+    notes: >
+      values_from binds a column to a vocabulary and is resolved by the template
+      engine, so it is the one key a template column carries that a column does
+      not. Every other key was dropped before the lint, so a template that
+      spelt a key in a way a column refuses validated clean and failed only
+      when a creation template imported it.
+
+  - id: REQ-TMPL-069
+    text: >
+      validate_template() shall report a linter that aborts as a row with code
+      lint_failed at severity "error", carrying the cause, for each dataset
+      template body and each instantiated creation template it runs the linter
+      over, and not as a template without findings; lint_template_repo() shall
+      therefore abort on such a repository under fail_on = "error".
+    risk: medium
+    category: functional
+    covers: [validate_template, lint_template_repo]
+    source: R/validateTemplate.R (.dta_template_lint_rows)
+    notes: >
+      A linter that aborts has judged nothing. Reading that as zero rows made a
+      template whose columns and rules were never examined come back clean, and
+      a repository's CI go green. The linter reports every file name pattern
+      it cannot compile as a finding (REQ-TMPL-071), so no template makes it
+      abort any more: OQ-TMPL-162 and OQ-TMPL-163 replace it with one that
+      fails, on the built creation template and on the body of a dataset
+      template.
+
+  - id: REQ-TMPL-070
+    text: >
+      write_template_guide() shall warn with class dta_template_guide_problems
+      whenever the guide of a template lists a problem in the document it
+      writes, whether or not the template's own sample could be built, and the
+      document shall list that same problem. A dataset template that the
+      dataset reader refuses, such as one with a misspelt column key, shall be
+      listed as a problem row of its own file that names the key it refused;
+      a comparison with a dataset template that could not be made shall be a
+      problem row too, so that a guide without change marks never reads as
+      "unchanged" without a row saying why it was not compared.
+    risk: medium
+    category: functional
+    covers: [write_template_guide]
+    source: R/templateGuide.R (.tg_entry_problems); R/templateGuide-collect.R (.tgc_build_dataset_template)
+    notes: >
+      The guide compares the dataset a creation template builds with the dataset
+      template it came from and marks what changed. A failure to build the
+      dataset template used to give no comparison, with nothing to say so, and
+      the guide read as "unchanged". The warning and the "Problems found" table
+      now rest on the same test.
+
+  - id: REQ-TMPL-071
+    text: >
+      validate_template() shall report a creation template with a file entry
+      whose pattern: true file name is not a regular expression as a row with
+      code instantiate_failed at severity "error", whose message names the
+      linter's finding file_pattern_invalid and the pattern, and
+      lint_template_repo() shall abort on such a repository under
+      fail_on = "error".
+    risk: medium
+    category: functional
+    covers: [validate_template, lint_template_repo]
+    source: R/validateTemplate.R; R/lintDTA.R (dta_lint_pattern_rows)
+    notes: >
+      Before the linter judged such a pattern it came back without a finding
+      for one dataset and aborted in its conflict scan for two, so the template
+      was reported as lint_failed (and, before that, as clean). The building of
+      the document now refuses it first, because a built document cannot carry
+      a linter error; the row names the finding so the author can find the
+      pattern.
+
+  - id: REQ-TMPL-072
+    text: >
+      write_template_guide() shall build the sample document of a template
+      that has a required party slot (required: true) with the slot filled by
+      the first profile the slot accepts, as validate_template() does
+      (REQ-TMPL-061), so that a template validate_template() passes gets its
+      Datasets chapter and no "could not be built" note. A required party slot
+      that no profile in the library can fill shall still end the sample
+      build: the guide shall say that the sample could not be built, naming the
+      slot as required, and list it as a problem.
+    risk: medium
+    category: functional
+    covers: [write_template_guide]
+    source: >
+      R/templateGuide-collect.R (.tgc_dry_builds);
+      inst/shiny/dta_app/R/party_profiles.R (dta_template_party_dry_selections)
+    notes: >
+      The guide's build passed no party selection, so every template with a
+      required party slot was described as unbuildable although the validator
+      passed it. The two builds share one selection function now.
+
+  - id: REQ-TMPL-073
+    text: >
+      The application's template history and its rebase shall build a template
+      that has a required party slot, and one with a vocabulary slot whose
+      min: its default does not reach, the way validate_template() does
+      (REQ-TMPL-061): the history of such a template shall list each version's
+      changes rather than the slot's error, and a rebase of a document made
+      from it shall produce a plan. Because the versions are built with a
+      stand-in profile and not the one a document's author chose, the history
+      shall not list the supplier or receiver a required party slot fills as a
+      change of the metadata (the slot's own change is one line of the
+      Template area), and a rebase shall leave every field such a slot fills
+      exactly as the document has it, shall not hand a supplier or receiver to
+      a document that had none, and shall list those fields as not rebased
+      instead of as changes or conflicts, whether the slot is in the target
+      version, the ancestor version or both. A required party slot that no
+      profile in the library can fill shall still stop the history entry and
+      the rebase with the slot named as required.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: >
+      inst/shiny/dta_app/R/template_history.R (template_history_build,
+      template_history_compare);
+      inst/shiny/dta_app/R/template_diff.R (materialise_template, rebase_plan,
+      dta_key_under_prefix);
+      inst/shiny/dta_app/R/party_profiles.R (dta_template_party_dry_selections,
+      dta_template_required_party_prefixes)
+    notes: >
+      Before this requirement the history entry of such a template showed the
+      slot's error and every rebase stopped at "Could not build target
+      template". The stand-in is never written into a document: the leaves it
+      fills are moved to the plan's not_rebased table, as the version history
+      already is.
+
+  - id: REQ-TMPL-074
+    text: >
+      When a rebase writes a template's value into a metadata field that is a
+      list of records, such as the contacts of a supplier or receiver, it
+      shall write into the record at the position the field's key names
+      (supplier.contacts.2.email is the email of the second contact), shall
+      append a record that the new version adds as one record at the next
+      position, shall remove a record the new version drops as a whole, and
+      shall write positions in numeric order, so that a list of more than nine
+      records is rebased as one list. A change to one field of a record shall
+      leave the other fields of that record, and every other record, as the
+      document has them, and a conflict on a field of a record resolved to the
+      template shall write that field into that record; a record a rebase
+      appends shall keep its fields in the order the template declares them.
+      A template's option whose target is a field of such a record
+      (metadata.supplier.contacts.1.email) shall read its default from, and
+      write the answer to, the same record: an unanswered option leaves the
+      template's own value. The list shall never
+      gain a record named by a position, and the YAML the application saves
+      shall hold the contacts as one sequence. A write that would leave a gap
+      in the list (position 3 of a list of one record) shall be refused with a
+      condition of class dta_list_path_gap, and a rebase that needs such a
+      write shall fail with that message instead of writing a list with a
+      hole.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: >
+      inst/shiny/dta_app/R/template_core.R (list_set_path, list_set_position,
+      list_get_path, dta_list_is_array);
+      inst/shiny/dta_app/R/template_diff.R (rebase_apply, .rebase_write_order)
+    notes: >
+      Before this requirement list_set_path() addressed every key by name, so a
+      rebase of a changed contact email appended a second contact literally
+      named "1" holding only the email, and a contact the template added
+      became a record named "2". The version history stays out of a rebase for
+      its meaning (a rebase appends its own entry), not because it could not be
+      written. Limitations: a record is rebased field by field, so resolving
+      the conflicts on two fields of one contact differently assembles that
+      contact from the document's and the template's fields; and records are
+      matched by position, so a document that lacks an earlier record the
+      template still has (the author deleted contact 2, the new version adds
+      contact 3) cannot take the later one and fails the rebase.
+
+  - id: REQ-TMPL-075
+    text: >
+      validate_template() shall judge the dataset of a dataset template by the
+      dataset keys of REQ-SPEC-041, as the template writes it: a name that is no
+      dataset key, a singular file included, shall be a finding of code
+      dataset_field_unknown at severity "error" naming it (a template whose only
+      files entry is written file thereby has no files, dataset_no_files), and
+      an option of the template whose target names, directly after dataset., a
+      name that is no dataset key (dataset.desc, dataset.colums.A.label) shall
+      be a finding of code target_invalid at severity "warning".
+    risk: medium
+    category: functional
+    covers: [validate_template]
+    source: R/validateTemplate.R (.dta_template_check_dataset_tpl); R/lintDTA.R (dta_lint_dataset_names)
+    notes: >
+      The body of a dataset template is linted as columns and rules only, so a
+      key that no dataset has was not seen until a creation template imported
+      the dataset and the builder refused it. A singular file: was read as
+      files: because the builder completed it from its first letters.
+
+  - id: REQ-TMPL-076
+    text: >
+      The shipped editor schema of a template library,
+      schemas/dta-template-library.schema.json under inst/extdata, shall close a
+      dataset body and list as its properties exactly the dataset keys of
+      REQ-SPEC-041 for all three types and the keys remove, as, options and
+      patch that a creation template writes on an entry; shall close a column
+      with the column keys of REQ-SPEC-039 and values_from, and a matrix row
+      label with those and header; shall give a dataset of type file no
+      columns and no rules; and shall close a file entry with the keys of
+      REQ-SPEC-043 for all file types, the mappings nested in metadata and in a
+      party profile with the keys of REQ-META-024, and the patch of a creation
+      template's entry with the keys of REQ-TMPL-079.
+    risk: low
+    category: interface
+    covers: [create_template_repo]
+    source: inst/extdata/schemas/dta-template-library.schema.json
+    notes: >
+      The schema is what an editor judges a template by while it is written. It
+      admitted any key on a dataset and a list of anything as columns, for a
+      file dataset too, so the editor showed as correct what the reader
+      refuses. What the schema accepts and rejects as a whole is covered by the
+      developer suite.
+
+  - id: REQ-TMPL-077
+    text: >
+      An option of a creation template shall be able to write the file entry
+      of a dataset the document builds, through the paths datasets.<id>.files
+      (the whole entry) and datasets.<id>.files.<field> (one field, an explicit
+      null removing it), where <id> is the id of the built dataset. The value
+      shall be in place before the file handlers are built, with study tokens
+      resolved as in a dataset body. Such a write shall be applied whether the
+      operations of an answer are written as a list or as one mapping. An
+      effects: block whose operations write only paths under datasets. shall be
+      applied in addition to the option's target:; one that writes any metadata
+      path, or names no path, shall take the target's place. An answer that
+      matches no key of effects: shall leave the files as the dataset declares
+      them, and a target: under datasets. that is unanswered or blank shall
+      leave the field unchanged. A path that matches no file entry of a built
+      dataset shall stop creation with an error that names the path, the path
+      of an unanswered target: included. A seal on the dataset or its files
+      shall make a descendant's option that writes there a sealed violation.
+    risk: high
+    category: integrity
+    covers: [run_dta_app, validate_template]
+    source: >
+      inst/shiny/dta_app/R/template_core.R (dta_template_target_applies,
+      collect_option_effects, create_dta_from_template);
+      inst/shiny/dta_app/R/template_create.R (build_template_datasets);
+      inst/shiny/dta_app/R/dataset_template.R (apply_dataset_files_effects);
+      inst/shiny/dta_app/R/template_inherit.R (dta_template_entry_seal_paths)
+    notes: >
+      Before this requirement an option could only write metadata, so a
+      document could name one data format in its transmission text while its
+      file handler accepted another. Limitation: a seal matches only a path
+      that names the dataset by the id the definition keys it with.
+
+  - id: REQ-TMPL-078
+    text: >
+      validate_template() shall build a creation template once for every listed
+      choice and every key of effects: (true and false for a boolean) of each
+      option that writes a dataset's files, in every variant, one option at a
+      time, and shall report what only such a build finds with a message that
+      carries [<option id>=<value>] after the variant prefix. It shall report a
+      path under datasets. that is not datasets.<id>.files or
+      datasets.<id>.files.<field> with code target_invalid, and shall warn with
+      code target_ignored when an option's target: is not written because its
+      effects: writes metadata and neither effects_all: nor every effects:
+      branch writes that target.
+    risk: medium
+    category: functional
+    covers: [validate_template]
+    source: R/validateTemplate.R (.dta_template_check_creation, .dta_template_dry_build, .dta_template_target_ignored)
+    notes: >
+      Combinations of two options that both write datasets are not built.
+
+  - id: REQ-TMPL-079
+    text: >
+      An entry of a creation template's datasets shall carry only the keys of
+      its kind, written exactly: one that imports a dataset template template,
+      as, options, patch and remove; one that imports a source source, as and
+      remove; any other the dataset keys of REQ-SPEC-041 and remove, as,
+      options and patch. A patch shall carry only columns, remove_columns,
+      add_columns, modify_columns and set, and options only option ids the
+      imported dataset template defines. validate_template() shall report a
+      breach as dataset_entry_unknown_key, patch_unknown_key or
+      dataset_option_unknown at severity error, naming the key, and creating a
+      document from the template shall fail with a message that names it. No
+      key shall be completed from its first letters, so a misspelt one
+      (removed: true) neither applies a patch nor removes a dataset, and no
+      message shall print the value of a key. A key of an entry written as ~ to
+      take an inherited one away shall not count as written, while a name no
+      entry has is reported whatever it holds. An add_columns or modify_columns
+      entry without an id shall be refused with a message that names the keys it
+      writes. Where a neighbouring shape is malformed, validate_template() shall
+      still return its findings.
+    risk: high
+    category: integrity
+    covers: [validate_template, run_dta_app]
+    source: >
+      inst/shiny/dta_app/R/dataset_template.R (dta_template_check_entry,
+      dta_template_drop_unset, dta_template_check_patch,
+      dta_template_check_entry_options, dta_template_abort_without_id);
+      R/validateTemplate.R (.dta_template_check_creation,
+      .dta_template_key_problem)
+    notes: >
+      These mappings were read key by key, so a misspelt descripton, patch
+      operation or option id was dropped without a finding, and R completed
+      patchh to patch, templatex to template and removed to remove. A creation
+      template written like that now fails validation (CHANGELOG, Unreleased).
+
+  - id: REQ-TMPL-080
+    text: >
+      A slot or option target below metadata.receiver, metadata.supplier or
+      metadata.transmission that names a key REQ-META-024 does not accept there
+      shall be reported by validate_template() as target_invalid at severity
+      warning; a contact is addressed by its position in contacts, counted from
+      1, so metadata.supplier.contacts.1.email is a target. A party profile
+      shall carry only kind, id, version, role, label, description, date,
+      affiliation and contacts, none completed from its first letters. One with
+      another key, with an affiliation or contact key REQ-META-024 does not
+      accept, or with a mapping where its list of contacts belongs shall be
+      reported as party_profile_invalid at severity error, naming the key or the
+      list and printing no value.
+    risk: medium
+    category: functional
+    covers: [validate_template]
+    source: >
+      R/validateTemplate.R (.dta_template_classify_metadata_target,
+      .dta_template_metadata_tail_known);
+      inst/shiny/dta_app/R/party_profiles.R (read_party_profile)

@@ -63,25 +63,26 @@ DTADataSetFile <- S7::new_class(
     # target arrived, is non-empty and can be opened -- so a reader handler
     # (DTAFileCSV, DTAFileTSV, a bare DTAFile, ...) is meaningless here and
     # would let the rest of the package treat this dataset as readable when it
-    # is not. The fix is COERCION, not rejection: an existing document that
-    # named a reader type before this constraint existed must keep loading, so
-    # every non-DTAFileAny handler is rebuilt as a DTAFileAny carrying every
-    # property the source handler has. Properties are read defensively because
-    # a bare DTAFile lacks some of what a reader subclass would carry.
+    # is not. The rule is COERCION, not rejection: an entry that names a reader
+    # type is accepted as the file entry it is, so every non-DTAFileAny handler
+    # is rebuilt as a DTAFileAny carrying every property the source handler has.
     files <- lapply(files, function(h) {
       if (inherits(h, "DTAtools::DTAFileAny")) {
         return(h)
       }
+      if (!inherits(h, "DTAtools::DTAFile")) {
+        cli_abort("All elements in 'files' must be of class 'DTAFile'")
+      }
 
       DTAFileAny(
-        filename = tryCatch(h@filename, error = function(e) NULL),
-        pattern = tryCatch(h@pattern, error = function(e) NULL),
-        pattern_description = tryCatch(h@pattern_description, error = function(e) NULL),
+        filename = h@filename,
+        pattern = h@pattern,
+        pattern_description = h@pattern_description,
         number_of_files = NULL,
-        min_number_of_files = tryCatch(h@min_number_of_files, error = function(e) NULL),
-        max_number_of_files = tryCatch(h@max_number_of_files, error = function(e) NULL),
-        info = tryCatch(h@info, error = function(e) NULL),
-        container = dta_handler_container(h)
+        min_number_of_files = h@min_number_of_files,
+        max_number_of_files = h@max_number_of_files,
+        info = h@info,
+        container = h@container
       )
     })
 
@@ -106,9 +107,9 @@ DTADataSetFile <- S7::new_class(
   properties = list(
     file_paths = S7::new_property(S7::class_character, default = character()),
     # Which entry of @files took each element of @file_paths, as load_file()
-    # recorded it (its handler_index). The file count of a pattern entry is
-    # taken from it, so two entries that differ only in their `container`, or a
-    # literal entry beside a pattern one, each count the files routed to them.
+    # recorded it (its handler_index). The file count of an entry is taken from
+    # it, so two entries that differ only in their `container`, or a literal
+    # entry beside a pattern one, each count the files routed to them.
     # Only meaningful while its length equals that of @file_paths; code that
     # edits @file_paths directly and leaves it out of step makes the count fall
     # back to matching names. An index is also disbelieved once its entry no
@@ -203,42 +204,59 @@ dta_file_id_to_names <- function(all_names, tables = NULL) {
 # declared handler is never dropped just because nothing arrived for it --
 # doing the latter used to make a 1-of-3 delivery report as a clean PASS.
 #
-# For every declared NAME with no delivered path matching IT (tested with
-# matches_filename(), never by treating the declared name as a path to stat),
-# that one name contributes an entry with path = NA_character_ -- the marker
-# for "declared but not delivered". matches_filename() yields one logical PER
-# declared name/pattern (see the comment above dta_matches_filename_base in
-# R/DTAFile-class.R), so the per-name verdicts across every delivered path are
-# OR-ed together (Reduce(`|`, ...), NA treated as FALSE) rather than collapsed
-# with any() first -- collapsing first only asks "did SOMETHING about this
-# handler match", so a handler declaring two names had the one delivered name
-# hide the other, still-missing one from the report. `filename` is a VECTOR,
-# so this flattens with unlist()/lapply(), never vapply(..., character(1)),
-# which would crash on a handler that declares more than one name.
+# Two kinds of entry are told apart by `pattern`:
+#
+# * A PATTERN entry may declare several patterns, each a regular expression of
+#   its own. matches_filename() yields one logical PER pattern (see the comment
+#   above dta_matches_filename_base in R/DTAFile-class.R), so the verdicts
+#   across every delivered path are OR-ed together per pattern (Reduce(`|`,
+#   ...), NA treated as FALSE) rather than collapsed with any() first:
+#   collapsing first only asks "did SOMETHING about this entry match", so a
+#   delivered file would hide a still-missing pattern. Every pattern with no
+#   delivered match is a target of its own, path = NA_character_ -- the marker
+#   for "declared but not delivered".
+#
+# * A LITERAL entry (`pattern` FALSE) that lists several names declares
+#   ALTERNATIVES: one file under any one of the names satisfies it, and
+#   matches_filename() answers with ONE logical ("is this one of the names").
+#   How many files the entry takes is governed by its min_/max_number_of_files,
+#   which a literal entry fixes at 1; whoever needs two files writes two
+#   entries. With nothing delivered under any of the names the entry is one
+#   missing target, keyed by its names joined with " | " (for a single name,
+#   that name).
+#
+# `filename` is a VECTOR, so this flattens with unlist()/lapply(), never
+# vapply(..., character(1)), which would crash on an entry that declares more
+# than one name.
 #
 # Names are deduplicated; where a declared name collides with a delivered
 # key, the delivered entry wins (setdiff() drops it from the missing side).
 #
 # The declared file COUNT (`number_of_files`, `min_`/`max_number_of_files`) is
-# enforced here too: a handler whose delivered count falls outside its bounds
-# contributes one more undelivered-style target (path NA) carrying the reason.
-# Only pattern handlers are counted, as a whole (files matching ANY of their
-# patterns): a non-pattern handler names exact files, its bounds are forced to
-# 1, and presence is already the missing-name logic above. A handler with a
-# name still undelivered is not counted either -- that failure is reported
-# already -- and neither is a count of zero.
+# enforced here too, for every entry: one whose delivered count falls outside
+# its bounds contributes one more undelivered-style target (path NA) carrying
+# the reason. The count is of the files routed to the entry -- those matching
+# ANY of its names or patterns, less the files a literal entry of the dataset
+# names, which belong to that entry. An entry with a name or pattern still
+# undelivered is not counted -- that failure is reported already -- and neither
+# is a count of zero.
 #
 # The result carries a `messages` attribute (target key -> text) for the
 # targets whose report should say something other than "Expected file ... was
-# not delivered": count failures, and a pattern that matched nothing, whose
-# regex is not a file name.
+# not delivered": count failures, a pattern that matched nothing, whose regex
+# is not a file name, and a literal entry that lists several names.
 #' @keywords internal
 dta_file_dataset_targets <- function(x, container_globs = NULL) {
   paths <- x@file_paths
   delivered <- stats::setNames(paths, dta_file_target_keys(paths))
 
+  # What a literal entry is called as a target: its names, which are
+  # alternatives, joined; for one name, that name.
+  entry_label <- function(handler) paste(handler@filename, collapse = " | ")
+
   declared_names <- unlist(lapply(x@files, function(handler) {
     names_i <- handler@filename
+    literal <- !isTRUE(handler@pattern)
 
     # A minimum of zero makes the entry optional: nothing delivered is no
     # failure (a count above the maximum still is).
@@ -246,8 +264,9 @@ dta_file_dataset_targets <- function(x, container_globs = NULL) {
       return(NULL)
     }
 
+    wanted <- if (literal) entry_label(handler) else names_i
     if (length(paths) == 0) {
-      return(names_i)
+      return(wanted)
     }
 
     matched <- Reduce(`|`, lapply(paths, function(p) {
@@ -256,7 +275,11 @@ dta_file_dataset_targets <- function(x, container_globs = NULL) {
       m
     }))
 
-    names_i[!matched]
+    if (literal) {
+      if (isTRUE(any(matched))) NULL else wanted
+    } else {
+      names_i[!matched]
+    }
   }))
 
   missing_names <- setdiff(declared_names, names(delivered))
@@ -271,27 +294,36 @@ dta_file_dataset_targets <- function(x, container_globs = NULL) {
     )
   }
 
-  # A declared name that is missing, and whose handler says which container it
-  # arrives inside, names that container in the report (name = declared file
-  # name, value = container).
+  # A missing literal entry says what is expected and, when its handler names
+  # the container it arrives inside, that container too.
   # `container_globs` (entry index -> glob, "" for none) is what check(DTA)
   # resolved; without it the raw reference is named, and "none" names nothing.
-  container_of <- unlist(lapply(seq_along(x@files), function(h_idx) {
+  # An entry with several names says that ANY ONE of them would do. A single
+  # name outside a container keeps the default "Expected file ... was not
+  # delivered." of the reporting code.
+  for (h_idx in seq_along(x@files)) {
     handler <- x@files[[h_idx]]
+    label <- entry_label(handler)
+    if (isTRUE(handler@pattern) || !(label %in% missing_names) || label %in% pattern_names) {
+      next
+    }
     container <- dta_handler_container(handler)
     if (!is.null(container_globs) && !is.na(container_globs[as.character(h_idx)])) {
       container <- container_globs[[as.character(h_idx)]]
     }
-    if (isTRUE(handler@pattern) || is.null(container) || !nzchar(container) ||
-      identical(container, "none")) {
-      return(NULL)
+    where <- if (is.null(container) || !nzchar(container) || identical(container, "none")) {
+      ""
+    } else {
+      paste0(" inside '", container, "'")
     }
-    stats::setNames(rep(container, length(handler@filename)), handler@filename)
-  }))
-  for (nm in setdiff(intersect(missing_names, names(container_of)), pattern_names)) {
-    messages[[nm]] <- paste0(
-      "Expected file '", nm, "' was not delivered inside '", container_of[[nm]], "'."
-    )
+    if (length(handler@filename) > 1L) {
+      messages[[label]] <- paste0(
+        "Expected one of the files ", paste0("'", handler@filename, "'", collapse = ", "),
+        " (any one satisfies the entry) was not delivered", where, "."
+      )
+    } else if (nzchar(where)) {
+      messages[[label]] <- paste0("Expected file '", label, "' was not delivered", where, ".")
+    }
   }
 
   count_failures <- character()
@@ -320,7 +352,20 @@ dta_file_dataset_targets <- function(x, container_globs = NULL) {
     }, logical(1))
     for (h_idx in seq_along(x@files)) {
       handler <- x@files[[h_idx]]
-      if (!isTRUE(handler@pattern) || any(handler@filename %in% missing_names)) {
+      literal <- !isTRUE(handler@pattern)
+      # Only a pattern entry can have a name that is missing while it holds
+      # files (a literal entry that is missing holds none, and is not counted).
+      if (!literal && any(handler@filename %in% missing_names)) {
+        next
+      }
+      # Literal entries that name a file in common compete for it, and
+      # load_delivery() hands it to the first of them, so a count of one each
+      # would fail a delivery that gives every entry its file. None of them is
+      # counted, as no literal entry was before; give each entry its own names
+      # (or use one pattern entry with number_of_files) to have them counted.
+      if (literal && any(vapply(x@files[-h_idx], function(other) {
+        !isTRUE(other@pattern) && any(other@filename %in% handler@filename)
+      }, logical(1)))) {
         next
       }
       hit <- do.call(rbind, lapply(paths, function(p) {
@@ -329,13 +374,16 @@ dta_file_dataset_targets <- function(x, container_globs = NULL) {
         m
       }))
       hit <- matrix(hit, nrow = length(paths))
-      by_name <- rowSums(hit) > 0 & !literal_hit
+      # A file a literal entry names is that entry's, so a pattern entry does
+      # not count it; a literal entry counts every file under any of its names.
+      by_name <- rowSums(hit) > 0 & (literal | !literal_hit)
       # Count what was routed here; a path with no record falls back to its name.
       routed <- if (in_step) ifelse(trusted, fh == h_idx, by_name) else by_name
       counts <- sum(routed)
       labels <- paste(handler@filename, collapse = " | ")
-      lo <- handler@min_number_of_files
-      hi <- handler@max_number_of_files
+      bounds <- dta_entry_count_bounds(handler)
+      lo <- bounds$lo
+      hi <- bounds$hi
       for (i in seq_along(counts)) {
         n <- counts[[i]]
         if (n == 0 || (!(!is.null(lo) && n < lo) && !(!is.null(hi) && n > hi))) {
@@ -609,9 +657,6 @@ method(load_file, DTADataSetFile) <- function(
   stream = getOption("DTAtools.stream", "auto"),
   ...
 ) {
-  # An object restored from an older version lacks properties its class now has.
-  if (dta_is_stale(x)) x <- dta_upgrade(x)
-
   handler_index <- dta_resolve_file_handler_index(handler_index, x@files)
 
   file <- dta_assert_single_file_path(file, "load_file")
@@ -652,8 +697,8 @@ method(load_file, DTADataSetFile) <- function(
     slot <- match(name, dta_file_target_keys(x@file_paths))
   }
 
-  # Which entry took each path (see the property). A restored legacy object
-  # may hand back NULL or a vector of another length: start over, unknown.
+  # Which entry took each path (see the property). When it is out of step with
+  # the paths (they were set directly), start over, unknown.
   if (length(x@file_handlers) != length(x@file_paths)) {
     x@file_handlers <- rep(NA_integer_, length(x@file_paths))
   }
@@ -784,8 +829,6 @@ S7::method(check, DTADataSetFile) <- function(
   # reference is named.
   .container_globs = NULL
 ) {
-  if (dta_is_stale(x)) x <- dta_upgrade(x)
-
   if (is.null(validation_run)) {
     validation_run <- dta_new_validation_run_id()
   }
@@ -1004,7 +1047,9 @@ S7::method(validation_errors, DTADataSetFile) <- function(
   if (source %in% c("auto", "memory")) {
     in_memory <- x@validation_store[[table_name]]
     if (!is.null(in_memory)) {
-      return(dta_as_validation_details(dta_migrate_validation_details(in_memory)))
+      return(dta_as_validation_details(dta_assert_current_details(
+        in_memory, sprintf("The validation result held for target '%s'", table_name)
+      )))
     }
   }
 
@@ -1021,12 +1066,12 @@ S7::method(validation_errors, DTADataSetFile) <- function(
     )
   }
 
-  # Migrated on read like the tabular artifacts: an artifact written before the
-  # import axis existed reports import_valid = NA ("unknown"), never a clean
-  # axis it never checked.
-  dta_as_validation_details(
-    dta_migrate_validation_details(readRDS(entry$artifact_path))
-  )
+  # Read like the tabular artifacts: one recorded before the import axis
+  # existed is refused, never read as a clean axis it never checked.
+  dta_as_validation_details(dta_assert_current_details(
+    readRDS(entry$artifact_path),
+    sprintf("The validation artifact for target '%s'", table_name)
+  ))
 }
 
 #' @export

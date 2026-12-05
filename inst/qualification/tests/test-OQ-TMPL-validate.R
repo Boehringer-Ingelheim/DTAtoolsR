@@ -1,9 +1,11 @@
 # validate_template(): the codes it emits, and its strict/kinds/path arguments.
 # REQ-TMPL-001 .. REQ-TMPL-018, REQ-TMPL-031, REQ-TMPL-033, REQ-TMPL-034,
 # REQ-TMPL-057, REQ-TMPL-058 (its dry-run half), REQ-TMPL-059,
-# REQ-TMPL-061 and REQ-TMPL-062.
+# REQ-TMPL-061, REQ-TMPL-062, REQ-TMPL-067, REQ-TMPL-068, REQ-TMPL-075,
+# REQ-TMPL-079 and REQ-TMPL-080.
 #
-# Every fixture below lives under fx/t/ and is built to trigger
+# OQ-TMPL-160, OQ-TMPL-161, OQ-TMPL-173, OQ-TMPL-178 and OQ-TMPL-179, at the end
+# of the file, write their own small libraries to qa_tempdir(). Every other fixture below lives under fx/t/ and is built to trigger
 # EXACTLY the one code its test names -- verified by running validate_template()
 # over it and reading back what actually came out, not by reasoning about the
 # source alone. Where a fixture is abstract: true, that is deliberate: it stops
@@ -1290,8 +1292,7 @@ test_that("OQ-TMPL-132 | a dataset template that declares no files is dataset_no
 
   shapes <- list(
     mapping = "  files: {filename: one.tsv, type: tsv}",
-    sequence = c("  files:", "    - {filename: one.tsv, type: tsv}", "    - {filename: two.tsv, type: tsv}"),
-    singular = "  file: {filename: one.tsv, type: tsv}"
+    sequence = c("  files:", "    - {filename: one.tsv, type: tsv}", "    - {filename: two.tsv, type: tsv}")
   )
   for (shape in names(shapes)) {
     declared <- qa_tempdir()
@@ -1662,4 +1663,377 @@ test_that("OQ-TMPL-150 | an unknown key under data_types is an app_config_unknow
       error = function(e) "aborted"
     )
   )
+})
+
+# ---- a file dataset template refuses columns and rules ------------------------
+
+test_that("OQ-TMPL-160 | validate_template() reports columns and rules on a file dataset template the way lint_dta() does | REQ-TMPL-067", {
+  validate <- function(extra = NULL) {
+    root <- file.path(qa_tempdir(), paste0("lib", sample.int(1e6, 1L)))
+    dir.create(file.path(root, "templates"), recursive = TRUE)
+    writeLines(
+      c(
+        "kind: dta_dataset_template", "id: fd", "version: \"1.0\"",
+        "dataset:", "  id: report", "  type: file",
+        "  files: {filename: report.pdf, type: any}",
+        extra
+      ),
+      file.path(root, "templates", "fd.dta-dataset-template.yaml")
+    )
+    validate_template(root)
+  }
+
+  res <- validate(c(
+    "  columns:", "    - {id: ID, type: SAS Char}",
+    "  rules:", "    - {id: u, type: col_unique, columns: [ID]}"
+  ))
+  expected <- c("file_columns_key", "file_rules_key")
+  qa_step("both codes are reported", expected, intersect(expected, res$code))
+  qa_step("each at severity error", c("error", "error"), res$severity[match(expected, res$code)])
+
+  body <- list(
+    id = "report", type = "file", files = list(filename = "report.pdf", type = "any"),
+    columns = list(list(id = "ID", type = "SAS Char")),
+    rules = list(list(id = "u", type = "col_unique", columns = "ID"))
+  )
+  linted <- lint_dta(list(datasets = list(body)))
+  qa_step(
+    "lint_dta() on the same dataset reports the same two codes at the same severity",
+    c("error", "error"), linted$severity[match(expected, linted$code)]
+  )
+
+  # The controls: neither key, and an empty list of each, are not reported.
+  qa_step("a file dataset template with neither key is clean", 0L, nrow(validate()))
+  qa_step(
+    "and an empty columns and an empty rules declare nothing",
+    0L, sum(validate(c("  columns: []", "  rules: []"))$code %in% expected)
+  )
+})
+
+test_that("OQ-TMPL-161 | validate_template() reports a misspelt or abbreviated column key of a dataset template, but not values_from | REQ-TMPL-068", {
+  validate <- function(column) {
+    root <- file.path(qa_tempdir(), paste0("lib", sample.int(1e6, 1L)))
+    dir.create(file.path(root, "templates"), recursive = TRUE)
+    writeLines(
+      c(
+        "kind: dta_dataset_template", "id: tpl", "version: \"1.0\"",
+        "dataset:", "  id: ds1", "  type: tabular",
+        "  files: {filename: x.csv, type: csv}",
+        "  columns:", paste0("    - ", column)
+      ),
+      file.path(root, "templates", "tpl.dta-dataset-template.yaml")
+    )
+    validate_template(root)
+  }
+
+  typo <- validate("{id: A, type: SAS Char, exmaples: x}")
+  qa_step("a misspelt key is one column_spec_invalid finding, an error", "error", typo$severity[typo$code == "column_spec_invalid"])
+  qa_check("whose message names the key", grepl("exmaples", typo$message[typo$code == "column_spec_invalid"], fixed = TRUE))
+
+  abbreviated <- validate("{id: A, type: SAS Char, example: x}")
+  qa_step(
+    "an abbreviated key is the same finding, not completed to examples",
+    "error", abbreviated$severity[abbreviated$code == "column_spec_invalid"]
+  )
+
+  bound <- validate("{id: A, type: SAS Char, values_from: {vocabulary: nowhere}}")
+  qa_step("values_from alone is not reported for the column", 0L, sum(bound$code == "column_spec_invalid"))
+  exact <- validate("{id: A, type: SAS Char, examples: x}")
+  qa_step("and the exact spelling is clean", 0L, sum(exact$code == "column_spec_invalid"))
+})
+
+test_that("OQ-TMPL-162 | a creation template whose linter aborts is reported as the error lint_failed, and fails the repository lint | REQ-TMPL-069 | tags: white-box", {
+  # The linter judges every pattern, so no template makes it abort any more; it
+  # is replaced by one that aborts when it is handed the BUILT document (the
+  # build itself lints the raw document, which must keep working).
+  pattern_lines <- function(first) {
+    c(
+      "kind: dta_creation_template",
+      "id: pattern_tpl",
+      'version: "1.0"',
+      "base:",
+      "  metadata:",
+      "    title: Pattern Template",
+      "datasets:",
+      "  - id: a",
+      "    type: tabular",
+      sprintf("    files: {filename: '%s', type: csv, pattern: true}", first),
+      "    columns:",
+      "      - {id: COL1, type: SAS Char}",
+      "  - id: b",
+      "    type: tabular",
+      "    files: {filename: 'vs_[0-9]+[.]csv$', type: csv, pattern: true}",
+      "    columns:",
+      "      - {id: COL1, type: SAS Char}"
+    )
+  }
+  root <- qa_tempdir()
+  tmpl_put(root, "templates/pattern.dta-template.yaml", pattern_lines("lab_[0-9]+[.]csv$"))
+  qa_step("control: with a valid pattern the template is clean", 0L, nrow(validate_template(root)))
+
+  original <- DTAtools::lint_dta
+  testthat::local_mocked_bindings(
+    lint_dta = function(x, ...) {
+      if (inherits(x, "DTAtools::DTA")) stop("the linter fell over")
+      original(x, ...)
+    },
+    .package = "DTAtools"
+  )
+  result <- validate_template(root)
+
+  qa_step("the abort is the one row reported", "lint_failed", result$code)
+  qa_step("at severity error", "error", result$severity)
+  qa_step("naming the file", "pattern.dta-template.yaml", basename(result$file))
+  qa_check("and carrying the cause", grepl("the linter fell over", result$message, fixed = TRUE))
+
+  aborted <- tryCatch(suppressMessages(lint_template_repo(root)), error = function(e) e)
+  qa_check("the repository lint aborts on it", inherits(aborted, "dta_template_lint_error"))
+})
+
+test_that("OQ-TMPL-166 | a creation template with a file name pattern that is not a regular expression is reported as the error instantiate_failed, naming the pattern, and fails the repository lint | REQ-TMPL-071", {
+  pattern_lines <- function(first) {
+    c(
+      "kind: dta_creation_template",
+      "id: pattern_tpl",
+      'version: "1.0"',
+      "base:",
+      "  metadata:",
+      "    title: Pattern Template",
+      "datasets:",
+      "  - id: a",
+      "    type: tabular",
+      sprintf("    files: {filename: '%s', type: csv, pattern: true}", first),
+      "    columns:",
+      "      - {id: COL1, type: SAS Char}",
+      "  - id: b",
+      "    type: tabular",
+      "    files: {filename: 'vs_[0-9]+[.]csv$', type: csv, pattern: true}",
+      "    columns:",
+      "      - {id: COL1, type: SAS Char}"
+    )
+  }
+  root <- qa_tempdir()
+  tmpl_put(root, "templates/pattern.dta-template.yaml", pattern_lines("lab_[0-9]+[.]csv$"))
+  qa_step("control: with a valid pattern the template is clean", 0L, nrow(validate_template(root)))
+
+  # The first dataset's pattern has an unclosed bracket.
+  tmpl_put(root, "templates/pattern.dta-template.yaml", pattern_lines("lab_[0-9.csv"))
+  result <- validate_template(root)
+
+  qa_step("the refusal is the one row reported", "instantiate_failed", result$code)
+  qa_step("at severity error", "error", result$severity)
+  qa_step("naming the file", "pattern.dta-template.yaml", basename(result$file))
+  qa_check("naming the linter's finding", grepl("file_pattern_invalid", result$message, fixed = TRUE))
+  qa_check("and the pattern that is not a regular expression", grepl("lab_[0-9.csv", result$message, fixed = TRUE))
+
+  aborted <- tryCatch(suppressMessages(lint_template_repo(root)), error = function(e) e)
+  qa_check("the repository lint aborts on it", inherits(aborted, "dta_template_lint_error"))
+})
+
+test_that("OQ-TMPL-163 | a dataset template whose linter aborts is reported as the error lint_failed | REQ-TMPL-069 | tags: white-box", {
+  # The body of a dataset template is linted without its files, so no template
+  # makes the linter abort here; it is replaced by one that does.
+  root <- qa_tempdir()
+  tmpl_put(root, "templates/body.dta-dataset-template.yaml", c(
+    "kind: dta_dataset_template",
+    "id: body_tpl",
+    'version: "1.0"',
+    "dataset:",
+    "  id: ds2",
+    "  type: tabular",
+    "  files: {filename: y.csv, type: csv}",
+    "  columns:",
+    "    - {id: COL2, type: SAS Char}"
+  ))
+  qa_step("control: the template is clean while the linter works", 0L, nrow(validate_template(root)))
+
+  testthat::local_mocked_bindings(
+    lint_dta = function(...) stop("the linter fell over"),
+    .package = "DTAtools"
+  )
+  result <- validate_template(root)
+
+  qa_step("the abort is the one row reported", "lint_failed", result$code)
+  qa_step("at severity error", "error", result$severity)
+  qa_check("carrying the cause", grepl("the linter fell over", result$message, fixed = TRUE))
+})
+
+test_that("OQ-TMPL-173 | validate_template() reports an unknown dataset key of a dataset template, and an option target that names none | REQ-TMPL-075", {
+  validate <- function(dataset, options = NULL) {
+    root <- file.path(qa_tempdir(), paste0("lib", sample.int(1e6, 1L)))
+    dir.create(file.path(root, "templates"), recursive = TRUE)
+    writeLines(
+      c("kind: dta_dataset_template", "id: tpl", "version: \"1.0\"", options, "dataset:", paste0("  ", dataset)),
+      file.path(root, "templates", "tpl.dta-dataset-template.yaml")
+    )
+    validate_template(root)
+  }
+  head <- c("id: ds1", "type: tabular")
+  files <- "files: {filename: x.csv, type: csv}"
+  columns <- c("columns:", "  - {id: A, type: SAS Char}")
+
+  typo <- validate(c(head, files, columns, "desc: x"))
+  qa_step("an abbreviated key is one dataset_field_unknown error", "error", typo$severity[typo$code == "dataset_field_unknown"])
+  qa_check("naming the key", grepl("desc", typo$message[typo$code == "dataset_field_unknown"], fixed = TRUE))
+
+  singular <- validate(c(head, "file: {filename: x.csv, type: csv}", columns))
+  qa_step("a singular file is no dataset key", "error", singular$severity[singular$code == "dataset_field_unknown"])
+  qa_step("and the template then has no files", 1L, sum(singular$code == "dataset_no_files"))
+
+  target <- function(path) validate(c(head, files, columns), c("options:", "  - id: o", paste0("    target: ", path)))
+  unnamed <- target("dataset.desc")
+  qa_step("an option target that names no dataset key is a target_invalid warning", "warning", unnamed$severity[unnamed$code == "target_invalid"])
+  qa_step("while dataset.description is a target", 0L, sum(target("dataset.description")$code == "target_invalid"))
+  deeper <- target("dataset.colums.A.label")
+  qa_step("also where that name is not the last of the target", "warning", deeper$severity[deeper$code == "target_invalid"])
+  qa_step("while a column of the template is a target", 0L, sum(target("dataset.columns.A.label")$code == "target_invalid"))
+
+  qa_step("the exact keys are clean", 0L, nrow(validate(c(head, files, columns, "description: x"))))
+})
+
+test_that("OQ-TMPL-178 | a creation template's dataset entries, patches and option answers take only their own keys, and a misspelt one is neither completed nor dropped | REQ-TMPL-079 | tags: white-box", {
+  base <- qa_tempdir()
+  dataset_template <- c(
+    "kind: dta_dataset_template", "id: dstpl", 'version: "1.0"',
+    "options:",
+    "  - {id: vendor, label: Vendor, type: text, default: DEF, target: dataset.columns.A.values}",
+    "dataset:", "  id: gf", "  type: tabular", "  files: {filename: x.csv, type: csv}",
+    "  columns:", "    - {id: A, type: SAS Char}", "    - {id: B, type: SAS Char}"
+  )
+  library_of <- function(entries, child = NULL) {
+    root <- tempfile("lib", base)
+    tmpl_put(root, "templates/dstpl.dta-dataset-template.yaml", dataset_template)
+    tmpl_put(root, "templates/ct.dta-template.yaml", c(
+      "kind: dta_creation_template", "id: ct", 'version: "1.0"',
+      "base:", '  metadata: {title: T, version: "1.0"}', "datasets:", entries
+    ))
+    if (!is.null(child)) {
+      tmpl_put(root, "templates/child.dta-template.yaml", c(
+        "kind: dta_creation_template", "id: child", 'version: "1.0"', "extends: ct", "datasets:", child
+      ))
+    }
+    root
+  }
+  # The document the application makes from `ref` of the library at `root`.
+  create <- function(root, ref = "ct") {
+    withr::local_envvar(
+      c(DTATOOLS_TEMPLATE_SOURCES = paste0("qualification=dir:", root), DTATOOLS_TEMPLATE_INCLUDE_BUILTIN = "false")
+    )
+    engine <- getFromNamespace(".dta_template_engine", "DTAtools")()
+    index <- engine$build_template_index()
+    loaded <- engine$load_template_definition(ref, index = index)
+    if (!loaded$ok) {
+      return(loaded)
+    }
+    engine$create_dta_from_template(loaded$value$def, loaded$value$path, selections = list(), index = index)
+  }
+  secret <- "SENTINEL_Q77"
+  cases <- list(
+    list("{template: dstpl, descripton: SENTINEL_Q77}", "dataset_entry_unknown_key", "descripton"),
+    list("{template: dstpl, patchh: {remove_columns: [A]}}", "dataset_entry_unknown_key", "patchh"),
+    list("{templatex: dstpl}", "dataset_entry_unknown_key", "templatex"),
+    list("{source: gf.yaml, patch: {remove_columns: [A]}}", "dataset_entry_unknown_key", "patch"),
+    list("{template: dstpl, patch: {remove_column: [A]}}", "patch_unknown_key", "remove_column"),
+    list("{template: dstpl, options: {vendr: SENTINEL_Q77}}", "dataset_option_unknown", "vendr")
+  )
+  for (case in cases) {
+    root <- library_of(paste0("  - ", case[[1]]))
+    found <- validate_template(root)
+    hit <- found[found$code == case[[2]], ]
+    qa_step(paste(case[[3]], "is one", case[[2]], "error"), "error", hit$severity)
+    qa_check("naming the key", grepl(case[[3]], hit$message, fixed = TRUE))
+    built <- create(root)
+    qa_check("creating a document fails and names it", isFALSE(built$ok) && grepl(case[[3]], built$error, fixed = TRUE))
+    qa_check("no message prints a value", !any(grepl(secret, c(found$message, built$error), fixed = TRUE)))
+  }
+
+  entries <- c("  - {template: dstpl, as: gf2}", "  - {template: dstpl, as: gf3}")
+  misspelt <- create(library_of(entries, "  - {as: gf2, removed: true}"), "child")
+  qa_check("removed is not read as remove", isFALSE(misspelt$ok) && grepl("removed", misspelt$error, fixed = TRUE))
+  exact <- create(library_of(entries, "  - {as: gf2, remove: true}"), "child")
+  qa_step("remove drops that dataset", "gf3", names(datasets(exact$value)))
+
+  clean <- library_of(c(
+    "  - template: dstpl", "    as: renamed", "    options: {vendor: ACME}",
+    "    patch:", "      remove_columns: [B]", "      add_columns: [{id: C, type: SAS Char}]"
+  ))
+  qa_step(
+    "the exact keys raise none of the three findings", 0L,
+    sum(validate_template(clean)$code %in% c("dataset_entry_unknown_key", "patch_unknown_key", "dataset_option_unknown"))
+  )
+  built <- create(clean)
+  qa_check("and the document is created", isTRUE(built$ok))
+  columns <- datasets(built$value)[["renamed"]]@specs@columns
+  qa_step("with the patch applied", c("A", "C"), names(columns))
+  qa_step("and the option answered", "ACME", columns[["A"]]@values)
+
+  unset <- library_of("  - {template: dstpl, as: gf2}", "  - {as: gf2, source: ~, template: dstpl}")
+  qa_step("a key taken away with ~ is not reported", 0L, sum(validate_template(unset)$code == "dataset_entry_unknown_key"))
+  qa_check("and the child creates its document", isTRUE(create(unset, "child")$ok))
+  unknown <- library_of("  - {template: dstpl, as: gf2}", "  - {as: gf2, descripton: ~}")
+  qa_check("a name no entry has is reported even when it holds ~", "dataset_entry_unknown_key" %in% validate_template(unknown)$code)
+
+  for (op in c("add_columns", "modify_columns")) {
+    root <- library_of(paste0("  - {template: dstpl, patch: {", op, ": [{idd: C, type: SENTINEL_Q77}]}}"))
+    built <- create(root)
+    qa_check(paste("an", op, "entry without an id names the keys it writes"), isFALSE(built$ok) && grepl("idd, type", built$error, fixed = TRUE))
+    qa_check("and no value", !grepl(secret, built$error, fixed = TRUE))
+  }
+
+  malformed <- validate_template(library_of("  - {source: [a, b]}"))
+  qa_check("a malformed neighbouring shape still gives findings", "error" %in% malformed$severity)
+})
+
+test_that("OQ-TMPL-179 | a target or a party profile naming a key the mappings nested in metadata do not have is reported | REQ-TMPL-080", {
+  base <- qa_tempdir()
+  with_target <- function(target) {
+    root <- tempfile("target", base)
+    tmpl_put(root, "templates/ct.dta-template.yaml", c(
+      "kind: dta_creation_template", "id: ct", 'version: "1.0"',
+      "base:", '  metadata: {title: T, version: "1.0"}',
+      "datasets:", "  - id: report", "    type: file", "    files: {type: any, filename: report.pdf}",
+      "options:", "  - id: o", "    type: text", "    default: x", paste0("    target: ", target)
+    ))
+    validate_template(root)
+  }
+  refused <- c(
+    "metadata.transmission.frequncy", "metadata.receiver.nme", "metadata.supplier.affiliation.nme",
+    "metadata.supplier.contacts.1.emial", "metadata.supplier.contacts.first"
+  )
+  for (target in refused) {
+    qa_step(paste(target, "is a target_invalid warning"), "warning", tmpl_severity(with_target(target), "target_invalid"))
+  }
+  accepted <- c(
+    "metadata.transmission.frequency", "metadata.supplier.affiliation.name",
+    "metadata.supplier.contacts.1.email", "metadata.receiver.contacts.2.name"
+  )
+  for (target in accepted) {
+    qa_step(paste(target, "is a target"), 0L, sum(with_target(target)$code == "target_invalid"))
+  }
+
+  profile <- function(lines) {
+    root <- tempfile("party", base)
+    tmpl_put(root, "parties/p.dta-party.yaml", c(tmpl_party_text("p"), lines))
+    validate_template(root)
+  }
+  contact <- profile(c("contacts:", "  - {nme: SENTINEL_Q78}"))
+  qa_step("a contact with a misspelt name is a party_profile_invalid error", "error", tmpl_severity(contact, "party_profile_invalid"))
+  qa_check("naming the key", grepl("nme", tmpl_message(contact, "party_profile_invalid"), fixed = TRUE))
+  qa_check("without its value", !any(grepl("SENTINEL_Q78", contact$message, fixed = TRUE)))
+  qa_step(
+    "so is a misspelt affiliation key", "error",
+    tmpl_severity(profile("  cntry: DE"), "party_profile_invalid")
+  )
+  qa_step("the exact keys are clean", 0L, sum(profile(c("contacts:", "  - {name: Jane}"))$code == "party_profile_invalid"))
+
+  for (key in c("contactss", "affiliaton")) {
+    found <- profile(paste0(key, ": [{name: SENTINEL_Q78}]"))
+    qa_step(paste("a profile key", key, "is a party_profile_invalid error"), "error", tmpl_severity(found, "party_profile_invalid"))
+    qa_check("naming it", grepl(key, tmpl_message(found, "party_profile_invalid"), fixed = TRUE))
+    qa_check("without its value", !any(grepl("SENTINEL_Q78", found$message, fixed = TRUE)))
+  }
+  mapping <- profile("contacts: {name: Jane, emial: SENTINEL_Q78}")
+  qa_step("a mapping where the contact list belongs is refused", "error", tmpl_severity(mapping, "party_profile_invalid"))
+  qa_check("naming the list", grepl("contacts", tmpl_message(mapping, "party_profile_invalid"), fixed = TRUE))
+  qa_check("without a value", !any(grepl("SENTINEL_Q78", mapping$message, fixed = TRUE)))
 })

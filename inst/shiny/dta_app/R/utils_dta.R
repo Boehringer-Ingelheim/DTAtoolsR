@@ -129,6 +129,46 @@ dta_load_failure_modal <- function(lf) {
 
 # ---- Rules <-> columns (list form) -------------------------------------------
 
+# One step of a constraint selector following its condition. `b` is the
+# selector's binding (see gconstr_bind in app.R), `reported` the value the
+# browser holds, `row_names` the names on the condition rows (named by row).
+#
+# A value reported that the app did not send is the user's pick. Otherwise the
+# selector keeps meaning the same rows: it keeps its name while one of them
+# carries it (a compound condition renamed row by row) and takes their new name
+# once none does. By row and not by name, because typing passes through other
+# names ("c2" on its way to "c10" is "c1" for a moment).
+dta_follow_condition <- function(b, reported, row_names) {
+  if (!is.null(reported) && !identical(reported, b$input)) {
+    echo <- match(reported, b$sent)
+    if (!is.na(echo)) {
+      b$sent <- b$sent[-seq_len(echo)]
+    } else if (!identical(reported, b$value)) {
+      b$value <- reported
+      b$rows <- character(0)
+      b$sent <- character(0)
+    }
+    b$input <- reported
+  }
+  if (nzchar(b$value)) {
+    rows <- intersect(b$rows, names(row_names))
+    carry <- names(row_names)[row_names == b$value]
+    if (length(rows) == 0) {
+      rows <- carry
+    } else if (any(rows %in% carry)) {
+      # A row given the name since joins in, one that left it drops out. A row
+      # that already had it when the selector arrived there does not join.
+      was <- if (is.null(b$seen)) row_names else b$seen
+      rows <- carry[carry %in% rows | !(was[carry] %in% b$value)]
+    }
+    mine <- row_names[rows]
+    if (any(nzchar(mine))) b$value <- mine[nzchar(mine)][[1]]
+    b$rows <- rows
+  }
+  b$seen <- row_names
+  b
+}
+
 # Every column a rule (as dta_rule_to_list() returns it) refers to.
 dta_rule_list_columns <- function(l) {
   cols <- switch(l$type %||% "",
@@ -273,6 +313,32 @@ dta_check_spec_cardinality <- function(x, max_objects = dta_max_spec_objects()) 
   invisible(TRUE)
 }
 
+# Why an uploaded file must not be read as a specification, or NULL when it may.
+# Judged before anything reads it: `accept =` on a fileInput() only filters the
+# file picker (a drop delivers any file, up to the app-wide upload cap), and
+# reading, parsing and echoing a large one holds every session of the worker.
+# The limit is options(dta_app.max_spec_bytes), 5 MB by default; the size is the
+# file's on disk, not the one the browser declared.
+dta_spec_upload_problem <- function(name, datapath) {
+  if (!tolower(tools::file_ext(name)) %in% c("yaml", "yml")) {
+    return("A specification is a .yaml or .yml file; this one was not read.")
+  }
+  limit <- suppressWarnings(as.numeric(getOption("dta_app.max_spec_bytes", 5 * 1024^2)))
+  if (length(limit) != 1L || is.na(limit) || limit < 1) limit <- 5 * 1024^2
+  size <- file.size(datapath)
+  if (is.na(size)) {
+    return("The uploaded file is no longer there.")
+  }
+  if (size > limit) {
+    return(sprintf(
+      "The file is too large for a specification (%s; the limit is %s) and was not read.",
+      format(structure(size, class = "object_size"), units = "auto"),
+      format(structure(limit, class = "object_size"), units = "auto")
+    ))
+  }
+  NULL
+}
+
 # Read a YAML file into a DTA object, detecting its shape first.
 # A DTA YAML has a top-level `metadata:` and/or `datasets:` key. A standalone
 # DATASET YAML (e.g. gf_dataset.yaml) has the dataset fields at the top level
@@ -281,9 +347,7 @@ dta_check_spec_cardinality <- function(x, max_objects = dta_max_spec_objects()) 
 # metadata) so the user continues in the full DTA workspace: they can fill in the
 # metadata, add more datasets and export a complete DTA (rather than being stuck
 # in a restricted dataset-only view).
-# Returns the usual dta_try() list plus three flags:
-#   dataset_only    : always FALSE now (a dataset YAML is wrapped into a full
-#                     DTA); retained for back-compat with callers/old sessions.
+# Returns the usual dta_try() list plus two flags:
 #   has_metadata    : TRUE when the source YAML carried a `metadata:` section.
 #   wrapped_dataset : TRUE when a standalone dataset YAML was wrapped into a new
 #                     empty DTA (used only for an informative load message).
@@ -296,7 +360,7 @@ dta_read_yaml <- function(path) {
   if (!raw$ok) {
     return(list(
       ok = FALSE, value = NULL, error = raw$error,
-      dataset_only = FALSE, has_metadata = FALSE, wrapped_dataset = FALSE
+      has_metadata = FALSE, wrapped_dataset = FALSE
     ))
   }
   y <- raw$value
@@ -305,7 +369,6 @@ dta_read_yaml <- function(path) {
 
   if (is_dta) {
     res <- dta_try(DTAtools::read_dta_from_yaml(path))
-    res$dataset_only <- FALSE
     res$has_metadata <- has_metadata
     res$wrapped_dataset <- FALSE
     return(res)
@@ -318,7 +381,6 @@ dta_read_yaml <- function(path) {
     ds <- DTAtools::read_dataset_from_yaml(path)
     DTAtools::DTA(datasets = ds)
   })
-  res$dataset_only <- FALSE
   res$has_metadata <- FALSE
   res$wrapped_dataset <- isTRUE(res$ok)
   res
@@ -327,7 +389,7 @@ dta_read_yaml <- function(path) {
 # Validate a raw YAML STRING as a DTA/DTADataSet by staging it to a temp file
 # and reusing dta_read_yaml() (which checks YAML syntax FIRST, then DTA/dataset
 # structure). Returns the same list shape as dta_read_yaml() -- so callers get
-# ok/value/error plus dataset_only/has_metadata/wrapped_dataset. Used by the
+# ok/value/error plus has_metadata/wrapped_dataset. Used by the
 # editable Raw YAML tab so a save only replaces the loaded document when the text
 # is BOTH valid YAML AND a valid DTA / DTADataSet (a bare dataset YAML is wrapped
 # into a new empty DTA, exactly like loading one on the landing page).
@@ -347,7 +409,7 @@ dta_read_yaml_text <- function(text) {
     return(list(
       ok = FALSE, value = NULL,
       error = "Could not stage the YAML text for validation.",
-      dataset_only = FALSE, has_metadata = FALSE, wrapped_dataset = FALSE
+      has_metadata = FALSE, wrapped_dataset = FALSE
     ))
   }
   dta_read_yaml(tmp)
@@ -407,6 +469,54 @@ dta_dataset_names <- function(dta) {
 
 dta_get_dataset <- function(dta, name) {
   tryCatch(DTAtools::datasets(dta, name), error = function(e) NULL)
+}
+
+# The shape of DTAtools::container_findings(), with no rows.
+dta_empty_container_findings <- function() {
+  data.frame(
+    dataset = character(0), item = character(0), file = character(0),
+    container = character(0), arrived = character(0), status = character(0),
+    message = character(0), stringsAsFactors = FALSE
+  )
+}
+
+# The packaging findings of `dta`, with a check that cannot run kept apart from
+# a check that found nothing. DTAtools::container_findings() is returned
+# unchanged when it works. When it throws, an empty frame would read as "every
+# file is packaged as agreed" in every surface that reads it (the chip, the
+# dataset list, the summary button, the report banner), so the frame instead
+# holds one row per dataset with status "not_checkable" and the cause in the
+# message. One row per dataset, not one NA row: readers filter on
+# `findings$dataset == id`. A missing document, or one without datasets, has
+# nothing to mark and gives the empty frame.
+dta_container_findings_or_not_checkable <- function(dta) {
+  if (is.null(dta)) {
+    return(dta_empty_container_findings())
+  }
+  cause <- NULL
+  f <- tryCatch(
+    DTAtools::container_findings(dta),
+    error = function(e) {
+      cause <<- gsub("\\s+", " ", trimws(conditionMessage(e)))
+      NULL
+    }
+  )
+  if (is.data.frame(f)) {
+    return(f)
+  }
+  ids <- dta_dataset_names(dta)
+  if (length(ids) == 0L) {
+    return(dta_empty_container_findings())
+  }
+  data.frame(
+    dataset = ids, item = NA_character_, file = NA_character_,
+    container = NA_character_, arrived = NA_character_, status = "not_checkable",
+    message = paste0(
+      "The packaging of dataset '", ids, "' could not be checked: ",
+      cause %||% "no findings table was returned"
+    ),
+    stringsAsFactors = FALSE
+  )
 }
 
 # What a person reads for a dataset: its name, else its id. Mirrors the
@@ -1367,9 +1477,9 @@ dta_bound_item_name <- function(type, filename) {
 # reading only those two axes paints it green while ok is FALSE. n_import_errors
 # is therefore weighed exactly like the other two counts.
 #
-# NA is not a pass. A validation artifact written before the import axis existed
-# reports n_import_errors = NA ("unknown"), and its recorded `ok` is whatever the
-# two-axis run concluded -- so an NA import count can arrive alongside ok = TRUE.
+# NA is not a pass. A run that did not settle the import axis reports
+# n_import_errors = NA ("unknown"), and its recorded `ok` is whatever the other
+# two axes concluded -- so an NA import count can arrive alongside ok = TRUE.
 # That combination means "re-run check(force = TRUE)", not "clean", and gets its
 # own third state rather than being folded into pass or fail. The column being
 # entirely ABSENT is a different situation (an object older than the column
@@ -2452,7 +2562,8 @@ dta_export_pdf <- function(dta, file, signature_list = NULL, doc_args = list()) 
 # `findings` are the container findings (DTAtools::container_findings() rows);
 # NULL computes them from `dta`. A file outside its required container fails the
 # banner, a file whose packaging is unverified (checked on its own, or no record
-# of how it arrived) leaves it incomplete.
+# of how it arrived) leaves it incomplete, and so does a packaging check that
+# could not run ("not_checkable" findings, one per dataset): that is never a pass.
 dta_build_validation_report <- function(dta, status = NULL, document_name = NULL,
                                         organisation = NULL, organisation_unit = NULL,
                                         findings = NULL) {
@@ -2544,7 +2655,8 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
   count_failed <- isFALSE(attr(dta, "last_validation_ok", exact = TRUE)) &&
     !is.null(dta_file_count_findings(dta))
   if (is.null(findings)) {
-    findings <- tryCatch(DTAtools::container_findings(dta), error = function(e) NULL)
+    # A check that cannot run is "not_checkable" findings, never no findings.
+    findings <- dta_container_findings_or_not_checkable(dta)
   }
   findings <- if (is.data.frame(findings) && all(c("status", "message") %in% names(findings))) {
     findings
@@ -2552,10 +2664,11 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
     data.frame(status = character(0), message = character(0), stringsAsFactors = FALSE)
   }
   n_outside <- sum(findings$status == "outside")
+  n_not_checkable <- sum(findings$status == "not_checkable")
   n_unverified <- sum(findings$status %in% c("unverified", "unrecorded"))
   banner_cls <- if (n_fail > 0 || count_failed || n_outside > 0) {
     "warn"
-  } else if (n_pass > 0 && n_unvalidated == 0 && n_unverified == 0) {
+  } else if (n_pass > 0 && n_unvalidated == 0 && n_unverified == 0 && n_not_checkable == 0) {
     "pass"
   } else {
     "incomplete"
@@ -2569,8 +2682,17 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
     n_pass, " passed, ", n_fail, " failed, ",
     n_nodata, " without data",
     if (n_pending > 0) paste0(", ", n_pending, " not validated") else "",
-    if (nrow(findings) > 0) {
-      paste0(", ", nrow(findings), if (nrow(findings) == 1) " packaging finding" else " packaging findings")
+    if (nrow(findings) > n_not_checkable) {
+      n_found <- nrow(findings) - n_not_checkable
+      paste0(", ", n_found, if (n_found == 1) " packaging finding" else " packaging findings")
+    } else {
+      ""
+    },
+    if (n_not_checkable > 0) {
+      paste0(
+        ", packaging not checkable for ", n_not_checkable,
+        if (n_not_checkable == 1) " dataset" else " datasets"
+      )
     } else {
       ""
     },
@@ -2605,6 +2727,15 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
       )
     } else {
       ""
+    },
+    if (identical(banner_cls, "incomplete") && n_not_checkable > 0) {
+      paste0(
+        "<div class='caveat'>The packaging of the files could not be checked, ",
+        "so this DTA cannot be reported as passed. See ",
+        "&ldquo;Delivery&rdquo; below.</div>"
+      )
+    } else {
+      ""
     }
   )
   # Why a dataset failed on file count: the per-target table below cannot show
@@ -2621,7 +2752,10 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
   # Packaging, judged on the document as a whole: the same findings that set the
   # banner, so nothing says passed while one is listed. Messages are escaped.
   delivery_html <- if (nrow(findings) > 0) {
-    lead <- ifelse(findings$status == "outside", "Not inside its container: ", "Not verified: ")
+    lead <- ifelse(
+      findings$status == "outside", "Not inside its container: ",
+      ifelse(findings$status == "not_checkable", "Not checkable: ", "Not verified: ")
+    )
     paste0(
       "<h2>Delivery</h2><ul>",
       paste0("<li>", vapply(paste0(lead, findings$message), esc, character(1)), "</li>", collapse = ""),
@@ -5073,6 +5207,19 @@ dta_flag_to_choice <- function(v) {
 
 # Inverse of dta_flag_to_choice: dropdown choice -> stored flag.
 # "yes" -> TRUE, "no" -> FALSE, "undefined" -> NULL (field is left UNSET).
+# Whether a form field reports what the document already holds, absent and
+# blank being the same thing to a form. A freshly rendered field reports its
+# value, which is no edit.
+dta_form_unchanged <- function(stored, value) {
+  norm <- function(v) {
+    v <- as.character(unlist(v))
+    trimws(gsub("
+", "", paste(v[!is.na(v)], collapse = "
+"), fixed = TRUE))
+  }
+  identical(norm(stored), norm(value))
+}
+
 dta_choice_to_flag <- function(x) {
   if (identical(x, "yes")) TRUE else if (identical(x, "no")) FALSE else NULL
 }
@@ -5216,10 +5363,13 @@ dta_dump_session <- function(dta, table_ref = NULL) {
     if (length(tb) > 0) {
       tables[[nm]] <- lapply(stats::setNames(names(tb), names(tb)), function(tn) {
         t <- tb[[tn]]
-        tryCatch(
-          if (is.function(table_ref)) table_ref(nm, tn, t) else as.data.frame(t),
-          error = function(e) NULL
-        )
+        # A table_ref that cannot write fails the dump: an autosave that
+        # quietly left a table out would replace one that still has it.
+        if (is.function(table_ref)) {
+          table_ref(nm, tn, t)
+        } else {
+          tryCatch(as.data.frame(t), error = function(e) NULL)
+        }
       })
       vindex[[nm]] <- tryCatch(ds@validation_index, error = function(e) list()) %||% list()
       vstore[[nm]] <- tryCatch(ds@validation_store, error = function(e) list()) %||% list()
@@ -5290,6 +5440,21 @@ dta_restore_session <- function(dump, table_dir = NULL) {
   dta
 }
 
+# The datasets of which dta_restore_session() could not rebuild every saved
+# table.
+dta_restore_lost <- function(dump, dta) {
+  as.character(Filter(
+    function(nm) length(dta@datasets[[nm]]@tables) < length(dump$tables[[nm]]),
+    names(dump$tables)
+  ))
+}
+
+# What a snapshot is stamped with: restore reads back only a snapshot written
+# by the version that is running.
+dta_snapshot_version <- function() {
+  as.character(utils::packageVersion("DTAtools"))
+}
+
 # The name the autosave slot is filed under. The browser's localStorage id is
 # a bearer secret that any other content served from the same origin can read
 # -- and on Posit Connect every published app, report and page shares one
@@ -5302,6 +5467,31 @@ dta_session_key <- function(client_id, user = NULL) {
     return(client_id)
   }
   rlang::hash(c(user, client_id))
+}
+
+# Write an autosave snapshot beside its final name and move it into place, so a
+# write that dies half-way (a full disk, a killed worker) leaves the previous
+# snapshot whole. The temporary file keeps the snapshot's name as its prefix:
+# the retention sweep takes an orphaned one, and nothing reads it back.
+dta_write_snapshot <- function(object, path) {
+  tmp <- tempfile(paste0(basename(path), "."), tmpdir = dirname(path), fileext = ".tmp")
+  on.exit(unlink(tmp), add = TRUE)
+  saveRDS(object, tmp)
+  # A write can lose its tail without an error (the flush at close, on a full
+  # disk), so the file is read back before it may replace anything.
+  if (!tryCatch(
+    {
+      readRDS(tmp)
+      TRUE
+    },
+    error = function(e) FALSE
+  )) {
+    stop("The snapshot was not written completely.", call. = FALSE)
+  }
+  if (!isTRUE(file.rename(tmp, path))) {
+    stop("The snapshot was written but could not be moved into place.", call. = FALSE)
+  }
+  invisible(path)
 }
 
 # Per-session writer for dta_dump_session(table_ref = ). Each bound table is

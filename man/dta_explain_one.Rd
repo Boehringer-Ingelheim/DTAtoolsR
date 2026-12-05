@@ -4,7 +4,7 @@
 \alias{dta_explain_one}
 \title{Print and Return the Explanation of One Message}
 \usage{
-dta_explain_one(msg_row, detail, rule_def)
+dta_explain_one(msg_row, detail, rule_def, specs = NULL)
 }
 \arguments{
 \item{msg_row}{One row of \code{messages()}.}
@@ -12,6 +12,9 @@ dta_explain_one(msg_row, detail, rule_def)
 \item{detail}{\code{inspect()} rows for the same id (or \code{msg_row} as fallback).}
 
 \item{rule_def}{Rule object or \code{NULL}.}
+
+\item{specs}{The dataset's \code{DTAColumnSpecCollection}, or \code{NULL}: the wording
+of a rule's notes depends on the declared types of its columns.}
 }
 \value{
 A one-row data.frame as described in \code{explain_messages()}.

@@ -12,7 +12,7 @@ variant_creation_fixture <- function() {
     datasets = list(dataset("SUBJIDN", "SAS Num")),
     options = list(list(
       id = "medium", type = "text", allow_custom = TRUE,
-      target = "metadata.transmission.method", choices = list("EDT")
+      target = "metadata.transmission.type", choices = list("EDT")
     )),
     variants = list(
       id = "trial_platform", label = "Trial platform",
@@ -61,7 +61,7 @@ test_that("platform selection replaces the schema before creation", {
       as.list(cols[[1]])$type, if (platform == "brave") "SAS Num" else "SAS Char"
     )
     expect_identical(metadata(built$value)@version, "5.0")
-    expect_identical(metadata(built$value)@transmission$method, "custom")
+    expect_identical(metadata(built$value)@transmission$type, "custom")
     expect_identical(built$value@datasets[[1]]@id, "fa")
     expect_identical(built$value@datasets[[1]]@name, "Adjudication findings")
   }
@@ -84,7 +84,7 @@ test_that("variant choices use inherited options without leaking other platforms
   veeva <- resolve(def, list(trial_platform = "veeva"))
   expect_identical(brave$options[[1]]$choices, list("EDT"))
   expect_identical(veeva$options[[1]]$choices, list("EDT", "CDB"))
-  expect_identical(veeva$options[[1]]$target, "metadata.transmission.method")
+  expect_identical(veeva$options[[1]]$target, "metadata.transmission.type")
   expect_true(veeva$options[[1]]$allow_custom)
   expect_identical(def$options[[1]]$choices, list("EDT"))
   expect_identical(resolve(veeva, list(trial_platform = "brave"))$datasets, brave$datasets)
@@ -257,7 +257,7 @@ test_that("variant provenance records platform and source and survives YAML", {
   }
   expect_identical(metadata(built$value)@template$variant$value, "veeva")
   expect_identical(metadata(built$value)@template$variant$source$version, "5.0")
-  expect_identical(metadata(built$value)@transmission$method, "")
+  expect_identical(metadata(built$value)@transmission$type, "")
   path <- tempfile(fileext = ".yaml")
   withr::defer(unlink(path))
   serialized <- app_fn("dta_to_yaml_text")(built$value)
@@ -301,7 +301,7 @@ test_that("the server requires platform selection before collecting its options"
     expect_s3_class(rv$dta, "DTAtools::DTA")
     if (!is.null(rv$dta)) {
       expect_identical(names(rv$dta@datasets[[1]]@specs@columns), "SUBJECT")
-      expect_identical(rv$dta@metadata@transmission$method, "CDB")
+      expect_identical(rv$dta@metadata@transmission$type, "CDB")
       expect_identical(rv$dta@metadata@template$variant$value, "veeva")
       expect_null(rv$dta@metadata@template$selections)
     }

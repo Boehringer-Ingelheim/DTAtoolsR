@@ -2532,13 +2532,10 @@ test_that("an empty files: list is reported the same as an absent one", {
   expect_code_row(validate_template(dir), "dataset_no_files", "warning")
 })
 
-test_that("a dataset template declaring its files, as a mapping, a sequence or the singular file:, is clean", {
-  # `file:` still builds a dataset with one file (DTADataSetFactory() takes it
-  # by partial argument matching), so reporting it would be a false alarm.
+test_that("a dataset template declaring its files, as a mapping or a sequence, is clean", {
   shapes <- list(
     mapping = "  files: {filename: one.tsv, type: tsv}",
-    sequence = c("  files:", "    - {filename: one.tsv, type: tsv}", "    - {filename: two.tsv, type: tsv}"),
-    singular = "  file: {filename: one.tsv, type: tsv}"
+    sequence = c("  files:", "    - {filename: one.tsv, type: tsv}", "    - {filename: two.tsv, type: tsv}")
   )
   for (shape in names(shapes)) {
     dir <- withr::local_tempdir()
@@ -2547,6 +2544,17 @@ test_that("a dataset template declaring its files, as a mapping, a sequence or t
     # lacking the one code under test.
     expect_equal(nrow(validate_template(dir)), 0L, info = shape)
   }
+})
+
+test_that("a dataset template writing the singular file: is reported as an unknown key with no files", {
+  # `file:` is not a dataset key; it used to reach `files` by partial argument
+  # matching.
+  dir <- withr::local_tempdir()
+  write_files_dataset_tpl(dir, "  file: {filename: one.tsv, type: tsv}")
+  result <- validate_template(dir)
+  rows <- expect_code_row(result, "dataset_field_unknown", "error")
+  expect_match(rows$message, "'file'", fixed = TRUE)
+  expect_code_row(result, "dataset_no_files", "warning")
 })
 
 test_that("a dataset template with no usable id is still reported, naming the template, and never aborts the run", {
@@ -3226,4 +3234,128 @@ test_that("when the parent cannot be resolved, slots added in the verb form are 
   rows <- expect_code_row(result, "party_slot_invalid", "warning")
   expect_match(rows$message, "p_added_typo", fixed = TRUE)
   expect_false(any(grepl("p_modified_typo", result$message, fixed = TRUE)))
+})
+
+# ---- a linter that aborts has judged nothing ----------------------------------
+#
+# Both places that run lint_dta() over a template turned ANY error of the linter
+# into "no findings", so a template whose columns and rules were never examined
+# came back clean, and the repository's CI went green. The abort is a finding of
+# its own now.
+#
+# A creation template reaches the abort through a file-name pattern that is not a
+# regular expression: the conflict scan compiles it, and the linter fails there.
+# That is a real input, so it is a fixture. The body of a dataset template is
+# linted without its files, so no such input reaches the linter there, and the
+# linter is made to abort by a mock instead.
+
+# A creation template with two datasets; `first_pattern` is the file name pattern
+# of the first, the second is always a valid one that cannot clash with it.
+write_pattern_template <- function(dir, first_pattern) {
+  writeLines(
+    c(
+      "kind: dta_creation_template",
+      "id: pattern_tpl",
+      "version: \"1.0\"",
+      "base:",
+      "  metadata:",
+      "    title: Pattern Template",
+      "datasets:",
+      "  - id: a",
+      "    type: tabular",
+      sprintf("    files: {filename: '%s', type: csv, pattern: true}", first_pattern),
+      "    columns:",
+      "      - {id: COL1, type: SAS Char}",
+      "  - id: b",
+      "    type: tabular",
+      "    files: {filename: 'vs_[0-9]+[.]csv$', type: csv, pattern: true}",
+      "    columns:",
+      "      - {id: COL1, type: SAS Char}"
+    ),
+    lib_file(dir, "pattern.dta-template.yaml")
+  )
+}
+
+test_that("a creation template whose file name pattern is not a regular expression is an error, not a clean template", {
+  dir <- withr::local_tempdir()
+
+  # Control: the same template with a valid pattern validates clean, so the row
+  # below comes from the pattern and from nothing else.
+  write_pattern_template(dir, "lab_[0-9]+[.]csv$")
+  expect_equal(nrow(validate_template(dir)), 0)
+
+  write_pattern_template(dir, "lab_[0-9.csv")
+  result <- validate_template(dir)
+
+  # The linter judges it (file_pattern_invalid) instead of aborting in its
+  # conflict scan, and the document is refused when the dry run builds it.
+  rows <- expect_code_row(result, "instantiate_failed", "error")
+  expect_equal(nrow(rows), 1)
+  expect_match(rows$file, "pattern.dta-template.yaml", fixed = TRUE)
+  # The finding and the pattern travel with it, so the author can find it.
+  expect_match(rows$message, "file_pattern_invalid", fixed = TRUE)
+  expect_match(rows$message, "lab_[0-9.csv", fixed = TRUE)
+  expect_false("lint_failed" %in% result$code)
+})
+
+test_that("a linter that aborts on a built creation template is an error, not a clean template", {
+  dir <- withr::local_tempdir()
+  write_pattern_template(dir, "lab_[0-9]+[.]csv$")
+  expect_equal(nrow(validate_template(dir)), 0)
+
+  # The build lints the raw document and passes; only the BUILT document is
+  # handed to the linter as an object, and that is the call that falls over.
+  orig <- DTAtools::lint_dta
+  testthat::local_mocked_bindings(
+    lint_dta = function(x, ...) {
+      if (inherits(x, "DTAtools::DTA")) stop("the linter fell over")
+      orig(x, ...)
+    },
+    .package = "DTAtools"
+  )
+  result <- validate_template(dir)
+
+  rows <- expect_code_row(result, "lint_failed", "error")
+  expect_equal(nrow(rows), 1)
+  expect_match(rows$message, "the linter fell over", fixed = TRUE)
+})
+
+test_that("a linter that aborts on a dataset template is an error, not a clean template", {
+  dir <- withr::local_tempdir()
+  writeLines(
+    c(
+      "kind: dta_dataset_template",
+      "id: has_dataset_body",
+      "version: \"1.0\"",
+      "dataset:",
+      "  id: ds1",
+      "  type: tabular",
+      "  files: {filename: x.csv, type: csv}",
+      "  columns:",
+      "    - {id: COL1, type: SAS Char}"
+    ),
+    lib_file(dir, "has_dataset_body.dta-dataset-template.yaml")
+  )
+  expect_equal(nrow(validate_template(dir)), 0)
+
+  testthat::local_mocked_bindings(
+    lint_dta = function(...) stop("the linter fell over"),
+    .package = "DTAtools"
+  )
+  result <- validate_template(dir)
+
+  rows <- expect_code_row(result, "lint_failed", "error")
+  expect_equal(nrow(rows), 1)
+  expect_match(rows$message, "the linter fell over", fixed = TRUE)
+})
+
+test_that("a repository holding such a template does not pass lint_template_repo()", {
+  dir <- withr::local_tempdir()
+  write_pattern_template(dir, "lab_[0-9.csv")
+
+  # `fail_on = "error"` is the CI default: an error row has to fail it.
+  expect_error(
+    suppressMessages(lint_template_repo(dir)),
+    class = "dta_template_lint_error"
+  )
 })

@@ -1,4 +1,4 @@
-# Grouped rules. REQ-RULE-022 .. REQ-RULE-028.
+# Grouped rules. REQ-RULE-022 .. REQ-RULE-028, REQ-RULE-038 and REQ-RULE-040.
 #
 # A grouped rule says something about a subject rather than about a row: that
 # a subject cannot both have failed and have reported a result, or that having
@@ -293,5 +293,136 @@ test_that("OQ-RULE-049 | groups are ordered independently of the session locale 
   qa_step(
     "and the groups come back in C-collation order, upper case first",
     sort(labels, method = "radix"), labels
+  )
+})
+
+# ---- the keys of a constraint -------------------------------------------------
+#
+# REQ-RULE-038. A scope that is misspelt is not "any" by default: it is a
+# constraint the author wrote one way and the rule enforces another.
+
+test_that("OQ-RULE-061 | a constraint key that is not one of its type's keys is refused, naming it | REQ-RULE-038", {
+  build <- function(constraint) {
+    tryCatch(
+      DTARuleGroupCondition(
+        id = "grp_keys", group_by = "SUBJ",
+        conditions = rg_conditions(), constraints = list(constraint)
+      ),
+      error = function(e) e
+    )
+  }
+
+  err <- build(list(type = "requires", `if` = "failed", then = "reported", then_scop = "all"))
+  qa_check(
+    "a misspelt scope on a requires constraint is refused with the class dta_group_constraint_unknown_key",
+    inherits(err, "dta_group_constraint_unknown_key")
+  )
+  qa_step("and the condition names the misspelt key", "then_scop", err$keys)
+
+  err <- build(list(type = "mutually_exclusive", left = "failed", right = "reported", left_scop = "all"))
+  qa_step("a misspelt scope on a mutually_exclusive constraint is named too", "left_scop", err$keys)
+
+  err <- build(list(type = "mutually_exclusive", left = "failed", rigth = "reported"))
+  qa_step("a misspelt condition key is an unknown key, not a missing one", "rigth", err$keys)
+
+  err <- build(list(
+    type = "mutually_exclusive", left = "failed", right = "reported",
+    if_scope = "all", then_scope = "all"
+  ))
+  qa_step(
+    "the scope keys of the other type are refused, not dropped",
+    c("if_scope", "then_scope"), sort(err$keys, method = "radix")
+  )
+
+  err <- build(list(type = "mutually_exclusive", right = "reported", left_scope = "all"))
+  qa_check(
+    "left_scope with no left is a missing condition name, not a left condition called all",
+    inherits(err, "dta_group_constraint_missing_condition") &&
+      !grepl("unknown condition", conditionMessage(err), fixed = TRUE)
+  )
+
+  rule <- build(list(
+    type = "not_both", id = "k", message = "m", left = "failed", right = "reported",
+    left_scope = "all", right_scope = "any"
+  ))
+  qa_step(
+    "a constraint with every key of its type is built and keeps the scopes written",
+    list(left = "failed", right = "reported", left_scope = "all", right_scope = "any"),
+    rule@constraints[[1]][c("left", "right", "left_scope", "right_scope")]
+  )
+})
+
+
+test_that("OQ-RULE-063 | a constraint list assigned after construction is held to the keys of the constructor | REQ-RULE-040", {
+  build <- function(constraint) {
+    tryCatch(
+      DTARuleGroupCondition(
+        id = "grp_assign", group_by = "SUBJ",
+        conditions = rg_conditions(), constraints = list(constraint)
+      ),
+      error = function(e) e
+    )
+  }
+  exclusive <- function(...) list(id = "k", type = "mutually_exclusive", left = "failed", right = "reported", ...)
+  requires <- function(...) list(id = "k", type = "requires", `if` = "failed", then = "reported", ...)
+  rule <- build(exclusive())
+  before <- rule@constraints
+  retyped <- exclusive()
+  retyped$type <- factor("mutually_exclusive")
+  refused <- list(
+    list(what = "a misspelt scope", class = "dta_group_constraint_unknown_key", constraint = exclusive(left_scop = "all")),
+    list(
+      what = "a missing right", class = "dta_group_constraint_missing_condition",
+      constraint = list(id = "k", type = "mutually_exclusive", left = "failed")
+    ),
+    list(
+      what = "a scope that is neither any nor all", class = "dta_group_constraint_invalid_scope",
+      constraint = requires(then_scope = "some")
+    ),
+    list(
+      what = "a mapping that holds the scope all", class = "dta_group_constraint_invalid_scope",
+      constraint = requires(then_scope = list(k = "all"))
+    ),
+    list(
+      what = "the alias not_both", class = "dta_group_constraint_unsupported_type",
+      constraint = list(id = "k", type = "not_both", left = "failed", right = "reported")
+    ),
+    list(
+      what = "the alias implies", class = "dta_group_constraint_unsupported_type",
+      constraint = list(id = "k", type = "implies", `if` = "failed", then = "reported")
+    ),
+    list(what = "the type as a factor", class = "dta_group_constraint_unsupported_type", constraint = retyped),
+    list(
+      what = "a constraint without an id", class = "dta_group_constraint_missing_id",
+      constraint = list(type = "mutually_exclusive", left = "failed", right = "reported")
+    )
+  )
+  for (case in refused) {
+    # Assigned in this frame, so that a constraint that got through would stay.
+    err <- tryCatch(
+      {
+        rule@constraints <- list(case$constraint)
+        NULL
+      },
+      error = function(e) e
+    )
+    qa_check(paste0("assigning ", case$what, " is refused with the class ", case$class), inherits(err, case$class))
+  }
+  qa_step("and the rule keeps the constraints it had", before, rule@constraints)
+
+  rule@constraints <- list(requires(then_scope = "all"))
+  qa_step("a constraint with an id and exactly the keys of its type is accepted", "requires", rule@constraints[[1]]$type)
+
+  qa_check(
+    "construction refuses a scope that is neither any nor all with the same class",
+    inherits(build(requires(then_scope = "some")), "dta_group_constraint_invalid_scope")
+  )
+  qa_check(
+    "and a mapping that holds the scope all, which would be read as any",
+    inherits(build(requires(then_scope = list(k = "all"))), "dta_group_constraint_invalid_scope")
+  )
+  qa_check(
+    "and a type that is neither a type nor an alias",
+    inherits(build(list(type = "forbids", left = "failed", right = "reported")), "dta_group_constraint_unsupported_type")
   )
 })

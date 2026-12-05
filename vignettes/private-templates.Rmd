@@ -606,8 +606,8 @@ add, edit and remove sections. Plain text is not executable HTML.
 Alongside the established transmission fields, optional text entries
 `extent`, `scope`, `packaging`, `security`, `checksum`, `test_requirements`
 and `blinding_requirements` describe the agreed procedures. They do not
-implement those procedures. Unknown existing transmission extensions remain
-supported and are preserved during editing.
+implement those procedures. The keys of `transmission`, as of a party, are
+closed: any other is refused.
 
 No metadata selection implicitly restricts dataset `STUDYID` or laboratory
 values, redacts results, sends files or records an electronic signature.
@@ -707,6 +707,36 @@ and `number` are a multi-line box and a numeric input, as their names
 suggest; and any `help:` text an option carries shows under its control. All
 of it sits in a two-column grid, so a template with a dozen options still
 reads as a short form.
+
+### Letting an answer change the expected files
+
+An option can also write the file entry of a dataset the template builds, so
+that the answer about the data format changes which files the document
+accepts. The paths are `datasets.<id>.files` (the whole entry) and
+`datasets.<id>.files.<field>`:
+
+```yaml
+options:
+  - id: data_format
+    label: Data format
+    type: select
+    target: metadata.transmission.packaging
+    choices: [Delimited text, SAS transport]
+    effects:
+      SAS transport:
+        - set:
+            datasets.lab_results.files.type: xpt
+            datasets.lab_results.files.filename: '^lab_results\.xpt$'
+            datasets.lab_results.files.pattern: true
+```
+
+`effects:` normally takes the place of `target:`. This one writes only dataset
+files, so the packaging text is still written. An answer that matches no key of
+`effects:` leaves the files as the dataset declares them, and so does every
+field an effect does not write (a `pattern_description`, say).
+`validate_template()` builds the template once more for each such choice. The
+scaffolded `README.md` section "Writing a dataset's files from an option" has
+the full rules.
 
 ### One agreement with platform-dependent schemas
 
@@ -812,7 +842,8 @@ The `{template:, as:, options:, patch:}` shape a creation template's
   can be imported twice into one DTA under two different ids.
 - `options:` — selections for the dataset template's own `options:` (here,
   `vendor_name`); anything not selected falls back to that option's
-  `default:`.
+  `default:`. Without one, the option writes nothing and the dataset template's
+  own text stays.
 - `patch:` — free-form column add/remove/modify plus general field sets, for
   a deviation that does not warrant its own dataset-template version.
 
@@ -1032,8 +1063,14 @@ fails when the chain resolves, whichever way it tried: a `base:` override, a
 `modify:` verb, a `remove:`, an explicit `null`, or replacing the whole
 section — and the same check catches an `options:` or `party_slots:` entry
 whose `target:`, `effects:`, `effects_all:` or `set:` map would write a
-sealed metadata field once the document is created, even where the option's
-own definition never touches the sealed path directly. Sealing a section
+sealed metadata field, or a sealed dataset's `files:`, once the document is
+created, even where the option's own definition never touches the sealed path
+directly. It catches a
+`vocabulary_slots:` entry too: a slot replaces its column's permitted values
+(and drops the column's `values_from:` binding) when the document is created,
+so sealing the column, its `values` or its `values_from` stops a descendant
+from adding a slot on it, while a seal on another field of the column, such
+as `label`, does not. Sealing a section
 (`sealed: [options]`) fixes its membership *and its order*, so adding an
 entry or reordering with `order:` both fail; sealing `options.header.default`
 leaves every other option free.
@@ -1481,7 +1518,7 @@ body written directly into a creation template's `datasets:`. It is *not*
 honoured in a standalone dataset YAML pulled in with `{source: foo.yaml}` or a
 bare `"foo.yaml"` — those files are read as finished specifications, straight
 into column objects, with no template pass over them. A `values_from:` written
-there fails with a low-level "unused argument" error rather than one of this
+there is refused as an unknown column field rather than with one of this
 feature's own messages. Put the binding in a dataset template instead.
 
 ### Two things worth knowing

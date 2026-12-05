@@ -537,6 +537,12 @@
 .tgc_path_text <- function(path, ds_titles = character(0)) {
   path <- sub("^base\\.", "", as.character(path))
   parts <- strsplit(path, ".", fixed = TRUE)[[1]]
+  f <- regmatches(path, regexec(.dta_template_engine_get("dta_template_files_path_pattern")(), path, perl = TRUE))[[1]]
+  if (length(f) == 3) {
+    title <- if (f[[2]] %in% names(ds_titles)) ds_titles[[f[[2]]]] else f[[2]]
+    what <- if (nzchar(f[[3]])) paste("File", gsub("_", " ", f[[3]], fixed = TRUE)) else "Files"
+    return(paste(what, "of", title))
+  }
   m <- regmatches(path, regexec("^datasets?\\.(?:([^.]+)\\.)?(columns|row_labels)\\.(.+)$", path, perl = TRUE))[[1]]
   if (length(m) == 4) {
     where <- if (nzchar(m[[2]])) {
@@ -776,9 +782,13 @@
     # The study identity is nobody's answer yet; the stand-ins are what the
     # guide shows where a dataset uses ${study.id} / ${study.protocol_id}.
     fallback <- g("dta_template_dry_study")(sdef)
+    # A required party slot is filled with the first suitable profile, exactly
+    # as validate_template() does, so the guide describes what the validator
+    # passed instead of stopping at "Party slot ... is required".
     b <- g("create_dta_from_template")(
       sdef, path, sel,
-      index = ctx$index, vocab_selections = vsel, study_fallback = fallback
+      index = ctx$index, vocab_selections = vsel, study_fallback = fallback,
+      party_selections = g("dta_template_party_dry_selections")(sdef, ctx$index)
     )
     if (!isTRUE(b$ok)) cli::cli_abort("{b$error}")
     # The tokens exactly as this build resolved them (an option's default
@@ -1354,8 +1364,8 @@
   rules <- ds@specs@rules
   list(
     id = vapply(rules, function(r) r@id, character(1)),
-    rows = lapply(rules, function(r) c(r@id, .rule_text(r))),
-    lines = lapply(rules, .rule_lines)
+    rows = lapply(rules, function(r) c(r@id, .rule_text(r, ds@specs))),
+    lines = lapply(rules, .rule_lines, specs = ds@specs)
   )
 }
 
@@ -1419,23 +1429,54 @@
 # term list is not reported as a change; `token_env` does the same for the
 # study tokens (the creation build's own values, its option defaults included).
 # Without one -- a dataset template on its own -- the generic stand-ins are used.
+#
+# Every way this build can fail is a row of the guide's problem list, with its
+# cause. A NULL that says nothing reads, in the document, as "there is nothing to
+# compare with" or -- worse -- as "unchanged from the template": the dataset
+# reader is strict about keys it does not know (a misspelt column key, columns on
+# a file dataset), so a template that stopped building must not vanish quietly.
+# The three exits that give up return NULL; the two that only lose a refinement
+# (term-list narrowing, study tokens) keep the unrefined data and say so.
 .tgc_build_dataset_template <- function(path, ctx, as_name = NULL, overrides = list(), token_env = NULL) {
   g <- ctx$g
+  fail <- function(what) {
+    ctx$problem(path, paste0("The dataset template ", basename(path), " ", paste(what, collapse = " ")))
+    NULL
+  }
   rd <- g("read_dataset_template")(path)
   if (!isTRUE(rd$ok)) {
-    return(NULL)
+    return(fail(c("could not be read:", rd$error)))
   }
   b <- g("build_dataset_from_template")(
     rd$value,
     selections = list(), as_name = as_name, resolve_vocab = ctx$vocab
   )
   if (!isTRUE(b$ok)) {
-    return(NULL)
+    return(fail(c("could not be built:", b$error)))
   }
-  plain <- tryCatch(g("apply_vocabulary_slot_overrides")(b$value$dataset, overrides), error = function(e) b$value$dataset)
+  plain <- tryCatch(
+    g("apply_vocabulary_slot_overrides")(b$value$dataset, overrides),
+    error = function(e) {
+      ctx$problem(path, paste0(
+        "The term-list narrowing of ", basename(path), " could not be applied: ", conditionMessage(e)
+      ))
+      b$value$dataset
+    }
+  )
   env <- token_env %||% g("dta_template_dataset_env")(NULL, g("dta_template_dry_study")())
-  plain <- tryCatch(g("resolve_dataset_tokens")(plain, env), error = function(e) plain)
-  tryCatch(dta_dataset_from_list(plain), error = function(e) NULL)
+  plain <- tryCatch(
+    g("resolve_dataset_tokens")(plain, env),
+    error = function(e) {
+      ctx$problem(path, paste0(
+        "The study tokens of ", basename(path), " could not be resolved: ", conditionMessage(e)
+      ))
+      plain
+    }
+  )
+  tryCatch(
+    dta_dataset_from_list(plain),
+    error = function(e) fail(c("could not be read as a dataset:", conditionMessage(e)))
+  )
 }
 
 # "Added" when the id is not in the template, "Changed" when its row differs.

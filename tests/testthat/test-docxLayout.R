@@ -7,7 +7,7 @@
   m@date <- as.Date("2024-06-19")
   m@study <- list(id = "ST-9", protocol_id = "P-77")
   m@template <- list(id = "biomarker_gf", label = "Biomarker GF DTS", version = "1.3", date = "2026-11-05")
-  m@transmission$vendor_extension <- list(portal = "sftp.example.org", retention = list(days = "30"))
+  m@transmission$notification <- list(portal = "sftp.example.org", retention = list(days = "30"))
   dta@metadata <- m
   ds <- dta@datasets[[1]]
   ds@template_version <- "2.1"
@@ -126,7 +126,7 @@ test_that("fields the YAML carries all reach the document", {
     "2.1", # dataset template version
     "Biomarker GF DTS (biomarker_gf)", # template provenance
     "First transfer", # labelled transmission key
-    "Portal: sftp.example.org", # nested extension value, every leaf
+    "Portal: sftp.example.org", # nested value, every leaf
     "Days: 30"
   )) {
     expect_match(text, value, fixed = TRUE)

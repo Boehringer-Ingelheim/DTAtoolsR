@@ -4,7 +4,7 @@
 \alias{.report_inspect_panel_html}
 \title{Build Inspection Detail Panel HTML}
 \usage{
-.report_inspect_panel_html(inspect_rows, rule_def = NULL)
+.report_inspect_panel_html(inspect_rows, rule_def = NULL, specs = NULL)
 }
 \arguments{
 \item{inspect_rows}{A data.frame with ONE OR MORE rows, all sharing the
@@ -19,6 +19,8 @@ headline is not a column: it is built from \code{message}.}
 \item{rule_def}{Optional S7 rule object to describe; \code{NULL} for
 columnspec/import messages, or when the rule definition could not be
 resolved.}
+
+\item{specs}{The dataset's \code{DTAColumnSpecCollection}, or \code{NULL}.}
 }
 \value{
 A length-1 character string containing the HTML detail panel.

@@ -105,10 +105,12 @@ disappear with earlier ones.
    `vocab_slot_unresolved`, `vocabulary_unresolved`, `party_slot_invalid`.
 4. **Composition**: `extends_cycle`, `mixin_invalid`, `mixin_conflict`,
    `sealed_violation`, `sealed_path_unknown`, `variant_invalid`,
+   `dataset_entry_unknown_key`, `patch_unknown_key`, `dataset_option_unknown`,
    `patch_incoherent`, `values_from_invalid`, `values_from_pattern`,
    `values_and_values_from`, `values_from_terms_invalid`, `vocab_slot_invalid`,
-   `vocabulary_extends_failed`, `target_invalid`, `target_machine_owned`,
-   `prior_versions_invalid`, `app_config_unknown_key`, `app_config_warning`.
+   `vocabulary_extends_failed`, `target_invalid`, `target_ignored`,
+   `target_machine_owned`, `prior_versions_invalid`, `app_config_unknown_key`,
+   `app_config_warning`.
 5. **The build**: `instantiate_failed`, `file_name_conflict`,
    `token_unknown`, `study_token_unanswered`, and the warnings of
    `lint_dta()` that the dry-run passes through for a DTA that did build
@@ -181,6 +183,9 @@ as an error; none may stay.
 | `sealed_violation` | warning | A descendant changes a sealed path. Remove the override. Unsealing is a governance decision: ask. |
 | `sealed_path_unknown` | warning | The seal protects nothing. Usually a missing `base.` prefix or a renamed id. |
 | `variant_invalid` | error | `variants:` needs `id`, non-empty `choices` with unique `value`s, `datasets:` in every choice, and an `id` that is not also an option id. |
+| `dataset_entry_unknown_key` | error | A `datasets:` entry writes a key it does not have. A `template:` entry takes `template`, `as`, `options`, `patch`, `remove`; a `source:` entry `source`, `as`, `remove` (there `as` names the entry for a child template and renames nothing). |
+| `patch_unknown_key` | error | A `patch:` takes `columns`, `remove_columns`, `add_columns`, `modify_columns` and `set` only. |
+| `dataset_option_unknown` | error | An entry's `options:` names an option the dataset template does not have. |
 | `patch_incoherent` | warning | The patch does not fit the imported dataset template: a removed or modified column id that does not exist, an added id that already does, a `set` path outside the dataset body. Check against the **pinned** version. |
 | `values_from_invalid` | error | Malformed binding: a reference, or a mapping with `vocabulary`, `field` (`code`/`label`), `include`, `exclude`. |
 | `values_from_pattern` | error | A column cannot have both `values_from` and `pattern`. |
@@ -188,7 +193,8 @@ as an error; none may stay.
 | `values_from_terms_invalid` | error | `include:`/`exclude:` name a code the vocabulary does not have (check case and quoting), or a term was removed upstream (see the recipe in repository-architecture.md). |
 | `vocab_slot_invalid` | error | Target must be `datasets.<as>.columns.<column id>.values` of a dataset the template builds, or, for a matrix dataset, `datasets.<as>.row_labels.<row label id>.values` -- the id may contain spaces or dots and is read whole; `mode` `closed`/`open`; `include`/`exclude`/`default` codes must exist; `min` a whole number (the schema requires an integer, but the engine truncates a fraction: `min: 1.5` silently becomes 1, with no finding). |
 | `vocabulary_extends_failed` | error | Vocabulary inheritance failed: a cycle, or `remove_terms` naming a code the parent does not have. |
-| `target_invalid` | warning | An option `target` or effect `path` is not a real field. Use a supported metadata field (README "base: metadata") or a `dataset.` path that resolves. |
+| `target_invalid` | warning | An option `target` or effect `path` is not a real field. Use a supported metadata field (README "base: metadata"), in a dataset template a `dataset.` path that resolves, or in a creation template `datasets.<id>.files` or `datasets.<id>.files.<field>`. |
+| `target_ignored` | warning | The option's `effects:` takes the place of its `target:`, and neither `effects_all:` nor every branch writes it. Write the target in every branch or in `effects_all:`, or drop `target:`. |
 | `target_machine_owned` | error | Never target `metadata.template`, `metadata.import_issues` or `metadata.dtatools_version`. Remove it. |
 | `prior_versions_invalid` | error | Each entry needs `version` and `changes`, an optional `YYYY-MM-DD` `date`, no repeats, and must be older than the first library version. |
 
@@ -196,7 +202,7 @@ as an error; none may stay.
 
 | Code | Sev | Fix |
 | --- | --- | --- |
-| `instantiate_failed` | error | The concrete template (or one `[choice]` of its variants) cannot be built. Fix any other finding for it first; then read the message. Frequent causes: a `required:` path nothing fills ("1 required field not filled … base.metadata.…": set it in this template or mix in a block that provides it); a sealed path changed; no datasets after inheritance; a patch that does not apply. If it reports a required party slot with no profile selected, no profile in the library can fill that slot: add one with the slot's role, or name an existing one in its `profiles:`. |
+| `instantiate_failed` | error | The concrete template (or one `[choice]` of its variants, or one `[option=value]` of an option that writes a dataset's files) cannot be built. Fix any other finding for it first; then read the message. Frequent causes: a `required:` path nothing fills ("1 required field not filled … base.metadata.…": set it in this template or mix in a block that provides it); a sealed path changed; no datasets after inheritance; a patch that does not apply. If it reports a required party slot with no profile selected, no profile in the library can fill that slot: add one with the slot's role, or name an existing one in its `profiles:`. |
 | `file_name_conflict` | error | File entries of two different datasets can take the same file name. Make the file names or patterns distinct. The linter reports it as a warning; here it is an error. |
 | `token_unknown` | warning | A `${...}` placeholder other than `${today}`, `${version}`, `${study.id}`, `${study.protocol_id}`, `${study.id_underscore}` and `${study.protocol_id_underscore}` in a creation or dataset template, or a `${version}` inside a dataset, is left in the document as literal text. Correct the spelling, or move `${version}` out of the dataset. |
 | `study_token_unanswered` | warning | A dataset or metadata value uses `${study.id}`, `${study.protocol_id}` or an `_underscore` form of either, but no option and no base metadata supplies that study field, so a new document cannot be created from it. Add an option, or a base value, for `metadata.study.id` / `metadata.study.protocol_id`. |

@@ -477,7 +477,8 @@ dta_template_merge_datasets <- function(parent_ds, child_ds, section = "datasets
     j <- hit[[1]]
     matched_child_idx[[j]] <- TRUE
     c_entry <- child_ds[[j]]
-    if (is.list(c_entry) && isTRUE(c_entry$remove)) {
+    # `[[`, not `$`: `$` would read `removed:` as `remove:`.
+    if (is.list(c_entry) && isTRUE(c_entry[["remove"]])) {
       next # dropped: the child cancels this inherited dataset entirely
     }
     merged <- dta_template_merge_value(parent_ds[[i]], c_entry)
@@ -491,7 +492,7 @@ dta_template_merge_datasets <- function(parent_ds, child_ds, section = "datasets
   for (j in seq_along(child_ds)) {
     if (matched_child_idx[[j]]) next
     c_entry <- child_ds[[j]]
-    if (is.list(c_entry) && isTRUE(c_entry$remove)) next # nothing to remove
+    if (is.list(c_entry) && isTRUE(c_entry[["remove"]])) next # nothing to remove
     if (is.list(c_entry)) c_entry$remove <- NULL
     result[[length(result) + 1L]] <- c_entry
   }
@@ -655,10 +656,11 @@ dta_template_union_paths <- function(parent_paths, child_paths) {
   merged
 }
 
-# Every metadata path ONE options:/party_slots: entry could write once the
-# template is instantiated -- its `target:`, and every `path:` and every name
-# of a `set:` map inside `effects:` (the "__selection__" catch-all and the
-# direct single-map form included) and inside `effects_all:`. This mirrors
+# Every path ONE options:/party_slots: entry could write once the template is
+# instantiated (metadata, or a dataset's files) -- its `target:` where that is
+# written (dta_template_target_applies(), template_core.R), and every `path:`
+# and every name of a `set:` map inside `effects:` (the "__selection__"
+# catch-all and the direct single-map form included) and inside `effects_all:`. This mirrors
 # collect_option_effects() and dta_template_option_path() (template_core.R)
 # structurally rather than reading either helper's return value, because both
 # of those resolve to what ONE selected value does -- a seal has to hold for
@@ -673,29 +675,24 @@ dta_template_entry_metadata_paths <- function(entry) {
   }
 
   ops <- list()
-  target <- as.character(entry[["target"]] %||% "")
   # `[[` rather than `$`: `$effects` partially matches `effects_all`, which
   # would hide a `target:` declared next to an `effects_all:` block.
   eff <- entry[["effects"]] %||% list()
-  if (length(eff) == 0 && nzchar(target)) {
-    eff <- list("__selection__" = list(list(path = target)))
+  if (dta_template_target_applies(entry)) {
+    ops <- list(list(path = as.character(entry[["target"]])))
   }
   if (length(eff) > 0) {
-    if (!is.null(eff[["path"]]) || !is.null(eff[["set"]])) {
+    if (dta_template_is_op(eff)) {
       # The whole `effects:` block is ONE operation, not keyed by value.
       ops <- c(ops, list(eff))
     } else {
       for (block in eff) {
-        if (is.list(block) && (!is.null(block$path) || !is.null(block$set))) {
-          ops <- c(ops, list(block))
-        } else if (is.list(block)) {
-          ops <- c(ops, block)
-        }
+        if (is.list(block)) ops <- c(ops, dta_template_op_list(block))
       }
     }
   }
   if (length(entry[["effects_all"]] %||% list()) > 0) {
-    ops <- c(ops, entry[["effects_all"]])
+    ops <- c(ops, dta_template_op_list(entry[["effects_all"]]))
   }
 
   paths <- character(0)
@@ -711,18 +708,20 @@ dta_template_entry_metadata_paths <- function(entry) {
   unique(paths)
 }
 
-# Map one of the doc-space paths above ("metadata.…", the vocabulary
-# apply_template_metadata_path() consumes) into the address space `sealed:`
-# paths use ("base.metadata.…", since `base:` is the metadata seed --
+# Map one of the paths above into the address space `sealed:` paths use: a
+# "metadata.…" path becomes "base.metadata.…" (`base:` is the metadata seed --
 # dta_template_check_required() makes exactly this same correspondence in the
-# other direction). Anything not rooted at "metadata" is not something an
-# option effect could actually apply (apply_template_metadata_path() rejects
-# it), so it maps to NA and is filtered out.
+# other direction), and a "datasets.…" path is already in it. Anything else is
+# not something an option effect could apply, so it maps to NA and is filtered
+# out. As with vocabulary slots, a dataset seal matches only a path naming the
+# dataset by the same id as the definition does.
 dta_template_entry_seal_paths <- function(entry) {
   doc_paths <- dta_template_entry_metadata_paths(entry)
   seal_paths <- vapply(doc_paths, function(p) {
     if (identical(p, "metadata") || startsWith(p, "metadata.")) {
       paste0("base.", p)
+    } else if (startsWith(p, "datasets.")) {
+      p
     } else {
       NA_character_
     }
@@ -742,6 +741,48 @@ dta_template_paths_overlap <- function(a, b) {
   identical(a, b) || startsWith(a, paste0(b, ".")) || startsWith(b, paste0(a, "."))
 }
 
+# The ground ONE vocabulary slot writes once the template is instantiated, in
+# the address space `sealed:` paths use: the column's `values:` and its
+# `values_from:` binding (the slot drops the binding as well as writing the
+# list -- apply_vocabulary_slot_overrides(), vocabulary.R), and every path that
+# CONTAINS the column (the column itself, its dataset's column list, the
+# dataset, `datasets`), because sealing any of those protects the values too.
+#
+# Kept as an explicit set and matched whole, not as a prefix comparison like
+# dta_template_paths_overlap(): a column id may contain dots and spaces, and
+# `...columns.Wt` is a prefix of `...columns.Wt. (kg).values` as a string
+# without being any part of it. NULL for a target the slot grammar rejects --
+# normalise_vocabulary_slots() reports that, with the slot's id.
+dta_template_vocabulary_slot_paths <- function(entry) {
+  if (!is.list(entry)) {
+    return(list())
+  }
+  parts <- vocabulary_slot_target_parts(as.character(entry[["target"]] %||% ""))
+  if (is.null(parts)) {
+    return(list())
+  }
+  column <- paste("datasets", parts$dataset, parts$segment, parts$column, sep = ".")
+  list(
+    containing = c(
+      "datasets",
+      paste("datasets", parts$dataset, sep = "."),
+      paste("datasets", parts$dataset, parts$segment, sep = "."),
+      column
+    ),
+    fields = paste0(column, c(".values", ".values_from"))
+  )
+}
+
+# Does a seal protect anything a vocabulary slot (see above) writes? Its own
+# fields, or anything below them, or anything that contains the column.
+dta_template_vocabulary_slot_hits_seal <- function(paths, sealed_path) {
+  if (is.na(sealed_path)) {
+    return(FALSE)
+  }
+  sealed_path %in% c(paths$containing, paths$fields) ||
+    any(startsWith(sealed_path, paste0(paths$fields, ".")))
+}
+
 # Abort if the child changed anything the PARENT CHAIN sealed.
 #
 # Two routes are checked, both against the SAME `parent_def`/`merged` pair:
@@ -753,18 +794,22 @@ dta_template_paths_overlap <- function(a, b) {
 #      resolved values catches every one of them without the seal knowing
 #      which route was taken -- including routes added to the merge after
 #      this was written.
-#   2) Every `options:`/`party_slots:` entry in the merged result whose
-#      *effect* -- not its own definition path -- reaches a sealed metadata
-#      field. Route (1) alone misses this: a child can ADD a brand-new option
-#      targeting `metadata.title`, or MODIFY an inherited one that does, and
-#      the definition VALUE at `base.metadata.title` never moves, because
+#   2) Every `options:`/`party_slots:`/`vocabulary_slots:` entry in the merged
+#      result whose *effect* -- not its own definition path -- reaches a
+#      sealed field: a metadata field for an option or a party slot, a
+#      column's `values:`/`values_from:` for a vocabulary slot. Route (1)
+#      alone misses this: a child can ADD a brand-new option targeting
+#      `metadata.title`, or MODIFY an inherited one that does, and the
+#      definition VALUE at `base.metadata.title` never moves, because
 #      `base:` itself was never touched -- the field only changes once
 #      create_dta_from_template() applies the option's effect, far past
-#      where route (1) looks. An entry survives this only when it is, key for
-#      key and value for value, the SAME entry the parent chain already
-#      declared: a template's own seals still do not bind itself, so a
-#      parent that declares such an option (and a child that leaves it
-#      untouched) is not a violation.
+#      where route (1) looks. A vocabulary slot is the same: it rewrites the
+#      column's permitted values at creation and leaves the definition tree
+#      as it was. An entry survives this only when it is, key for key and
+#      value for value, the SAME entry the parent chain already declared: a
+#      template's own seals still do not bind itself, so a parent that
+#      declares such an entry (and a child that leaves it untouched) is not a
+#      violation.
 dta_template_check_sealed <- function(parent_def, merged, child_id) {
   sealed_paths <- as.character(parent_def$sealed %||% character(0))
   if (length(sealed_paths) == 0) {
@@ -793,18 +838,26 @@ dta_template_check_sealed <- function(parent_def, merged, child_id) {
     }
   }
 
-  for (section in c("options", "party_slots")) {
+  for (section in c("options", "party_slots", "vocabulary_slots")) {
     parent_items <- parent_def[[section]] %||% list()
     for (entry in merged[[section]] %||% list()) {
-      write_paths <- dta_template_entry_seal_paths(entry)
+      write_paths <- if (identical(section, "vocabulary_slots")) {
+        dta_template_vocabulary_slot_paths(entry)
+      } else {
+        dta_template_entry_seal_paths(entry)
+      }
       if (length(write_paths) == 0) {
         next
       }
       for (sealed_path in sealed_paths) {
-        overlaps <- any(vapply(
-          write_paths, dta_template_paths_overlap, logical(1),
-          b = sealed_path
-        ))
+        overlaps <- if (identical(section, "vocabulary_slots")) {
+          dta_template_vocabulary_slot_hits_seal(write_paths, sealed_path)
+        } else {
+          any(vapply(
+            write_paths, dta_template_paths_overlap, logical(1),
+            b = sealed_path
+          ))
+        }
         if (!overlaps) {
           next
         }

@@ -1044,3 +1044,36 @@ test_that("creating a new version keeps the document's containers", {
   expect_identical(names(restarted$value@containers), "adam")
   expect_true(restarted$value@containers[["adam"]]@default)
 })
+
+test_that("a metadata form reporting what the document holds leaves unapplied Raw YAML text alone", {
+  clean_session_file()
+  shiny::testServer(app_server_dir(), {
+    load_fixture(session)
+    unlock_editing(session)
+    md <- DTAtools::metadata(rv$dta)
+    shown <- function(x) if (is.null(x)) "" else as.character(x)
+    before <- rv$dta
+    rv$yaml_text <- "typed but not applied"
+
+    # What a freshly rendered form sends for each of its fields.
+    session$setInputs(
+      md_title = shown(md@title), md_version = shown(md@version),
+      md_header = shown(md@header), md_error_handling = shown(md@error_handling),
+      md_study_id = shown(md@study$id), tr_type = shown(md@transmission$type),
+      tr_frequency = shown(md@transmission$frequency),
+      receiver_aff_name = shown(md@receiver$affiliation$name),
+      supplier_aff_address = shown(md@supplier$affiliation$address)
+    )
+    session$elapse(1000)
+    session$setInputs(md_date = as.Date(shown(md@date)[nzchar(shown(md@date))][1]))
+
+    expect_identical(rv$yaml_text, "typed but not applied")
+    expect_identical(DTAtools::metadata(rv$dta), DTAtools::metadata(before))
+
+    # A real edit is still saved.
+    session$setInputs(md_title = "Changed on purpose")
+    session$elapse(1000)
+    expect_identical(as.character(DTAtools::metadata(rv$dta)@title), "Changed on purpose")
+    expect_false(identical(rv$yaml_text, "typed but not applied"))
+  })
+})

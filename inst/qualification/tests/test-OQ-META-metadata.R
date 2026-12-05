@@ -537,3 +537,10 @@ test_that("OQ-META-023 | dtatools_version accepts a bare version number and noth
   qa_step("at severity error", "error", row$severity)
   qa_check("that names the field", grepl("dtatools_version", row$message, fixed = TRUE))
 })
+
+test_that("OQ-META-025 | a corrected metadata date is no longer an import error | REQ-META-025", {
+  md <- DTAtools::DTAMetaData(title = "Corrected", date = "tbd")
+  qa_step("the unreadable date is reported", "date", DTAtools::metadata_import_errors(md)$column)
+  md@date <- as.Date("2026-01-15")
+  qa_step("after the correction nothing is reported", 0L, nrow(DTAtools::metadata_import_errors(md)))
+})

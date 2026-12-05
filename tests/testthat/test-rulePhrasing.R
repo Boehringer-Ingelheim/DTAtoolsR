@@ -1146,9 +1146,12 @@ test_that("a requirement message that is not a single text is shown in full", {
 })
 
 test_that("an unsupported requirement type is a problem of its own, not an abort", {
-  rule <- S7::set_props(group_rule(), constraints = list(
+  rule <- group_rule()
+  # The rule refuses this type on construction and on assignment, so the state
+  # the wording still guards against is only reached past the validator.
+  S7::prop(rule, "constraints", check = FALSE) <- list(
     list(id = "k", type = "weird", left = "c_failed", message = "m")
-  ))
+  )
   text <- .rule_text(rule)
   expect_true(grepl(paste0(
     "k: This requirement has the unsupported type ", q("weird"), "; it is never checked. ",
@@ -1836,4 +1839,143 @@ test_that("in/not_in with only an empty YAML entry is worded as a missing-value 
   }
   rule <- cond_rule(list(A = list(equals = "x")), list(B = list(`in` = list(NULL))))
   expect_match(first_line(rule), "B must be one of the entries of a list that holds only a missing entry")
+})
+
+# --- Declared types change what a value that is not a number does ----------
+#
+# The notes on non-numeric values describe the evaluator on text. Every
+# validation pipeline types a column by its declared type first, and a value the
+# type cannot represent becomes a missing value (reported as an import error),
+# so for a column the specifications declare as a number the rule never meets
+# text: the note has to say what happens to it (REVIEW c3-stream-25). The
+# wording is given the specifications; without them it is the wording for text.
+
+typed_specs <- function(age = "SAS Num", with_weight = TRUE) {
+  columns <- list(
+    VISIT = DTAColumnSpec(id = "VISIT", type = "SAS Char", nullable = TRUE),
+    STATUS = DTAColumnSpec(id = "STATUS", type = "SAS Char", nullable = TRUE),
+    AGE = DTAColumnSpec(id = "AGE", type = age, nullable = TRUE)
+  )
+  if (with_weight) {
+    columns$WEIGHT <- DTAColumnSpec(id = "WEIGHT", type = "SAS Num", nullable = TRUE)
+  }
+  DTAColumnSpecCollection(columns = columns)
+}
+
+typed_note <- function(col) {
+  paste0(
+    "A value in ", col, " that cannot be read as its declared type ",
+    "is an import error and counts as missing."
+  )
+}
+
+test_that("a range rule on a column declared as a number says what becomes of a value that is not one", {
+  rule <- DTARuleColRange(id = "age", columns = "AGE", min = 18, max = 65)
+  expect_identical(.rule_text(rule, specs = typed_specs()), paste(
+    "Every value in column AGE must be a number from 18 to 65, inclusive.",
+    "Missing values: Not checked.",
+    paste0(
+      "Non-numeric values: A value that cannot be read as the declared type ",
+      "is an import error and counts as missing."
+    ),
+    sep = "\n"
+  ))
+
+  # A column the specifications declare as text keeps the wording for text, and
+  # so does a rule with no specifications to consult.
+  expect_identical(
+    .rule_text(rule, specs = typed_specs(age = "SAS Char")),
+    .rule_text(rule)
+  )
+  expect_true(grepl(
+    "A value that is present but is not a number violates the rule.",
+    .rule_text(rule),
+    fixed = TRUE
+  ))
+})
+
+test_that("a condition on columns declared as numbers loses the exception for a value that is not a number", {
+  rule <- cond_rule(
+    list(VISIT = list(equals = "V03"), AGE = list(greater = 17)),
+    list(STATUS = list(`in` = c("DONE", "OK")), WEIGHT = list(max = 200))
+  )
+  expect_identical(.rule_text(rule, specs = typed_specs()), paste(
+    "When all of the following are true:",
+    paste0(bul, "VISIT is equal to ", q("V03")),
+    paste0(bul, "AGE is greater than 17"),
+    "Then all of the following must hold:",
+    paste0(bul, "STATUS must be one of ", q("DONE"), " or ", q("OK")),
+    paste0(bul, "WEIGHT must be at most 200"),
+    "Missing values:",
+    paste0(bul, "If VISIT is missing, the condition is not met and the row is not checked."),
+    paste0(bul, "If AGE is missing, the condition is not met and the row is not checked."),
+    paste0(bul, "If STATUS is missing in a row that meets the condition, the rule is violated."),
+    paste0(bul, "If WEIGHT is missing in a row that meets the condition, the rule is violated."),
+    "Non-numeric values:",
+    paste0(bul, typed_note("AGE")),
+    paste0(bul, typed_note("WEIGHT")),
+    sep = "\n"
+  ))
+
+  # The evaluator agrees with that reading: typed, "abc" is missing, a missing
+  # AGE does not meet the condition, so row 1 is not checked; row 2 is.
+  df <- data.frame(
+    VISIT = "V03", AGE = c(NA_real_, 40), STATUS = "X", WEIGHT = 10,
+    stringsAsFactors = FALSE
+  )
+  expect_identical(dta_condition_violated(rule, df), c(FALSE, TRUE))
+})
+
+test_that("only the columns declared as numbers lose the wording for text", {
+  rule <- cond_rule(
+    list(VISIT = list(equals = "V03"), AGE = list(greater = 17)),
+    list(STATUS = list(`in` = c("DONE", "OK")), WEIGHT = list(max = 200))
+  )
+  # AGE is declared as a number, WEIGHT is declared nowhere: its note stays, and
+  # so does the exception that a value in WEIGHT could never make (it is in the
+  # THEN, not the IF -- the exception is about the IF's other columns, and AGE is
+  # typed).
+  lines <- strsplit(.rule_text(rule, specs = typed_specs(with_weight = FALSE)), "\n", fixed = TRUE)[[1]]
+  expect_true(paste0(bul, typed_note("AGE")) %in% lines)
+  expect_true(paste0(
+    bul, "A value in WEIGHT that is not a number, in a row that meets the condition, violates the rule."
+  ) %in% lines)
+  expect_true(paste0(
+    bul, "If VISIT is missing, the condition is not met and the row is not checked."
+  ) %in% lines)
+
+  # With AGE declared as text, the IF's other column can hold a value that is
+  # not a number again: VISIT's exception is back, and AGE's note is the old one.
+  lines <- strsplit(.rule_text(rule, specs = typed_specs(age = "SAS Char")), "\n", fixed = TRUE)[[1]]
+  expect_true(any(grepl(
+    "unless another column of the condition holds a value that is not a number",
+    lines,
+    fixed = TRUE
+  )))
+  expect_true(paste0(
+    bul, "A value in AGE that is not a number does not by itself exempt the row from the check."
+  ) %in% lines)
+})
+
+test_that("a grouped condition on a column declared as a number says what becomes of a value that is not one", {
+  adult <- list(AGE = list(greater = 17))
+  rule <- DTARuleGroupCondition(
+    id = "g", group_by = "S",
+    conditions = list(adult = adult, consented = list(CONSENT = list(equals = "Y"))),
+    constraints = list(list(type = "requires", `if` = "adult", then = "consented"))
+  )
+  specs <- DTAColumnSpecCollection(columns = list(
+    S = DTAColumnSpec(id = "S", type = "SAS Char", nullable = TRUE),
+    AGE = DTAColumnSpec(id = "AGE", type = "SAS Num", nullable = TRUE),
+    CONSENT = DTAColumnSpec(id = "CONSENT", type = "SAS Char", nullable = TRUE)
+  ))
+  lines <- strsplit(.rule_text(rule, specs = specs), "\n", fixed = TRUE)[[1]]
+  # One note, so one labelled line rather than a list.
+  expect_true(paste0("Non-numeric values: ", typed_note("AGE")) %in% lines)
+  expect_false(any(grepl("does not by itself keep the row from meeting condition", lines, fixed = TRUE)))
+
+  # Typed, "abc" is a missing AGE, which does not meet the condition: a group
+  # with only that row requires nothing.
+  df <- data.frame(S = "s", AGE = NA_real_, CONSENT = "N", stringsAsFactors = FALSE)
+  expect_true(rule_check_group_condition(rule, df)$valid)
 })

@@ -590,6 +590,19 @@ dta_error_sink_prepend_spill <- function(sink, errs) {
   invisible(sink)
 }
 
+# The files a sink spilled to, in the order the rows arrived.
+dta_error_sink_spill_parts <- function(sink) {
+  if (sink$spilled == 0 || is.null(sink$spill_dir) || !dir.exists(sink$spill_dir)) {
+    return(character(0))
+  }
+  # enc2utf8(): a radix sort refuses a native-encoded non-ASCII string, and
+  # tempdir() holds the user name (C:/Users/J\u00fcrgen/...).
+  sort(
+    enc2utf8(list.files(sink$spill_dir, pattern = "^part-\\d+\\.rds$", full.names = TRUE)),
+    method = "radix"
+  )
+}
+
 dta_error_sink_collect <- function(sink) {
   if (length(sink$parts) == 0) {
     if (sink$spilled > 0 && !is.null(sink$prototype)) {
@@ -790,6 +803,37 @@ collect_full_errors <- function(details, axis = c("columnspec", "import", "impor
   out
 }
 
+#' @title Give a Column of Nothing but Missing Values a Type the Checks Can Read
+#' @description
+#' Arrow's `null` type -- an all-empty CSV column, a Parquet or user-supplied
+#' Dataset with a genuinely null-typed column -- converts to a
+#' `vctrs_unspecified` vector, which has no usable type for the checks (not
+#' character, not numeric), so it reaches them untyped and aborts the scan.
+#' `validate_table_detailed()` has replaced such columns with all-NA character
+#' since before streaming existed; the same substitution on a batch is what makes
+#' the two paths agree on a column of nothing but missing values (nullable
+#' columns pass, non-nullable ones are flagged as missing). `inspect()` makes it
+#' on the frame it reads back from a lazily held table, for the same reason: the
+#' frame has to be the one the scan checked.
+#' @param df A data frame read from Arrow.
+#' @return `df`, with each `vctrs_unspecified` column replaced by an all-NA
+#'   character vector of the same length.
+#' @keywords internal
+dta_replace_unspecified_columns <- function(df) {
+  unspecified_cols <- vapply(
+    df,
+    function(col) inherits(col, "vctrs_unspecified"),
+    logical(1)
+  )
+  if (any(unspecified_cols)) {
+    df[unspecified_cols] <- lapply(
+      df[unspecified_cols],
+      function(col) rep(NA_character_, length(col))
+    )
+  }
+  df
+}
+
 #' @title Validate a Table from a Stream of Record Batches
 #' @description
 #' The streaming counterpart of `validate_table_detailed()`. Evaluates all three
@@ -838,7 +882,11 @@ collect_full_errors <- function(details, axis = c("columnspec", "import", "impor
 #'   still reports "could not be evaluated" exactly as the materialising path
 #'   does -- previously a header-only file certified such rules as passed.
 #' @return A `details` list of the same shape `validate_table_detailed()`
-#'   returns, plus `import_typing_errors`: the import-typing frame on its own,
+#'   returns (`columnspec_errors$summarised_error` is the summary of every
+#'   violation the scan found, whatever `max_errors` retains; it holds at most
+#'   as many groups as the larger of `max_errors` and 10000 and, when that left
+#'   groups out, carries the attributes `truncated` and `unsummarised_errors`),
+#'   plus `import_typing_errors`: the import-typing frame on its own,
 #'   before it is merged with the rule-time import errors into `import_errors`.
 #'   That is the axis a materialising load records in a dataset's
 #'   `import_issues` property, so a caller wanting to record the same thing for
@@ -936,15 +984,26 @@ dta_validate_table_stream <- function(specs,
     cli::cli_h3("validating with column specs")
   }
 
-  # Header findings of a matrix dataset enter the sink BEFORE the first cell, so
-  # retention keeps them ahead of everything the scan finds. The batch loop
-  # below is never skipped because of them.
-  n_header_retained <- 0L
+  # Findings about the specification and the header enter the sink BEFORE the
+  # first cell, so retention keeps them ahead of everything the scan finds. The
+  # batch loop below is never skipped because of them.
+  #
+  # First, the columns whose checks could not be run: a fact about the
+  # specification, reported once for the scan (the batch loop skips such a
+  # column silently), in the same place the materialising path puts it. Then the
+  # header findings of a matrix dataset.
+  not_run_errors <- dta_columnspec_not_run_errors(columnspec_schemas)
+  n_leading <- NROW(not_run_errors)
+  if (n_leading > 0) {
+    columnspec_tally <- dta_columnspec_tally_add(columnspec_tally, not_run_errors)
+    dta_error_sink_add(columnspec_sink, not_run_errors)
+  }
   if (!is.null(structure) && NROW(structure$findings) > 0) {
     columnspec_tally <- dta_columnspec_tally_add(columnspec_tally, structure$findings)
     dta_error_sink_add(columnspec_sink, structure$findings)
-    n_header_retained <- columnspec_sink$retained
+    n_leading <- n_leading + NROW(structure$findings)
   }
+  n_header_retained <- if (n_leading > 0) columnspec_sink$retained else 0L
 
   repeat {
     batch <- reader$read_next_batch()
@@ -973,26 +1032,7 @@ dta_validate_table_stream <- function(specs,
       next
     }
 
-    # Arrow's `null` type -- an all-empty CSV column, a Parquet or user-supplied
-    # Dataset with a genuinely null-typed column -- converts to a
-    # `vctrs_unspecified` vector, which has no usable type for the checks
-    # (not character, not numeric), so it reaches them untyped and aborts the
-    # scan.
-    # `validate_table_detailed()` has replaced such columns with all-NA
-    # character since before streaming existed; the same substitution here is
-    # what makes the two paths agree on a column of nothing but missing values
-    # (nullable columns pass, non-nullable ones are flagged as missing).
-    unspecified_cols <- vapply(
-      df,
-      function(col) inherits(col, "vctrs_unspecified"),
-      logical(1)
-    )
-    if (any(unspecified_cols)) {
-      df[unspecified_cols] <- lapply(
-        df[unspecified_cols],
-        function(col) rep(NA_character_, length(col))
-      )
-    }
+    df <- dta_replace_unspecified_columns(df)
 
     # Import typing, per batch. The materialising path types the whole table
     # once and hangs the issues on it as an attribute; with no single table to
@@ -1205,7 +1245,7 @@ dta_validate_table_stream <- function(specs,
           names(attributes(full_error))
         )]
       }
-      header_overflowed <- NROW(structure$findings) > n_header_retained
+      header_overflowed <- n_leading > n_header_retained
       sink_full <- !is.null(columnspec_sink$max) &&
         columnspec_sink$retained >= columnspec_sink$max
       full_error <- if (header_overflowed) {
@@ -1255,7 +1295,18 @@ dta_validate_table_stream <- function(specs,
     }
   }
 
-  summarised_error <- dta_summarise_columnspec_errors(full_error)
+  # The summary is of EVERY error the scan found, not of the head it kept: the
+  # same grouped aggregate the materialising path takes over its complete frame
+  # before it truncates, here folded over the head and then each spilled part in
+  # arrival order -- one part in memory at a time, so the bound on what a scan
+  # holds stands. With nothing spilled the head is the complete frame and this
+  # is one aggregate, as it always was.
+  summary_acc <- dta_columnspec_summary_start(dta_columnspec_summary_max_groups(max_errors))
+  dta_columnspec_summary_add(summary_acc, full_error)
+  for (part in dta_error_sink_spill_parts(columnspec_sink)) {
+    dta_columnspec_summary_add(summary_acc, readRDS(part))
+  }
+  summarised_error <- dta_columnspec_summary_finish(summary_acc)
   has_columnspec_errors <- columnspec_sink$total > 0
 
   # A check with no violations is only a pass when the scan that looked for them
@@ -2482,7 +2533,7 @@ dta_validate_any_table <- function(specs,
   # is named when the table has exactly one: a scan of several would not say
   # which.
   source_files <- if (inherits(table, "Dataset")) dta_dataset_source_files(table) else character(0)
-  dta_with_encoding_refusal(
+  dta_with_read_refusals(
     dta_validate_table_stream(
       specs,
       reader,
@@ -2827,7 +2878,7 @@ cache_as_parquet <- function(specs,
                              has_header = TRUE,
                              compression = "zstd") {
   if (!file.exists(path)) {
-    cli::cli_abort("File not found: {.path {path}}")
+    cli::cli_abort("File not found: {.path {path}}", class = "dta_file_not_found")
   }
 
   if (is.null(cache_path)) {
@@ -2991,7 +3042,7 @@ validate_file_stream <- function(specs,
                                  verbose = TRUE,
                                  benchmark = getOption("DTAtools.benchmark", FALSE)) {
   if (!file.exists(path) && !dir.exists(path)) {
-    cli::cli_abort("File not found: {.path {path}}")
+    cli::cli_abort("File not found: {.path {path}}", class = "dta_file_not_found")
   }
   on_missing_column <- match.arg(on_missing_column)
   state <- dta_benchmark_begin(benchmark)
@@ -3092,7 +3143,7 @@ validate_file_stream <- function(specs,
     )$ToRecordBatchReader()
   }
 
-  details <- dta_with_encoding_refusal(
+  details <- dta_with_read_refusals(
     dta_validate_table_stream(
       specs,
       reader,
@@ -3139,14 +3190,25 @@ validate_file_stream <- function(specs,
 #' failure would be as wrong as claiming a pass.
 #' @param findings A list from `dta_structure_findings()`.
 #' @param schemas Compiled schemas, from `dta_compile_columnspec_schemas()`, or
-#'   `NULL`. Only the per-check summary reads them: presence and closedness were
+#'   `NULL`. The per-check summary reads them: presence and closedness were
 #'   both decided from the header, so they report a verdict, while every other
 #'   check reports `not_checked` rather than borrowing their failure or claiming
-#'   a pass over rows that were never read.
+#'   a pass over rows that were never read. A column whose schema could not be
+#'   compiled is reported as a `dta_check_not_run` finding, ahead of the
+#'   structural ones, because that needs no row either.
 #' @return A validation details list.
 #' @keywords internal
 dta_structural_failure_details <- function(findings, schemas = NULL) {
   full_error <- dta_structure_errors(findings)
+
+  # A column whose checks could not be run is a fact about the specification,
+  # decided without reading a row, so it belongs here too: a missing column must
+  # not be able to hide it. First, as on the other two paths.
+  not_run_error <- dta_columnspec_not_run_errors(schemas)
+  if (!is.null(not_run_error)) {
+    full_error <- rbind(not_run_error, full_error)
+    rownames(full_error) <- NULL
+  }
 
   details <- list(
     ok = FALSE,

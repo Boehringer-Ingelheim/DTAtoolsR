@@ -505,8 +505,13 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
 #' itself, so an inconsistent specification can never exist as an object.
 #'
 #' @section Codes:
-#' Errors: `yaml_unreadable`, `metadata_invalid`, `dataset_invalid`,
-#' `dataset_id_missing`, `dataset_id_duplicate`, `column_spec_invalid`,
+#' Errors: `yaml_unreadable`, `document_field_unknown` (a top-level key other
+#' than `metadata`, `containers` and `datasets`), `metadata_invalid`,
+#' `dataset_invalid`, `dataset_field_unknown` (a dataset key no dataset type
+#' has, a misspelt or abbreviated one included), `key_duplicate` (the document,
+#' its metadata, a dataset, a file entry or a container writes a key twice,
+#' which only a list built in R can do), `dataset_id_missing`,
+#' `dataset_id_duplicate`, `column_spec_invalid`,
 #' `column_id_duplicate`, `rule_invalid`, `rule_id_duplicate`,
 #' `rule_column_undeclared`, `rule_range_non_numeric`,
 #' `rule_condition_operator_invalid`, `rule_condition_numeric_on_text`,
@@ -518,12 +523,20 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
 #' `matrix_file_type`, `matrix_field_missing`,
 #' `matrix_columns_count_unsatisfiable`, `matrix_row_key_invalid`,
 #' `matrix_key_nullable`, `matrix_rule_id_reserved`,
-#' `row_label_header_position` and `row_label_header_invalid`, a code named
+#' `row_label_header_position` and `row_label_header_invalid`, `file_columns_key`
+#' and `file_rules_key` (a `file` dataset has no `columns` or `rules`: it reads
+#' no rows, so they would never be evaluated), a code named
 #' after the matrix reader's own condition for a `matrix:` block it refuses
 #' (`matrix_field_unknown`, `matrix_header_invalid`, ...; `matrix_invalid` when
 #' it has none), `file_container_invalid`,
-#' `file_field_unknown`, `file_container_misplaced`, `file_count_bound_invalid`,
+#' `file_field_unknown` (a key the entry's `type` does not take; without a
+#' supported `type`, one no file type takes), `file_type_invalid` (a file entry
+#' without a `type`, or with an unsupported one), `file_container_misplaced`,
+#' `file_count_bound_invalid`,
 #' `date_pattern_invalid` (a `filename`'s `<<date-mask>>` is malformed),
+#' `file_pattern_invalid` (a `filename` with `pattern: true` is not a regular
+#' expression, so no file name could ever be matched against it; the
+#' file-name-conflict scan is skipped while one stands),
 #' `container_invalid` (the `containers` section is malformed, an element lacks
 #' an `id` or `filename`, has an unknown field or a value a container cannot
 #' hold), `container_duplicate` (an id or file name used twice, or more than one
@@ -547,8 +560,7 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
 #' `metadata_import_issue`, `version_unquoted`
 #' (an unquoted numeric `metadata.version` in a YAML file, which YAML reads
 #' as a number: `1.10` becomes `1.1`), `container_unused` (an explicit,
-#' non-default container no file entry refers to), `document_field_unknown` (a
-#' top-level key other than `metadata`, `containers` and `datasets`),
+#' non-default container no file entry refers to),
 #' `container_reference_by_filename` (a file entry names a container by its
 #' file name although the container has an id; refer to it by the id, which
 #' survives renaming the file) and `file_name_conflict` (file entries of two
@@ -621,7 +633,7 @@ dta_lint_row <- function(dataset, object, id, severity, code, message) {
 
 dta_lint_path <- function(path) {
   if (!file.exists(path)) {
-    cli::cli_abort("YAML file does not exist: {.file {path}}")
+    cli::cli_abort("YAML file does not exist: {.file {path}}", class = "dta_file_not_found")
   }
   raw <- tryCatch(yaml::read_yaml(path), error = function(e) e)
   if (inherits(raw, "error")) {
@@ -675,8 +687,8 @@ dta_lint_list <- function(x) {
   if (length(x) > 0L && is.null(nms) && dta_lint_entry_is_dataset(x[[1]])) {
     return(dta_lint_document(list(datasets = x)))
   }
-  # Anything else is read as a document that holds no datasets (the shape
-  # dta_from_list() always tolerated, with its own warnings), not as an error.
+  # Anything else is read as a document; its keys that are none of a document's
+  # are errors there, and an empty list is a document without datasets.
   dta_lint_document(x)
 }
 
@@ -686,10 +698,10 @@ dta_lint_document <- function(x) {
   # The containers pass runs first: its id set is needed by the file entries,
   # and its findings must not depend on the early returns below.
   cont <- dta_lint_containers_list(x[["containers"]], x[["datasets"]])
-  out <- rbind(out, cont$rows)
+  out <- rbind(out, cont$rows, dta_lint_duplicate_rows(names(x), "", "document", NA_character_))
   for (key in setdiff(names(x), c("metadata", "containers", "datasets"))) {
     out <- rbind(out, dta_lint_row(
-      "", "document", key, "warning", "document_field_unknown",
+      "", "document", key, "error", "document_field_unknown",
       sprintf(
         "Unknown top-level key '%s'; a document has 'metadata', 'containers' and 'datasets'.",
         key
@@ -780,6 +792,20 @@ dta_lint_file_entries <- function(files) {
   files
 }
 
+# The `key_duplicate` finding of a mapping that writes a key twice (zero rows
+# otherwise): R would read the first of them and drop the rest.
+dta_lint_duplicate_rows <- function(given, dataset, object, id) {
+  twice <- dta_duplicated_keys(given)
+  if (length(twice) == 0L) {
+    return(dta_lint_empty())
+  }
+  dta_lint_row(dataset, object, id, "error", "key_duplicate", dta_lint_duplicate_text(twice))
+}
+
+dta_lint_duplicate_text <- function(twice) {
+  sprintf("Key(s) written more than once: %s.", paste(sQuote(twice, FALSE), collapse = ", "))
+}
+
 # The label a file entry has in findings (its file name, else its position).
 dta_lint_entry_label <- function(entry, i) {
   if (is.null(entry[["filename"]])) {
@@ -843,6 +869,11 @@ dta_lint_containers_core <- function(containers, refs) {
     }
     id <- el[["id"]]
     shown <- if (is.character(id) && length(id) == 1L && !is.na(id) && nzchar(id)) id else pos
+    twice <- dta_lint_duplicate_rows(names(el), "", "container", shown)
+    if (nrow(twice) > 0L) {
+      rows <- rbind(rows, twice)
+      next
+    }
     unknown <- setdiff(names(el), allowed)
     if (length(unknown) > 0L) {
       rows <- rbind(rows, bad(shown, sprintf(
@@ -933,6 +964,10 @@ dta_lint_metadata_list <- function(md) {
       "Metadata section must contain 'version' field"
     ))
   }
+  twice <- dta_lint_duplicate_rows(names(md), "", "metadata", NA_character_)
+  if (nrow(twice) > 0L) {
+    return(twice)
+  }
   # An unknown key makes R print the whole offending argument into its
   # "unused argument" error, which is exponential for a YAML alias bomb, so
   # unknown keys are reported by name here, before anything is expanded.
@@ -979,6 +1014,7 @@ dta_lint_dataset_list <- function(d, label, container_ids = NULL) {
     ))
   }
   type <- d[["type"]]
+  out <- rbind(out, dta_lint_dataset_names(d, label))
   if (is.null(type)) {
     out <- rbind(out, dta_lint_row(
       label, "dataset", label, "error", "dataset_invalid",
@@ -992,21 +1028,13 @@ dta_lint_dataset_list <- function(d, label, container_ids = NULL) {
     return(out)
   }
   if (!is.null(type)) {
-    if (!is.null(d[["container"]])) {
-      out <- rbind(out, dta_lint_row(
-        label, "dataset", label, "error", "file_container_misplaced",
-        "'container' belongs to a file entry: write it under 'files:'."
-      ))
-    }
-    for (k in dta_dataset_runtime_keys(d)) {
-      out <- rbind(out, dta_lint_row(
-        label, "dataset", label, "error", "dataset_invalid",
-        sprintf("'%s' is session state, not specification, and cannot be set in a dataset: remove it.", k)
-      ))
-    }
     out <- rbind(out, dta_lint_files_list(d[["files"]], label, container_ids))
     if (!(type %in% c("tabular", "matrix"))) {
-      return(rbind(out, dta_lint_matrix_keys(d, label, is_matrix = FALSE)))
+      return(rbind(
+        out,
+        dta_lint_file_keys(d, label),
+        dta_lint_matrix_keys(d, label, is_matrix = FALSE)
+      ))
     }
   }
   is_matrix <- identical(type, "matrix")
@@ -1032,6 +1060,59 @@ dta_lint_dataset_list <- function(d, label, container_ids = NULL) {
   out <- rbind(out, dta_lint_specs_lists(columns, d[["rules"]], label, key = key))
   if (is_matrix) {
     out <- rbind(out, dta_lint_matrix_block(d[["matrix"]], label, d[[key]], d[["rules"]]))
+  }
+  out
+}
+
+# The findings about the names a dataset mapping holds: `container`, which
+# belongs to a file entry, the session-state keys, and every name no dataset
+# type has, which the builder refuses (dta_dataset_unknown_key).
+dta_lint_dataset_names <- function(d, label) {
+  out <- dta_lint_duplicate_rows(names(d), label, "dataset", label)
+  unknown <- dta_dataset_unknown_keys(names(d))
+  if (!is.null(d[["container"]])) {
+    out <- rbind(out, dta_lint_row(
+      label, "dataset", label, "error", "file_container_misplaced",
+      "'container' belongs to a file entry: write it under 'files:'."
+    ))
+    unknown <- setdiff(unknown, "container")
+  }
+  for (k in dta_dataset_runtime_keys(d)) {
+    out <- rbind(out, dta_lint_row(
+      label, "dataset", label, "error", "dataset_invalid",
+      sprintf("'%s' is session state, not specification, and cannot be set in a dataset: remove it.", k)
+    ))
+  }
+  if (length(unknown) > 0L) {
+    shown <- ifelse(nzchar(unknown), sQuote(unknown, FALSE), "(no name)")
+    out <- rbind(out, dta_lint_row(
+      label, "dataset", label, "error", "dataset_field_unknown",
+      sprintf(
+        "Unknown dataset key(s): %s. A dataset accepts %s.",
+        paste(shown, collapse = ", "), paste(dta_dataset_keys(d[["type"]]), collapse = ", ")
+      )
+    ))
+  }
+  out
+}
+
+# `columns` and `rules` on a file dataset. It reads no rows, so the factory
+# refuses both (dta_file_columns_key, dta_file_rules_key); the lint says so for
+# every dataset of the document at once, before anything is built.
+dta_lint_file_keys <- function(d, label) {
+  out <- dta_lint_empty()
+  # An empty list declares nothing and drops nothing, as in the factory.
+  if (length(d[["columns"]]) > 0L) {
+    out <- rbind(out, dta_lint_row(
+      label, "dataset", label, "error", "file_columns_key",
+      "A file dataset has no 'columns': it only checks that its files arrive and reads no rows. Use type: tabular to describe what a file holds."
+    ))
+  }
+  if (length(d[["rules"]]) > 0L) {
+    out <- rbind(out, dta_lint_row(
+      label, "dataset", label, "error", "file_rules_key",
+      "A file dataset has no 'rules': it only checks that its files arrive and reads no rows. Use type: tabular to describe what a file holds."
+    ))
   }
   out
 }
@@ -1237,10 +1318,6 @@ dta_lint_files_list <- function(files, dataset, container_ids = NULL) {
   if (!is.null(nms) && all(nzchar(nms))) {
     files <- list(files)
   }
-  constructors <- list(
-    csv = DTAFileCSV, tsv = DTAFileTSV, any = DTAFileAny,
-    sas7bdat = DTAFileSAS7BDAT, xpt = DTAFileXPT
-  )
   for (i in seq_along(files)) {
     entry <- files[[i]]
     if (!is.list(entry)) {
@@ -1251,15 +1328,27 @@ dta_lint_files_list <- function(files, dataset, container_ids = NULL) {
     } else {
       paste(unlist(entry[["filename"]]), collapse = ", ")
     }
+    out <- rbind(out, dta_lint_duplicate_rows(names(entry), dataset, "file", id))
+    # Every entry, whatever its type says: without a supported one, a key is
+    # judged against the keys of all types.
     type <- entry[["type"]]
-    if (is.character(type) && length(type) == 1L && type %in% names(constructors)) {
-      unknown <- setdiff(names(entry), c("type", names(formals(constructors[[type]]))))
-      if (length(unknown) > 0L) {
-        out <- rbind(out, dta_lint_row(
-          dataset, "file", id, "error", "file_field_unknown",
-          sprintf("Unknown file field(s): %s.", paste(sQuote(unknown, FALSE), collapse = ", "))
-        ))
-      }
+    if (!(is.character(type) && length(type) == 1L && type %in% `__DTAtools_supported_file_types__`)) {
+      out <- rbind(out, dta_lint_row(
+        dataset, "file", id, "error", "file_type_invalid",
+        sprintf(
+          "A file entry needs a 'type', one of %s%s.",
+          paste(`__DTAtools_supported_file_types__`, collapse = ", "),
+          if (identical(type, "zip")) "; to say a file arrives inside a .zip, add 'container: <name>.zip'" else ""
+        )
+      ))
+    }
+    unknown <- setdiff(names(entry), dta_file_entry_keys(type))
+    if (length(unknown) > 0L) {
+      shown <- ifelse(nzchar(unknown), sQuote(unknown, FALSE), "(no name)")
+      out <- rbind(out, dta_lint_row(
+        dataset, "file", id, "error", "file_field_unknown",
+        sprintf("Unknown file field(s): %s.", paste(shown, collapse = ", "))
+      ))
     }
     if (!is.null(entry[["container"]])) {
       ref <- entry[["container"]]
@@ -1297,12 +1386,48 @@ dta_lint_files_list <- function(files, dataset, container_ids = NULL) {
     }
     # A malformed `<<yyyyMMdd>>` date mask the DTAFile validator would refuse.
     if (isTRUE(entry[["pattern"]]) && is.character(unlist(entry[["filename"]]))) {
-      problem <- dta_date_pattern_problem(unlist(entry[["filename"]], use.names = FALSE))
+      names_i <- unlist(entry[["filename"]], use.names = FALSE)
+      problem <- dta_date_pattern_problem(names_i)
       if (!is.null(problem)) {
         out <- rbind(out, dta_lint_row(
           dataset, "file", id, "error", "date_pattern_invalid", problem
         ))
       }
+      # A pattern the regular-expression engine refuses would abort the first
+      # time a file name is matched against it -- and the conflict scan below.
+      out <- rbind(out, dta_lint_pattern_rows(dataset, id, names_i))
+    }
+  }
+  out
+}
+
+# One `file_pattern_invalid` error per pattern of a file entry that the
+# regular-expression engine refuses (zero rows when all compile).
+dta_lint_pattern_rows <- function(dataset, id, patterns) {
+  bad <- dta_regex_problems(patterns)
+  out <- dta_lint_empty()
+  for (p in names(bad)) {
+    out <- rbind(out, dta_lint_row(
+      dataset, "file", id, "error", "file_pattern_invalid",
+      sprintf(
+        "The file name pattern '%s' is not a regular expression: %s. Escape a literal bracket or dot (\\[, [.]), or set pattern to false for a plain file name.",
+        p, bad[[p]]
+      )
+    ))
+  }
+  out
+}
+
+# The file-entry patterns of a dataset object (a DTA's datasets are linted one
+# by one): the objects cannot hold a malformed date mask, but they do hold a
+# pattern the engine refuses, because the constructor checks only the mask.
+dta_lint_object_files <- function(ds) {
+  out <- dta_lint_empty()
+  for (h in ds@files) {
+    if (isTRUE(h@pattern)) {
+      out <- rbind(out, dta_lint_pattern_rows(
+        as.character(ds@id)[1], paste(h@filename, collapse = ", "), h@filename
+      ))
     }
   }
   out
@@ -1324,20 +1449,23 @@ dta_lint_specs_lists <- function(columns, rules, dataset, key = "columns") {
     raw <- columns[[i]]
     cid <- if (is.list(raw) && !is.null(raw[["id"]])) as.character(raw[["id"]])[1] else paste0("#", i)
     if (is.list(raw) && !is.null(raw[["id"]])) declared <- c(declared, cid)
+    twice <- dta_duplicated_keys(names(raw))
+    if (length(twice) > 0L) {
+      fb$add("column", cid, "error", "key_duplicate", dta_lint_duplicate_text(twice))
+      next
+    }
     built <- tryCatch(
       {
         if (!is.list(raw)) cli::cli_abort("A column must be a mapping.")
-        # `header` is a key one dataset type over; do.call() would report it
-        # with R's own, translated "unused argument" message. (Other keys are
-        # left to do.call(): it matches them partially, and `example:` for
-        # `examples:` is in files that exist.)
+        # `header` is a key one dataset type over, and says so; every other key
+        # a column does not take is refused by name in dta_column_spec_from_list().
         if ("header" %in% names(raw)) {
           cli::cli_abort(
             "{.field header} belongs to a row label of a matrix dataset ({.code type: matrix}); a column has none.",
             class = "dta_column_header_misplaced"
           )
         }
-        do.call(DTAColumnSpec, raw)
+        dta_column_spec_from_list(raw)
       },
       error = function(e) e
     )
@@ -1355,15 +1483,23 @@ dta_lint_specs_lists <- function(columns, rules, dataset, key = "columns") {
   for (i in seq_along(rules)) {
     raw <- rules[[i]]
     rid <- if (is.list(raw) && !is.null(raw[["id"]])) as.character(raw[["id"]])[1] else paste0("#", i)
+    twice <- dta_duplicated_keys(names(raw))
+    if (length(twice) > 0L) {
+      fb$add("rule", rid, "error", "key_duplicate", dta_lint_duplicate_text(twice))
+      next
+    }
     built <- tryCatch(
       {
         if (!is.list(raw)) cli::cli_abort("A rule must be a mapping.")
-        do.call(DTARuleFactory, raw)
+        dta_rule_from_list(raw)
       },
       error = function(e) e
     )
     if (inherits(built, "error")) {
-      unknown <- if (is.list(raw) && identical(raw[["type"]], "group_condition")) {
+      # A constraint key that is not its type's is the finding; the condition
+      # names it carries (`if` on a mutually_exclusive one) are not judged then.
+      unknown <- if (is.list(raw) && identical(raw[["type"]], "group_condition") &&
+        !inherits(built, "dta_group_constraint_unknown_key")) {
         dta_group_unknown_conditions(raw[["constraints"]], names(raw[["conditions"]]))
       } else {
         character(0)
@@ -1388,7 +1524,6 @@ dta_lint_specs_lists <- function(columns, rules, dataset, key = "columns") {
 
 dta_lint_object <- function(x) {
   if (inherits(x, "DTAtools::DTA")) {
-    if (dta_is_stale(x)) x <- dta_upgrade(x)
     out <- dta_lint_empty()
     if (!is.null(x@metadata)) {
       out <- rbind(out, dta_lint_metadata_object(x@metadata))
@@ -1418,16 +1553,23 @@ dta_lint_object <- function(x) {
       }
     }
     out <- rbind(out, dta_lint_containers_core(containers, refs)$rows)
+    # The conflict scan matches example names against every pattern, which
+    # aborts on one the engine refuses; that pattern is already a finding.
+    if (any(out$code == "file_pattern_invalid")) {
+      return(out)
+    }
     return(rbind(out, dta_lint_file_name_conflicts(dta_conflict_slots(x))))
   }
-  if (inherits(x, "DTAtools::DTADataSet") && dta_is_stale(x)) x <- dta_upgrade(x)
   if (inherits(x, "DTAtools::DTADataSetTabular")) {
-    return(dta_lint_with_dataset(
-      dta_specs_findings(x@specs@columns, x@specs@rules), x@id
+    return(rbind(
+      dta_lint_with_dataset(
+        dta_specs_findings(x@specs@columns, x@specs@rules), x@id
+      ),
+      dta_lint_object_files(x)
     ))
   }
   if (inherits(x, "DTAtools::DTADataSet")) {
-    return(dta_lint_empty())
+    return(dta_lint_object_files(x))
   }
   if (inherits(x, "DTAtools::DTAColumnSpecCollection")) {
     return(dta_lint_with_dataset(dta_specs_findings(x@columns, x@rules), ""))

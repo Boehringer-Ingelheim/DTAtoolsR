@@ -527,7 +527,7 @@ NULL
     return(doc)
   }
 
-  # Affiliation details (name / country / address / any extension field)
+  # Affiliation details (name / country / address)
   pairs <- .party_facts(org_list)
   if (nrow(pairs) > 0) {
     ft <- .kv_table(pairs)
@@ -547,7 +547,7 @@ NULL
 }
 
 #' One table of a party's contacts: Name (with role beneath), Department,
-#' Contact (email, phone, address and every other field the YAML carries),
+#' Contact (email, phone, address and every other key of the contact),
 #' Responsibilities. Backup-only contacts are listed last.
 #' @keywords internal
 .build_party_contacts_table <- function(contacts) {
@@ -764,8 +764,10 @@ NULL
 #' lists); a rule is never shown as code, YAML or in a monospace font.
 #' @param rules_collection A list of DTARule objects (e.g. `specs@rules`) or `NULL`.
 #' @param width Total table width in inches, or `NULL` to keep the built widths.
+#' @param specs The dataset's `DTAColumnSpecCollection`, or `NULL`: the wording of
+#'   a rule depends on the declared types of the columns it reads.
 #' @keywords internal
-.build_rules_table <- function(rules_collection, width = TEXT_WIDTH$landscape) {
+.build_rules_table <- function(rules_collection, width = TEXT_WIDTH$landscape, specs = NULL) {
   rules <- if (!is.null(rules_collection)) rules_collection else list()
   if (length(rules) == 0) {
     return(NULL)
@@ -776,7 +778,7 @@ NULL
   # text out with bold labels.
   rule_data <- data.frame(
     `Rule ID` = vapply(rules, function(rule) rule@id, character(1)),
-    `Description` = vapply(rules, .rule_text, character(1)),
+    `Description` = vapply(rules, .rule_text, character(1), specs = specs),
     stringsAsFactors = FALSE,
     check.names = FALSE
   )
@@ -786,7 +788,7 @@ NULL
     ft <- flextable::compose(
       ft,
       i = i, j = 2, part = "body",
-      value = .rule_docx_paragraph(rules[[i]])
+      value = .rule_docx_paragraph(rules[[i]], specs)
     )
   }
   # Relative widths only: .fit_table_width() scales them to `width`.
@@ -1035,7 +1037,7 @@ RULE_READING_GUIDE_TITLE <- "How to read the rules"
 
   if (include_rules) {
     doc <- add_section_heading(doc, "Validation Rules")
-    ft_rules <- .build_rules_table(dataset@specs@rules)
+    ft_rules <- .build_rules_table(dataset@specs@rules, specs = dataset@specs)
     if (!is.null(ft_rules)) {
       doc <- .add_rule_reading_guide(doc)
       doc <- flextable::body_add_flextable(doc, ft_rules)

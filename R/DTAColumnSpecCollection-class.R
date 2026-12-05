@@ -380,7 +380,11 @@ import_specs_from_yaml <- function(file) {
 #'
 #' @importFrom cli cli_abort
 #' @param columns A list of column specification lists. Each must contain at
-#'   least an `id`. `NULL` or an empty list yields a collection with no
+#'   least an `id`, and may carry only the keys of [DTAColumnSpec()] written
+#'   exactly: any other key, an abbreviation such as `example` for `examples`
+#'   included, is refused with a condition of class
+#'   `dta_column_unknown_field` that names it and lists the keys a column
+#'   accepts. `NULL` or an empty list yields a collection with no
 #'   columns -- and a `DTADataSetTabular` built on such a collection no longer
 #'   validates as a pass: `check()` records status `"unspecified"` (`ok = NA`)
 #'   for any table checked against zero column specs, rather than reporting a
@@ -421,15 +425,11 @@ specs_from_list <- function(
   dta_columns <- list()
 
   if (length(rules) > 0) {
-    dta_rules <- lapply(rules, function(x) {
-      do.call(DTARuleFactory, x)
-    })
+    dta_rules <- lapply(rules, dta_rule_from_list)
   }
 
   if (length(columns) > 0) {
-    dta_columns <- lapply(columns, function(x) {
-      do.call(DTAColumnSpec, x)
-    })
+    dta_columns <- lapply(columns, dta_column_spec_from_list)
     lapply(dta_columns, dta_warn_numeric_values_on_text_column)
   }
 
@@ -437,6 +437,59 @@ specs_from_list <- function(
     columns = dta_columns,
     rules = dta_rules
   ))
+}
+
+#' @title One Column Specification From a Mapping
+#' @description
+#' Builds a `DTAColumnSpec` from the mapping a YAML `columns:` (or a matrix's
+#' `row_labels:`) entry is read as, after checking its keys by name.
+#'
+#' The keys are checked here, before `do.call()`, for two reasons. `do.call()`
+#' matches names partially, so `example:` would reach `examples` and `desc:`
+#' reach `description` without a word; an author who misspells a key must be
+#' told, not read as having written another one. And an unknown key makes R put
+#' the whole of the key's value into its own "unused argument" error, which
+#' never returns for a YAML alias bomb: only the name of a key is ever printed
+#' here, never its value.
+#' @param x A mapping (a named list). A value that is not a list is left to
+#'   `do.call()`, as it always was.
+#' @return A `DTAColumnSpec`.
+#' @keywords internal
+dta_column_spec_from_list <- function(x) {
+  if (is.list(x)) {
+    dta_abort_duplicate_keys(names(x), "A column")
+    allowed <- names(formals(DTAColumnSpec))
+    given <- names(x) %||% rep("", length(x))
+    unknown <- unique(given[!given %in% allowed])
+    if (length(unknown) > 0L) {
+      column <- x[["id"]]
+      where <- if (is.character(column) && length(column) == 1L && !is.na(column)) {
+        paste0("column ", encodeString(column, quote = "\""))
+      } else {
+        "a column"
+      }
+      shown <- ifelse(nzchar(unknown), unknown, "(no name)")
+      # No cli pluralisation here: with several values in the message it
+      # cannot tell which one counts.
+      noun <- if (length(shown) == 1L) "field" else "fields"
+      cli::cli_abort(
+        c(
+          "Unknown {noun} {.val {shown}} in {where}.",
+          "i" = "A column accepts exactly {.val {allowed}}; a name is not completed from its first letters."
+        ),
+        class = "dta_column_unknown_field",
+        keys = unknown
+      )
+    }
+  }
+  do.call(DTAColumnSpec, x)
+}
+
+# One rule from the mapping a `rules:` entry is read as. A key written twice is
+# refused here: do.call() would fail with R's message about its own arguments.
+dta_rule_from_list <- function(x) {
+  dta_abort_duplicate_keys(names(x), "A rule")
+  do.call(DTARuleFactory, x)
 }
 
 #' @title Warn About Permitted Values YAML Read as Numbers
@@ -774,10 +827,14 @@ method(as_json_schema, DTAColumnSpecCollection) <- function(x) {
     items = list(properties = properties, required = required)
   )
 
+  # `digits = NA` is jsonlite's "as many as a double holds" (15 significant
+  # digits); its default of 4 decimal places turned a permitted value of
+  # 37.12345 into 37.1235 in the schema other tools are told to enforce.
   json_schema <- jsonlite::toJSON(
     schema,
     auto_unbox = TRUE,
-    na = "null"
+    na = "null",
+    digits = dta_json_digits(schema)
   )
 
   # This previously compiled a JSON Schema validator here and discarded it --
@@ -853,9 +910,69 @@ create_example_DTAColumnSpecCollection <- function(index = 1) {
 }
 
 
+# The magnitude above which a double's 15-digit text no longer reads back (it is
+# above the largest double): 1.797693134862315e308, halfway between the 15-digit
+# text and the double, written as a product so that no parser is involved.
+dta_double_max_digits15 <- .Machine$double.xmax * (1 - 4e-16)
+
+# The `digits` jsonlite is given for a specification: 15 significant digits
+# (NA), or 17 when a number is above the magnitude whose 15-digit text overflows,
+# where jsonlite's own text would read back as Inf. jsonlite takes one value for
+# the whole file, so such a specification is written with 17 digits throughout.
+dta_json_digits <- function(x) {
+  big <- function(v) {
+    if (is.list(v)) {
+      any(vapply(v, big, logical(1)))
+    } else {
+      is.numeric(v) && any(abs(v) > dta_double_max_digits15 & is.finite(v))
+    }
+  }
+  if (big(x)) I(17) else NA
+}
+
+# How write_columns_to_yaml() writes a double: the shortest decimal text of at
+# most 15 significant digits, spelled as a YAML float. yaml's own default stops
+# at 7 significant digits (0.123456789012345 becomes 0.1234568), and raising its
+# `precision` does not help: past the digits a double can hold it prints the
+# binary expansion (1234567.89 becomes 1234567.889999999897555 at 15). 15 is the
+# most digits that every decimal reads back from unchanged (DBL_DIG), so any
+# bound a person typed survives. A whole number keeps a ".0", and an exponent a
+# ".0" before the `e`, because the YAML reader takes "100" as an integer and
+# "1e-07" as text. The non-finite values are spelled as yaml spells them. The
+# few doubles above 1.797693134862315e308 (the largest is the largest finite
+# double) are written with 17 digits: their 15-digit text is above the largest
+# double, and reads back as NA.
+dta_yaml_number <- function(x) {
+  text <- vapply(x, function(v) {
+    if (is.nan(v)) {
+      return(".nan")
+    }
+    if (is.na(v)) {
+      return(".na.real")
+    }
+    if (is.infinite(v)) {
+      return(if (v > 0) ".inf" else "-.inf")
+    }
+    s <- format(v, digits = if (abs(v) > dta_double_max_digits15) 17 else 15, trim = TRUE)
+    if (grepl("e", s, fixed = TRUE)) {
+      sub("^([^.e]+)e", "\\1.0e", s)
+    } else if (grepl(".", s, fixed = TRUE)) {
+      s
+    } else {
+      paste0(s, ".0")
+    }
+  }, character(1))
+  structure(text, class = "verbatim")
+}
+
 #' @title Write DTAColumnSpecCollection to YAML File
 #' @description
 #' This function writes a DTAColumnSpecCollection object to a YAML file.
+#'
+#' A number is written with up to 15 significant digits, so a permitted value
+#' or a range bound that has no more digits than that (`0.123456789012345`) is
+#' read back unchanged. A number above `1.797693134862315e308` (the largest
+#' finite double included) is written with 17 digits.
 #' @importFrom yaml write_yaml
 #' @export
 #'
@@ -873,13 +990,20 @@ write_columns_to_yaml <- function(
 ) {
   yaml::write_yaml(
     as.list(columns),
-    file
+    file,
+    handlers = list(numeric = dta_yaml_number)
   )
 }
 
 #' @title Write DTAColumnSpecCollection to JSON File
 #' @description
 #' This function writes a DTAColumnSpecCollection object to a JSON file.
+#'
+#' A number is written with up to 15 significant digits, so a permitted value
+#' or a range bound that has no more digits than that (`0.123456789012345`) is
+#' read back unchanged. A specification holding a number above
+#' `1.797693134862315e308` (the largest finite double included) is written with
+#' 17 digits throughout.
 #' @importFrom jsonlite write_json
 #' @export
 #'
@@ -907,10 +1031,12 @@ write_columns_to_json <- function(
     }
     lapply(x[!vapply(x, is.null, logical(1))], drop_unset)
   }
+  spec <- drop_unset(as.list(columns))
   jsonlite::write_json(
-    drop_unset(as.list(columns)),
+    spec,
     path = file,
     pretty = pretty,
-    auto_unbox = TRUE
+    auto_unbox = TRUE,
+    digits = dta_json_digits(spec)
   )
 }

@@ -65,6 +65,22 @@ Invisibly, an object of class \code{dta_qualification} with the verdict,
 the per-test and per-expectation evidence, the traceability matrix, the
 deviation register, the meta-consistency checks, the environment record
 and the path to the bundle. Its \code{print()} method summarises the run.
+
+The verdict is \code{"FAIL"} when any executed test case failed or errored, any
+meta check failed, a registered deviation stopped reproducing or, in a run
+of every stage without a filter, the case bound to an open deviation did
+not run it; \code{"NOT EXECUTED"} when no test case passed (a run of no stage,
+or one whose cases were all skipped), which claims nothing; otherwise
+\code{"PASS"}, or \code{"PASS WITH NOT-EXECUTED TESTS"} when some case was skipped.
+A run that used a filter or only some stages marks a \code{PASS} or \code{FAIL}
+verdict \code{"(PARTIAL)"}.
+
+In the traceability matrix a requirement is \code{verified} only when every
+test case tracing to it ran and passed
+(\code{verified_with_deviation} when a deviation that is not closed affects
+it), and \code{partially_verified} when at least one passed and at least one
+was skipped or not run. Documented limitations are named beside the
+requirements they affect.
 }
 \description{
 Runs the qualification suite that ships with the package and writes an

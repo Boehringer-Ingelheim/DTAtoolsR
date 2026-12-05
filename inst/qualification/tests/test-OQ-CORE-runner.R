@@ -165,7 +165,7 @@ test_that("OQ-CORE-003 | a step records its expected and observed values with a 
 test_that("OQ-CORE-004 | the verdict is FAIL whenever any evidence says so | REQ-CORE-004", {
   clean <- data.frame(status = c("pass", "pass"), stringsAsFactors = FALSE)
   meta_ok <- data.frame(ok = TRUE, stringsAsFactors = FALSE)
-  dev_ok <- data.frame(status_run = "reproduced", stringsAsFactors = FALSE)
+  dev_ok <- data.frame(state = "open", status_run = "reproduced", stringsAsFactors = FALSE)
 
   qa_step(
     "all evidence clean gives PASS",
@@ -187,6 +187,24 @@ test_that("OQ-CORE-004 | the verdict is FAIL whenever any evidence says so | REQ
       meta_ok, dev_ok, FALSE
     )
   )
+  # REQ-CORE-004 says "fails or errors": a case that throws and a stage that
+  # could not run at all are not statuses the first step above tries.
+  qa_step(
+    "a test case that raised an error gives FAIL",
+    "FAIL",
+    qual_verdict(
+      data.frame(status = c("pass", "error"), stringsAsFactors = FALSE),
+      meta_ok, dev_ok, FALSE
+    )
+  )
+  qa_step(
+    "a file that failed outside any test case gives FAIL",
+    "FAIL",
+    qual_verdict(
+      data.frame(status = c("pass", "file_error"), stringsAsFactors = FALSE),
+      meta_ok, dev_ok, FALSE
+    )
+  )
   qa_step(
     "a failing meta check gives FAIL even when every test passed",
     "FAIL",
@@ -195,11 +213,34 @@ test_that("OQ-CORE-004 | the verdict is FAIL whenever any evidence says so | REQ
   qa_step(
     "a deviation that stopped reproducing gives FAIL",
     "FAIL",
-    qual_verdict(clean, meta_ok, data.frame(status_run = "not_reproduced"), FALSE)
+    qual_verdict(clean, meta_ok, data.frame(state = "open", status_run = "not_reproduced"), FALSE)
   )
   qa_step(
     "a filtered run is marked partial",
     "PASS (PARTIAL)", qual_verdict(clean, meta_ok, dev_ok, TRUE)
+  )
+
+  # An open deviation whose binding never ran has not been shown to reproduce,
+  # which is the fourth acceptance criterion of the Validation Plan.
+  unrun <- qual_deviation_status(
+    data.frame(id = c("DEV-901", "DEV-902", "DEV-903"), status = c("open", "pending", "closed")),
+    qual_expectations_df(NULL, "OQ")
+  )
+  qa_step(
+    "the run result of each register entry carries its register status",
+    c("open", "pending", "closed"), unrun$state
+  )
+  qa_step(
+    "an open deviation whose binding did not run fails a run of the whole suite",
+    "FAIL", qual_verdict(clean, meta_ok, unrun, FALSE)
+  )
+  qa_step(
+    "a partial run, which may have excluded the binding, is not failed by it",
+    "PASS (PARTIAL)", qual_verdict(clean, meta_ok, unrun, TRUE)
+  )
+  qa_step(
+    "a pending or closed entry whose binding did not run fails nothing",
+    "PASS", qual_verdict(clean, meta_ok, unrun[unrun$state != "open", ], FALSE)
   )
 
   # A failing step must not stop the file: the second case in the fixture runs
@@ -250,6 +291,15 @@ test_that("OQ-CORE-005 | a file that errors outside a test case is reported, not
   qa_step(
     "the unreached case fails the completeness check",
     FALSE, meta$ok[meta$check_id == "M10"]
+  )
+  # Without the meta checks too: the broken file alone is enough.
+  qa_step(
+    "the run's own results give FAIL",
+    "FAIL",
+    qual_verdict(
+      tests, data.frame(ok = TRUE),
+      data.frame(state = character(0), status_run = character(0)), FALSE
+    )
   )
 })
 
@@ -681,4 +731,171 @@ test_that("OQ-CORE-013 | a filter that matches no test file in any stage aborts 
     inherits(err, "condition") && grepl("^NO-SUCH-TEST-FILE$", conditionMessage(err), fixed = TRUE)
   )
   qa_step("and no evidence bundle is left in the output directory", 0L, length(list.files(out)))
+})
+
+test_that("OQ-CORE-014 | a run in which no test case passed is NOT EXECUTED, never a PASS | REQ-CORE-014 | tags: white-box", {
+  meta_ok <- data.frame(ok = TRUE, stringsAsFactors = FALSE)
+  dev_ok <- data.frame(status_run = "reproduced", stringsAsFactors = FALSE)
+
+  qa_step(
+    "no test case at all gives NOT EXECUTED, partial or not",
+    c("NOT EXECUTED", "NOT EXECUTED"),
+    c(
+      qual_verdict(qual_tests_empty(), meta_ok, dev_ok, TRUE),
+      qual_verdict(qual_tests_empty(), meta_ok, dev_ok, FALSE)
+    )
+  )
+  qa_step(
+    "a run in which every case was skipped is NOT EXECUTED too",
+    "NOT EXECUTED",
+    qual_verdict(data.frame(status = c("skip", "skip"), stringsAsFactors = FALSE), meta_ok, dev_ok, FALSE)
+  )
+  qa_step(
+    "a failing meta check still outranks it",
+    "FAIL (PARTIAL)",
+    qual_verdict(qual_tests_empty(), data.frame(ok = FALSE), dev_ok, TRUE)
+  )
+  qa_step(
+    "one case that passed, and one skipped, is a PASS that says so",
+    "PASS WITH NOT-EXECUTED TESTS",
+    qual_verdict(data.frame(status = c("pass", "skip"), stringsAsFactors = FALSE), meta_ok, dev_ok, FALSE)
+  )
+
+  # The real run, end to end: nothing was executed, so nothing may read as a pass.
+  bundle <- run_qualification(
+    qa_tempdir(),
+    stages = character(0), scale = "quick", formats = "md", quiet = TRUE
+  )
+  qa_step("a run of no stage ends NOT EXECUTED", "NOT EXECUTED", bundle$verdict)
+  summary_lines <- readLines(file.path(bundle$bundle_dir, "SUMMARY.txt"))
+  qa_check(
+    "SUMMARY.txt carries that verdict",
+    any(grepl("^Verdict +: NOT EXECUTED$", summary_lines))
+  )
+})
+
+test_that("OQ-CORE-015 | the report names the hash manifest and quotes the command that verifies it | REQ-CORE-015", {
+  bundle <- run_qualification(
+    qa_tempdir(),
+    stages = character(0), scale = "quick", formats = "md", quiet = TRUE
+  )
+  # Which manifest and tool follow from whether this R offers SHA-256.
+  has_sha256 <- "sha256sum" %in% getNamespaceExports("tools")
+  manifest <- if (has_sha256) "SHA256SUMS" else "MD5SUMS"
+  tool <- if (has_sha256) "sha256sum" else "md5sum"
+  report <- readLines(file.path(bundle$bundle_dir, "report", "qualification-report.md"))
+
+  qa_check("that manifest is in the bundle", file.exists(file.path(bundle$bundle_dir, manifest)))
+  qa_step(
+    "the report quotes the command with the manifest as its argument",
+    sprintf("Verify with `%s -c %s` from the bundle directory.", tool, manifest),
+    report[startsWith(report, "Verify with")]
+  )
+  qa_check(
+    "and names the manifest where it says what the manifest covers",
+    any(startsWith(report, sprintf("`%s` lists every file in this evidence bundle", manifest)))
+  )
+})
+
+test_that("OQ-CORE-016 | the scale generator's clean rows satisfy its own specification up to the largest tier | REQ-CORE-016", {
+  # No row of a 1e7-row file is generated here: each case builds only the last
+  # two rows of that tier's largest table, with no defect injected into them.
+  # They are clean by construction, so the specification the generator ships
+  # with allows no column-specification error on them, whatever the row number.
+  largest <- vapply(
+    c("quick", "standard", "full"),
+    function(tier) max(qa_tier_rows(tier)),
+    numeric(1)
+  )
+  for (tier in names(largest)) {
+    n <- largest[[tier]]
+    frame <- qa_frame(2L, plan = list(), offset = n - 2, n_total = n)
+    path <- qa_write_csv(frame, file.path(qa_tempdir(), "tail.csv"))
+    checked <- check(qa_dta(path, qa_specs()), persist = FALSE, quiet = TRUE)
+    qa_step(
+      sprintf("the last two rows of the %s tier have no column-specification error", tier),
+      0L, as.integer(validation_status(checked)$n_columnspec_errors)
+    )
+    qa_step(
+      sprintf("their subject ids differ at the %s tier", tier),
+      2L, length(unique(frame$SUBJID))
+    )
+  }
+})
+
+test_that("OQ-CORE-017 | a requirement is verified only when every case tracing to it passed | REQ-CORE-017 | tags: white-box", {
+  # One requirement per shape of evidence. A case that is discovered but absent
+  # from the results (OQ-X-004, OQ-X-009, OQ-X-010) was not run at all.
+  req_df <- data.frame(id = sprintf("REQ-X-%03d", 1:8), area = "X", risk = "high", stringsAsFactors = FALSE)
+  disc_df <- data.frame(
+    tc_id = sprintf("OQ-X-%03d", 1:14),
+    req_ids = sprintf("REQ-X-%03d", c(1, 1, 2, 2, 3, 4, 4, 5, 5, 7, 6, 6, 8, 8)),
+    stage = "OQ", stringsAsFactors = FALSE
+  )
+  ran <- c(1, 2, 3, 5, 6, 7, 8, 11, 12, 13, 14)
+  tests_df <- data.frame(
+    tc_id = sprintf("OQ-X-%03d", ran),
+    status = c("pass", "skip", "pass", "skip", "pass", "pass", "skip", "fail", "skip", "pass", "skip"),
+    stringsAsFactors = FALSE
+  )
+  dev_df <- data.frame(id = "DEV-901", status = "open", affects = "REQ-X-004 REQ-X-008", stringsAsFactors = FALSE)
+
+  req <- attr(qual_traceability(req_df, disc_df, tests_df, "OQ", dev_df), "requirements")
+  qa_step(
+    "passed+skipped, passed+not run, skipped, all passed, skipped+not run, failed+skipped, not run, passed+skipped",
+    c(
+      "partially_verified", "partially_verified", "not_verified", "verified_with_deviation",
+      "not_verified", "failed", "not_executed", "partially_verified"
+    ),
+    req$status
+  )
+  qa_step(
+    "a partially verified requirement still names the deviation against it",
+    "DEV-901", req$deviations[[8]]
+  )
+  x <- list(requirements = data.frame(id = req_df$id, text = "a statement", stringsAsFactors = FALSE))
+  qa_step(
+    "the matrix in the report carries the status",
+    "partially_verified", qual_report_trace_table(x, req)$Status[[1]]
+  )
+})
+
+test_that("OQ-CORE-018 | the traceability matrix names the documented limitations against each requirement | REQ-CORE-018 | tags: white-box", {
+  req_df <- data.frame(id = c("REQ-X-001", "REQ-X-002", "REQ-X-003"), area = "X", risk = "high", stringsAsFactors = FALSE)
+  disc_df <- data.frame(
+    tc_id = c("OQ-X-001", "OQ-X-002", "OQ-X-003"), req_ids = req_df$id,
+    stage = "OQ", stringsAsFactors = FALSE
+  )
+  tests_df <- data.frame(tc_id = disc_df$tc_id, status = c("pass", "skip", "pass"), stringsAsFactors = FALSE)
+  lim_df <- data.frame(
+    id = c("LIM-901", "LIM-902"), affects = c("REQ-X-001 REQ-X-002", "REQ-X-001"),
+    stringsAsFactors = FALSE
+  )
+
+  req <- attr(qual_traceability(req_df, disc_df, tests_df, "OQ", lim_df = lim_df), "requirements")
+  qa_step("each requirement names its limitations, and only those", c("LIM-901 LIM-902", "LIM-901", ""), req$limitations)
+  qa_step("a limitation changes no status", c("verified", "not_verified", "verified"), req$status)
+  x <- list(requirements = data.frame(id = req_df$id, text = "a statement", stringsAsFactors = FALSE))
+  qa_step(
+    "the matrix in the report carries them",
+    "LIM-901 LIM-902", qual_report_trace_table(x, req)$Limitations[[1]]
+  )
+
+  # A real run of the shipped register: LIM-003 affects REQ-VAL-026, and LIM-004
+  # and LIM-009 affect REQ-PERF-011, as the register states.
+  bundle <- run_qualification(
+    qa_tempdir(),
+    stages = character(0), scale = "quick", formats = "md", quiet = TRUE
+  )
+  shipped <- attr(bundle$traceability, "requirements")
+  qa_step(
+    "a run puts the shipped register's limitations on the requirements they affect",
+    c("LIM-003", "LIM-004 LIM-009"),
+    shipped$limitations[match(c("REQ-VAL-026", "REQ-PERF-011"), shipped$req_id)]
+  )
+  report <- readLines(file.path(bundle$bundle_dir, "report", "qualification-report.md"))
+  qa_check(
+    "and the report's limitation table says which requirements each affects",
+    any(grepl("^[|] LIM-003 [|].*REQ-VAL-026", report))
+  )
 })

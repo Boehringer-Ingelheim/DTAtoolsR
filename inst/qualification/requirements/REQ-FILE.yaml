@@ -382,7 +382,7 @@ requirements:
       name declared by the same handler was delivered. A handler declaring
       several names with pattern = FALSE is unaffected: those names are
       alternates for the one file the handler's number_of_files = 1 requires,
-      not independent targets.
+      not independent targets (REQ-FILE-048).
     risk: high
     category: integrity
     covers: [check, DTADataSetFile]
@@ -571,10 +571,10 @@ requirements:
   - id: REQ-FILE-041
     text: >
       check() on a DTADataSetFile shall judge the number of files of each of its
-      pattern entries by the files that were routed to that entry: a file named
-      by a literal entry of the dataset belongs to that entry and is not counted
-      by a pattern entry, and two entries that differ only in their container
-      each count their own files. A pattern entry whose minimum number of files
+      entries, literal or pattern, by the files that were routed to that entry:
+      a file named by a literal entry of the dataset belongs to that entry and is
+      not counted by a pattern entry, and two entries that differ only in their
+      container each count their own files. A pattern entry whose minimum number of files
       is 0 shall be optional, so delivering none of its files is no failure; a
       number of files above its maximum still is.
     risk: high
@@ -584,7 +584,8 @@ requirements:
     notes: >
       Before 0.27.0 every pattern entry counted every delivered file whose name it
       matched, so a literal entry beside a pattern entry, or entries for different
-      containers, were counted against each other's files.
+      containers, were counted against each other's files. A literal entry was
+      not counted at all until REQ-FILE-048.
 
   - id: REQ-FILE-042
     text: >
@@ -702,3 +703,35 @@ requirements:
       so the text is never made by format(). The ISO fallback is the same text
       an undeclared variable shows, so the mismatch is reported rather than
       shown as a number.
+
+  - id: REQ-FILE-048
+    text: >
+      A literal entry (pattern = FALSE) of a DTADataSetFile that lists several
+      file names shall take ONE file under any one of the names: matches_filename()
+      shall answer with a single logical for the whole entry, check() shall
+      report a file under any one of the names as ok, shall fail the entry
+      when a file under each of two of its names is delivered, as one failing
+      target named by the entry's names joined with " | " whose message states
+      the expected count of 1 and the number delivered, and shall report an
+      entry with nothing delivered under any of its names as one failing target
+      with the same name (not one per name), whose message names every name and
+      says that one of them is expected. Two files are declared as two entries.
+      An entry with a single name shall keep reporting that name as its target.
+      A literal entry that sets only a minimum of 1 shall still take one file.
+      Literal entries that name a file in common compete for it, and
+      load_delivery() hands it to the first, so none of them is counted: one
+      file can then satisfy two such entries, as it could before.
+    risk: high
+    category: integrity
+    covers: [check, DTADataSetFile, DTAFileAny, matches_filename, load_file, load_delivery]
+    source: R/DTADataSetFile-class.R (dta_file_dataset_targets); R/DTAFile-class.R (dta_matches_filename_base); decision Q6, thoughts/shared/plans/PLAN-review-remainder-2026-11.md
+    notes: >
+      Before this, delivering a file under each of two names of an entry with a
+      count of 1 passed check(), because a literal entry's count was never
+      judged, and an entry with nothing delivered was reported as two missing
+      files. The code and its comments disagreed about which was meant; the
+      alternatives reading is the one matches_filename() and the forced count
+      of 1 already implied. A pattern entry that lists several patterns is
+      unchanged and keeps one verdict per pattern (REQ-FILE-031). Every test
+      that exercised several names before ran with pattern = TRUE, which never
+      reaches the literal branch.

@@ -383,8 +383,13 @@ test_that("check() on a DTA with an empty DTADataSetFile does not error", {
   ds <- DTADataSetFile(id = "empty_ds", paths = character())
   dta <- DTA(datasets = list(empty_ds = ds))
 
-  # Must not error even though there is nothing to validate
-  expect_no_error(check(dta, quiet = TRUE))
+  # Must not error even though there is nothing to validate ...
+  res <- NULL
+  expect_no_error(res <- check(dta, quiet = TRUE))
+  # ... and a dataset that holds no target at all was not checked, so it is
+  # counted as undelivered and the run is no pass.
+  expect_equal(attr(res, "last_validation_summary")$n_undelivered, 1L)
+  expect_false(attr(res, "last_validation_ok"))
 })
 
 # ---------------------------------------------------------------------------
@@ -936,4 +941,149 @@ test_that("an entry with a minimum of zero is optional", {
   ok <- function(ds) all(validation_status(check(ds, quiet = TRUE, persist = FALSE))$ok)
   expect_true(ok(mk(0)))
   expect_false(ok(mk(1)))
+})
+
+# ---------------------------------------------------------------------------
+# A LITERAL entry that lists several names: alternatives for ONE file
+# ---------------------------------------------------------------------------
+# Decision Q6: `filename: [report.pdf, listing.pdf]` with `pattern: false` means
+# one file under ANY of the names satisfies the entry; how many files the entry
+# takes is governed by min_number_of_files / max_number_of_files, which a
+# literal entry fixes at 1. Whoever needs two files writes two entries.
+# Every test above that gives a handler two names does it with pattern = TRUE,
+# where each name is a regular expression of its own; none of them reaches the
+# literal branch, which is what these tests are for. The expected values come
+# from the sentences above, never from a run.
+
+alt_entry <- function(...) DTAFileAny(filename = c("report.pdf", "listing.pdf"), ...)
+
+# `delivered`: the file names to deliver; `entries`: the entry each is loaded for.
+alt_status <- function(delivered, files = list(alt_entry()), entries = rep(1L, length(delivered))) {
+  dir <- delivery_dir_for_counts()
+  ds <- DTADataSetFile(id = "d", files = files)
+  for (i in seq_along(delivered)) {
+    ds <- load_file(ds, file = touch_delivery(dir, delivered[[i]]), handler_index = entries[[i]])
+  }
+  ds <- check(ds, quiet = TRUE, persist = FALSE)
+  list(status = validation_status(ds), messages = messages(ds, as_tibble = FALSE))
+}
+
+test_that("a literal entry with two names is satisfied by one file under either name", {
+  for (nm in c("report.pdf", "listing.pdf")) {
+    got <- alt_status(nm)
+    expect_identical(got$status$table, nm)
+    expect_true(all(got$status$ok), info = nm)
+    expect_equal(nrow(got$messages), 0L, info = nm)
+  }
+})
+
+test_that("a literal entry with two names and a count of 1 fails when BOTH names are delivered", {
+  # Today this is a silent pass: both targets validate and no count is judged.
+  got <- alt_status(c("report.pdf", "listing.pdf"))
+
+  expect_identical(
+    sort(got$status$table, method = "radix"),
+    sort(c("report.pdf", "listing.pdf", "report.pdf | listing.pdf"), method = "radix")
+  )
+  expect_identical(got$status$table[!got$status$ok], "report.pdf | listing.pdf")
+  expect_equal(sum(got$status$ok), 2L)
+  expect_match(got$messages$message, "Expected 1 file(s)", fixed = TRUE)
+  expect_match(got$messages$message, "got 2", fixed = TRUE)
+})
+
+test_that("a literal entry with two names and nothing delivered is ONE missing entry, not two missing files", {
+  got <- alt_status(character())
+
+  expect_equal(nrow(got$status), 1L)
+  expect_identical(got$status$table, "report.pdf | listing.pdf")
+  expect_false(got$status$ok)
+  expect_equal(nrow(got$messages), 1L)
+  # The text must tell the reader that EITHER file would do.
+  expect_match(got$messages$message, "report.pdf", fixed = TRUE)
+  expect_match(got$messages$message, "listing.pdf", fixed = TRUE)
+  expect_match(got$messages$message, "one of", fixed = TRUE)
+})
+
+test_that("a literal entry with a single name still reports that name when it is not delivered", {
+  got <- alt_status(character(), files = list(DTAFileAny("report.pdf")))
+
+  expect_identical(got$status$table, "report.pdf")
+  expect_false(got$status$ok)
+  expect_match(got$messages$message, "Expected file 'report.pdf' was not delivered.", fixed = TRUE)
+})
+
+test_that("two literal entries, one name each, are how to ask for two files", {
+  both <- list(DTAFileAny("report.pdf"), DTAFileAny("listing.pdf"))
+
+  only_one <- alt_status("report.pdf", files = both)
+  expect_identical(only_one$status$table[!only_one$status$ok], "listing.pdf")
+  expect_identical(only_one$status$table[only_one$status$ok], "report.pdf")
+
+  other <- alt_status(c("report.pdf", "listing.pdf"), files = both, entries = c(1L, 2L))
+  expect_true(all(other$status$ok))
+  expect_equal(nrow(other$status), 2L)
+})
+
+test_that("a literal entry with two names beside a pattern entry still counts its own files", {
+  # The entry is the literal one; the pattern entry takes what the literal one
+  # does not name. Two files under the literal entry's names fail the LITERAL
+  # entry's count, whichever pattern also matches them.
+  files <- list(alt_entry(), DTAFileAny("[.]xml$", pattern = TRUE, number_of_files = 1))
+  dir <- delivery_dir_for_counts()
+  ds <- DTADataSetFile(id = "d", files = files)
+  for (nm in c("report.pdf", "listing.pdf")) ds <- load_file(ds, file = touch_delivery(dir, nm), handler_index = 1)
+  ds <- load_file(ds, file = touch_delivery(dir, "define.xml"), handler_index = 2)
+  st <- validation_status(check(ds, quiet = TRUE, persist = FALSE))
+
+  expect_identical(st$table[!st$ok], "report.pdf | listing.pdf")
+})
+
+test_that("load_delivery() binds both names to the one literal entry, so the delivery fails on the count", {
+  dir <- delivery_dir_for_counts()
+  both <- c(touch_delivery(dir, "report.pdf"), touch_delivery(dir, "listing.pdf"))
+  mk <- function() DTA(datasets = list(d = DTADataSetFile(id = "d", files = list(alt_entry()))))
+
+  one <- suppressMessages(load_delivery(mk(), both[[1]]))
+  expect_true(all(validation_status(check(datasets(one, "d"), quiet = TRUE, persist = FALSE))$ok))
+
+  two <- suppressMessages(load_delivery(mk(), both))
+  expect_identical(datasets(two, "d")@file_handlers, c(1L, 1L))
+  st <- validation_status(check(datasets(two, "d"), quiet = TRUE, persist = FALSE))
+  expect_identical(st$table[!st$ok], "report.pdf | listing.pdf")
+})
+
+test_that("a literal entry that must arrive inside a container names the entry, not each name", {
+  got <- alt_status(character(), files = list(alt_entry(container = "docs.zip")))
+
+  expect_identical(got$status$table, "report.pdf | listing.pdf")
+  expect_match(got$messages$message, "docs.zip", fixed = TRUE)
+  expect_match(got$messages$message, "one of", fixed = TRUE)
+})
+
+test_that("a literal entry that sets only a minimum of 1 still takes ONE file", {
+  # `min_number_of_files = 1` alone is accepted for a literal entry, and its
+  # maximum would otherwise be no bound: two files under its names would pass.
+  entry <- DTAFileAny(filename = c("report.pdf", "listing.pdf"), min_number_of_files = 1)
+  expect_null(entry@max_number_of_files)
+
+  got <- alt_status(c("report.pdf", "listing.pdf"), files = list(entry))
+
+  expect_identical(got$status$table[!got$status$ok], "report.pdf | listing.pdf")
+  expect_match(got$messages$message, "Expected 1 file(s)", fixed = TRUE)
+})
+
+test_that("literal entries that name a file in common compete for it and are not counted", {
+  # Two identical entries [report.pdf, listing.pdf]: load_delivery() hands both
+  # files to the first entry, which a count of 1 would fail although each entry
+  # could be given a file. As before this change, neither is counted.
+  twice <- list(alt_entry(), alt_entry())
+  dir <- delivery_dir_for_counts()
+  both <- c(touch_delivery(dir, "report.pdf"), touch_delivery(dir, "listing.pdf"))
+
+  delivered <- suppressMessages(load_delivery(DTA(datasets = list(d = DTADataSetFile(id = "d", files = twice))), both))
+  st <- validation_status(check(datasets(delivered, "d"), quiet = TRUE, persist = FALSE))
+
+  expect_identical(datasets(delivered, "d")@file_handlers, c(1L, 1L))
+  expect_true(all(st$ok))
+  expect_equal(nrow(st), 2L)
 })

@@ -3421,3 +3421,163 @@ test_that("a zero-row source lacking the grouping column agrees with the materia
     expect_match(streamed$rule_errors[[1]]$message, "could not be evaluated", fixed = TRUE)
   }
 })
+
+# ---------------------------------------------------------------------------
+# The summary does not depend on the retention cap (REVIEW c3-stream-01).
+# `max_errors` caps the per-cell DETAIL a scan keeps; the counts, the verdict and
+# `summarised_error` are documented as exact at any cap, and the in-memory path
+# computes the summary from the complete frame before it truncates. The scan
+# computed it from the capped head instead, so past the cap it under-counted
+# every group and left the later ones out.
+# ---------------------------------------------------------------------------
+
+test_that("a capped streaming scan summarises every error, as the materialising path does", {
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 3, nullable = TRUE),
+    CODE = DTAColumnSpec(id = "CODE", type = "SAS Char", pattern = "^[A-Z]{2}$", nullable = TRUE)
+  ))
+  # Rows 1-8: ID "TOOLONG" breaks maxLength 3. Rows 9-12: CODE "x1" breaks the
+  # pattern. Twelve errors in two groups, whatever the cap.
+  table <- data.frame(
+    ID = c(rep("TOOLONG", 8), rep("ok", 4)),
+    CODE = c(rep("AB", 8), rep("x1", 4)),
+    stringsAsFactors = FALSE
+  )
+
+  for (max_errors in list(NULL, Inf, 100, 5, 1, 0)) {
+    for (batch_rows in c(1L, 5L, 12L)) {
+      streamed <- vs_schema_stream(specs, vs_reader(table, batch_rows), max_errors = max_errors)
+      summary <- streamed$summarised_error
+      label <- paste("max_errors", if (is.null(max_errors)) "NULL" else format(max_errors), "batch_rows", batch_rows)
+
+      expect_equal(streamed$n_errors, 12, info = label)
+      by_column <- summary[order(summary$column), , drop = FALSE]
+      expect_identical(by_column$column, c("CODE", "ID"), info = label)
+      expect_identical(by_column$keyword, c("pattern", "maxLength"), info = label)
+      expect_equal(by_column$first.row.affected, c(9, 1), info = label)
+      expect_equal(by_column$last.row.affected, c(12, 8), info = label)
+      expect_equal(by_column$n.rows.affected, c(4, 8), info = label)
+      expect_null(attr(summary, "truncated"), info = label)
+    }
+  }
+})
+
+test_that("a capped streaming scan gives the summary the materialising path gives, for every corpus case", {
+  corpus <- vc_corpus()
+  for (name in names(corpus)) {
+    case <- corpus[[name]]
+    expected <- dta_columnspec_errors(case$specs, case$table)
+    for (max_errors in c(0, 1, 3)) {
+      streamed <- vs_schema_stream(case$specs, vs_reader(case$table, 2L), max_errors = max_errors)
+      expect_equal(
+        streamed$summarised_error,
+        expected$summarised_error,
+        info = paste0("case '", name, "' at max_errors = ", max_errors)
+      )
+    }
+  }
+})
+
+test_that("the summary of a scan holds at most as many groups as the cap allows, and says when it left some out", {
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 3, nullable = TRUE)
+  ))
+  # Every error is a group of its own: 10,500 different values break maxLength.
+  table <- data.frame(ID = sprintf("TOOLONG%05d", seq_len(10500L)), stringsAsFactors = FALSE)
+
+  # No cap, no bound: one group per value, nothing left out.
+  unbounded <- vs_schema_stream(specs, vs_reader(table, 2000L), max_errors = NULL)$summarised_error
+  expect_equal(nrow(unbounded), 10500)
+  expect_null(attr(unbounded, "truncated"))
+
+  # A cap keeps the memory of the summary bounded too: the groups seen first are
+  # kept, each exact, and the errors of the groups left out are counted.
+  capped <- vs_schema_stream(specs, vs_reader(table, 2000L), max_errors = 5)$summarised_error
+  expect_equal(nrow(capped), 10000)
+  expect_true(all(capped$n.rows.affected == 1))
+  expect_true(isTRUE(attr(capped, "truncated")))
+  expect_equal(attr(capped, "unsummarised_errors"), 500)
+})
+
+test_that("the summary accumulator keeps each group it holds exact and counts what its bound leaves out", {
+  errors <- function(rows, data) {
+    data.frame(
+      row = rows, column = "A", keyword = "maxLength", message = "too long",
+      columnspec = "A", data = data, stringsAsFactors = FALSE
+    )
+  }
+
+  acc <- dta_columnspec_summary_start(max_groups = 3)
+  # Five groups arrive at once: the first three are held, two errors left out.
+  dta_columnspec_summary_add(acc, errors(1:5, c("v1", "v2", "v3", "v4", "v5")))
+  # v1 is held, so its two new errors count on; v4 is not, and is left out again.
+  dta_columnspec_summary_add(acc, errors(c(6L, 7L, 8L), c("v1", "v4", "v1")))
+  out <- dta_columnspec_summary_finish(acc)
+
+  expect_identical(out$data, c("v1", "v2", "v3"))
+  expect_equal(out$first.row.affected, c(1, 2, 3))
+  expect_equal(out$last.row.affected, c(8, 2, 3))
+  expect_equal(out$n.rows.affected, c(3, 1, 1))
+  expect_true(isTRUE(attr(out, "truncated")))
+  expect_equal(attr(out, "unsummarised_errors"), 3)
+
+  # Held to its bound, a summary counts the errors of groups it does not hold
+  # without grouping them: a part of a scan whose values are all different would
+  # otherwise be grouped row by row only to be left out (the scan of such a file
+  # was nine times slower).
+  grouped_rows <- 0
+  original <- dta_group_columnspec_errors
+  testthat::local_mocked_bindings(
+    dta_group_columnspec_errors = function(full_error) {
+      grouped_rows <<- grouped_rows + nrow(full_error)
+      original(full_error)
+    }
+  )
+  full <- dta_columnspec_summary_start(max_groups = 3)
+  dta_columnspec_summary_add(full, errors(1:3, c("v1", "v2", "v3")))
+  grouped_rows <- 0
+  dta_columnspec_summary_add(full, errors(4:1003, sprintf("new%04d", 1:1000)))
+  expect_equal(grouped_rows, 0)
+  expect_equal(attr(dta_columnspec_summary_finish(full), "unsummarised_errors"), 1000)
+  # ... and still counts the errors of one it holds, among them.
+  dta_columnspec_summary_add(full, errors(c(1004L, 1005L), c("new0001", "v2")))
+  held <- dta_columnspec_summary_finish(full)
+  expect_equal(held$n.rows.affected[held$data == "v2"], 2)
+  expect_equal(attr(held, "unsummarised_errors"), 1001)
+
+  # With room for all of them nothing is left out and nothing is flagged.
+  roomy <- dta_columnspec_summary_start(max_groups = Inf)
+  dta_columnspec_summary_add(roomy, errors(1:5, c("v1", "v2", "v3", "v4", "v5")))
+  expect_equal(nrow(dta_columnspec_summary_finish(roomy)), 5)
+  expect_null(attr(dta_columnspec_summary_finish(roomy), "truncated"))
+})
+
+test_that("a summary that has met a missing column groups nothing more: it lists the table's findings only", {
+  # With a required column absent, the summary is the object-level findings, by
+  # keyword and message; the rows of every other group are not shown, so
+  # grouping them -- one required error per row of the table among them -- is
+  # work thrown away.
+  required <- function(rows) {
+    data.frame(
+      row = rows, column = NA_character_, keyword = "required",
+      message = "must have required property 'B'", columnspec = "B", data = NA_character_,
+      stringsAsFactors = FALSE
+    )
+  }
+  grouped_rows <- 0
+  original <- dta_group_columnspec_errors
+  testthat::local_mocked_bindings(
+    dta_group_columnspec_errors = function(full_error) {
+      grouped_rows <<- grouped_rows + nrow(full_error)
+      original(full_error)
+    }
+  )
+  acc <- dta_columnspec_summary_start()
+  dta_columnspec_summary_add(acc, required(1:3))
+  dta_columnspec_summary_add(acc, required(4:1000))
+  expect_equal(grouped_rows, 0)
+  out <- dta_columnspec_summary_finish(acc)
+  expect_identical(names(out), c("keyword", "message"))
+  expect_identical(out$keyword, "required")
+  expect_identical(out$message, "must have required property 'B'")
+})

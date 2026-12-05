@@ -224,7 +224,8 @@ requirements:
       export_with_template() shall replace every placeholder present in a
       user-supplied Word template with the corresponding value extracted from
       the DTA, shall leave a placeholder with no corresponding value
-      untouched, and shall warn, naming it, when it does.
+      untouched, and shall warn, naming it, when it does -- with quiet = TRUE
+      as well (REQ-EXPORT-048).
     risk: high
     category: functional
     covers: [export_with_template]
@@ -515,9 +516,8 @@ requirements:
       plain text in stored order before the datasets, preserving paragraph
       boundaries. Empty study or sections shall not add empty headings to
       legacy documents. Transmission statements for extent, scope, packaging,
-      security, checksum, test_requirements and blinding_requirements, and
-      unknown legacy extension fields, shall be retained in full without
-      truncating text longer than 150 characters. Absent test_upload and
+      security, checksum, test_requirements and blinding_requirements shall be
+      retained in full without truncating text longer than 150 characters. Absent test_upload and
       blinded_transfer decisions shall not be rendered as No; explicitly
       supplied FALSE decisions shall render as No.
     risk: high
@@ -535,8 +535,8 @@ requirements:
       existing custom layout without these tokens shall not receive
       automatically injected sections. PROCESS_INFORMATION shall retain
       complete transmission statements for extent, scope, packaging, security,
-      checksum, test_requirements and blinding_requirements, and unknown legacy
-      extension fields, without truncating text longer than 150 characters.
+      checksum, test_requirements and blinding_requirements without truncating
+      text longer than 150 characters.
       TEST_UPLOAD and BLINDED_TRANSFER shall render blank for absent decisions
       and No for explicitly supplied FALSE decisions.
     risk: high
@@ -579,6 +579,12 @@ requirements:
       labelled Purpose, in addition to and never in place of the mechanical
       description. Spellings the evaluator treats as the same test, and
       bounds stored as integer or as double, shall produce identical wording.
+      The notes on a value that is not a number shall follow the declared
+      type of the column: for a column the specification declares as a number
+      (or any type other than text) the description shall say that a value the
+      type cannot represent is reported as an import error and counts as
+      missing, and shall give no exception for such a value; the wording for
+      text is the wording of a rule described without specifications.
     risk: medium
     category: functional
     covers: [write_dta, write_dataset_metadata, export_with_template]
@@ -873,3 +879,109 @@ requirements:
     category: functional
     covers: [write_dta]
     source: R/documentBuilders.R; PLAN-matrix-dataset.md 4
+
+  - id: REQ-EXPORT-047
+    text: >
+      When the PDF written by write_dta(), write_dta(template = ) or
+      write_dataset_metadata() is made by a conversion backend other than the
+      first one available on the machine, the export shall still write the PDF
+      and shall signal, whatever quiet is, a warning of class
+      dta_pdf_backend_fallback. The condition shall carry the reason each
+      earlier backend failed (field failed, named by backend) and the backend
+      that made the file (field used), and its message shall name both. When
+      the backend that made the file is TinyTeX or pandoc, the field
+      furniture_lost shall be TRUE and the message shall state that the running
+      page header and footer are not in the PDF; when it is LibreOffice, which
+      keeps them, furniture_lost shall be FALSE and no such loss shall be
+      claimed. No such warning shall be signalled when the first backend made
+      the PDF, nor when the only backend available did.
+    risk: high
+    category: functional
+    covers: [write_dta, write_dataset_metadata, dta_pdf_backend]
+    source: R/exportDocuments.R (.convert_docx_to_pdf, .warn_pdf_backend_fallback); decision Q7 of the November 2026 review
+    notes: >
+      The fallback itself is deliberate: many machines have only TinyTeX, and an
+      error would refuse them a PDF. What it must not be is silent, because the
+      two re-typesetting routes drop the running header and footer, the part of
+      the document that identifies it on every page. A conversion that fails on
+      every backend still aborts and lists every failure (REQ-EXPORT-008).
+      write_template_guide() converts through the same function and so warns
+      the same way.
+
+  - id: REQ-EXPORT-048
+    text: >
+      export_with_template(), and write_dta(template = ) through it, shall
+      signal, whatever quiet is, a warning of class
+      dta_template_blocks_unrendered whose field tokens lists every block
+      placeholder and every {#DATASETS} or {/DATASETS} region marker that is
+      still in the finished document -- a block naming a dataset the document
+      does not contain, a block that is not alone in its paragraph, a region
+      that is never closed or never opened -- and, when a region marker is among
+      them, the same warning shall also have class
+      dta_template_region_malformed. An inline placeholder without a value shall
+      be reported by a warning of class dta_template_placeholders_unresolved
+      with the same field. quiet = TRUE shall silence neither warning: of what
+      write_dta() and export_with_template() print it silences the progress
+      message. A template whose blocks all render shall raise neither warning.
+    risk: high
+    category: functional
+    covers: [export_with_template, write_dta]
+    source: R/exportTemplateBlocks.R (.tv_render_blocks); R/exportTemplateDocx.R
+    notes: >
+      The block warning used to be gated on quiet, and write_dta(template = )
+      and the application both pass quiet = TRUE to the template export, so a
+      typo such as {COLUMN_SPECS:ADLS} produced a document with that text in it
+      and no warning from either. REQ-EXPORT-014 already required a warning for
+      an inline placeholder; this requirement extends it to block placeholders
+      and region markers and fixes the classes. The application shows the
+      warning to the user (REQ-APP-066).
+
+  - id: REQ-EXPORT-049
+    text: >
+      The Word, PDF and Markdown documents written by write_dta() and
+      write_dataset_metadata() shall word the expected count of a file entry
+      that declares a minimum and no maximum as "n or more", and the total of a
+      dataset in which any file entry has no maximum as "n or more files",
+      where n is the sum of the minimums; they shall never end a range at 0 or
+      state a total whose upper end is below its lower end. An entry with both
+      limits keeps "n", or "n to m" when they differ, and a dataset whose
+      entries all have a maximum keeps the total "n to m files".
+    risk: medium
+    category: functional
+    covers: [write_dta, write_dataset_metadata]
+    source: R/documentData.R (.file_specs_df, .file_count_sentence)
+    notes: >
+      An open maximum is how check() and print() already read it: any number of
+      files from the minimum upward is accepted. The documents used to read the
+      missing maximum as 0 and printed "2 to 0" for the entry and "3 to 1 files"
+      for a dataset with one exact file and one open entry.
+
+  - id: REQ-EXPORT-050
+    text: >
+      write_columns_to_json(), write_columns_to_yaml() and as_json_schema() shall
+      write every number of a specification -- a column's permitted numeric
+      values and a range rule's bounds -- with up to 15 significant digits, as
+      the decimal text a person would write (0.123456789012345, 37.12345,
+      1234567.89; a very small or very large number in exponent form), so that
+      any such number read back from the written text with a correctly rounding
+      parser is bit-identical to the number written. as_json_schema() shall
+      publish the permitted values this way too. A number above
+      1.797693134862315e308, the largest finite double included, shall be
+      written with 17 digits (1.7976931348623157e+308), the shortest text that
+      a correctly rounding reader reads back as the same double (in a JSON file
+      every number of the file is then written with 17 digits).
+    risk: high
+    category: integrity
+    covers: [write_columns_to_json, write_columns_to_yaml, as_json_schema, import_specs_from_json]
+    source: R/DTAColumnSpecCollection-class.R (write_columns_to_json, write_columns_to_yaml, dta_yaml_number, as_json_schema); thoughts/shared/reviews/2026-11 c1-spec-36
+    notes: >
+      jsonlite writes 4 decimal places and yaml 7 significant digits unless told
+      otherwise, so a bound of 0.123456789012345 was written 0.1235 (JSON) and
+      0.1234568 (YAML) and read back as a different specification. 15 digits is
+      the most that every decimal reads back from unchanged; a double computed
+      with more digits is written to 15 (a value 1/3 is written 0.333333333333333),
+      except above 1.797693134862315e308, where the 15-digit text is itself above
+      the largest double (yaml reads it as NA, jsonlite as Inf).
+      The expected texts are written from the decimals, the doubles are built by
+      dividing two exactly representable integers, and the text is read back
+      with jsonlite::parse_json(), never with R's own as.numeric().

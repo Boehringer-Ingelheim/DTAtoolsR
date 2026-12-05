@@ -1242,7 +1242,12 @@ et_rule_wording <- list(
     et_line("Adults of working age only", "Purpose"),
     et_line("Every value in column AGE must be a number from 18 to 70, inclusive."),
     et_line("Not checked.", "Missing values"),
-    et_line("A value that is present but is not a number violates the rule.", "Non-numeric values")
+    # AGE is declared SAS Num, so the specification types it before any rule
+    # reads it: a value it cannot represent is a missing one (REQ-EXPORT-036).
+    et_line(
+      "A value that cannot be read as the declared type is an import error and counts as missing.",
+      "Non-numeric values"
+    )
   )),
   r_unique = list(complete = TRUE, kind = "Unique", lines = list(
     et_line("No two rows may have the same combination of values in columns USUBJID and VISIT."),
@@ -1261,7 +1266,7 @@ et_rule_wording <- list(
     et_item("If ARM is missing, the condition is not met and the row is not checked."),
     et_item("If DOSE is missing in a row that meets the condition, the rule is violated."),
     et_line(
-      "A value in DOSE that is not a number, in a row that meets the condition, violates the rule.",
+      "A value in DOSE that cannot be read as its declared type is an import error and counts as missing.",
       "Non-numeric values"
     )
   )),
@@ -2517,7 +2522,7 @@ test_that("OQ-EXPORT-069 | text without special characters is written unchanged 
 
 test_that("OQ-EXPORT-070 | transmission details and dataset name and description are written escaped | REQ-EXPORT-043", {
   bs <- "\\"
-  lines <- et_md_written(et_with_meta(transmission = list(method = "sftp *fast* <b>")), "trans.md")
+  lines <- et_md_written(et_with_meta(transmission = list(type = "sftp *fast* <b>")), "trans.md")
   qa_check(
     "transmission value escaped",
     any(grepl(paste0("sftp ", bs, "*fast", bs, "* &lt;b&gt;"), lines, fixed = TRUE))
@@ -2537,8 +2542,8 @@ test_that("OQ-EXPORT-070 | transmission details and dataset name and description
 })
 
 test_that("OQ-EXPORT-071 | a missing metadata field is shown as (not specified) in the Markdown file | REQ-EXPORT-044", {
-  lines <- et_md_written(et_with_meta(transmission = list(method = NA_character_, frequency = "weekly")), "na.md")
-  qa_check("the NA field reads (not specified)", any(grepl("^\\| Method \\| \\(not specified\\) \\|$", lines, ignore.case = TRUE)))
+  lines <- et_md_written(et_with_meta(transmission = list(notification = NA_character_, frequency = "weekly")), "na.md")
+  qa_check("the NA field reads (not specified)", any(grepl("^\\| Notification \\| \\(not specified\\) \\|$", lines, ignore.case = TRUE)))
   qa_check("a present sibling is unaffected", any(grepl("^\\| Frequency \\| weekly \\|$", lines, ignore.case = TRUE)))
   qa_check("the text NA is never written as a value", !any(grepl("\\| NA \\|", lines)))
 })
@@ -2563,11 +2568,17 @@ test_that("OQ-EXPORT-072 | export_with_template keeps an existing output unless 
   qa_step("overwrite = TRUE replaces it", "Title: Clinical Data Specification", qa_docx_text(out))
 })
 
-test_that("OQ-EXPORT-073 | a group condition used only as an IF is worded with the outcomes of an IF, and an in test of an empty entry is not called unevaluable | REQ-EXPORT-036", {
+test_that("OQ-EXPORT-073 | a group condition on a column declared as a number is worded by the declared type, and an in test of an empty entry is not called unevaluable | REQ-EXPORT-036", {
   # Expected sentences from the notes of REQ-EXPORT-036 (and the wording block of
   # R/rulePhrasing.R). Rule r_ifonly uses every IF condition only as an IF;
   # rule r_left uses adult as an IF and as the left side of a constraint, so it
-  # keeps the plain group wording. Columns: AGE a number, the others text.
+  # keeps the plain group wording. Columns: AGE a number, the others text. AGE
+  # is declared SAS Num and so typed before a rule reads it: a value it cannot
+  # represent is a missing one, and no other column of a condition can hold a
+  # value that is not a number, so the exception of the IF wording does not occur.
+  # (A specification that passes validation cannot compare numbers in a text
+  # column, so the wording for text is pinned in the developer suite, where a
+  # rule is described without specifications.)
   cols <- c("USUBJID", "AGE", "ARM", "GFSTAT")
   adult <- list(AGE = list(greater = 17))
   rules <- list(
@@ -2631,15 +2642,13 @@ test_that("OQ-EXPORT-073 | a group condition used only as an IF is worded with t
     has(s, "A row in which AGE is missing does not meet condition adult.")
   )
   qa_check(
-    "IF-only, a value that is not a number does not by itself keep the row from meeting the condition",
-    has(s, "A value in AGE that is not a number does not by itself keep the row from meeting condition adult.")
+    "IF-only, a value that cannot be read as the declared type counts as missing",
+    has(s, "A value in AGE that cannot be read as its declared type is an import error and counts as missing.")
   )
   qa_check(
-    "IF-only, two columns: a missing ARM does not meet the condition unless another column holds a non-number",
-    has(s, paste0(
-      "A row in which ARM is missing does not meet condition mixed, unless another column of the condition ",
-      "holds a value that is not a number and no other test of the condition fails."
-    ))
+    "IF-only, two columns: a missing ARM does not meet the condition, with no exception for the typed AGE",
+    has(s, "A row in which ARM is missing does not meet condition mixed.") &&
+      !has(s, "unless another column of the condition holds a value that is not a number")
   )
   qa_check(
     "the THEN-only condition keeps the plain group wording for a missing value",
@@ -2650,8 +2659,8 @@ test_that("OQ-EXPORT-073 | a group condition used only as an IF is worded with t
   l <- section("r_left")
   qa_check("rule r_left is in the document", length(l) > 0)
   qa_check(
-    "a condition that is also a left side: a value that is not a number does not meet it",
-    has(l, "A value in AGE that is not a number does not meet condition adult.")
+    "a condition that is also a left side: a value that cannot be read as the declared type counts as missing",
+    has(l, "A value in AGE that cannot be read as its declared type is an import error and counts as missing.")
   )
   qa_check("and has no IF wording", !has(l, "by itself keep the row"))
 

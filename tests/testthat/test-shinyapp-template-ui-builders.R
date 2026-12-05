@@ -1073,3 +1073,41 @@ test_that("the detail panel shows the mixins line only when the template has mix
   expect_match(html, "mixes in m1 (m1@1.0), m2 (m2@2.0)", fixed = TRUE)
   expect_match(html, 'class="tmpl-lineage msg-hint"', fixed = TRUE)
 })
+
+# ---- Template-authored text inside selectize's inline JSON -------------------
+# selectizeInput(options =) is written as JSON inside a <script> element, which
+# a raw "</script>" in the data would end. shiny and jsonlite escape it today;
+# these pin that for what the app hands them, so a version that stops doing it
+# turns red here.
+
+expect_script_escaped <- function(html, marker) {
+  expect_false(grepl(paste0("</script><img id=", marker), html, fixed = TRUE))
+  # The text did reach the output, escaped (twice over where it sits in a
+  # JavaScript string inside the JSON).
+  expect_match(html, paste0("<\\\\+/script><img id=", marker))
+}
+
+test_that("a term label or description cannot end the vocabulary picker's script", {
+  record <- list(
+    slot = list(
+      id = "visit", label = "Visit", mode = "closed", default = character(0),
+      min = 0, description = ""
+    ),
+    items = list(list(
+      value = "SCR",
+      label = "SCR </script><img id=pwnlabel>",
+      description = "</script><img id=pwndesc>"
+    )),
+    error = NULL
+  )
+  html <- html_of(app_fn("tmpl_vocab_slot_ui")(record))
+  expect_script_escaped(html, "pwnlabel")
+  expect_script_escaped(html, "pwndesc")
+})
+
+test_that("an option id cannot end the suggestion picker's script", {
+  html <- html_of(app_fn("render_template_option_input")(list(
+    id = "x</script><img id=pwnoption>", type = "text", choices = c("Alpha", "Beta")
+  )))
+  expect_script_escaped(html, "pwnoption")
+})

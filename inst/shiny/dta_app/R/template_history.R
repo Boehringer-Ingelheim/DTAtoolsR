@@ -58,6 +58,9 @@ template_history_build <- function(ref, index) {
         def, loaded$value$path,
         selections = selections, index = index,
         vocab_selections = template_history_vocab_selections(def, index),
+        # A required party slot is filled with the first suitable profile,
+        # as validate_template() does, on both sides of every comparison.
+        party_selections = dta_template_party_dry_selections(def, index),
         # Both sides get a stand-in study identity, the same one whenever the
         # study option's first suggestion is, so a study token never shows up
         # as a change either.
@@ -292,6 +295,14 @@ template_history_compare <- function(a, b) {
   }
   la <- template_history_leaves(a)
   lb <- template_history_leaves(b)
+  # What a required party slot fills is a stand-in profile on both sides (see
+  # dta_template_party_dry_selections()), not the template's own content: the
+  # slot changing is one line of the Template area, and leaving the stand-in
+  # in would report it moving from one profile to another, or appearing, as a
+  # change of the metadata.
+  standin <- dta_template_required_party_prefixes(a$def, b$def)
+  la$Metadata <- la$Metadata[!dta_key_under_prefix(names(la$Metadata), standin)]
+  lb$Metadata <- lb$Metadata[!dta_key_under_prefix(names(lb$Metadata), standin)]
   ea_all <- template_history_entities(a)
   eb_all <- template_history_entities(b)
 

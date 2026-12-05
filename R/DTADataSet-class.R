@@ -27,7 +27,10 @@
 #' tabular dataset, a path of a file dataset), the delivered file name, the
 #' chain of containers it arrived in (outermost first; empty when it arrived
 #' loose) and \code{via}: \code{"file"} when \code{load_file()} bound it,
-#' \code{"delivery"} when \code{load_delivery()} did. It travels with the
+#' \code{"delivery"} when \code{load_delivery()} did. The record of a table also
+#' holds \code{handler}, the index in \code{files} of the file entry it was
+#' loaded for, which is what judges the number of files of each entry
+#' separately (a file dataset keeps this in \code{file_handlers}). It travels with the
 #' dataset. It is maintained by \code{load_file()} and \code{load_delivery()}
 #' only: a table assigned to \code{@tables} directly has no record, or, if it
 #' replaced a recorded one, keeps that record.
@@ -105,20 +108,11 @@ DTADataSet <- S7::new_class(
   }
 )
 
-# The records of a dataset (`list()` for an object restored from before the
-# property existed) and the write-safe way to add or drop one. `key` is the
-# table name (tabular) or the bound path (file dataset); `rec = NULL` drops it.
-# An object that has no such slot is returned unchanged: it still loads, its
-# items then read as "unrecorded".
-dta_provenance <- function(ds) {
-  tryCatch(ds@provenance, error = function(e) list())
-}
+# The records of a dataset and the write-safe way to add or drop one. `key` is
+# the table name (tabular) or the bound path (file dataset); `rec = NULL` drops
+# it.
+dta_provenance <- function(ds) ds@provenance
 dta_set_provenance <- function(ds, key, rec) {
-  # An object restored from an older version has no slot: unchanged. Any other
-  # error is a real one and propagates.
-  if (!"provenance" %in% S7::prop_names(ds)) {
-    return(ds)
-  }
   prov <- ds@provenance
   prov[[key]] <- rec
   if (length(prov) == 0L) prov <- list()
@@ -320,7 +314,7 @@ method(print_short_info, DTADataSet) <- function(x, ...) {
 #' @export
 read_dataset_from_yaml <- function(file) {
   if (!file.exists(file)) {
-    cli_abort("YAML file does not exist: {.file {file}}")
+    cli_abort("YAML file does not exist: {.file {file}}", class = "dta_file_not_found")
   }
 
   # Lint first, as read_dta_from_yaml() does: every problem at once.
@@ -335,6 +329,15 @@ read_dataset_from_yaml <- function(file) {
 #' @title DTADataSet from list
 #' @description
 #' Constructs a DTADataSet object from a list
+#'
+#' A dataset accepts exactly the keys of its type: \code{id}, \code{type},
+#' \code{name}, \code{description}, \code{files}, \code{template_source},
+#' \code{template_version} and \code{template_date}, plus \code{columns} and
+#' \code{rules} for a \code{"tabular"} dataset, or \code{row_labels},
+#' \code{matrix} and \code{rules} for a \code{"matrix"} one. A name that is no
+#' dataset key is an error of class \code{dta_dataset_unknown_key}, which names
+#' it without its value; a name is never completed from its first letters. A key
+#' written twice is an error of class \code{dta_duplicate_key}.
 #' @param x List
 #' @param recursive Unused. It is only set to \code{FALSE} by the function's
 #'   own recursive call for a list of datasets and is never read; leave it at
@@ -363,6 +366,13 @@ dta_dataset_from_list <- function(x, recursive = TRUE) {
   }
 
   id <- x[["id"]]
+  # Before a missing id or type is reported, since the key that should have said
+  # it may be the misspelt one, and before do.call(): that completes `desc` to
+  # `description` without a word, and for a name it cannot place prints the
+  # key's whole value, which never returns for a YAML alias bomb.
+  unknown <- dta_dataset_unknown_keys(names(x))
+  if (length(unknown) > 0L) dta_abort_unknown_dataset_keys(unknown, id, x[["type"]])
+  dta_abort_duplicate_keys(names(x), "A dataset")
   if (is.null(id)) dta_abort_missing_dataset_id()
   if (is.null(x[["type"]])) {
     cli_abort("Dataset {.val {id}} must contain a {.field type}.")
@@ -389,6 +399,64 @@ dta_dataset_from_list <- function(x, recursive = TRUE) {
 #' @keywords internal
 dta_dataset_runtime_keys <- function(x) {
   intersect(names(x), c("paths", "tables", "specs"))
+}
+
+
+# The keys a dataset of `type` is written with: what its constructor takes less
+# the session state, plus `type` and the keys DTADataSetFactory() builds the
+# specs from. Without a known type, the keys of every type.
+#' @keywords internal
+dta_dataset_keys <- function(type = NULL) {
+  ctors <- list(tabular = DTADataSetTabular, matrix = DTADataSetMatrix, file = DTADataSetFile)
+  specs <- list(tabular = c("columns", "rules"), matrix = c("row_labels", "rules"), file = NULL)
+  if (is.character(type) && length(type) == 1L && type %in% names(ctors)) {
+    ctors <- ctors[type]
+    specs <- specs[type]
+  }
+  args <- unlist(lapply(ctors, function(f) names(formals(f))), use.names = FALSE)
+  unique(c("type", setdiff(args, c("specs", "tables", "paths")), unlist(specs, use.names = FALSE)))
+}
+
+
+# Those of `given` that are a key of no dataset type, an unnamed entry ("")
+# among them. A key of another type has its own refusal in DTADataSetFactory(),
+# a runtime key one of its own too.
+#' @keywords internal
+dta_dataset_unknown_keys <- function(given) {
+  unique(given[!given %in% c(dta_dataset_keys(), "paths", "tables", "specs")])
+}
+
+
+# Only the NAME of an unknown key is ever printed, never its value.
+#' @keywords internal
+dta_abort_unknown_dataset_keys <- function(unknown, id = NULL, type = NULL) {
+  shown <- ifelse(nzchar(unknown), unknown, "(no name)")
+  where <- if (is.character(id) && length(id) == 1L && !is.na(id)) {
+    paste("dataset", encodeString(id, quote = "\""))
+  } else {
+    "a dataset"
+  }
+  # No cli pluralisation here: with several values in the message it cannot
+  # tell which one counts.
+  noun <- if (length(shown) == 1L) "key" else "keys"
+  allowed <- dta_dataset_keys(type)
+  message <- c(
+    "Unknown {noun} {.val {shown}} in {where}.",
+    "i" = "Such a dataset accepts exactly {.val {allowed}}; a name is not completed from its first letters."
+  )
+  if ("container" %in% unknown) {
+    message <- c(message, "i" = "{.field container} belongs to a file entry: write it under {.field files}.")
+  }
+  cli::cli_abort(message, class = "dta_dataset_unknown_key", keys = unknown)
+}
+
+
+# The argument names of a call as the caller wrote them, "" for a positional
+# one: R completes an abbreviated name to a formal before the function body can
+# see it. Call as dta_written_names(sys.call(), parent.frame()).
+#' @keywords internal
+dta_written_names <- function(call, envir) {
+  names(match.call(function(...) NULL, call, envir = envir))[-1L]
 }
 
 
@@ -648,14 +716,9 @@ dta_validation_result_to_row <- function(table_name, status, index_entry, target
     # rollup silently drops, under-reporting the affected axis as 0.
     n_columnspec_errors = dta_narrow_count(index_entry$n_columnspec_errors),
     n_rule_errors = dta_narrow_count(index_entry$n_rule_errors),
-    # An index entry recorded before the import axis existed knows nothing
-    # about it. NA ("unknown") is the honest value; 0 would claim a clean
-    # import axis that was never checked.
-    n_import_errors = if (is.null(index_entry$n_import_errors)) {
-      NA_integer_
-    } else {
-      dta_narrow_count(index_entry$n_import_errors)
-    },
+    # NA ("unknown") is a value the entry holds, not an absent field: 0 would
+    # claim a clean import axis that was never checked.
+    n_import_errors = dta_narrow_count(index_entry$n_import_errors),
     stringsAsFactors = FALSE
   )
 }

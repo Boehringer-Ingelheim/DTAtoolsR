@@ -322,12 +322,20 @@ requirements:
   - id: REQ-VAL-026
     text: >
       validation_errors() shall return the full validation detail, carrying its
-      result version and the attributes recording how many rows were scanned,
-      whether the scan was partial and whether it was structural only.
+      result version. After a scan of a table loaded with stream = "always" it
+      shall carry the attribute n_rows_scanned, the number of rows read. A scan
+      stopped early by fail_fast shall carry partial_scan, and a result settled
+      from the column names alone (on_missing_column = "stop" with a required
+      column missing) shall carry structural_only, so that neither is read as a
+      verdict on the rows; a complete run carries neither flag.
     risk: medium
     category: interface
     covers: [validation_errors]
-    source: R/DTADataSetTabular-class.R
+    source: >
+      check() help for fail_fast and on_missing_column
+      (R/DTADataSetTabular-class.R); validate_file_stream() help, return value
+    notes: >
+      The whole-column engine records no n_rows_scanned: LIM-003.
 
   - id: REQ-VAL-027
     text: >
@@ -511,14 +519,17 @@ requirements:
     text: >
       When check() is applied to a DTA, the bounds on a tabular dataset's
       number of tables shall be the dataset-wide SUM of its file handlers'
-      minima and the SUM of their maxima, not a per-handler limit: with two
-      handlers each declaring exactly one file, two tables are within bounds
-      and three are not; if any handler declares no maximum the summed
-      maximum is unbounded.
+      minima and the SUM of their maxima whenever a table of the dataset has
+      no record of the file entry it was loaded for (a table assigned to the
+      dataset directly): with two handlers each declaring exactly one file,
+      two such tables are within bounds and three are not; if any handler
+      declares no maximum the summed maximum is unbounded. The tables that
+      load_file() and load_delivery() bound are judged entry by entry instead
+      (REQ-VAL-042).
     risk: high
     category: functional
     covers: [check]
-    source: "R/DTA-class.R check() roxygen: dataset-wide SUM of the handlers' minima and maxima, not handler by handler"
+    source: "R/DTA-class.R check() roxygen: dataset-wide SUM of the handlers' minima and maxima; R/DTADataSetTabular-class.R (dta_tabular_file_count_finding)"
 
   - id: REQ-VAL-037
     text: >
@@ -549,3 +560,93 @@ requirements:
       A check of a subset judges only its own datasets; rebuilding the finding
       table from that run alone would turn a dataset that exceeds its file count
       into a passing one.
+
+  - id: REQ-VAL-039
+    text: >
+      A column whose specification cannot be turned into a check shall be
+      reported as a failure of the table, never as a pass: validate_table()
+      and check() shall report such a table as not valid, with one column
+      specification finding of keyword dta_check_not_run for each such column,
+      naming the column, ahead of the findings of the columns that could be
+      checked, which are reported as usual. The per-check report shall list
+      the checks that were not run as failed, and the console shall not say
+      that the column specification checks passed. The in-memory engine and
+      the streaming engine shall report the same finding, once, whatever the
+      batch size, and a missing column shall not hide it, including in a run
+      that stops at the missing column without reading a row.
+    risk: high
+    category: functional
+    covers: [check, validate_table, validation_status, messages]
+    source: R/columnSpecChecks.R (dta_columnspec_not_run_errors); R/validationFunctions.R; R/streamingValidation.R
+    notes: >
+      A check that did not run produces no finding of its own, and a verdict
+      derived from the findings that were produced reads that as a pass. The
+      warning of class dta_columnspec_schema_failed stays as a hint at the
+      cause and is not the verdict. Only a column whose structure cannot say
+      how it validates reaches this, which no factory builds, so the case
+      assigns a bare DTAColumnSpecStructure to a column.
+
+  - id: REQ-VAL-040
+    text: >
+      A column declared with the SAS backend and with neither a type nor a
+      format (type: SAS) shall be refused when the column is built, with an
+      error of class dta_spec_bare_backend, and lint_dta() shall report such a
+      column as a column_spec_invalid error naming it; a YAML specification
+      holding one shall not load.
+    risk: high
+    category: functional
+    covers: [DTAColumnSpec, DTAColumnSpecStructureFactory, lint_dta, read_dta_from_yaml]
+    source: R/00_helpers.R (DTAColumnSpecStructureFactory)
+    notes: >
+      A bare backend declares nothing, so its column used to build and lint
+      clean and then lose every value check at check time. A SAS structure
+      built directly with a length and no type is a different, deliberate state
+      (REQ-TYPE-004) and is not refused. A bare R backend is not refused: it
+      validates as text, so every constraint of the column still runs.
+
+  - id: REQ-VAL-041
+    text: >
+      A table with the declared columns and no rows shall be valid, and check()
+      shall not announce it as having passed validation: for a dataset it shall
+      say that the table had 0 rows and that no value check was run, counting
+      the tables with rows and those without when both are present, and the
+      line of a dataset and the summary of a whole DTA shall keep their verdict
+      and add the number of such tables of the datasets that run checked and
+      that no value check was run on them.
+    risk: medium
+    category: functional
+    covers: [check, validation_status]
+    source: R/DTADataSetTabular-class.R (check); R/DTA-class.R (dta_overall_summary_message)
+    notes: >
+      The verdict is deliberate and unchanged (LIM-037): an empty table is a
+      legitimate result, and a tabular dataset has no way to demand a minimum
+      number of rows. Only what is said about it changes.
+
+  - id: REQ-VAL-042
+    text: >
+      When check() is applied to a DTA, a tabular dataset with two or more file
+      entries, every table of which was bound by load_file() or load_delivery(),
+      shall be judged entry by entry: the tables loaded for an entry must number
+      between that entry's own minimum and maximum (a missing bound being no
+      bound, a minimum of 0 making the entry optional), so a surplus of one
+      entry's files does not make up for a missing file of another. A dataset
+      with an entry out of bounds shall fail the run as REQ-VAL-032 states, with
+      one dta_file_count_mismatch warning, a count of 1 in n_file_count_errors
+      and one row of last_file_count_findings, whose message names every entry
+      out of bounds with the count it expects and the count it holds, and
+      whose n_supplied, min and max remain the dataset-wide numbers (tables
+      supplied, the sum of the minima, the sum of the maxima). A table whose
+      file another entry of the same kind (literal or pattern) takes as well is
+      not attributed to an entry, since load_delivery() hands such a file to
+      the first of them; the dataset-wide total applies then.
+    risk: high
+    category: integrity
+    covers: [check, load_file, load_delivery]
+    source: R/DTADataSetTabular-class.R (dta_tabular_file_count_finding, dta_tabular_table_entries); thoughts/shared/reviews/2026-11 c2-data-32
+    notes: >
+      The record of the entry is the table's provenance (handler). A record is
+      believed only while the entry it names still exists and still takes the
+      recorded file name. A table without a believable record puts the dataset
+      back on the dataset-wide total of REQ-VAL-036, so a dataset is never
+      judged on a guess. Before this, two files for the first of two
+      entries of exactly one file each, and none for the second, passed.

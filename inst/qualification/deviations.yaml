@@ -1111,3 +1111,44 @@ limitations:
       table built in R. A delivery that must not hold an empty string
       constrains the column with a pattern that needs a character, or with the
       empty operator in a rule.
+
+  - id: LIM-037
+    title: A table with a header and no rows is valid, though no value check ran on it
+    affects: [REQ-VAL-041, REQ-ROBUST-010]
+    reference: >
+      R/validationFunctions.R (validate_table_detailed); R/DTADataSetTabular-class.R
+      (check); tests/test-OQ-VAL-notrun.R (OQ-VAL-058)
+    consequence: >
+      A table with the declared columns and no rows is valid on all three
+      axes: it breaks no constraint, so every value check, every column rule
+      and every uniqueness rule passes vacuously, and the per-check report lists
+      the value checks as not checked. A tabular dataset cannot demand a
+      minimum number of rows (only a matrix declares row bounds). check() says
+      so in words: the dataset line reports the table as having 0 rows with no
+      value check run, and the line of a dataset inside a DTA and the summary of
+      the DTA add the number of such tables; but ok stays TRUE in
+      validation_status() and results().
+      A supplier export that stops after the header, or a delivery of the
+      template file, therefore validates. A delivery that must carry
+      observations is guarded by its row count, which the delivering side reads
+      from the loaded table with nrow().
+
+  - id: LIM-038
+    title: The scan of a streamed table does not read a column no specification declares
+    affects: [REQ-ROBUST-018, REQ-ROBUST-012]
+    reference: >
+      R/streamingScale.R (dta_scan_projection); R/streamingValidation.R
+      (dta_structure_findings); tests/test-OQ-ROBUST-inputs.R (OQ-ROBUST-019)
+    consequence: >
+      check() and validate_file_stream() read only the columns the
+      specifications declare or a rule reads, so bytes that are not valid in the
+      file's encoding in any other column are not met by the scan. The column is
+      reported as undeclared, which already makes the verdict not valid, so no
+      delivery passes on account of it. What differs from the in-memory reader
+      is that this one refuses such bytes outright with dta_encoding_invalid,
+      where the scan reports the undeclared column and goes on. A specification
+      that declares no column and no rule reads every column, so there the bytes
+      are met. Reading the table back afterwards, with write_table_to_file() for
+      example, reads every column and is refused with dta_encoding_invalid; so is
+      the read-back of inspect(). A delivery that must be refused for such bytes
+      wherever they stand is loaded with stream = "never".

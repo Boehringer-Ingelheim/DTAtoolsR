@@ -4,10 +4,13 @@
 \alias{.report_rule_explain_html}
 \title{"What This Rule Checks" Explanation Box}
 \usage{
-.report_rule_explain_html(rule_def)
+.report_rule_explain_html(rule_def, specs = NULL)
 }
 \arguments{
 \item{rule_def}{An S7 rule object, or \code{NULL}.}
+
+\item{specs}{The dataset's \code{DTAColumnSpecCollection}, or \code{NULL}: the wording
+of the rule's notes depends on the declared types of its columns.}
 }
 \value{
 A length-1 character string (\code{""} when \code{rule_def} is \code{NULL}).

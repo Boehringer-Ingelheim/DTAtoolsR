@@ -3,12 +3,12 @@
 \name{.transmission_label}
 \alias{.transmission_label}
 \title{Reader-facing labels for the transmission fields the class documents.
-Unknown (extension) keys fall back to \code{.title_case_field()}.}
+A key without a label of its own falls back to \code{.title_case_field()}.}
 \usage{
 .transmission_label(key)
 }
 \description{
 Reader-facing labels for the transmission fields the class documents.
-Unknown (extension) keys fall back to \code{.title_case_field()}.
+A key without a label of its own falls back to \code{.title_case_field()}.
 }
 \keyword{internal}

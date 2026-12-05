@@ -257,3 +257,163 @@ test_that("OQ-TMPL-114 | the guide's rules table describes each rule in the same
     !any(grepl("(^|\\s)(type|columns|condition|then):", tab$col2[-1]))
   )
 })
+
+# ---- REQ-TMPL-070: a problem in a guide is a warning --------------------------
+
+# A library root with the given files, each written into its kind folder.
+guide_scratch_library <- function(files, env = parent.frame()) {
+  root <- qa_tempdir(env)
+  for (name in names(files)) {
+    folder <- file.path(root, guide_folder(name))
+    dir.create(folder, recursive = TRUE, showWarnings = FALSE)
+    writeLines(files[[name]], file.path(folder, name))
+  }
+  root
+}
+
+test_that("OQ-TMPL-164 | a guide that lists a problem warns, and its document lists the same problem with its cause | REQ-TMPL-070 | tags: white-box", {
+  dataset_template <- c(
+    "kind: dta_dataset_template", "id: stu_dt", "version: '1.0'", "label: Study data",
+    "dataset:", "  id: stu", "  name: Study data", "  type: tabular",
+    "  files:", "    filename: stu.csv", "    type: csv",
+    "  columns:",
+    "    - {id: A, type: SAS Char, format: SAS $9., nullable: false}"
+  )
+  creation_template <- c(
+    "kind: dta_creation_template", "id: stu_ct", "version: '1.0'", "label: Study CT",
+    "base:", "  metadata:", "    title: T",
+    "datasets:", "  - template: stu_dt@1.0"
+  )
+
+  # (1) A problem that does not stop the guide: only the comparison with the
+  # dataset template failed, so no template has a note of its own. The problem
+  # is still a row of the document, and the guide warns because of that row.
+  lib <- guide_scratch_library(list(
+    "stu.dta-dataset-template.yaml" = dataset_template,
+    "stu_ct.dta-template.yaml" = creation_template
+  ))
+  testthat::local_mocked_bindings(
+    .tgc_template_dataset = function(ds, ctx, overrides = list(), token_env = NULL) {
+      ctx$problem("ignored", "COMPARISON-WITH-THE-DATASET-TEMPLATE-FAILED")
+      NULL
+    }
+  )
+  out <- tempfile("guides", tmpdir = qa_tempdir())
+  caught <- NULL
+  suppressMessages(withCallingHandlers(
+    write_template_guide(lib, out, templates = "stu_ct", quiet = TRUE),
+    warning = function(w) {
+      if (inherits(w, "dta_template_guide_problems")) caught <<- w
+      invokeRestart("muffleWarning")
+    }
+  ))
+  qa_check("the guide warns with class dta_template_guide_problems", !is.null(caught))
+  doc_text <- qa_docx_text(list.files(out, full.names = TRUE)[[1]])
+  qa_check(
+    "and the document lists the same problem",
+    grepl("COMPARISON-WITH-THE-DATASET-TEMPLATE-FAILED", doc_text, fixed = TRUE)
+  )
+})
+
+test_that("OQ-TMPL-165 | a dataset template that the strict reader refuses is listed in the guide as a problem of that template, with the key it refused | REQ-TMPL-070", {
+  lib <- guide_scratch_library(list(
+    "bad_dt.dta-dataset-template.yaml" = c(
+      "kind: dta_dataset_template", "id: bad_dt", "version: '1.0'", "label: Bad",
+      "dataset:", "  id: bad", "  name: Bad", "  type: tabular",
+      "  files:", "    filename: bad.csv", "    type: csv",
+      "  columns:",
+      "    - {id: A, type: SAS Char, format: SAS $9., nullble: true}"
+    ),
+    "bad_ct.dta-template.yaml" = c(
+      "kind: dta_creation_template", "id: bad_ct", "version: '1.0'", "label: Bad CT",
+      "base:", "  metadata:", "    title: T",
+      "datasets:", "  - template: bad_dt@1.0"
+    )
+  ))
+  out <- tempfile("guides", tmpdir = qa_tempdir())
+  caught <- NULL
+  suppressMessages(withCallingHandlers(
+    write_template_guide(lib, out, templates = "bad_ct", quiet = TRUE),
+    warning = function(w) {
+      if (inherits(w, "dta_template_guide_problems")) caught <<- w
+      invokeRestart("muffleWarning")
+    }
+  ))
+  qa_check("the guide of a template that cannot be built warns", !is.null(caught))
+
+  # The problems table of the document: one row per problem, the file it belongs
+  # to in the first cell. The creation template's own row names the key as well;
+  # what REQ-TMPL-070 adds is a row for the dataset template FILE that names it.
+  rows <- guide_rows(list.files(out, full.names = TRUE)[[1]])
+  own_rows <- Filter(function(r) identical(r[[1]], "bad_dt.dta-dataset-template.yaml"), rows)
+  qa_check("the document lists a problem row for the dataset template's own file", length(own_rows) > 0L)
+  qa_check(
+    "and that row names the key the reader refused",
+    any(vapply(own_rows, function(r) any(grepl("nullble", r, fixed = TRUE)), logical(1)))
+  )
+})
+
+# ---- REQ-TMPL-072: a required party slot in the guide's sample build ----------
+
+# A creation template whose supplier is a required party slot, over one dataset
+# with one column, and the party profiles `profiles` (role, label).
+guide_required_slot_library <- function(profiles, env = parent.frame()) {
+  files <- list(
+    "req.dta-template.yaml" = c(
+      "kind: dta_creation_template", "id: req_ct", "version: '1.0'", "label: Required supplier",
+      "base:", "  metadata:", "    title: T",
+      "party_slots:",
+      "  - {id: sup, label: The supplier, target: metadata.supplier, role: supplier, required: true}",
+      "datasets:",
+      "  - id: tiny", "    name: Tiny", "    type: tabular",
+      "    files: {filename: t.csv, type: csv}",
+      "    columns:", "      - {id: ZZCOL, type: SAS Char}", "    rules: []"
+    )
+  )
+  for (id in names(profiles)) {
+    files[[paste0(id, ".dta-party.yaml")]] <- c(
+      "kind: dta_party_profile", paste0("id: ", id), "version: '1.0'",
+      paste0("role: ", profiles[[id]][[1]]), paste0("label: ", profiles[[id]][[2]]),
+      "affiliation:", paste0("  name: ", profiles[[id]][[2]])
+    )
+  }
+  guide_scratch_library(files, env)
+}
+
+# The guide of `req_ct` in `lib`: its warnings by class, and the text of its document.
+guide_required_slot_run <- function(lib, env = parent.frame()) {
+  out <- tempfile("guides", tmpdir = qa_tempdir(env))
+  classes <- character(0)
+  suppressMessages(withCallingHandlers(
+    write_template_guide(lib, out, templates = "req_ct", quiet = TRUE),
+    warning = function(w) {
+      classes <<- c(classes, class(w))
+      invokeRestart("muffleWarning")
+    }
+  ))
+  list(warned = classes, text = qa_docx_text(list.files(out, full.names = TRUE)[[1]]))
+}
+
+test_that("OQ-TMPL-168 | the guide of a template with a required party slot describes the datasets validate_template() builds | REQ-TMPL-072 REQ-TMPL-061", {
+  lib <- guide_required_slot_library(list(p_acme = c("supplier", "ACME Labs")))
+  qa_step("validate_template() passes the template", 0L, nrow(validate_template(lib)))
+
+  run <- guide_required_slot_run(lib)
+  qa_check("the document lists the dataset's column", grepl("ZZCOL", run$text, fixed = TRUE))
+  qa_check("and has no note that the sample could not be built", !grepl("could not be built", run$text, fixed = TRUE))
+  qa_check("and the guide warns about no problem", !("dta_template_guide_problems" %in% run$warned))
+})
+
+test_that("OQ-TMPL-169 | a required party slot no profile can fill is still reported by the guide as a sample that could not be built | REQ-TMPL-072 REQ-TMPL-061", {
+  # The only profile is for a receiver, so nothing in the library fills the
+  # supplier slot: validate_template() fails the template, and so does the guide.
+  lib <- guide_required_slot_library(list(r_one = c("receiver", "Receiver Ltd")))
+  validated <- validate_template(lib)
+  qa_step("validate_template() reports the template as not buildable", "instantiate_failed", validated$code)
+
+  run <- guide_required_slot_run(lib)
+  qa_check("the guide warns, listing the problem", "dta_template_guide_problems" %in% run$warned)
+  qa_check("its document says the sample could not be built", grepl("could not be built", run$text, fixed = TRUE))
+  qa_check("and names the slot as required", grepl("is required", gsub("\\s+", " ", run$text), fixed = TRUE))
+  qa_check("and has no dataset chapter for it", !grepl("ZZCOL", run$text, fixed = TRUE))
+})

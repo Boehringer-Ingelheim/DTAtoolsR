@@ -3,14 +3,14 @@
 \name{.build_party_contacts_table}
 \alias{.build_party_contacts_table}
 \title{One table of a party's contacts: Name (with role beneath), Department,
-Contact (email, phone, address and every other field the YAML carries),
+Contact (email, phone, address and every other key of the contact),
 Responsibilities. Backup-only contacts are listed last.}
 \usage{
 .build_party_contacts_table(contacts)
 }
 \description{
 One table of a party's contacts: Name (with role beneath), Department,
-Contact (email, phone, address and every other field the YAML carries),
+Contact (email, phone, address and every other key of the contact),
 Responsibilities. Backup-only contacts are listed last.
 }
 \keyword{internal}

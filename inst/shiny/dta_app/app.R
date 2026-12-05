@@ -673,21 +673,16 @@ ui <- function(req) ui_page(dta_app_config())
 # escapes it: file names are user-supplied.
 # ---------------------------------------------------------------------------
 
-dv_empty_findings <- function() {
-  data.frame(
-    dataset = character(0), item = character(0), file = character(0),
-    container = character(0), arrived = character(0), status = character(0),
-    message = character(0), stringsAsFactors = FALSE
-  )
-}
+dv_empty_findings <- function() dta_empty_container_findings()
 
-# The packaging findings of the live document; never throws.
+# The packaging findings of the live document; never throws. A check that cannot
+# run is not "no findings": it comes back as one "not_checkable" row per
+# dataset, which every reader below shows as such and never as a pass.
 dv_findings <- function(dta) {
   if (is.null(dta)) {
     return(dv_empty_findings())
   }
-  f <- tryCatch(DTAtools::container_findings(dta), error = function(e) NULL)
-  if (is.data.frame(f)) f else dv_empty_findings()
+  dta_container_findings_or_not_checkable(dta)
 }
 
 dv_provenance <- function(ds) {
@@ -746,6 +741,10 @@ dv_container_states <- function(dta, findings) {
     list(
       row = r, datasets = ds_ids, findings = f, inside = inside,
       n_outside = sum(f$status == "outside"),
+      # Counted over every finding, not the container's own: a check that could
+      # not run says nothing about which container a file belongs to, and the
+      # assignments it would have been matched against may be what failed.
+      n_not_checkable = sum(findings$status == "not_checkable"),
       n_unverified = sum(f$status == "unverified"),
       n_unrecorded = sum(f$status == "unrecorded")
     )
@@ -758,6 +757,9 @@ dv_container_line <- function(st) {
   files <- function(n) .ctr_count(n, "file", "files")
   if (st$n_outside > 0) {
     list(glyph = "\u26A0", cls = "dp-bad", text = paste0(fn, ": ", files(st$n_outside), " not inside it"))
+  } else if (isTRUE(st$n_not_checkable > 0)) {
+    # Before the tick below: no file is "inside" while nothing could be checked.
+    list(glyph = "\u25D0", cls = "dp-warn", text = paste0(fn, ": packaging could not be checked"))
   } else if (st$n_unverified > 0) {
     n <- st$n_unverified
     list(
@@ -782,19 +784,31 @@ dv_container_line <- function(st) {
 }
 
 # The packaging verdict of dataset `id` in the live findings: "outside" (a file
-# is not inside the container the agreement requires), "unverified" (checked
-# on its own, or its origin is not recorded) or "none".
+# is not inside the container the agreement requires), "not_checkable" (the
+# packaging check could not run), "unverified" (checked on its own, or its
+# origin is not recorded) or "none".
 dv_ds_packaging <- function(findings, id) {
   s <- findings$status[findings$dataset == id]
-  if (any(s == "outside")) "outside" else if (length(s) > 0) "unverified" else "none"
+  if (any(s == "outside")) {
+    "outside"
+  } else if (any(s == "not_checkable")) {
+    "not_checkable"
+  } else if (length(s) > 0) {
+    "unverified"
+  } else {
+    "none"
+  }
 }
 
 # "1 file not inside its container, 2 files whose packaging is not verified".
+# Not-checkable findings are per dataset, not per file, and are counted apart.
 dv_packaging_phrase <- function(findings) {
   n_out <- sum(findings$status == "outside")
-  n_unv <- sum(findings$status != "outside")
+  n_nck <- sum(findings$status == "not_checkable")
+  n_unv <- sum(!findings$status %in% c("outside", "not_checkable"))
   paste(c(
     if (n_out > 0) paste(.ctr_count(n_out, "file", "files"), "not inside", if (n_out == 1) "its container" else "their container"),
+    if (n_nck > 0) paste(.ctr_count(n_nck, "dataset", "datasets"), "whose packaging is not checkable"),
     if (n_unv > 0) paste(.ctr_count(n_unv, "file", "files"), "whose packaging is not verified")
   ), collapse = ", ")
 }
@@ -952,6 +966,8 @@ dv_members_table <- function(dta, st, ca) {
     f <- st$findings[st$findings$dataset == id, , drop = FALSE]
     status <- if (any(f$status == "outside")) {
       "not inside it"
+    } else if (any(f$status == "not_checkable")) {
+      "packaging not checkable"
     } else if (any(f$status == "unverified")) {
       "checked on its own"
     } else if (any(f$status == "unrecorded")) {
@@ -982,6 +998,8 @@ dv_view_ui <- function(dta, last, findings, active = NULL) {
   states <- dv_container_states(dta, findings)
   chip <- if (any(findings$status == "outside")) {
     list("status-fail", "Not conforming")
+  } else if (any(findings$status == "not_checkable")) {
+    list("status-nodata", "Packaging not checkable")
   } else if (any(findings$status %in% c("unverified", "unrecorded"))) {
     list("status-nodata", "Packaging not verified")
   } else if (length(states) == 0) {
@@ -1247,7 +1265,6 @@ server <- function(input, output, session) {
     status = list(), # dataset name -> "pass" | "fail" | "pending" | "nodata"
     pending_upload = NULL, # deferred upload awaiting an overwrite confirmation
     example_target = NULL, # list(ds_idx, hi) the example-file modal loads into
-    dataset_only = FALSE, # legacy flag; a loaded dataset YAML is now wrapped into a full DTA (never set TRUE)
     is_example = FALSE, # TRUE when the bundled example DTA is loaded (enables example-file pickers)
     md_token = 0, # bump to re-render metadata editor
     contacts_token = 0, # bump to re-render contacts list
@@ -1848,6 +1865,8 @@ server <- function(input, output, session) {
     }), names_ds)
   }
 
+  # TRUE from a failed autosave until the next one that works.
+  autosave_failing <- FALSE
   autosave <- function() {
     target <- session_file()
     if (is.null(target)) {
@@ -1855,30 +1874,52 @@ server <- function(input, output, session) {
     }
     store <- session_tables()
     own("autosave", c(target, attr(store, "dir")))
-    saved <- try(saveRDS(
-      list(
-        # Re-checked by restore_session: the file must have been written for
-        # the user now asking for it (NULL == NULL where nobody signs in).
-        user = session$user,
-        dump = store$dump(isolate(rv$dta)),
-        yaml_text = isolate(rv$yaml_text),
-        structure = isolate(rv$structure),
-        active = isolate(rv$active),
-        uploads = isolate(rv$uploads),
-        last_delivery = isolate(rv$last_delivery),
-        status = isolate(rv$status),
-        dataset_only = isolate(rv$dataset_only),
-        is_example = isolate(rv$is_example),
-        version_locked = isolate(rv$version_locked),
-        version_baseline_yaml = isolate(rv$version_baseline_yaml),
-        version_entry_index = isolate(rv$version_entry_index),
-        version_note = isolate(rv$version_note),
-        editing = isolate(rv$editing)
-      ),
-      target
-    ), silent = TRUE)
-    # Superseded table files go only once nothing on disk refers to them.
-    if (!inherits(saved, "try-error")) store$commit()
+    failure <- tryCatch(
+      {
+        dta_write_snapshot(list(
+          # Re-checked by restore_session: the file must have been written for
+          # the user now asking for it (NULL == NULL where nobody signs in).
+          user = session$user,
+          # Re-checked by restore_session: only the version that wrote a
+          # snapshot reads it back.
+          dtatools_version = dta_snapshot_version(),
+          dump = store$dump(isolate(rv$dta)),
+          yaml_text = isolate(rv$yaml_text),
+          structure = isolate(rv$structure),
+          active = isolate(rv$active),
+          uploads = isolate(rv$uploads),
+          last_delivery = isolate(rv$last_delivery),
+          status = isolate(rv$status),
+          is_example = isolate(rv$is_example),
+          version_locked = isolate(rv$version_locked),
+          version_baseline_yaml = isolate(rv$version_baseline_yaml),
+          version_entry_index = isolate(rv$version_entry_index),
+          version_note = isolate(rv$version_note),
+          editing = isolate(rv$editing)
+        ), target)
+        NULL
+      },
+      error = function(e) e
+    )
+    if (is.null(failure)) {
+      # Superseded table files go only once nothing on disk refers to them.
+      store$commit()
+      if (autosave_failing) removeNotification("dta_autosave_failed", session = session)
+      autosave_failing <<- FALSE
+      return(invisible(NULL))
+    }
+    message("DTAtools app: autosave failed: ", conditionMessage(failure))
+    if (!autosave_failing) {
+      showNotification(
+        paste(
+          "This session is not being saved: the autosave failed.",
+          "\"Restore previous session\" would bring back an older state.",
+          "Download your work now."
+        ),
+        id = "dta_autosave_failed", type = "error", duration = NULL, session = session
+      )
+    }
+    autosave_failing <<- TRUE
   }
 
   # Tell the user a document that just arrived (load, example, template,
@@ -1902,7 +1943,7 @@ server <- function(input, output, session) {
     invisible(f)
   }
 
-  apply_loaded <- function(dta, yaml_text, dataset_only = FALSE, is_example = FALSE,
+  apply_loaded <- function(dta, yaml_text, is_example = FALSE,
                            wrapped_dataset = FALSE, versioned = FALSE,
                            start_editing = FALSE) {
     names_ds <- dta_dataset_names(dta)
@@ -1922,7 +1963,6 @@ server <- function(input, output, session) {
     rv$main_view <- "dataset"
     rv$status <- stats::setNames(rep("pending", length(names_ds)), names_ds)
     rv$active <- if (length(names_ds) > 0) names_ds[1] else NULL
-    rv$dataset_only <- isTRUE(dataset_only)
     rv$is_example <- isTRUE(is_example)
     rv$md_token <- rv$md_token + 1
     rv$contacts_token <- rv$contacts_token + 1
@@ -2086,7 +2126,8 @@ server <- function(input, output, session) {
       if (is.null(f) || is.null(f$datapath) || !nzchar(f$datapath)) {
         return(list(ok = FALSE, error = paste("Choose a", cfg$document$abbr, "YAML file to carry metadata over from.")))
       }
-      res <- dta_read_yaml(f$datapath)
+      problem <- dta_spec_upload_problem(f$name, f$datapath)
+      res <- if (is.null(problem)) dta_read_yaml(f$datapath) else list(ok = FALSE, error = problem)
       if (!isTRUE(res$ok)) {
         return(list(ok = FALSE, error = paste("Could not read the carry-over file:", res$error)))
       }
@@ -2233,6 +2274,15 @@ server <- function(input, output, session) {
       return()
     }
     req(f)
+    problem <- dta_spec_upload_problem(f$name, f$datapath)
+    if (!is.null(problem)) {
+      showNotification(
+        paste("Could not load", cfg$document$abbr, "YAML:", problem),
+        type = "error", duration = 10
+      )
+      session$sendCustomMessage("dta_reset_fileinput", "dta_file")
+      return()
+    }
     txt <- tryCatch(paste(readLines(f$datapath, warn = FALSE), collapse = "\n"),
       error = function(e) NULL
     )
@@ -2263,7 +2313,6 @@ server <- function(input, output, session) {
     rv$load_failure <- NULL
     removeModal()
     apply_loaded(res$value, txt,
-      dataset_only = isTRUE(res$dataset_only),
       wrapped_dataset = isTRUE(res$wrapped_dataset),
       versioned = TRUE
     )
@@ -2332,7 +2381,7 @@ server <- function(input, output, session) {
     }
     removeModal()
     apply_loaded(res$value, txt,
-      dataset_only = isTRUE(res$dataset_only), is_example = TRUE,
+      is_example = TRUE,
       wrapped_dataset = isTRUE(res$wrapped_dataset), versioned = TRUE
     )
     showNotification(sprintf("Example \u201c%s\u201d loaded.", sel), type = "message")
@@ -2445,7 +2494,7 @@ server <- function(input, output, session) {
     # so it is not gated behind the "Create new version" flow. start_editing =
     # TRUE: an empty document is unusable read-only -- see apply_loaded().
     apply_loaded(created$value, yaml_text,
-      dataset_only = FALSE, is_example = FALSE, wrapped_dataset = FALSE,
+      is_example = FALSE, wrapped_dataset = FALSE,
       versioned = FALSE, start_editing = TRUE
     )
     showNotification(
@@ -2458,13 +2507,10 @@ server <- function(input, output, session) {
   # --- landing: create new DTA from a template ----------------------------
   #
   # Two-step modal, both steps backed by dta_template_index_cached() (template_
-  # index.R) rather than the legacy list_dta_creation_templates()/get_dta_
-  # creation_template_path() pair -- those still exist (template_core.R) but
-  # have no remaining callers in the app; template files are read through
-  # read_dta_creation_template() and load_template_definition(). That is what
-  # makes a configured private source (template_sources.R) visible here the
-  # same way
-  # the packaged demo always was, with no separate code path for either:
+  # index.R); template files are read through read_dta_creation_template() and
+  # load_template_definition(). That is what makes a configured private source
+  # (template_sources.R) visible here the same way the packaged demo always
+  # was, with no separate code path for either:
   #
   #   1. show_template_picker_modal() -- pick a template and a version.
   #   2. show_template_options_modal() -- fill in options, party slots,
@@ -2946,7 +2992,7 @@ server <- function(input, output, session) {
     # autosave apply_loaded() already does, instead of arriving read-only and
     # needing a second, corrective persist.
     apply_loaded(created$value, yaml_text,
-      dataset_only = FALSE, is_example = FALSE, wrapped_dataset = FALSE,
+      is_example = FALSE, wrapped_dataset = FALSE,
       start_editing = TRUE
     )
     showNotification(
@@ -2975,7 +3021,8 @@ server <- function(input, output, session) {
           label <- rv$structure[[i]]$label %||% nm
           st <- dta_lookup(st_map, nm, "pending")
           # A content pass with a packaging finding is no pass: the row goes
-          # amber (not verified) or red (outside its container), in words too.
+          # amber (not verified, or not checkable) or red (outside its
+          # container), in words too.
           pk <- dv_ds_packaging(fnd, nm)
           # Row background + icon encode status: passed (green), failed (red),
           # missing/no-data (orange), not-checked-yet (neutral grey).
@@ -2998,7 +3045,13 @@ server <- function(input, output, session) {
           }
           ic_cls <- paste0("nav-ic-", if (st2 == "pending") "pending" else st2)
           ic_ttl <- if (pk_pass) {
-            if (identical(pk, "outside")) "Content passed, but a file is not inside its container" else "Content passed; packaging not verified"
+            if (identical(pk, "outside")) {
+              "Content passed, but a file is not inside its container"
+            } else if (identical(pk, "not_checkable")) {
+              "Content passed, but the packaging could not be checked"
+            } else {
+              "Content passed; packaging not verified"
+            }
           } else {
             switch(st,
               pass = "Passed all checks",
@@ -4784,11 +4837,7 @@ server <- function(input, output, session) {
 
   # After a spec edit, refresh the in-memory YAML text + editor and persist.
   sync_yaml_text <- function() {
-    res <- if (isolate(rv$dataset_only)) {
-      dta_dataset_to_yaml_text(isolate(rv$dta), isolate(rv$active))
-    } else {
-      dta_to_yaml_text(isolate(rv$dta))
-    }
+    res <- dta_to_yaml_text(isolate(rv$dta))
     if (isTRUE(res$ok)) {
       rv$yaml_text <- res$value
       set_yaml_editor(res$value)
@@ -6654,8 +6703,8 @@ server <- function(input, output, session) {
 
     deps <- character(0)
     for (j in visible_group_constraint_rows()) {
-      left <- trimws(input[[paste0("gconstr_left_", j)]] %||% "")
-      right <- trimws(input[[paste0("gconstr_right_", j)]] %||% "")
+      left <- gconstr_value(paste0("gconstr_left_", j))
+      right <- gconstr_value(paste0("gconstr_right_", j))
       if (identical(left, condition_name) || identical(right, condition_name)) {
         cid <- trimws(input[[paste0("gconstr_id_", j)]] %||% "")
         deps <- c(deps, if (nzchar(cid)) cid else paste0("constraint_", j))
@@ -6673,6 +6722,7 @@ server <- function(input, output, session) {
   }
 
   clear_group_constraint_row <- function(i) {
+    gconstr_bind$side[paste0(c("gconstr_left_", "gconstr_right_"), i)] <<- NULL
     updateTextInput(session, paste0("gconstr_id_", i), value = "")
     updateSelectInput(session, paste0("gconstr_type_", i), selected = "mutually_exclusive")
     updateSelectInput(session, paste0("gconstr_left_", i), selected = "")
@@ -6753,18 +6803,38 @@ server <- function(input, output, session) {
     })
   }
 
+  # Which condition each constraint selector means, kept by condition ROW so
+  # that renaming a condition carries its references along. By selector id:
+  # `value` is the name it should show, `rows` the condition rows behind that
+  # name, `input` the last value the browser reported and `sent` the values sent
+  # to it and not reported back yet. Seeded per rendering of the form.
+  gconstr_bind <- list(token = NULL, side = list())
+
+  # A selector's value as of now. The browser's own value is behind after a
+  # rename until it reports back, and Save can arrive first.
+  gconstr_value <- function(id) {
+    reported <- isolate(input[[id]])
+    b <- gconstr_bind$side[[id]]
+    trimws((if (!is.null(b) && identical(reported, b$input)) b$value else reported) %||% "")
+  }
+
   collect_group_constraints <- function(n) {
     out <- list()
     removed <- isolate(rv$gconstr_removed)
     for (i in seq_len(max(1L, n))) {
       if (i %in% removed) next
       ctype <- trimws(input[[paste0("gconstr_type_", i)]] %||% "")
-      left <- trimws(input[[paste0("gconstr_left_", i)]] %||% "")
-      right <- trimws(input[[paste0("gconstr_right_", i)]] %||% "")
-      if (!nzchar(ctype) || !nzchar(left) || !nzchar(right)) next
-
+      left <- gconstr_value(paste0("gconstr_left_", i))
+      right <- gconstr_value(paste0("gconstr_right_", i))
       cid <- trimws(input[[paste0("gconstr_id_", i)]] %||% "")
       msg <- trimws(input[[paste0("gconstr_msg_", i)]] %||% "")
+      # A row nobody has filled in is the form's empty one. Anything else is a
+      # constraint, and is saved or refused, never left out.
+      if (!any(nzchar(c(cid, left, right, msg)))) next
+      if (!nzchar(left) || !nzchar(right)) {
+        name <- if (nzchar(cid)) cid else paste0("constraint_", i)
+        form_value_error("", "constraint {.val {name}} needs both a Left / IF and a Right / THEN condition.")
+      }
       left_scope <- trimws(input[[paste0("gconstr_lscope_", i)]] %||% "any")
       right_scope <- trimws(input[[paste0("gconstr_rscope_", i)]] %||% "any")
 
@@ -7254,39 +7324,71 @@ server <- function(input, output, session) {
     )
   })
 
-  observe({
-    req(identical(rv$rule_view, "form"))
-    req(rv$gconstr_n >= 1)
+  # Ahead of Save (priority), so a rename and a click that arrive together are
+  # taken in that order.
+  observe(
+    {
+      req(identical(rv$rule_view, "form"))
+      req(rv$gconstr_n >= 1)
 
-    for (i in seq_len(max(1L, rv$gcond_n))) {
-      ensure_gcond_remove_observer(i)
-    }
-    for (i in seq_len(max(1L, rv$gconstr_n))) {
-      ensure_gconstr_remove_observer(i)
-    }
+      for (i in seq_len(max(1L, rv$gcond_n))) {
+        ensure_gcond_remove_observer(i)
+      }
+      for (i in seq_len(max(1L, rv$gconstr_n))) {
+        ensure_gconstr_remove_observer(i)
+      }
 
-    cond_names <- current_group_condition_names()
+      cond_names <- current_group_condition_names()
+      rows <- as.character(setdiff(seq_len(max(1L, rv$gcond_n)), rv$gcond_removed))
+      row_names <- vapply(rows, function(i) trimws(input[[paste0("gcond_name_", i)]] %||% ""), character(1))
 
-    for (i in seq_len(max(1L, rv$gconstr_n))) {
-      left_id <- paste0("gconstr_left_", i)
-      right_id <- paste0("gconstr_right_", i)
-      left_selected <- input[[left_id]]
-      right_selected <- input[[right_id]]
+      # A new rendering of the form: its selectors mean what it was filled with,
+      # and the inputs may still be the previous rendering's, so nothing is
+      # followed yet.
+      token <- rv$rule_token
+      fresh <- !identical(token, gconstr_bind$token)
+      if (fresh) {
+        prefill <- isolate(rv$rule_prefill)
+        cond_rows <- vapply(flatten_group_conditions(prefill$conditions), function(r) r$name, character(1))
+        constraints <- flatten_group_constraints(prefill$constraints)
+        side <- list()
+        for (i in seq_along(constraints)) {
+          pf <- constraints[[i]]
+          values <- c(left = pf$left %||% pf[["if"]] %||% "", right = pf$right %||% pf$then %||% "")
+          for (which_side in names(values)) {
+            id <- paste0("gconstr_", which_side, "_", i)
+            side[[id]] <- list(
+              value = values[[which_side]], input = isolate(input[[id]]),
+              rows = as.character(which(cond_rows == values[[which_side]])), sent = character(0)
+            )
+          }
+        }
+        gconstr_bind <<- list(token = token, side = side)
+      }
 
-      updateSelectInput(
-        session,
-        left_id,
-        choices = c("(select)" = "", cond_names),
-        selected = if (!is.null(left_selected) && nzchar(left_selected)) left_selected else ""
-      )
-      updateSelectInput(
-        session,
-        right_id,
-        choices = c("(select)" = "", cond_names),
-        selected = if (!is.null(right_selected) && nzchar(right_selected)) right_selected else ""
-      )
-    }
-  })
+      for (i in seq_len(max(1L, rv$gconstr_n))) {
+        for (id in paste0(c("gconstr_left_", "gconstr_right_"), i)) {
+          reported <- input[[id]]
+          b <- gconstr_bind$side[[id]]
+          # A row inserted just now starts empty; whatever the input holds is a
+          # previous form's.
+          if (is.null(b)) b <- list(value = "", input = reported, rows = character(0), sent = character(0))
+          if (!fresh) b <- dta_follow_condition(b, reported, row_names)
+          if (!identical(b$value, b$input %||% "") && !identical(b$value, utils::tail(b$sent, 1))) {
+            b$sent <- c(b$sent, b$value)
+          }
+          gconstr_bind$side[[id]] <<- b
+          updateSelectInput(
+            session, id,
+            # A name being retyped is on no row for a moment; it stays offered.
+            choices = c("(select)" = "", unique(c(cond_names, b$value[nzchar(b$value)]))),
+            selected = b$value
+          )
+        }
+      }
+    },
+    priority = 10
+  )
 
   # When the user switches the rule type, reset the type-specific part but keep
   # the id/description they typed. A programmatic sync (the select rendering with
@@ -7429,7 +7531,12 @@ server <- function(input, output, session) {
         return()
       }
 
-      gconstraints <- collect_group_constraints(isolate(rv$gconstr_n))
+      gconstraints <- dta_try(collect_group_constraints(isolate(rv$gconstr_n)))
+      if (!isTRUE(gconstraints$ok)) {
+        rv$rule_msg <- list(ok = FALSE, error = gconstraints$error)
+        return()
+      }
+      gconstraints <- gconstraints$value
       if (length(gconstraints) == 0) {
         rv$rule_msg <- list(ok = FALSE, error = "Define at least one grouped constraint.")
         return()
@@ -8230,6 +8337,7 @@ server <- function(input, output, session) {
       format = dta_format_expected_text(.first_nonempty(r[["columnspec_columnspec"]])),
       required = "the value must be present (not missing)",
       additionalProperties = "no such column to be present: the specs do not declare it",
+      dta_check_not_run = "a column specification that can be turned into checks, so that the column's values are examined",
       # Matrix findings: the bound limit sits in columnspec_columnspec and the
       # finding names no column.
       rowLabelHeader = paste0("header text: ", {
@@ -8454,6 +8562,9 @@ server <- function(input, output, session) {
       # HTML report.
       aval <- if (identical(kw, "additionalProperties")) {
         "(an undeclared column)"
+      } else if (identical(kw, "dta_check_not_run")) {
+        # Present in the table, and never examined: not "(empty)".
+        "(no check was run on this column)"
       } else if (kw %in% c("minProperties", "maxProperties")) {
         paste(.first_nonempty(r[["columnspec_data"]]), "data columns")
       } else if (kw %in% c("minItems", "maxItems")) {
@@ -8845,6 +8956,9 @@ server <- function(input, output, session) {
   save_md <- function(field, value) {
     req(editing())
     req(rv$dta)
+    if (dta_form_unchanged(S7::prop(DTAtools::metadata(rv$dta), field), value)) {
+      return()
+    }
     r <- dta_set_metadata_field(rv$dta, field, value)
     if (r$ok) {
       rv$dta <- r$value
@@ -8860,6 +8974,9 @@ server <- function(input, output, session) {
   save_tr <- function(field, value) {
     req(editing()) # same reasoning as save_md() above
     req(rv$dta)
+    if (dta_form_unchanged(DTAtools::metadata(rv$dta)@transmission[[field]], value)) {
+      return()
+    }
     r <- dta_set_transmission_field(rv$dta, field, value)
     if (r$ok) {
       rv$dta <- r$value
@@ -8872,6 +8989,9 @@ server <- function(input, output, session) {
   }
   save_study <- function(field, value) {
     req(editing(), rv$dta)
+    if (dta_form_unchanged(DTAtools::metadata(rv$dta)@study[[field]], value)) {
+      return()
+    }
     r <- dta_set_study_field(rv$dta, field, value)
     if (r$ok) {
       rv$dta <- r$value
@@ -9356,6 +9476,9 @@ server <- function(input, output, session) {
   save_affiliation <- function(side, field, value) {
     req(editing()) # same reasoning as save_md() above
     req(rv$dta)
+    if (dta_form_unchanged(dta_affiliation(rv$dta, side)[[field]], value)) {
+      return()
+    }
     kv <- list()
     kv[[field]] <- value %||% ""
     r <- do.call(dta_set_affiliation, c(list(rv$dta, side), kv))
@@ -9738,7 +9861,6 @@ server <- function(input, output, session) {
       }
     }
     rv$status <- new_status
-    rv$dataset_only <- isTRUE(res$dataset_only)
     rv$active <- if (!is.null(prev_active) && prev_active %in% new_names) {
       prev_active
     } else if (length(new_names) > 0) {
@@ -9753,9 +9875,8 @@ server <- function(input, output, session) {
     # version_history), so the Raw tab must be re-serialised from the document
     # rather than simply echoing what was pasted -- sync_yaml_text() reads
     # rv$dta via isolate(), which is why this has to run down here, after
-    # rv$dta and rv$dataset_only are both already up to date. It also pushes
-    # the editor and autosaves, replacing the plain autosave() this handler
-    # used to end on.
+    # rv$dta is already up to date. It also pushes the editor and autosaves,
+    # replacing the plain autosave() this handler used to end on.
     sync_yaml_text()
     rv$yaml_msg <- list(ok = TRUE, error = NULL)
     showNotification(
@@ -10150,14 +10271,38 @@ server <- function(input, output, session) {
             }
 
             # export_with_template() throws on error (caught below); no $ok.
-            DTAtools::export_with_template(
-              doc,
-              template = template_path,
-              output = output_file,
-              variables = variables,
-              quiet = TRUE,
-              fallback = FALSE,
-              overwrite = TRUE
+            #
+            # It WARNS whenever a placeholder or a region marker stayed in the
+            # finished document -- whatever `quiet` is -- and a warning raised
+            # inside a handler reaches only the server's console. The person
+            # who pressed Export would read "exported successfully" for a
+            # document with {COLUMN_SPECS:ADLS} printed in it, so the warning
+            # is shown to them. The document is still delivered.
+            notify_unfilled <- function(w) {
+              showNotification(
+                paste0(
+                  "The exported Word document still contains text that reads like a placeholder: ",
+                  paste(w$tokens, collapse = ", "),
+                  ". Either the template could not fill it, or a value of the document spells it. ",
+                  "The document was still exported."
+                ),
+                type = "warning",
+                duration = NULL
+              )
+              invokeRestart("muffleWarning")
+            }
+            withCallingHandlers(
+              DTAtools::export_with_template(
+                doc,
+                template = template_path,
+                output = output_file,
+                variables = variables,
+                quiet = TRUE,
+                fallback = FALSE,
+                overwrite = TRUE
+              ),
+              dta_template_blocks_unrendered = notify_unfilled,
+              dta_template_placeholders_unresolved = notify_unfilled
             )
           } else {
             # Built-in template. write_dta() throws on error; no $ok returned.
@@ -10231,6 +10376,9 @@ server <- function(input, output, session) {
     # is not a pass, however well the content validated.
     fnd <- findings_now()
     outside <- any(fnd$status == "outside")
+    # A packaging check that could not run is never complete, however the
+    # content validated.
+    not_checkable <- any(fnd$status == "not_checkable")
     complete <- length(validated) == length(st) && nrow(fnd) == 0
     # No divider of its own: this button belongs to the sidebar's Export
     # group, whose label sits above the two export buttons it follows.
@@ -10240,6 +10388,8 @@ server <- function(input, output, session) {
         # The state is in the words, not only the colour.
         if (outside) {
           "Validation summary (FAILED: packaging)"
+        } else if (not_checkable) {
+          "Validation summary (INCOMPLETE: packaging not checkable)"
         } else if (nrow(fnd) > 0) {
           "Validation summary (INCOMPLETE: packaging)"
         } else {
@@ -10260,6 +10410,12 @@ server <- function(input, output, session) {
           )
         } else if (complete) {
           "Download a summary certifying this successful validation"
+        } else if (not_checkable) {
+          paste(
+            "Download a summary of this validation.",
+            "The packaging of the files could not be checked, so it will report the",
+            "validation as incomplete rather than passed."
+          )
         } else if (nrow(fnd) > 0) {
           paste(
             "Download a summary of this validation.",
@@ -10391,6 +10547,17 @@ server <- function(input, output, session) {
     fnd <- fnd[fnd$dataset == dsname, , drop = FALSE]
     # The chip a file carries when its packaging is not what the agreement asks.
     finding_chip <- function(table) {
+      # A packaging check that could not run has no item to match (its rows are
+      # per dataset, item NA): every file of the dataset carries the chip, and
+      # the row is judged before the item filter below, which NA would turn
+      # into an all-NA row.
+      nck <- which(fnd$status == "not_checkable")
+      if (length(nck) > 0) {
+        return(tags$span(
+          class = "file-finding ff-not_checkable", title = fnd$message[[nck[[1]]]],
+          "◐ Packaging not checkable"
+        ))
+      }
       f <- fnd[fnd$item == table | basename(fnd$item) == table, , drop = FALSE]
       if (nrow(f) == 0) {
         return(NULL)
@@ -10421,7 +10588,7 @@ server <- function(input, output, session) {
         fid <- get_file_id(dsname, hi, rec$table)
         st <- dta_lookup(tstatus, rec$table, "pending")
         # "unknown" is the third tick state: the table was validated, but by a
-        # run that predates import checking, so its import axis is unknown --
+        # run that did not settle its import axis, so that axis is unknown --
         # neither the green pass nor the red fail (see dta_table_status_map()).
         icon_ch <- switch(st,
           pass = "\u2714",
@@ -10481,24 +10648,18 @@ server <- function(input, output, session) {
       v <- tryCatch(S7::prop(md, field), error = function(e) NULL)
       if (is.null(v) || length(v) == 0) "" else as.character(v)[1]
     }
-    dataset_only <- isTRUE(rv$dataset_only)
     title <- getf("title")
     if (!nzchar(title)) {
-      title <- if (dataset_only) {
-        dta_dataset_names(rv$dta)[1] %||% "Dataset"
-      } else {
-        paste("Untitled", cfg$document$abbr)
-      }
+      title <- paste("Untitled", cfg$document$abbr)
     }
     version <- getf("version")
     date <- getf("date")
     div(
       class = "workspace-header",
       div(class = "ws-title", title),
-      if (dataset_only || nzchar(version) || nzchar(date)) {
+      if (nzchar(version) || nzchar(date)) {
         div(
           class = "ws-meta",
-          if (dataset_only) tags$span(class = "ws-pill", "Dataset \u2014 no metadata"),
           if (nzchar(version)) tags$span(class = "ws-pill", paste0("v", version)),
           if (nzchar(date)) tags$span(class = "ws-pill", date)
         )
@@ -10518,7 +10679,8 @@ server <- function(input, output, session) {
     npend <- max(n - np - nf - nd, 0L)
     # A content pass whose files have a packaging finding is no pass: it moves
     # out of the passed count into the packaging segment (red when a file is
-    # outside its container, amber when it is only unverified).
+    # outside its container, amber when it is only unverified or its packaging
+    # could not be checked).
     fnd <- findings_now()
     pk <- vapply(names(st)[st == "pass"], function(id) dv_ds_packaging(fnd, id), character(1))
     npk <- sum(pk != "none")
@@ -10857,7 +11019,7 @@ server <- function(input, output, session) {
           tags$h2(class = "landing-drop-title", if (isTRUE(cfg$document$custom)) paste("Load a", cfg$document$abbr, "file") else "Load a DTA / DTS specification file"),
           div(
             class = "landing-drop-hint",
-            "A full DTA with metadata or a standalone dataset specification is accepted. A dataset-only file opens without a Metadata section."
+            "A full DTA with metadata or a standalone dataset specification is accepted. A standalone dataset is wrapped into a new document."
           ),
           div(
             class = "dropzone",
@@ -10996,29 +11158,6 @@ server <- function(input, output, session) {
   })
 
   # --- restore previous session ------------------------------------------
-  # The fallback of a restore whose document cannot be upgraded: the document
-  # read again from its YAML text, with the data bound in `old` carried over
-  # (and its validation, where the dataset's specification is unchanged). NULL
-  # when there is no usable text.
-  rebuild_from_yaml <- function(old, yaml_text) {
-    if (!is.character(yaml_text) || length(yaml_text) != 1 || !nzchar(yaml_text)) {
-      return(NULL)
-    }
-    r <- dta_read_yaml_text(yaml_text)
-    if (!isTRUE(r$ok)) {
-      return(NULL)
-    }
-    new <- r$value
-    for (nm in dta_dataset_names(new)) {
-      old_ds <- tryCatch(old@datasets[[nm]], error = function(e) NULL)
-      if (is.null(old_ds)) next
-      same_specs <- identical(dta_specs_signature(old_ds), dta_specs_signature(dta_get_dataset(new, nm)))
-      moved <- dta_transfer_bound_data(new, nm, old_ds, keep_validation = same_specs)
-      if (isTRUE(moved$ok)) new <- moved$value
-    }
-    new
-  }
-
   observeEvent(input$restore_session, {
     sf <- session_file()
     if (is.null(sf) || !file.exists(sf)) {
@@ -11036,73 +11175,38 @@ server <- function(input, output, session) {
       showNotification("Cannot restore a session saved by a different user.", type = "error")
       return()
     }
-    # Prefer the saveRDS-safe dump (tables as Arrow files, or data.frames in
-    # older session files); fall back to a legacy `dta` field.
-    restored <- if (!is.null(saved$dump)) {
-      tryCatch(
-        dta_restore_session(saved$dump, table_dir = attr(session_tables(), "dir")),
-        error = function(e) NULL
+    # A snapshot holds objects of the classes that wrote it, and nothing here
+    # converts them: only the version that wrote it reads it back.
+    if (!identical(saved$dtatools_version, dta_snapshot_version())) {
+      showNotification(
+        "Could not restore the previous session: it was saved by a different version of DTAtools.",
+        type = "error"
       )
-    } else {
-      saved$dta
+      return()
     }
+    # The saveRDS-safe dump: tables as Arrow files, or data.frames.
+    restored <- tryCatch(
+      dta_restore_session(saved$dump, table_dir = attr(session_tables(), "dir")),
+      error = function(e) NULL
+    )
     if (is.null(restored)) {
       showNotification("Could not restore the previous session.", type = "error")
       return()
     }
-    # A document saved by an older version has the classes it was saved with:
-    # re-stamp them with the current ones. When that fails, rebuild the document
-    # from its YAML text and carry the bound data over.
-    upgrade_error <- NULL
-    upgraded <- tryCatch(DTAtools::upgrade_dta(restored), error = function(e) {
-      upgrade_error <<- e
-      NULL
-    })
-    from_yaml <- is.null(upgraded)
-    if (from_yaml) {
-      upgraded <- rebuild_from_yaml(restored, saved$yaml_text)
-      if (is.null(upgraded)) {
-        showNotification(
-          if (inherits(upgrade_error, "dta_matrix_format_outdated")) {
-            "Could not restore the previous session: it holds a matrix dataset saved in an earlier format. Open its YAML and write the header text of each row label as its 'header'."
-          } else {
-            "Could not restore the previous session."
-          },
-          type = "error", duration = if (inherits(upgrade_error, "dta_matrix_format_outdated")) NULL else 5
-        )
-        return()
-      }
-    }
-    restored <- upgraded
-    if (!is.null(saved$dump)) {
-      store <- session_tables()
-      store$adopt(restored, saved$dump)
-      own("autosave", c(sf, attr(store, "dir")))
-    }
+    store <- session_tables()
+    store$adopt(restored, saved$dump)
+    own("autosave", c(sf, attr(store, "dir")))
     rv$dta <- restored
     rv$load_errors <- dta_load_errors_empty() # a log is not saved; its files are gone
     rv$yaml_text <- saved$yaml_text
     # Rebuilt, not read back: what a slot shows (the effective container) follows
-    # the restored document, which an older save may not have described.
+    # the restored document.
     rv$structure <- build_structure(restored)
     rv$last_delivery <- saved$last_delivery
     rv$pending_delivery <- NULL
     rv$main_view <- "dataset"
     ups <- saved$uploads %||% list()
-    rv$uploads <- lapply(ups, function(recs) {
-      if (length(recs) == 0) {
-        return(list())
-      }
-      if (is.character(recs)) {
-        # Legacy session files stored a bare character vector of paths. Re-derive
-        # the table name with dta_bound_item_name() rather than a bare
-        # file_path_sans_ext(): a compression suffix has to come off first, so a
-        # restored "x.csv.gz" binds to table "x" exactly as load_file() would.
-        lapply(recs, function(f) list(file = f, table = dta_bound_item_name("tabular", f)))
-      } else {
-        recs
-      }
-    })
+    rv$uploads <- lapply(ups, function(recs) if (length(recs) == 0) list() else recs)
     # The extracted files a restored file dataset re-reads belong to this
     # session again: the retention sweep spares what a live session owns, and
     # cleanup and the budget only look at owned directories.
@@ -11113,6 +11217,9 @@ server <- function(input, output, session) {
       rep("pending", length(restored_names)),
       restored_names
     )
+    # A table that could not be read back takes its verdict with it.
+    lost <- dta_restore_lost(saved$dump, restored)
+    rv$status[lost] <- "pending"
     # character(0)[1] is not zero-length -- it is a length-one
     # NA_character_ -- and this app's %||% only substitutes for NULL or a
     # genuinely zero-length value, so for a document with no datasets that
@@ -11133,7 +11240,6 @@ server <- function(input, output, session) {
     if (length(saved_active) == 1L && is.na(saved_active)) saved_active <- NULL
     rv$active <- saved_active %||%
       (if (length(restored_names) > 0) restored_names[1] else NULL)
-    rv$dataset_only <- isTRUE(saved$dataset_only)
     rv$is_example <- isTRUE(saved$is_example)
     # A session file written before the versioning feature existed has none
     # of these fields. The fallback is to treat the restored document as a
@@ -11174,14 +11280,16 @@ server <- function(input, output, session) {
     rv$md_token <- rv$md_token + 1
     rv$contacts_token <- rv$contacts_token + 1
     rv$doc_token <- rv$doc_token + 1
-    showNotification(
-      if (from_yaml) {
-        "Previous session restored from its YAML text: it was saved by an older version of the app. Run Check again to refresh the results."
-      } else {
-        "Previous session restored."
-      },
-      type = if (from_yaml) "warning" else "message", duration = if (from_yaml) 10 else 5
-    )
+    showNotification("Previous session restored.", type = "message", duration = 5)
+    if (length(lost) > 0) {
+      showNotification(
+        paste0(
+          "The saved data of ", paste(lost, collapse = ", "),
+          " could not be restored. Load it and check again."
+        ),
+        type = "warning", duration = NULL
+      )
+    }
     # A restored RDS object skips every constructor, so it is checked here
     # rather than trusted; the findings stay listed in the Spec check panel.
     notify_spec_check(restored, "Restored session")

@@ -1,6 +1,6 @@
 # create_template_repo(): scaffolding a new template repository, and the
 # guarantee that both it and every packaged example validate cleanly.
-# REQ-TMPL-026 .. REQ-TMPL-030, REQ-TMPL-060, REQ-TMPL-066.
+# REQ-TMPL-026 .. REQ-TMPL-030, REQ-TMPL-060, REQ-TMPL-066, REQ-TMPL-076.
 #
 # Every call here writes into qa_tempdir() -- never into the package's own
 # inst/extdata/ -- and every create_template_repo() call is wrapped in
@@ -354,4 +354,91 @@ test_that("OQ-TMPL-060 | the bundled skeleton validates cleanly as a library roo
     "validating its templates/ folder instead of the root is the sub-folder error, not a clean pass",
     "library_subfolder_given", folder$code
   )
+})
+
+# REQ-TMPL-076. The key lists are written out here from the requirement, not read
+# from the package.
+test_that("OQ-TMPL-174 | the shipped editor schema lists the keys of a dataset, a column, a row label, a file entry, a patch and the mappings nested in metadata, and gives a file dataset no columns and no rules | REQ-TMPL-076", {
+  path <- system.file("extdata", "schemas", "dta-template-library.schema.json", package = "DTAtools")
+  definitions <- jsonlite::fromJSON(path, simplifyVector = FALSE)$definitions
+  column <- c(
+    "id", "label", "type", "format", "length", "nullable", "pattern",
+    "values", "examples", "description", "colclass", "values_from"
+  )
+  expected <- list(
+    dataset_body = c(
+      "id", "type", "name", "description", "files", "template_source", "template_version",
+      "template_date", "columns", "rules", "row_labels", "matrix", "remove", "as", "options", "patch"
+    ),
+    column = column,
+    row_label = c(column, "header")
+  )
+  for (name in names(expected)) {
+    qa_step(
+      paste(name, "lists exactly these keys"),
+      sort(expected[[name]], method = "radix"),
+      sort(names(definitions[[name]]$properties), method = "radix")
+    )
+    qa_step(paste(name, "admits no other"), FALSE, definitions[[name]]$additionalProperties)
+  }
+
+  # The file-entry table of DTA_YAML_GUIDE.md, and the key lists of
+  # REQ-META-024 and REQ-TMPL-079.
+  contact <- c(
+    "name", "role", "email", "phone", "department", "address", "company",
+    "signature", "reviewer", "backup"
+  )
+  nested <- list(
+    file_entry = c(
+      "type", "filename", "pattern", "pattern_description", "number_of_files",
+      "min_number_of_files", "max_number_of_files", "info", "has_header", "quote",
+      "missing_values", "newlines_in_values", "encoding", "container", "extensions"
+    ),
+    party = c("affiliation", "contacts"),
+    affiliation = c("name", "address", "country"),
+    contact = contact,
+    transmission = c(
+      "type", "frequency", "notification", "test_upload", "blinded_transfer",
+      "date_first_transfer", "date_last_transfer", "extent", "scope", "packaging",
+      "security", "checksum", "test_requirements", "blinding_requirements"
+    ),
+    version_record = c("version", "date", "changes"),
+    patch = c("columns", "remove_columns", "add_columns", "modify_columns", "set")
+  )
+  for (name in names(nested)) {
+    qa_step(
+      paste(name, "lists exactly these keys"),
+      sort(nested[[name]], method = "radix"),
+      sort(names(definitions[[name]]$properties), method = "radix")
+    )
+    qa_step(paste(name, "admits no other"), FALSE, definitions[[name]]$additionalProperties)
+  }
+  refs <- function(definition, keys) {
+    vapply(keys, function(k) definitions[[definition]]$properties[[k]][["$ref"]], character(1))
+  }
+  qa_step(
+    "metadata points at them",
+    c(
+      receiver = "#/definitions/party", supplier = "#/definitions/party",
+      transmission = "#/definitions/transmission", authorized_for_corrections = "#/definitions/authorized_contacts"
+    ),
+    refs("metadata", c("receiver", "supplier", "transmission", "authorized_for_corrections"))
+  )
+  qa_step(
+    "so does a party profile",
+    c(affiliation = "#/definitions/affiliation", contacts = "#/definitions/contacts"),
+    refs("party_profile", c("affiliation", "contacts"))
+  )
+  qa_step(
+    "and a dataset's files and an entry's patch",
+    c(files = "#/definitions/files", patch = "#/definitions/patch"),
+    refs("dataset_body", c("files", "patch"))
+  )
+
+  conditions <- definitions$dataset_body$allOf
+  of_file <- Filter(function(rule) identical(rule[["if"]]$properties$type$const, "file"), conditions)
+  qa_step("one condition applies to a file dataset", 1L, length(of_file))
+  then <- of_file[[1]][["then"]]$properties
+  qa_step("that gives it no columns", 0L, then$columns$maxItems)
+  qa_step("and no rules", 0L, then$rules$maxItems)
 })

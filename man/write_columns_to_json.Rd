@@ -19,6 +19,12 @@ read it back with �\code{\link{import_specs_from_json}}.
 }
 \description{
 This function writes a DTAColumnSpecCollection object to a JSON file.
+
+A number is written with up to 15 significant digits, so a permitted value
+or a range bound that has no more digits than that (\code{0.123456789012345}) is
+read back unchanged. A specification holding a number above
+\code{1.797693134862315e308} (the largest finite double included) is written with
+17 digits throughout.
 }
 \examples{
 columns <- create_example_DTAColumnSpecCollection()

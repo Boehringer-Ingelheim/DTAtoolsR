@@ -381,11 +381,8 @@ dta_reader_parse_settings <- function(handler = NULL) {
     return(defaults)
   }
 
-  # tryCatch, not `%||%`: a handler predating these properties -- one restored
-  # from a serialised object, say -- has no such property at all, and reaching
-  # for it is an error rather than a NULL.
   pick <- function(name, default) {
-    value <- tryCatch(S7::prop(handler, name), error = function(e) NULL)
+    value <- S7::prop(handler, name)
     if (length(value) != 1 || is.na(value)) default else value
   }
 
@@ -454,9 +451,10 @@ dta_refuse_wide_encoding <- function(encoding, path) {
 #'
 #' Nothing in the condition says so otherwise. It is an `rlang_error` out of the
 #' in-memory reader and the dataset opener and a `simpleError` out of a scan, and
-#' a row of the wrong width or a truncated archive reaches the caller as the same
-#' kinds of condition. The words are all there is to tell this refusal from
-#' those.
+#' a row of the wrong width reaches the caller as the same kinds of condition
+#' (a truncated archive, too, until it was given a class of its own: see
+#' [dta_is_arrow_truncated_archive()]). The words are all there is to tell this
+#' refusal from those.
 #'
 #' They are Arrow's, written in C++, and are not translated with the system
 #' language the way an R message is -- the same footing as the causes
@@ -483,48 +481,107 @@ dta_is_arrow_encoding_refusal <- function(e) {
   )))
 }
 
-#' @title Run a Read, Giving a Refusal of Bad Bytes the Package's Own Class
+#' @title Is This Arrow's Refusal of a Compressed Stream That Ends Early?
 #' @description
-#' Evaluates `expr`, and when it fails because Arrow met bytes that are not
-#' valid in the encoding it reads (see [dta_is_arrow_encoding_refusal()]),
-#' re-raises that as a condition of class `dta_encoding_invalid` -- the class
-#' the package's refusals of bytes that are not valid in a delimited file's
-#' encoding carry -- with Arrow's message as its `parent`, so the position Arrow
-#' named, where it named one, stays in front of the reader. Any other error is left as it is: the handler is a
-#' calling handler, so nothing is caught, re-thrown or reordered on the way, and
-#' only the error it replaces is replaced.
+#' Arrow refuses an archive that is cut short with `IOError: Truncated
+#' compressed stream`, from the in-memory reader, the dataset opener and a scan
+#' alike, and with no class that says so (an `rlang_error` out of the first two,
+#' a `simpleError` out of a scan). The words are Arrow's, written in C++, and
+#' are not translated with the system language; the qualification case that
+#' asserts `dta_archive_truncated` is what notices if Arrow ever changes them.
 #'
-#' It wraps the four places a delimited file's bytes are first read: the
-#' in-memory reader, the opening of a lazy dataset, and the two scans that
-#' validate one (`check()`'s, and `validate_file_stream()`'s). Each is a route to
-#' the same refusal, and each used to deliver Arrow's own error.
+#' Only the condition's own message is read, as in
+#' [dta_is_arrow_encoding_refusal()].
+#' @param e A condition.
+#' @return `TRUE` when `e` is that refusal, otherwise `FALSE`.
+#' @keywords internal
+dta_is_arrow_truncated_archive <- function(e) {
+  isTRUE(any(grepl(
+    "Truncated compressed stream",
+    rlang::cnd_message(e, inherit = FALSE),
+    fixed = TRUE,
+    useBytes = TRUE
+  )))
+}
+
+#' @title Is This One of the Refusals of a File That Cannot Be Read?
+#' @description
+#' For a caller that otherwise carries on past an error: a delivery that cannot
+#' be read back is not something to leave out of a report and say nothing.
+#' @param e A condition.
+#' @return `TRUE` for `dta_encoding_invalid` and `dta_archive_truncated`.
+#' @keywords internal
+dta_is_read_refusal <- function(e) {
+  inherits(e, c("dta_encoding_invalid", "dta_archive_truncated"))
+}
+
+#' @title Run a Read, Giving Arrow's Refusals the Package's Own Classes
+#' @description
+#' Evaluates `expr`, and when it fails with one of the refusals Arrow gives a
+#' delimited file it cannot read, re-raises it as a condition of the package's
+#' own class, with Arrow's message as its `parent` so the position Arrow named,
+#' where it named one, stays in front of the reader:
+#'
+#' * bytes that are not valid in the encoding it reads (see
+#'   [dta_is_arrow_encoding_refusal()]): `dta_encoding_invalid`;
+#' * a compressed archive that ends before its data does (see
+#'   [dta_is_arrow_truncated_archive()]): `dta_archive_truncated`.
+#'
+#' Any other error is left as it is: the handler is a calling handler, so
+#' nothing is caught, re-thrown or reordered on the way, and only the error it
+#' replaces is replaced.
+#'
+#' It wraps the places a delimited file's bytes are read: the in-memory reader,
+#' the opening of a lazy dataset, the two scans that validate one (`check()`'s,
+#' and `validate_file_stream()`'s), the read-back of a lazy table that
+#' `inspect()` and the report writer make, and the export of one. Each is a
+#' route to the same refusals, and each used to deliver Arrow's own error.
 #' @param expr The read to run.
 #' @param path The file, for the message, or `NULL` where the caller does not
 #'   have a single one.
 #' @param encoding The encoding the bytes were read as, for the message.
 #' @return The value of `expr`.
 #' @keywords internal
-dta_with_encoding_refusal <- function(expr, path = NULL, encoding = "UTF-8") {
+dta_with_read_refusals <- function(expr, path = NULL, encoding = "UTF-8") {
   withCallingHandlers(
     expr,
     error = function(e) {
-      if (inherits(e, "dta_encoding_invalid") || !dta_is_arrow_encoding_refusal(e)) {
+      if (inherits(e, c("dta_encoding_invalid", "dta_archive_truncated"))) {
         return(invisible(NULL))
       }
-      headline <- if (is.null(path)) {
-        "A delivery holds bytes that are not valid {.val {encoding}}."
-      } else {
-        "{.path {path}} holds bytes that are not valid {.val {encoding}}."
+      if (dta_is_arrow_encoding_refusal(e)) {
+        headline <- if (is.null(path)) {
+          "A delivery holds bytes that are not valid {.val {encoding}}."
+        } else {
+          "{.path {path}} holds bytes that are not valid {.val {encoding}}."
+        }
+        cli::cli_abort(
+          c(
+            headline,
+            "i" = "Declare the encoding the file was written in, or deliver it as UTF-8."
+          ),
+          class = "dta_encoding_invalid",
+          parent = e,
+          call = NULL
+        )
       }
-      cli::cli_abort(
-        c(
-          headline,
-          "i" = "Declare the encoding the file was written in, or deliver it as UTF-8."
-        ),
-        class = "dta_encoding_invalid",
-        parent = e,
-        call = NULL
-      )
+      if (dta_is_arrow_truncated_archive(e)) {
+        headline <- if (is.null(path)) {
+          "A delivery is a compressed archive that ends before its data does."
+        } else {
+          "{.path {path}} is a compressed archive that ends before its data does."
+        }
+        cli::cli_abort(
+          c(
+            headline,
+            "i" = "The file was cut short, usually by an interrupted transfer. Deliver it again; nothing in it was validated."
+          ),
+          class = "dta_archive_truncated",
+          parent = e,
+          call = NULL
+        )
+      }
+      invisible(NULL)
     }
   )
 }
@@ -1139,6 +1196,18 @@ dta_dataset_source_files <- function(x) {
   tryCatch(x$files, error = function(e) character(0))
 }
 
+#' @title The One File a Lazily Held Table Reads, When It Reads Exactly One
+#' @description
+#' For a message that names the file a refusal is about: a table read from
+#' several files would not say which, so it names none.
+#' @param x A lazily held table.
+#' @return A single path, or `NULL`.
+#' @keywords internal
+dta_single_source_file <- function(x) {
+  files <- if (inherits(x, "Dataset")) dta_dataset_source_files(x) else character(0)
+  if (length(files) == 1L) files
+}
+
 #' @title Attribute Name Carrying What It Takes to Re-Open a Transcoded Dataset
 #' @description
 #' The R attribute under which [dta_open_normalized_dataset()] records how to
@@ -1247,11 +1316,14 @@ dta_refresh_transcoded_dataset <- function(table) {
 
 #' @title The First Records of a Delimited File, as Raw Bytes
 #' @description
-#' Reads the head of a (possibly gzip-compressed) delimited file in chunks, with
-#' no size cap on the first record, until `n` records are complete or the file
-#' ends: a header of 60,000 quoted labels is several MiB, and reading a fixed
-#' first block would mistake the cut for an open quote. Each byte is classified
-#' once: the scan state is kept between chunks.
+#' Reads the head of a (possibly gzip-compressed) delimited file in chunks until
+#' `n` records are complete or the file ends: a header of 60,000 quoted labels is
+#' several MiB, and reading a fixed first block would mistake the cut for an open
+#' quote. Each byte is classified once: the scan state is kept between chunks.
+#' A first record, or a run of empty lines, still unfinished after `max_head`
+#' bytes is refused with a condition of class `dta_header_too_large`: the head
+#' is read before any size limit on the data applies, so a small gzip file
+#' without a line end would otherwise be inflated into memory whole.
 #'
 #' A leading UTF-8 BOM is dropped, and empty lines (LF, CRLF or a lone CR) are
 #' skipped before the first record and between records, as Arrow does with
@@ -1275,6 +1347,7 @@ dta_refresh_transcoded_dataset <- function(table) {
 #' @param newlines_in_values Whether records after the first may hold quoted
 #'   line breaks.
 #' @param max_scan Bytes a record after the first may span before it is given up.
+#' @param max_head Bytes the first record, or one run of empty lines, may span.
 #' @return A list: `records` (a list of raw vectors, without the line
 #'   terminator; fewer than `n` at end of file or after a cut), `blank` (empty
 #'   lines before the first record) and `multiline` (per record, whether it
@@ -1286,7 +1359,8 @@ dta_head_records <- function(
   quote = '"',
   delim = ",",
   newlines_in_values = FALSE,
-  max_scan = 64 * 1048576
+  max_scan = 64 * 1048576,
+  max_head = 64 * 1048576
 ) {
   input <- if (tolower(tools::file_ext(path)) %in% dta_compression_extensions()) {
     gzfile(path, open = "rb")
@@ -1401,11 +1475,23 @@ dta_head_records <- function(
   multiline <- logical(0)
   blank <- 0L
 
+  too_large <- function() {
+    cli::cli_abort(
+      c(
+        "The header of {.path {path}} does not end within {format(max_head, scientific = FALSE, big.mark = ',')} bytes.",
+        "i" = "Check the file: its line ends may be missing, or this is not a delimited file."
+      ),
+      class = "dta_header_too_large"
+    )
+  }
+
   while (length(records) < n) {
+    gap <- pos
     repeat {
       len <- length(buf)
       if (pos > len) {
         if (eof) break
+        if (len - gap >= max_head) too_large()
         more()
       } else if (buf[[pos]] != lf && buf[[pos]] != cr) {
         break
@@ -1422,6 +1508,7 @@ dta_head_records <- function(
     repeat {
       r <- scan_record(pos, later && isTRUE(newlines_in_values))
       if (!is.null(r)) break
+      if (!later && length(buf) - pos + 1L >= max_head) too_large()
       if (later && length(buf) - pos + 1L >= max_scan) {
         r <- list(end = length(buf), nxt = length(buf) + 1L, multiline = NA, cut = TRUE)
         break
@@ -1626,21 +1713,40 @@ dta_delim_header_names <- function(path, parse_options, has_header, encoding = "
     ),
     error = function(e) {
       reason <- conditionMessage(e)
+      # Arrow quotes the row that broke the file's shape, and that row can hold
+      # bytes that are not valid text. Matching it as text stopped with base
+      # R's "input string 1 is invalid" in place of this refusal, in the
+      # system language. The patterns are ASCII, so they are matched as bytes;
+      # the message is shown with such bytes spelled out as <xx>.
+      reads <- function(pattern, fixed = FALSE) {
+        grepl(pattern, reason, fixed = fixed, useBytes = TRUE)
+      }
       # Only name a cause Arrow's own message supports.
-      hint <- if (grepl("Empty CSV file", reason, fixed = TRUE)) {
+      hint <- if (reads("Empty CSV file", fixed = TRUE)) {
         "The file holds no header line."
-      } else if (grepl("Expected [0-9]+ columns", reason)) {
+      } else if (reads("Expected [0-9]+ columns")) {
         "A row has a different number of fields than the first line; check the delimiter and quoting."
-      } else if (grepl("multiple columns named", reason, fixed = TRUE)) {
+      } else if (reads("multiple columns named", fixed = TRUE)) {
         "Repeated names in the first line are the cause."
+      } else if (dta_is_arrow_truncated_archive(e)) {
+        "The archive ends before its data does; deliver it again."
       } else {
         "Repeated or unparseable names in the first line are a common cause."
       }
-      cli::cli_abort(c(
-        "Cannot read the column names of {.path {path}}.",
-        "x" = "{reason}",
-        "i" = "{hint}"
-      ))
+      if (!validUTF8(reason)) {
+        reason <- iconv(reason, from = "UTF-8", to = "UTF-8", sub = "byte")
+      }
+      cli::cli_abort(
+        c(
+          "Cannot read the column names of {.path {path}}.",
+          "x" = "{reason}",
+          "i" = "{hint}"
+        ),
+        class = c(
+          if (dta_is_arrow_truncated_archive(e)) "dta_archive_truncated",
+          "dta_header_unreadable"
+        )
+      )
     }
   )
 
@@ -1949,7 +2055,7 @@ dta_open_normalized_dataset <- function(
 
   # Arrow reads the first block here to infer the schema, so bytes that are not
   # valid UTF-8 in it are met now and not by the scan.
-  dataset <- dta_with_encoding_refusal(
+  dataset <- dta_with_read_refusals(
     do.call(arrow::open_delim_dataset, open_args),
     path = source_path
   )
@@ -2064,7 +2170,7 @@ dta_read_delim_normalized <- function(
     read_args$na <- plan$na
   }
 
-  dta_with_encoding_refusal(
+  dta_with_read_refusals(
     do.call(arrow::read_delim_arrow, read_args),
     path = path,
     encoding = plan$encoding

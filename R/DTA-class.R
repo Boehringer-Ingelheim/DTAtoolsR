@@ -472,8 +472,26 @@ method(`[`, DTA) <- function(x, i) {
 #' \code{\link{check}()} and \code{\link{validate_file_stream}()} raise it when
 #' their scan of a lazy table reaches them further down. That scan reads only
 #' the columns the validation uses, so bytes in a column nothing declares are
-#' not met by it, and reading such a table afterwards, with
-#' \code{\link{tables}()} for example, still meets Arrow's own error for them.
+#' not met by it (the column is reported as undeclared, so the verdict is not
+#' clean either way). Reading such a table afterwards raises the same class:
+#' \code{\link{write_table_to_file}()} reads every column, and
+#' \code{\link{inspect}()}, \code{\link{explain_messages}()} and
+#' \code{\link{write_validation_report}()} read back the rows their messages
+#' are about, and stop rather than leave that detail out. \code{\link{tables}()}
+#' and \code{get_table()} return the lazy table as it is, so converting it is
+#' the caller's own read and meets Arrow's own error.
+#'
+#' @section A file that cannot be read:
+#' A file that does not exist is refused with a condition of class
+#' \code{dta_file_not_found}; a delimited file whose first lines hold no usable
+#' header (a binary file, an empty one, a row of the wrong width among the first
+#' rows, repeated names) with \code{dta_header_unreadable}; and a compressed
+#' archive that ends before its data does with \code{dta_archive_truncated}, by
+#' \code{load_file()} when it reads the file into memory and by
+#' \code{\link{check}()} when the scan of a lazy table reaches the cut. Arrow's
+#' message is the condition's \code{parent}. Match on the class, not on the
+#' message. A row of the wrong width further down a file is refused without a
+#' class of its own.
 #'
 #' @param x A \code{DTA}, \code{DTADataSetTabular} or \code{DTADataSetFile}
 #'   object.
@@ -534,7 +552,6 @@ method(load_file, DTA) <- function(
   stream = getOption("DTAtools.stream", "auto"),
   ...
 ) {
-  if (dta_is_stale(x)) x <- dta_upgrade(x)
   dataset_object <- datasets(x, dataset)
 
   args <- list(
@@ -613,6 +630,9 @@ dta_count_noun <- function(n, singular, plural) {
 #' @param n_count_errors Integer. 1 when the dataset's supplied file count lies
 #'   outside the bounds its handlers declare. Named in the line (never a green
 #'   "all valid" over it), alongside any failure or unchecked targets.
+#' @param n_empty Integer. Tables that were valid while holding no rows. Named
+#'   in the line of an otherwise clean dataset, because no value check was run on
+#'   them.
 #' @return A list of `severity` (`"danger"`, `"warning"` or `"success"`) and
 #'   `text`.
 #' @keywords internal
@@ -622,7 +642,8 @@ dta_dataset_summary_message <- function(n_targets,
                                         n_invalid,
                                         n_unchecked,
                                         n_undelivered = 0,
-                                        n_count_errors = 0L) {
+                                        n_count_errors = 0L,
+                                        n_empty = 0L) {
   unchecked_tail <- if (n_unchecked > 0) {
     paste0("; ", dta_count_noun(n_unchecked, "target", "targets"), " not checked")
   } else {
@@ -665,10 +686,19 @@ dta_dataset_summary_message <- function(n_targets,
     ))
   }
 
+  # A table with a header and no rows is valid, deliberately, but no value check
+  # was run on it; "all valid" alone would certify more than was looked at.
+  empty_tail <- if (n_empty > 0) {
+    paste0("; ", n_empty, " with 0 rows, on which no value check was run")
+  } else {
+    ""
+  }
+
   list(
     severity = if (n_count_errors > 0) "danger" else "success",
     text = paste0(
-      dta_count_noun(n_validated, "table", "tables"), " validated: all valid", count_tail
+      dta_count_noun(n_validated, "table", "tables"), " validated: all valid",
+      empty_tail, count_tail
     )
   )
 }
@@ -707,7 +737,8 @@ dta_overall_summary_message <- function(total_invalid,
                                         total_undelivered = 0,
                                         total_count_errors = 0L,
                                         total_container_errors = 0L,
-                                        total_container_unverified = 0L) {
+                                        total_container_unverified = 0L,
+                                        total_empty = 0L) {
   unchecked_tail <- if (total_unchecked > 0) {
     paste0("; ", dta_count_noun(total_unchecked, "target", "targets"), " not checked")
   } else {
@@ -802,7 +833,35 @@ dta_overall_summary_message <- function(total_invalid,
     ))
   }
 
-  list(severity = "success", text = "Validation PASSED: All datasets are valid")
+  # A table with a header and no rows is valid, deliberately, but no value check
+  # was run on it; a certificate that says nothing of that overstates it.
+  empty_tail <- if (total_empty > 0) {
+    paste0(
+      "; ", dta_count_noun(total_empty, "table", "tables"),
+      " with 0 rows, on which no value check was run"
+    )
+  } else {
+    ""
+  }
+  list(
+    severity = "success",
+    text = paste0("Validation PASSED: All datasets are valid", empty_tail)
+  )
+}
+
+# How many tables of the dataset `ds` were validated as valid while holding no
+# rows, according to the verdicts recorded for them.
+#' @keywords internal
+dta_count_empty_validated_tables <- function(ds) {
+  index <- tryCatch(ds@validation_index, error = function(e) NULL)
+  if (!is.list(index)) {
+    return(0L)
+  }
+  sum(vapply(
+    index,
+    function(entry) isTRUE(entry$ok) && isTRUE(entry$n_rows == 0),
+    logical(1)
+  ))
 }
 
 # Renders whichever line the builders above returned. One place that maps a
@@ -997,9 +1056,15 @@ dta_emit_summary_message <- function(summary_message) {
 #' surfaced as "Validation INCOMPLETE".
 #'
 #' The number of files supplied to a tabular dataset (its number of tables) is
-#' compared with the bounds its file handlers declare, taken as the dataset-wide
-#' SUM of the handlers' minima and maxima (a handler without a maximum makes the
-#' maximum unbounded), not handler by handler. A missing bound counts as no
+#' compared with the bounds its file handlers declare. Where every table
+#' records the file entry it was loaded for (\code{load_file()} and
+#' \code{load_delivery()} do) and the dataset has two or more entries, each
+#' entry is judged against its own bounds, so one entry's surplus cannot hide
+#' another entry's missing file; the finding names every entry out of bounds,
+#' while its numbers stay dataset-wide. Otherwise (a table assigned to the
+#' dataset directly has no such record) the bounds are the dataset-wide SUM of
+#' the handlers' minima and maxima (a handler without a maximum makes the
+#' maximum unbounded). A missing bound counts as no
 #' bound on that side. A count outside them signals a warning of class
 #' \code{dta_file_count_mismatch}, fails the run (\code{last_validation_ok} is
 #' \code{FALSE}) and is listed in the \code{"last_file_count_findings"}
@@ -1047,9 +1112,6 @@ method(check, DTA) <- function(
   # Matched once, here, so a typo is reported before any dataset is touched
   # rather than after the first one has been scanned.
   on_missing_column <- match.arg(on_missing_column, c("scan", "stop"))
-
-  # An object restored from an older version lacks properties its class now has.
-  if (dta_is_stale(x)) x <- dta_upgrade(x)
 
   if (is.null(x@datasets) || length(x@datasets) == 0) {
     cli_abort("DTA object has no datasets to check.")
@@ -1104,6 +1166,8 @@ method(check, DTA) <- function(
 
   summary_rows <- list()
   count_findings <- list()
+  # Tables of the datasets THIS run checked that were valid with no rows.
+  n_empty_tables <- 0L
 
   for (ds_name in target_datasets) {
     ds <- x@datasets[[ds_name]]
@@ -1196,6 +1260,8 @@ method(check, DTA) <- function(
     # otherwise a DTA whose data has not been delivered at all printed
     # "Validation PASSED: All datasets are valid" over a run that read no file.
     n_undelivered <- as.integer(n_targets == 0)
+    n_empty <- dta_count_empty_validated_tables(ds)
+    n_empty_tables <- n_empty_tables + n_empty
 
     summary_rows[[length(summary_rows) + 1]] <- data.frame(
       dataset = ds_name,
@@ -1220,7 +1286,8 @@ method(check, DTA) <- function(
         n_invalid = n_invalid,
         n_unchecked = n_unchecked,
         n_undelivered = n_undelivered,
-        n_count_errors = as.integer(!is.null(finding))
+        n_count_errors = as.integer(!is.null(finding)),
+        n_empty = n_empty
       ))
     }
   }
@@ -1348,7 +1415,8 @@ method(check, DTA) <- function(
       total_undelivered = total_undelivered,
       total_count_errors = total_count_errors,
       total_container_errors = n_out,
-      total_container_unverified = n_unv
+      total_container_unverified = n_unv,
+      total_empty = n_empty_tables
     ))
     if (total_invalid > 0 || total_import_errors > 0) {
       cli::cli_alert_info("Run {.fn explain_messages} on the checked object to see what failed and why.")
@@ -1526,7 +1594,7 @@ create_example_DTA <- function(index = 1) {
 #' @export
 read_dta_from_yaml <- function(file) {
   if (!file.exists(file)) {
-    cli_abort("YAML file does not exist: {.file {file}}")
+    cli_abort("YAML file does not exist: {.file {file}}", class = "dta_file_not_found")
   }
 
   # Lint the file first (path form, so an unquoted `version:` is seen), so the
@@ -1544,6 +1612,11 @@ read_dta_from_yaml <- function(file) {
 #' @title Read DTA from List
 #' @description
 #' Constructs a DTA object from a list.
+#'
+#' A document has the keys \code{metadata}, \code{containers} and
+#' \code{datasets}, read by exact name; any other is an error. A single dataset,
+#' or a list of datasets, is not a document: \code{\link{dta_dataset_from_list}()}
+#' and \code{\link{read_dataset_from_yaml}()} read those.
 #' @param x list
 #' @importFrom cli cli_abort cli_alert_warning
 #' @return An object of class DTA
@@ -1564,37 +1637,57 @@ dta_from_list <- function(x) {
 
 # The construction half of dta_from_list(); callers have linted already.
 dta_from_list_build <- function(x) {
-  if (is.null(x$datasets)) {
+  # A document has three keys. A bare dataset, bare columns or a list of
+  # datasets passes the lint, each being something it reads, and would build an
+  # empty document here without this check.
+  keys <- names(x) %||% rep("", length(x))
+  unknown <- unique(keys[!keys %in% c("metadata", "containers", "datasets")])
+  if (length(unknown) > 0L) {
+    shown <- ifelse(nzchar(unknown), unknown, "(no name)")
+    cli_abort(
+      c(
+        "A DTA document has {.field metadata}, {.field containers} and {.field datasets}, not {.val {shown}}.",
+        "i" = "{.fun read_dataset_from_yaml} and {.fun dta_dataset_from_list} read one dataset, or a list of them."
+      ),
+      class = "dta_document_unknown_key",
+      keys = unknown
+    )
+  }
+
+  # `[[` throughout: `$` would let a key that merely starts with a name answer
+  # for it.
+  datasets <- x[["datasets"]]
+  if (is.null(datasets)) {
     cli_alert_warning("No 'datasets' section found in list")
-    x$datasets <- list()
   }
 
   # Metadata is OPTIONAL: a DTA may carry datasets without any metadata. When the
   # 'metadata' section is absent, build an empty DTAMetaData rather than aborting.
-  if (is.null(x$metadata)) {
+  md <- x[["metadata"]]
+  if (is.null(md)) {
     cli_alert_warning("No 'metadata' section found; creating a DTA without metadata")
     metadata <- DTAMetaData()
   } else {
     # Validate metadata structure
-    if (is.null(x$metadata$title)) {
+    if (is.null(md[["title"]])) {
       cli_abort("Metadata section must contain 'title' field")
     }
 
-    if (is.null(x$metadata$version)) {
+    if (is.null(md[["version"]])) {
       cli_abort("Metadata section must contain 'version' field")
     }
 
     # Create metadata object
     # Named before do.call(): an unknown key makes R print its whole value into
     # the "unused argument" error, which never returns for a YAML alias bomb.
-    unknown_md <- setdiff(names(x$metadata), names(formals(DTAMetaData)))
+    unknown_md <- setdiff(names(md), names(formals(DTAMetaData)))
     if (length(unknown_md) > 0L) {
       cli_abort(
         "Unknown metadata field{?s}: {.val {unknown_md}}.",
         class = "dta_metadata_unknown_field"
       )
     }
-    metadata <- do.call(DTAMetaData, x$metadata)
+    metadata <- do.call(DTAMetaData, md)
   }
 
   # Create dataset objects. A zero-length `datasets` -- absent, NULL, or an
@@ -1604,16 +1697,16 @@ dta_from_list_build <- function(x) {
   # aborts with a raw base "subscript out of bounds" instead of the intended
   # "no datasets" outcome. This is exactly the document produced by removing
   # a DTA's last dataset and serialising it back to YAML.
-  datasets_list <- if (length(x$datasets) == 0) {
+  datasets_list <- if (length(datasets) == 0) {
     list()
   } else {
-    dta_dataset_from_list(x$datasets)
+    dta_dataset_from_list(datasets)
   }
 
   DTA(
     datasets = datasets_list,
     metadata = metadata,
-    containers = dta_containers_from_list(x$containers)
+    containers = dta_containers_from_list(x[["containers"]])
   )
 }
 
@@ -1636,6 +1729,7 @@ dta_containers_from_list <- function(x) {
     if (!is.list(el) || is.null(names(el))) {
       cli_abort("Container {i} must be a mapping.", class = "dta_container_invalid")
     }
+    dta_abort_duplicate_keys(names(el), paste("Container", i))
     unknown <- setdiff(names(el), allowed)
     if (length(unknown) > 0L) {
       msg <- sprintf(

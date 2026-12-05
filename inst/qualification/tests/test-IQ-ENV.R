@@ -224,19 +224,19 @@ test_that("IQ-ENV-014 | the exported API matches the frozen manifest | REQ-ENV-0
 
 test_that("IQ-ENV-015 | installed files match their recorded MD5 checksums | REQ-ENV-015", {
   # An installed library holds an MD5 file only when the installation wrote
-  # one, and only two routes do: installing a binary package, or installing
-  # from source with `R CMD INSTALL --build`, which writes the sums into the
-  # library as well as into the binary it packages. A plain source install
-  # does not, and neither does a tarball built with `R CMD build --md5` --
-  # that manifest stays in the tarball. The absence therefore says nothing
-  # about whether the installation is sound, only that this check has nothing
-  # to compare against; IQ-ENV-016 covers the installed inst/ tree either way.
+  # one. R writes it when `R CMD INSTALL --build` packages a binary on Windows,
+  # and a package installed from such a binary carries it. A source install
+  # does not otherwise -- on Linux and macOS not even with --build -- and
+  # neither does a tarball built with `R CMD build --md5`: that manifest stays
+  # in the tarball. The absence therefore says nothing about whether the
+  # installation is sound, only that this check has nothing to compare against;
+  # IQ-ENV-016 checks the installed inst/ tree against its own manifest.
   result <- tools::checkMD5sums("DTAtools")
   if (is.na(result)) {
     testthat::skip(paste(
-      "no MD5 manifest in the installed library: one is written by a binary",
-      "install or by `R CMD INSTALL --build`, not by a plain source install.",
-      "IQ-ENV-016 checks the installed inst/ tree regardless."
+      "no MD5 manifest in the installed library: R writes one for a Windows",
+      "binary or `R CMD INSTALL --build` on Windows only. IQ-ENV-016 checks",
+      "the installed inst/ tree against its own manifest (R 4.5 or later)."
     ))
   }
   qa_check("tools::checkMD5sums(\"DTAtools\") reports every file intact", isTRUE(result))
@@ -244,17 +244,20 @@ test_that("IQ-ENV-015 | installed files match their recorded MD5 checksums | REQ
 
 test_that("IQ-ENV-016 | installed inst/ files match the baseline sha256 manifest | REQ-ENV-016", {
   manifest_path <- file.path(qa_suite_root(), "baseline", "inst-files.sha256")
-  if (!file.exists(manifest_path)) {
-    testthat::skip("no baseline/inst-files.sha256 manifest shipped with this installation")
-  }
-
-  lines <- readLines(manifest_path, warn = FALSE)
+  lines <- if (file.exists(manifest_path)) readLines(manifest_path, warn = FALSE) else character(0)
   # The manifest names the algorithm it was written with in its header. Hash
   # with that one: an R without sha256sum (< 4.5) must not compare md5 against
   # sha256 and report every file as altered.
   algo <- sub("^# ([a-z0-9]+) of .*$", "\\1", grep("^# [a-z0-9]+ of ", lines, value = TRUE)[1])
-  if (is.na(algo) || !algo %in% c("sha256", "md5")) {
-    testthat::skip("the baseline manifest header does not name its hash algorithm")
+  # The manifest is the whole evidence base of this check. Losing it, or the
+  # header that says how it was written, is a failure and never a skip:
+  # otherwise damaging one file would switch the integrity check off.
+  readable <- qa_check(
+    "baseline/inst-files.sha256 is installed and its header names its hash algorithm",
+    algo %in% c("sha256", "md5")
+  )
+  if (!readable) {
+    return(invisible())
   }
   if (identical(algo, "sha256") && !qual_has_sha256()) {
     testthat::skip("the baseline manifest is sha256 and this R (< 4.5) has no tools::sha256sum")
@@ -297,11 +300,9 @@ test_that("IQ-ENV-018 | every exported symbol has a documented alias | REQ-ENV-0
 })
 
 test_that("IQ-ENV-019 | at least one vignette is installed | REQ-ENV-019", {
-  info <- vignette(package = "DTAtools")
-  n <- if (is.null(info$results)) 0L else nrow(info$results)
-  if (n == 0L) {
-    testthat::skip("no vignettes are installed with this copy of the package")
-  }
+  # An installation made straight from a source directory builds no vignette and
+  # fails here: install the built package.
+  n <- NROW(vignette(package = "DTAtools")$results)
   qa_check(sprintf("%d vignette(s) are installed", n), n > 0)
 })
 

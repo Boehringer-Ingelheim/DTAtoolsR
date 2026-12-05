@@ -27,6 +27,15 @@ Detail fields are appended as flat columns prefixed with
 and \code{group_violation_}. Summary fields of the validation result are
 added as \code{details_*} columns, and the class of the rule behind a
 rule message as \code{rule_definition_class}.
+
+A table held lazily (streamed) is read back typed by the column
+specifications, as \code{check()} typed it, so the rows listed as failing
+and the row context are those of the same data held in memory; one pass
+over the table gives the row context of all the messages inspected. A rule
+the table cannot answer (\code{check()} reports it as "could not be
+evaluated") comes back as a record whose \code{failing_row_count} is
+\code{NA} and whose \code{why} says so: not an error, and not a count of
+zero.
 }
 \description{
 Displays detailed, human-friendly diagnostics for one or more validation

@@ -167,3 +167,27 @@ dta_date_pattern_problem <- function(x) {
     dta_date_pattern_invalid = function(e) dta_condition_text(e)
   )
 }
+
+# The patterns of `x` that the regular-expression engine refuses, as a named
+# character vector (names = the pattern, values = the engine's own reason), or a
+# zero-length vector when every pattern compiles. The check is made on the text
+# the engine is actually given, so a `<<mask>>` is expanded first; a malformed
+# mask is dta_date_pattern_problem()'s finding, not this one, and is skipped
+# here. Used by lint_dta(), which reports instead of letting the first
+# matches_filename() call abort.
+dta_regex_problems <- function(x) {
+  x <- x[is.character(x) & !is.na(x)]
+  bad <- character()
+  for (p in x) {
+    if (!nzchar(p) || !is.null(dta_date_pattern_problem(p))) next
+    reason <- tryCatch(
+      {
+        dta_str_detect("", p)
+        NULL
+      },
+      error = function(e) dta_condition_text(e)
+    )
+    if (!is.null(reason)) bad[[p]] <- reason
+  }
+  bad
+}

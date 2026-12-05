@@ -5,7 +5,9 @@ specification is **one YAML file** that is both the human-readable Data
 Transfer Agreement (DTA) document and the machine contract that every
 delivered file is validated against. You will not have the package, its docs or
 its website: everything you need is here. Follow it literally — the parser
-rejects unknown keys (an unknown top-level key is flagged by the linter).
+rejects an unknown key wherever you write one: at the top level, in `metadata:`
+and the mappings below it, in `containers:`, in a dataset, a file entry, a
+column, a rule or a constraint. It completes no abbreviated one.
 
 **Your goal is a spec that would catch real data errors and that a reviewer
 could sign.** That means: every column precisely typed and constrained, rules
@@ -27,7 +29,11 @@ datasets:   # one or more deliverables; each is validated independently
     ...
 ```
 
-Only these three top-level keys exist. `metadata` is technically optional but if
+Only these three top-level keys exist; any other (a misspelt `datsets:`) is a
+lint error, `document_field_unknown`, and the specification is not read. A file
+that holds one dataset without a `datasets:` list is read with
+`read_dataset_from_yaml()`; read as a specification it is refused
+(`dta_document_unknown_key`). `metadata` is technically optional but if
 present `title` and `version` are **required** — always include it.
 `containers` is needed only when files arrive in archives (see "`containers`"
 at the end of section 2).
@@ -36,7 +42,9 @@ at the end of section 2).
 
 ## 2. `metadata`
 
-The key set is **closed**: any key not listed here is a hard error.
+The key set is **closed**: any key not listed here is a hard error, and so is
+an unlisted key of a mapping below it (a party, `transmission`, a
+`version_history` record, `study`, a `sections` record).
 
 | Key | Type | Notes |
 | --- | --- | --- |
@@ -45,12 +53,12 @@ The key set is **closed**: any key not listed here is a hard error.
 | `date` | ISO date `YYYY-MM-DD` | Date of this version. Anything else (a phrase, a date + words) is flagged as an import error. |
 | `header` | string | Organisation / header text printed on the document. |
 | `study` | mapping | Only `id` and/or `protocol_id`, each a non-blank string. No other keys. |
-| `version_history` | list of records | Each record **must** have `version` (quoted string), `date` (ISO), `changes` (non-empty text). Oldest first; last entry = current `version`. |
+| `version_history` | list of records | Each record **must** have `version` (quoted string), `date` (ISO), `changes` (non-empty text), and takes no other key. Oldest first; last entry = current `version`. |
 | `receiver` | mapping | Party receiving the data. See parties below. |
 | `supplier` | mapping | Party delivering the data. |
 | `transmission` | mapping | How/when data moves. See below. |
 | `error_handling` | string | Procedure when delivered data fails validation (who is notified, deadlines, re-delivery). |
-| `authorized_for_corrections` | string or list of strings | Names/roles allowed to request corrections. |
+| `authorized_for_corrections` | string or list of strings | Names/roles allowed to request corrections. A person written as a mapping instead takes the contact keys listed under Parties. |
 | `sections` | mapping | Ordered free-text agreement sections. See below. |
 | `dtatools_version` | string, machine-written | The DTAtools release that last saved the file, e.g. `"0.30.0"`. The app overwrites it every time it writes the specification as YAML (the text shown in its YAML editor and an exported file included, not only a save); leave it out when writing a file by hand. A DTAtools release older than 0.30.0 does not know the key and rejects a file that carries it, as an unknown metadata key, until the line is deleted. |
 
@@ -78,10 +86,17 @@ receiver:
       backup: false                  # deputy contact
 ```
 
+A party takes `affiliation` and `contacts`; an affiliation `name`, `address`
+and `country`; `contacts` is a list, and a contact takes the ten keys above.
+There are no others: a misspelt or added key is an error that names it (the
+lint reports it as `metadata_invalid`).
+
 Give every party at least one contact with `signature: true`, and name a
 backup contact on each side when known.
 
 ### `transmission`
+
+These keys and no others:
 
 | Key | Value |
 | --- | --- |
@@ -157,11 +172,15 @@ A list. Each dataset:
 | `name` | Short human-readable name (`Laboratory results`), shown in the app and as the heading in exported documents. Always write it. |
 | `description` | Longer free text: what the deliverable contains and why. Write it whenever there is more to say than the name. |
 | `files` | One file handler (mapping) or a list of handlers. |
-| `columns` | `tabular` only (section 4). |
+| `columns` | `tabular` only (section 4). A `file` dataset reads no rows, so `columns` on it is an error, never ignored. |
 | `row_labels`, `matrix` | `matrix` only (section 6). |
-| `rules` | `tabular` (section 5) and `matrix` (on its row label columns). |
+| `rules` | `tabular` (section 5) and `matrix` (on its row label columns). On a `file` dataset it is an error, never ignored. |
 
-No other keys (`template_source/version/date` are machine-written).
+No other keys (`template_source/version/date` are machine-written), written
+exactly: a key the dataset's type does not take, a misspelt one (`colums`) and
+an abbreviation such as `desc` for `description` are refused with an error that
+names the key and lists the keys the dataset accepts (`dta_dataset_unknown_key`;
+the lint reports `dataset_field_unknown`).
 
 A file written before `id` existed carried the identifier in `name` and the
 short label in `description`. Such an entry (`name` but no `id`) is refused
@@ -173,7 +192,7 @@ with "A dataset needs an id", not reinterpreted: rename the identifier key to
 | Key | Notes |
 | --- | --- |
 | `type` | **required**: `csv`, `tsv`, `sas7bdat`, `xpt` (for `tabular`), `csv`, `tsv` (for `matrix`), `any` (for `file`). |
-| `filename` | **required**. Literal name, or a regex if `pattern: true`. |
+| `filename` | **required**. Literal name, or a regex if `pattern: true`. A list (`[report.pdf, listing.pdf]`) with `pattern: false` names **alternatives for one file**: a file under any one of them satisfies the entry, and two files fail the count, which a literal entry fixes at 1; to expect two files, write two entries. A list with `pattern: true` is several regexes, and each one that no file matches is reported. A pattern that is not a regular expression (`lab_[0-9.csv`) is a lint error, `file_pattern_invalid`. |
 | `pattern` | `true` → `filename` is a regex. Anchor it: `"^LAB_[0-9]{8}\\.csv$"`. |
 | `pattern_description` | Human wording of the regex (`LAB_<YYYYMMDD>.csv`). Always add it when `pattern: true`. |
 | `number_of_files` | Exact count (default 1). **Or** use `min_number_of_files` / `max_number_of_files` — never both styles. |
@@ -186,12 +205,16 @@ with "A dataset needs an id", not reinterpreted: rename the identifier key to
 | `extensions` | `any` only: allowed endings, e.g. `[pdf, zip]`. A `.zip` or `.xpt` that such an entry accepts is kept as one file, not opened; to have its contents checked, name it as the `container` of their entries. |
 | `container` | Optional. Where the file must arrive: the **id** of a container of the top-level `containers` section (`sdtm`, no dot); or a container **file name** (it has a dot): `sdtm.zip`, with `*` and `?` as wildcards (`sdtm_*.zip`, at most three `*`) and letter case significant (`sdtm.zip` does not match `SDTM.ZIP`); or `none`, which exempts the entry from the default container. Quote a value that starts with `*` or contains ` #`: `container: "*_SDTM.zip"`. Leave it out when the file may come loose or in any container (or, if a container is the `default`, must arrive inside that one). |
 
+A file entry takes the keys of this table and no others: an unknown or
+abbreviated one (`typ`, `file`) is the lint error `file_field_unknown`, and an
+entry without a `type`, or with an unsupported one, is `file_type_invalid`.
+
 CSV is comma-separated, TSV tab-separated; `.gz` files are read transparently.
 
 `sas7bdat` and `xpt` read a SAS dataset and a SAS transport file (the haven
 package does the decoding). They take none of `encoding`, `has_header`, `quote`,
-`missing_values` and `newlines_in_values` — passing one to the factory fails
-with an unused-argument error, and the lint reports it as an unknown file
+`missing_values` and `newlines_in_values` — passing one to the factory is
+refused (`dta_file_unknown_key`), and the lint reports it as an unknown file
 field — and the file is always read into memory, never streamed. A `sas7bdat`
 or `xpt` handler declared inside a `type: file` dataset is coerced to a
 reader-less `any` handler, since that dataset never parses its files.
@@ -397,6 +420,8 @@ column and an undeclared extra column are both errors. Declare every column.
 | `pattern` | Regex every non-missing value must match (Perl syntax). **Unanchored by default — always wrap in `^…$`.** |
 | `examples` | Example values; must match `pattern` if one is given. |
 | `colclass` | Optional category: `patient_info`, `measurement_patient`, `measurement`, `visit_related`, `date_related`, `study_info`, `wide_format`, `long_format`, `wide_and_long_format`. |
+
+A column takes exactly the keys in this table, written exactly: any other key, and an abbreviation such as `example` for `examples`, is refused with an error that names it and lists the keys a column accepts. (A matrix row label also takes `header`, section 6.)
 
 **Column ids.** An `id` is compared with the header of the delivered file
 character for character. The match is case-sensitive and codepoint-exact:
@@ -611,7 +636,9 @@ system, derivation, CDISC/SDTM variable it maps to, blank-when conditions.
 
 Cross-column and cross-row logic. Every rule has `id` (unique, no whitespace),
 `type`, and should have a `description` stating the business rule in plain
-words. Rules must only reference declared columns.
+words. Rules must only reference declared columns. A rule takes only the keys
+shown for its type below, written exactly: any other, and an abbreviation such
+as `ty` for `type`, is refused.
 
 ### `col_unique` — key uniqueness
 
@@ -741,6 +768,7 @@ Define named row conditions, then constrain how they co-occur inside each group.
 - `mutually_exclusive`: `left` and `right` must not both hold (per their scopes).
 - Scopes: `any` (≥ 1 row in the group) or `all` (every row). Default `any`.
 - Constraint `id`s unique within the rule; names in `if/then/left/right` must be defined under `conditions`.
+- A constraint takes exactly the keys shown for its type, plus `id`, `type` and `message`. Any other key is an error that names it: a misspelt scope (`then_scop`) or the scope of the other type (`if_scope` on a `mutually_exclusive` constraint) is never read as the default `any`.
 
 ### Writing meaningful rules
 
@@ -813,9 +841,12 @@ datasets:
 ```
 
 A matrix dataset has `row_labels` and `matrix` **instead of** `columns`;
-writing `columns` on a matrix, or `row_labels`/`matrix` on another type, is an
-error. `files` takes `csv` or `tsv` handlers with a header line (`has_header`
-must stay `true`); the file may arrive loose or in a container like any other.
+writing `columns` on a matrix, `row_labels`/`matrix` on another type, or
+`columns`/`rules` on a `file` dataset, is an error.
+
+A matrix `files` entry takes `csv` or `tsv` handlers with a header line
+(`has_header` must stay `true`); the file may arrive loose or in a container
+like any other.
 
 ### `row_labels` — the leading columns
 

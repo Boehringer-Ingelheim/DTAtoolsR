@@ -392,7 +392,7 @@ requirements:
     risk: high
     category: integrity
     covers: [DTAFileXPT, read_file, load_delivery]
-    source: R/DTAFileXPT-class.R (dta_read_xpt); R/containerFiles.R (dta_xpt_expected_rows)
+    source: R/DTAFileXPT-class.R (dta_read_xpt); R/containerFiles.R (dta_xpt_expected_rows); R/DTAFileSAS7BDAT-class.R (dta_sas_haven_file)
     notes: >
       A version 5 file whose rows are shorter than 80 bytes does not state how
       many rows it holds, and a transport file records no encoding (LIM-017,
@@ -514,9 +514,11 @@ requirements:
       name of the file as delivered, the chain of containers it came through,
       outermost first and empty for a loose file, and how it was bound, file
       for load_file() and delivery for load_delivery(). The record of a table
-      shall be keyed by the table name and that of a file dataset by the bound
-      path; a later load shall overwrite it, and it shall travel with the
-      dataset.
+      shall also hold the index of the file entry it was loaded for (handler),
+      which judges the number of files of each entry (REQ-VAL-042). The record
+      of a table shall be keyed by the table name and that of a file dataset by
+      the bound path; a later load shall overwrite it, and it shall travel with
+      the dataset.
     risk: medium
     category: integrity
     covers: [load_file, load_delivery]
@@ -565,10 +567,11 @@ requirements:
       default), file_container_unknown as an error for a reference without a
       dot that names no container of the document, container_unused as a
       warning for a defined, non-default container no entry refers to,
-      document_field_unknown as a warning for a top-level key other than
-      metadata, containers and datasets, and container_reference_by_filename as
-      a warning for an entry that refers by file name to a container that has
-      an id. The rows about a container itself shall have an empty dataset. A
+      document_field_unknown as an error for a top-level key other than
+      metadata, containers and datasets (REQ-SPEC-042), and
+      container_reference_by_filename as a warning for an entry that refers by
+      file name to a container that has an id. The rows about a container
+      itself shall have an empty dataset. A
       dataset linted on its own shall not report file_container_unknown.
       read_dta_from_yaml() shall refuse a document with an error finding with
       a condition of class dta_lint_error.
@@ -610,28 +613,9 @@ requirements:
     covers: [load_file]
     source: R/DTAFile-class.R (dta_load_file_container); plan PLAN-container-manager.md section 4.9
 
-  - id: REQ-CONT-029
-    text: >
-      upgrade_dta() shall re-create every DTAtools object inside a DTA or a
-      dataset saved by an older version with the current class definition,
-      giving a property the old object lacks its default and keeping every
-      other value, shall return a current object with identical property
-      values, and shall refuse anything else. A matrix dataset saved in the
-      earlier matrix format is the one object of an older version that is not
-      upgraded but refused (REQ-MATRIX-059). The functions that read or write
-      such an object shall do the same by themselves.
-    risk: medium
-    category: integrity
-    covers: [upgrade_dta]
-    source: R/containerAssignments.R (dta_upgrade, dta_is_stale, upgrade_dta); plan PLAN-container-manager.md D15 and section 4.12
-    notes: >
-      A document counts as saved by an older version when it, one of its
-      datasets or its metadata lacks a property the current class has, so the
-      metadata alone is enough. A document saved before metadata.dtatools_version
-      existed has every property of the DTA and of its datasets, and its
-      metadata could not be read as a list (what the YAML writer reads) or be
-      given that property until upgrade_dta() was called by hand; no function
-      that reads or writes the document noticed (OQ-CONT-064).
+  # REQ-CONT-029 (upgrade_dta()) is retired: DTAtools promises to read no object saved by an
+  # older version before 1.0.0. Its cases OQ-CONT-047 and OQ-CONT-064 went with
+  # it, and the area floor fell from 64 to 62. The id is not reused.
 
   - id: REQ-CONT-030
     text: >
@@ -733,3 +717,25 @@ requirements:
       A transport file and a SAS dataset share one normalisation. The fixture
       sdtm.xpt holds the VS variable VSDT as the SAS days 23968, 23968 and
       23969, which are 2025-08-15, 2025-08-15 and 2025-08-16 (REQ-FILE-037).
+
+  - id: REQ-CONT-034
+    text: >
+      In the interactive application, a packaging check that cannot be carried
+      out shall never read as a pass. When container_findings() fails for the
+      document, every dataset shall carry the packaging state "not checkable":
+      the Delivery view shall read Packaging not checkable and never Packaging
+      conforms, a dataset whose content passed shall not read as passed in the
+      dataset list, the validation summary button shall not be offered as a
+      pass and the validation summary shall read VALIDATION INCOMPLETE and never
+      VALIDATION PASSED, while a dataset whose content failed still reads
+      failed.
+    risk: high
+    category: functional
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/utils_dta.R (dta_container_findings_or_not_checkable, dta_build_validation_report); inst/shiny/dta_app/app.R (dv_findings and its readers)
+    notes: >
+      The failure was turned into "no findings", which every reader reads as
+      packaging that conforms. REQ-CONT-025 and REQ-CONT-030 state the verdicts
+      for the findings that exist; this states the one for a check that did not
+      run. The case replaces container_findings() with one that fails, because no
+      document the application can hold makes it fail.

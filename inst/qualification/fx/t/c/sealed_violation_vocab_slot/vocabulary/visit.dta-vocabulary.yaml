@@ -1,0 +1,7 @@
+kind: dta_vocabulary
+id: visit
+version: "1.0"
+type: text
+terms:
+  - code: SCR
+  - code: EOT

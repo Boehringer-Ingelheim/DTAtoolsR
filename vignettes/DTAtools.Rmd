@@ -656,9 +656,9 @@ After `check()`, use these functions to inspect what happened:
 plus `dataset`, `target` and the roll-up columns `n_targets`, `n_validated`,
 `n_valid`, `n_invalid`, `n_skipped`, `n_not_validated`.
 
-`n_import_errors` is `NA` rather than `0` when the recorded result predates the
-import axis — unknown, not zero. `messages()` returns a warning row saying as
-much, and `check(x, force = TRUE)` re-validates to replace the stale artifact.
+`n_import_errors` is `NA` rather than `0` for a table that has not been validated
+-- unknown, not zero. A validation result recorded by an older version of DTAtools
+is refused by `validation_errors()`; `check(x, force = TRUE)` records a current one.
 
 ```{r inspect_results}
 # Summary per table
@@ -2035,6 +2035,22 @@ Note the bound target is keyed by the file's **full** name, extension included
 (`clinical_data.csv`), which is the name every `results()`, `messages()` and
 `inspect()` row for a file dataset reports.
 
+An entry can list several names (`filename: [report.pdf, listing.pdf]`). With
+`pattern = FALSE` they are **alternatives for one file**: a file under any one
+of the names satisfies the entry, nothing delivered under any of them is one
+missing entry, and delivering a file under each of two names fails the count,
+which a literal entry fixes at 1. Whoever expects two files writes two entries.
+With `pattern = TRUE` every element is a regular expression of its own and each
+one that no delivered file matches is reported.
+
+```{r dataset_file_alternatives}
+either <- DTAFileAny(filename = c("report.pdf", "listing.pdf"))
+
+# One answer for the whole entry: is this one of its names?
+matches_filename(either, "listing.pdf")
+matches_filename(either, "summary.pdf")
+```
+
 A file whose ending is not allowed is refused up front:
 
 ```{r dataset_file_extensions}
@@ -2563,8 +2579,11 @@ Three rules govern block markers:
 - A value supplied through `template_variables` overrides a marker of either
   kind and is always rendered as text.
 
-Anything left unrendered by those rules is named in a warning, alongside the
-existing report of markers the catalogue does not recognise.
+Anything left unrendered by those rules is named in a warning (class
+`dta_template_blocks_unrendered`), alongside the existing report of markers the
+catalogue does not recognise (class `dta_template_placeholders_unresolved`). Both
+are raised whatever `quiet` is, also through `write_dta(template = )`: `quiet`
+does not silence them, and the app shows them as a notification.
 
 #### Repeating a region per dataset
 
@@ -2642,6 +2661,15 @@ tinytex::install_tinytex()
 DOCX under a `.pdf` name. The output is verified to start with the `%PDF`
 signature before it is handed back, so a failed conversion never leaves a
 mislabelled file behind.
+
+A backend that is installed can still fail on the day. The export then moves on
+to the next one and still writes the PDF, but it always warns — whatever `quiet`
+says — with a condition of class `dta_pdf_backend_fallback`: it names each
+backend that failed and why, the backend that made the file and, when that was
+TinyTeX or pandoc, that the running page header and footer are not in the
+document. A machine whose only backend is TinyTeX or pandoc is not a fallback
+and is not warned, so check `dta_pdf_backend()$name` first if the header and
+footer matter.
 
 ### Export a Standalone HTML Validation Report
 
@@ -3093,7 +3121,6 @@ datasets:
 | `container_assignments(x)` | List where every file entry must arrive: its container, or none |
 | `container_findings(x)` | List the files not verified inside their container            |
 | `file_name_conflicts(x)` | Find file entries of different datasets that could match the same file |
-| `upgrade_dta(x)` | Re-stamp a `DTA` or dataset saved by an older version with the current classes |
 | `read_file(handler, file)`  | Read a file using a file handler (`DTAFileCSV`, etc.)        |
 | `check(x, force, persist, quiet, …)` | Validate all datasets / tables; returns updated object |
 | `validate_file_stream(specs, path, …)` | Validate a delimited file by scanning it, without loading it |

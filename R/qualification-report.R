@@ -148,17 +148,25 @@ qual_report_md <- function(x) {
     "## 7. Requirements traceability",
     "",
     sprintf(
-      "%d requirements; %d verified, %d verified with deviation, %d failed, %d not verified, %d uncovered.",
+      "%d requirements; %d verified, %d verified with deviation, %d partially verified, %d failed, %d not verified, %d uncovered.",
       x$summary$n_requirements, x$summary$n_verified,
-      x$summary$n_verified_with_deviation %||% 0L, x$summary$n_failed,
+      x$summary$n_verified_with_deviation, x$summary$n_partially_verified,
+      x$summary$n_failed,
       x$summary$n_not_verified + x$summary$n_not_executed, x$summary$n_uncovered
     ),
+    "",
+    "A requirement is `verified` only when every test case tracing to it ran and",
+    "passed. It is `partially_verified` when at least one passed and at least one",
+    "was skipped or not run: section 9 says which and why, and the part of the",
+    "requirement those cases cover has not been shown to hold.",
     "",
     "A requirement is `verified_with_deviation` when every test case tracing to",
     "it passed but a registered deviation that is not closed affects it: the",
     "defect is known and was assessed, and the requirement does not hold in full.",
-    "The deviations are named in the last column; judge each one against",
-    "section 8 before accepting the requirement for the intended use.",
+    "Judge each deviation named in the matrix against section 8 before accepting",
+    "the requirement for the intended use. The Limitations column names the",
+    "documented limitations that affect a requirement (section 8.3); they change",
+    "no status.",
     "",
     qual_md_table(qual_report_trace_table(x, coverage)),
     "",
@@ -168,9 +176,10 @@ qual_report_md <- function(x) {
     "",
     "A registered defect that no longer reproduces fails the run: the register",
     "has stopped describing the software and must be updated. That obligation",
-    "applies to the entries whose state is `open`. An entry marked `pending` is",
-    "one this suite documents but does not itself reproduce, so its result in",
-    "the run column carries no verdict either way.",
+    "applies to the entries whose state is `open`: in a run of every stage",
+    "without a filter, an open entry whose bound case did not run fails it too.",
+    "An entry marked `pending` is one this suite documents but does not itself",
+    "reproduce, so its result in the run column carries no verdict either way.",
     "",
     qual_md_table(qual_report_dev_table(x)),
     "",
@@ -180,7 +189,7 @@ qual_report_md <- function(x) {
     "",
     "### 8.3 Documented limitations",
     "",
-    qual_md_table(x$limitations[, c("id", "title", "consequence"), drop = FALSE]),
+    qual_md_table(x$limitations[, c("id", "title", "affects", "consequence"), drop = FALSE]),
     "",
     "## 9. Tests not executed",
     "",
@@ -365,7 +374,8 @@ qual_report_trace_table <- function(x, coverage) {
     Statement = qual_truncate(text, 90),
     `Test cases` = coverage$tc_ids,
     Status = coverage$status,
-    Deviations = coverage$deviations %||% rep("", nrow(coverage)),
+    Deviations = coverage$deviations,
+    Limitations = coverage$limitations,
     check.names = FALSE, stringsAsFactors = FALSE
   )
 }
@@ -554,11 +564,28 @@ qual_render_pdf <- function(md_path, docx_path) {
 
   usable_docx <- !is.null(docx_path) && !is.na(docx_path) && file.exists(docx_path)
   if (usable_docx && !is.null(qual_safe(dta_pdf_backend(), NULL))) {
+    # qual_safe() turns ANY warning into "no PDF", which would discard a
+    # converted PDF that a fallback backend did make. The fallback is recorded
+    # in the run log instead, naming the backend that failed and the one that
+    # made the file; the report's Word document carries no running header or
+    # footer of its own for the re-typesetting routes to lose.
     via_docx <- qual_safe(
-      {
-        .convert_docx_to_pdf(docx_path, pdf)
-        pdf
-      },
+      withCallingHandlers(
+        {
+          .convert_docx_to_pdf(docx_path, pdf)
+          pdf
+        },
+        dta_pdf_backend_fallback = function(w) {
+          qual_log(
+            "render", "pdf-fallback",
+            sprintf(
+              "made by %s after %s failed",
+              w$used, paste(names(w$failed), collapse = ", ")
+            )
+          )
+          invokeRestart("muffleWarning")
+        }
+      ),
       NA_character_
     )
     if (!is.na(via_docx) && file.exists(via_docx)) {

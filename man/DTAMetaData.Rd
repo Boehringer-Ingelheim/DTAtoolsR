@@ -30,7 +30,8 @@ DTAMetaData(
 
 \item{header}{header/organization name}
 
-\item{version_history}{list of version records; each record must be a list with:
+\item{version_history}{list of version records; each record must be a list with
+exactly:
 \itemize{
 \item \code{version}: version string (e.g. "1.0")
 \item \code{date}: Date object for this version; a character string
@@ -39,20 +40,27 @@ DTAMetaData(
 character vector or list of strings) of what was changed in this version
 }}
 
-\item{receiver}{list with affiliation and contacts (authorized to request corrections)}
+\item{receiver}{list with \code{affiliation} (\code{name}, \code{address},
+\code{country}) and \code{contacts} (authorized to request corrections), an
+unnamed list of contacts. A contact accepts \code{name}, \code{role},
+\code{email}, \code{phone}, \code{department}, \code{address},
+\code{company}, \code{signature}, \code{reviewer} and \code{backup}.}
 
-\item{supplier}{list with affiliation and contacts}
+\item{supplier}{list with affiliation and contacts, as \code{receiver}}
 
-\item{transmission}{list with type, frequency, notification, dates (first/last
-transfer), and flags. Optional text fields \code{extent}, \code{scope},
-\code{packaging}, \code{security}, \code{checksum}, \code{test_requirements},
-and \code{blinding_requirements} must each be a single non-\code{NA}
-character string; blank strings are allowed for drafts. Existing fields
-and other extensions, including structured values, retain their semantics.}
+\item{transmission}{list with \code{type}, \code{frequency},
+\code{notification}, \code{test_upload}, \code{blinded_transfer},
+\code{date_first_transfer}, \code{date_last_transfer} and the optional text
+fields \code{extent}, \code{scope}, \code{packaging}, \code{security},
+\code{checksum}, \code{test_requirements} and
+\code{blinding_requirements}, which must each be a single non-\code{NA}
+character string; blank strings are allowed for drafts.}
 
 \item{error_handling}{character description of error handling procedures}
 
-\item{authorized_for_corrections}{character or list indicating BI contact(s) authorized to request corrections}
+\item{authorized_for_corrections}{character or list indicating BI contact(s)
+authorized to request corrections; a contact given as a list accepts the
+keys of a contact above}
 
 \item{template}{A machine-owned provenance record written by the template
 engine that generated this document, e.g. \code{list(id = "...", version = "...")}.
@@ -92,6 +100,13 @@ including study identity, ordered agreement sections, version history,
 transmission details, error handling, and contact information.
 }
 \details{
+The keys of the nested mappings above are closed, at construction and on every
+later assignment: any other key, an abbreviated one included, is an error of
+class \code{dta_metadata_unknown_key}; a value that is not the mapping or list
+expected there one of class \code{dta_metadata_invalid_shape}; and a key
+written twice one of class \code{dta_duplicate_key}. The messages name keys,
+never values.
+
 Date-valued metadata fields (\code{date}, \code{transmission$date_first_transfer}
 and \code{transmission$date_last_transfer}) may be supplied as strings. A string
 that is exactly an ISO date becomes a \code{Date}.

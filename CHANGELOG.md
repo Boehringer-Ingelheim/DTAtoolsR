@@ -4,7 +4,581 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.31.0] - 2026-12-05
+
+### Added
+
+- **A creation-template option can change the files a dataset accepts.**
+  `effects:`, `effects_all:` and `target:` may write
+  `datasets.<id>.files` or `datasets.<id>.files.<field>` (`type`, `filename`,
+  `container`, …; `value: ~` removes a field), so answering "which data
+  format?" also sets the file handler instead of only the sentence that
+  describes it. `effects:` that writes only dataset files is added to the
+  option's `target:`; `effects:` that writes metadata still takes its place. A
+  path that matches no dataset of the document stops creation, a seal on a
+  dataset or its files covers such writes when both name the dataset by the
+  same id, and `validate_template()` builds the template once for every choice
+  of such an option.
+- `validate_template()` warns with `target_ignored` when an option's `target:`
+  is not written because its `effects:` writes metadata without writing that
+  field in every branch.
+
+### Removed
+
+- **Breaking: the layer that read objects saved by an older version.**
+  Before 1.0.0 DTAtools promises nothing about a `DTA` or dataset that
+  `saveRDS()` wrote under another release, so `upgrade_dta()` is gone, with no
+  replacement, and so is the check that `load_file()`, `check()`,
+  `load_delivery()`, `container_assignments()`, `container_findings()`,
+  `file_name_conflicts()`, `lint_dta()` and the document exports ran on every
+  call to re-stamp such an object with the current classes. An old object is no
+  longer repaired: an old `DTA` stops with S7's `Property not found.` at the
+  first property its saved class lacks (`containers` is the first), and an old
+  dataset is used as it is. Build the document again from its YAML
+  (`read_dta_from_yaml()`). The accessors that read a missing property as
+  "none" (`container` on a handler, `containers` on a document, `provenance`
+  on a dataset, the parse settings of a handler) now read it directly, so a
+  genuinely broken object fails where it is broken instead of reading as an
+  unconstrained one. A matrix dataset saved while its header texts were
+  declared under `matrix.header.corner` is no longer recognised as such
+  (`dta_matrix_format_outdated` is gone); the retired YAML keys stay refused as
+  unknown fields. Qualification: REQ-CONT-029 and REQ-MATRIX-059 are retired
+  with their cases OQ-CONT-047, OQ-CONT-064 and OQ-MATRIX-057.
+- In the app, the flag `dataset_only` (always false since a dataset file is
+  wrapped into a document, and only a restored old snapshot could set it) and
+  the two unused template lookups `list_dta_creation_templates()` and
+  `get_dta_creation_template_path()`; a document that still carries
+  `selections` in its template record is no longer replayed from them when it
+  is rebased.
+
+### Changed
+
+- **Qualification: a requirement is `verified` only if every one of its cases
+  ran and passed.** One passing case beside a skipped or unrun one used to be
+  enough; such a requirement now reads `partially_verified`, and section 7 of
+  the report, `SUMMARY.txt` and the result's `summary` count it. A run of every
+  stage without a filter fails when the case bound to an open deviation did not
+  run its binding. The traceability matrix names the limitations that affect a
+  requirement, and section 8.3 lists the affected requirements. IQ-ENV-016 now
+  fails, instead of skipping, when the file manifest or its header is missing,
+  and IQ-ENV-019 fails when no vignette is installed: install the built
+  package, not the source directory. REQ-VAL-026, REQ-PERF-011 and
+  REQ-STREAM-021 are reworded to the documented behaviour their cases assert.
+  Qualification: REQ-CORE-016 to REQ-CORE-018 (OQ-CORE-016 to OQ-CORE-018).
+- **The qualification CI gate no longer accepts an incomplete run.** It passes
+  `PASS`, and `PASS WITH NOT-EXECUTED TESTS` only when every unexecuted case is
+  listed with its reason in `.github/qualification-allowed-skips.csv`;
+  `(PARTIAL)` verdicts fail. The workflow builds the package and installs the
+  tarball, and installs TinyTeX, so that the vignette and PDF cases run.
+
+- **Breaking: a specification is read strictly, so a specification that used to
+  load can now be rejected.** A key the reader does not know used to be dropped,
+  completed from its first letters, or read as its default, and nothing said so.
+  Now it is an error that names it. Three places were lenient:
+  - A `type: file` dataset that declares `columns:` or `rules:` is refused
+    (`dta_file_columns_key`, `dta_file_rules_key`; `lint_dta()` reports
+    `file_columns_key` and `file_rules_key`, and `validate_template()` does for a
+    dataset template). A file dataset reads no rows, so the constraints were
+    never evaluated, and the document read as passing without them. An empty
+    `columns: []` or `rules: []` declares nothing and is still accepted. Describe
+    the content with `type: tabular`, or delete the keys.
+  - The keys of a group-condition constraint are checked against its type:
+    `id`, `type`, `message`, `left`, `right`, `left_scope`, `right_scope` for
+    `mutually_exclusive` (`not_both`), and `id`, `type`, `message`, `if`, `then`,
+    `if_scope`, `then_scope` for `requires` (`implies`). Any other key is refused
+    (`dta_group_constraint_unknown_key`), so a misspelt `then_scop: all` is no
+    longer read as the default `any`, and neither is the scope of the other type
+    (`if_scope` on a `mutually_exclusive` constraint) nor `if`/`then` written for
+    `left`/`right`. A constraint that names no `left`, `right`, `if` or `then`
+    is refused as such (`dta_group_constraint_missing_condition`); `left_scope`
+    with no `left` no longer reads as a left condition called by the scope's
+    value.
+  - A column, and a matrix row label, takes exactly the keys of
+    `DTAColumnSpec()` (`id`, `label`, `type`, `format`, `length`, `nullable`,
+    `pattern`, `values`, `examples`, `description`, `colclass`; a row label also
+    `header`). An abbreviation such as `example:` for `examples:` or `desc:` for
+    `description:`, which R completed silently, is refused
+    (`dta_column_unknown_field`, reported by `lint_dta()` as
+    `column_spec_invalid`), and the error lists the keys a column accepts and
+    names the unknown key without printing its value (R's own "unused argument"
+    error printed the whole value, in the language of the system).
+    `validate_template()` no longer drops an unknown key from the columns of a
+    dataset template before it lints them, so the same finding appears there
+    and not first when a creation template imports the dataset. The bundled
+    `gf_dataset.yaml` and `gf_smrnaseq` dataset template wrote `example:`;
+    they write `examples:` now, as does any template or specification of your
+    own that did the same.
+  Qualification: REQ-SPEC-038, REQ-SPEC-039, REQ-RULE-038, REQ-TMPL-067 and
+  REQ-TMPL-068, with OQ-SPEC-064 to OQ-SPEC-067, OQ-RULE-061, OQ-TMPL-160 and
+  OQ-TMPL-161.
+- **Breaking: the strict reading reaches dataset keys, rule arguments,
+  top-level keys and assigned constraints.** What used to load, or to be read as
+  something else, and is now refused:
+  - A dataset takes exactly the keys of its type. A misspelt key (`colums:`)
+    linted clean and then failed with R's own "unused argument" message, which
+    printed the whole value; an abbreviation was completed by the builder
+    (`desc:` for `description:`, `template_vers:`, `ty =` in
+    `DTADataSetFactory()`, and `row_label:`, which only the lint remarked on,
+    as missing row labels); a singular `file:` or `column:` was read as the
+    plural; and a
+    singular `rule:` or `column:` on a file dataset passed `lint_dta()` and was
+    refused only by the builder. All are `dta_dataset_unknown_key` now, naming
+    the key without its value; `lint_dta()` reports `dataset_field_unknown`, and
+    `validate_template()` does for a dataset template, whose option `target`
+    that names no dataset key it reports as `target_invalid`.
+  - `DTARuleFactory()` completed `ty` to `type` and `i` to `id`. An argument
+    name that is not written exactly is refused (`dta_rule_unknown_argument`).
+  - A specification holds `metadata`, `containers` and `datasets` and nothing
+    else: any other top-level key, which `lint_dta()` only warned about, is an
+    error (`document_field_unknown`), so `dta_from_list()` and
+    `read_dta_from_yaml()` refuse the specification. The sections are read by
+    their exact names, so `datasets_old:` is no longer built as `datasets:`,
+    and a single dataset or a list of columns passed as a specification no
+    longer builds an empty one (`dta_document_unknown_key`): read it with
+    `read_dataset_from_yaml()` or `dta_dataset_from_list()`. A key of your own
+    at the top level (a YAML anchor block such as `x-common:`) is refused like
+    any other: define the anchor where it is first used instead.
+  - A constraint list assigned to `rule@constraints` is held to the keys,
+    scopes and types of the constructor and is stored as assigned. An alias
+    (`not_both`, `implies`) or an unknown type assigned this way was stored and
+    never evaluated, so the rule passed on data that violates it
+    (`dta_group_constraint_unsupported_type`; the same for a factor or a named
+    value holding the word). Each assigned constraint needs its `id`
+    (`dta_group_constraint_missing_id`).
+  - A group-condition scope must be the plain word `any` or `all`, at
+    construction and in YAML too: a mapping, a list, a factor or a named value
+    holding `all` (`left_scope: {x: all}`) was stored as written and read as
+    `any` (`dta_group_constraint_invalid_scope`; the message shows a scope only
+    where it is one plain word). A constraint `type` given as a list or mapping
+    is refused (`dta_group_constraint_unsupported_type`).
+  - The editor schema of a template library accepts only the keys of a
+    dataset, a column and a row label, and no columns or rules on a file
+    dataset.
+  Qualification: REQ-SPEC-041, REQ-SPEC-042, REQ-RULE-039, REQ-RULE-040,
+  REQ-TMPL-075 and REQ-TMPL-076, with OQ-SPEC-069 to OQ-SPEC-071, OQ-RULE-062,
+  OQ-RULE-063, OQ-TMPL-173 and OQ-TMPL-174; REQ-CONT-026 changes with
+  `document_field_unknown`.
+- **Breaking: the strict reading reaches file entries, the mappings nested in
+  `metadata:`, the dataset entries of a creation template and keys written
+  twice.** What used to load, and is now refused:
+  - A file entry takes `type` and the arguments of its type, written exactly.
+    `typ: csv` or `t: csv` linted clean and built, and `file:` was read as
+    `filename:`; with a further misspelt key (`delimeter:`) the build failed with
+    R's own "unused argument" message, which printed the value. Such a key is
+    `dta_file_unknown_key` now, also in `DTAFileFactory()` (which still takes
+    its arguments by position), and a missing or unsupported `type` is
+    `dta_file_type_invalid`. `lint_dta()` judges every file entry
+    (`file_field_unknown`, and the new `file_type_invalid`).
+  - `receiver`, `supplier`, their `affiliation` and `contacts`, `transmission`,
+    a `version_history` record and a contact in `authorized_for_corrections`
+    take only the keys `DTA_YAML_GUIDE.md` lists. A misspelt `receiver.nme`,
+    `supplier.contcts` or `transmission.frequncy` linted clean and built. **A key
+    of your own there, which `transmission` was documented to keep, is refused
+    too** (`transmission.method`, say; `dta_metadata_unknown_key`, `lint_dta()`:
+    `metadata_invalid`), and so is a value of the wrong shape
+    (`dta_metadata_invalid_shape`): `affiliation: ""`, an `affiliation` written
+    as a string, `contacts: ""` and a contact written as a string used to build
+    and then failed when a document was exported. Both hold for a property
+    assigned to a `DTAMetaData` object. Put free text in `sections:`.
+  - An entry of a creation template's `datasets:` takes only the keys of its
+    kind, a `patch:` only `columns`, `remove_columns`, `add_columns`,
+    `modify_columns` and `set`, and `options:` only the ids of the imported
+    dataset template. `descripton:`, `patch: {remove_column: [A]}` and an
+    unknown option id were dropped without a finding; `patchh:`, `templatex:`
+    and `removed: true` were read as `patch:`, `template:` and `remove:`.
+    `validate_template()` reports `dataset_entry_unknown_key`,
+    `patch_unknown_key` and `dataset_option_unknown`, and creating a document
+    fails. A patch entry without an `id` now names the keys it writes.
+  - A party profile takes `kind`, `id`, `version`, `role`, `label`,
+    `description`, `date`, `affiliation` and `contacts`. `contactss:` was read as
+    `contacts:`, `affiliaton:` and a `contacts:` written as one mapping were
+    dropped. These, and a misspelt affiliation or contact key, are
+    `party_profile_invalid`. A slot or option target naming an unknown key below
+    `metadata.receiver`, `metadata.supplier` or `metadata.transmission` is
+    `target_invalid`; a contact is still addressed by position
+    (`metadata.supplier.contacts.1.email`).
+  - A key written twice at the top level of a specification given as an R list,
+    or in its metadata and the mappings nested there, a dataset, a column, a
+    rule, a file entry or a container, is refused (`key_duplicate` or, below
+    `metadata:`, `metadata_invalid` in `lint_dta()`; `dta_duplicate_key` in the
+    builders). `list(datasets = list(), datasets = list(x))` built a document
+    without a dataset. (A YAML file was already refused.)
+  - The editor schema of a template library accepts only these keys.
+  Qualification: REQ-SPEC-043, REQ-SPEC-044, REQ-META-024, REQ-TMPL-079 and
+  REQ-TMPL-080, with OQ-SPEC-072, OQ-SPEC-073, OQ-META-024, OQ-TMPL-178 and
+  OQ-TMPL-179; REQ-META-021, REQ-APP-022, REQ-TMPL-076, REQ-EXPORT-033 and
+  REQ-EXPORT-034 change with them (OQ-META-021, OQ-APP-029, OQ-APP-032,
+  OQ-TMPL-174, OQ-EXPORT-045, OQ-EXPORT-046, OQ-EXPORT-070, OQ-EXPORT-071).
+- A validation result recorded before the import axis existed (no
+  `result_version`), read from a persisted artifact or held in memory, is
+  refused by `validation_errors()` (and so by `messages(source = "artifact")`
+  of a tabular dataset) with a condition of class
+  `dta_validation_details_outdated` instead of being migrated to "unknown";
+  run `check(force = TRUE)` again.
+- The app's Restore previous session reads back only a snapshot written by the
+  version that is running (the snapshot carries `dtatools_version`); any other
+  is refused with a message saying so. It no longer upgrades an old document or
+  rebuilds it from its YAML text.
+- **A check that cannot run is an error, never a pass. A specification that
+  used to pass can now fail.** A column whose specification cannot be turned
+  into a check lost every one of its value checks behind one warning, and the
+  table was reported valid on data nobody had looked at. `check()` and
+  `validate_table()` now report it as a finding of keyword `dta_check_not_run`
+  (one per column, once for the scan, ahead of the other findings) and the table
+  as not valid, in memory and streamed alike; the per-check report lists it as
+  failed, `messages()`, `explain_messages()`, `inspect()` and the HTML report
+  carry it, and the warning of class `dta_columnspec_schema_failed` stays as a
+  hint at the cause. A column declared `type: SAS` with no type and no format,
+  which used to build, lint clean and then lose its checks, is refused where it
+  is built (class `dta_spec_bare_backend`), reported by `lint_dta()` as a
+  `column_spec_invalid` error, and a YAML specification holding one no longer
+  loads. A SAS structure built directly with a length and no type is still a
+  valid object, and a column holding one is now an error at check time instead
+  of being skipped. A bare `type: R` is unchanged: it validates as text.
+- `validate_template()` no longer turns a `lint_dta()` that aborts into "no
+  findings": over a creation template and over a dataset template it reports the
+  error `lint_failed` with the cause, so `lint_template_repo()` fails on it.
+- A table with a header and no rows is still valid (`ok` stays `TRUE`; see
+  LIM-037 of the qualification register), but `check()` no longer says it
+  "passed validation": the line reports the table as having 0 rows with no value
+  check run, counting the tables with rows and those without when both are
+  present, and the line of a dataset inside `check()` of a `DTA` and its
+  `Validation PASSED` line add the number of such tables of the datasets that
+  run checked. The row count is recorded in the validation index entry of each
+  table.
+- In the app, a packaging check that cannot be carried out is a state of its own,
+  "not checkable", and never a pass. When `container_findings()` fails for the
+  document the Delivery view reads "Packaging not checkable" instead of
+  "Packaging conforms", a dataset whose content passed is not shown as passed in
+  the dataset list, the validation summary button is not offered as a pass and
+  the summary reads `VALIDATION INCOMPLETE`; a failure used to be read as "no
+  findings".
+- **Breaking: a file entry that lists several names means alternatives for one
+  file, and its count is now judged.** `filename: [report.pdf, listing.pdf]`
+  with `pattern: false` takes ONE file under either name; a literal entry's
+  count is fixed at 1, and whoever expects two files writes two entries. What
+  used to pass and now fails: a file dataset given a file under each of the two
+  names passed, because the count of a literal entry was never judged, and now
+  fails once, as the entry `report.pdf | listing.pdf` ("Expected 1 file(s)
+  matching ..., got 2"); the same holds for a single-name literal entry that
+  is given two files of one name. An entry with nothing delivered under either
+  name used to be reported as two missing files and is now one failing target
+  that says one of the names is expected. A pattern entry that lists several
+  patterns is unchanged (each pattern with no file is still reported). A
+  literal entry that sets only `min_number_of_files: 1` takes one file as well.
+  Literal entries of one dataset that name a file in common compete for it
+  (`load_delivery()` hands it to the first), so none of them is counted, as
+  before: give each entry its own names, or use one pattern entry with
+  `number_of_files`. The delivery summary lists a missing literal entry that
+  names two files as `a.csv or b.csv`. The class help, the YAML guide and the
+  README now say so, and the comments that promised a verdict per name are
+  corrected. Qualification: REQ-FILE-048
+  (OQ-FILE-074, OQ-FILE-075), REQ-FILE-041 widened to every entry.
+- **Breaking: the file count of a tabular dataset is judged entry by entry
+  where it can be.** It was judged only as one total (the sum of the entries'
+  minimums to the sum of their maximums), so a surplus of one entry's files
+  hid another entry's missing file: two chemistry files and no haematology file
+  for two entries of exactly one file each passed. `load_file()` and
+  `load_delivery()` now record the entry a table was loaded for (`handler` in
+  its provenance record), and a dataset with two or more entries whose tables
+  all carry that record is judged against each entry's own bounds; the finding
+  names every entry out of bounds, and its numbers stay dataset-wide. A table
+  assigned to the dataset directly has no record, and puts the dataset back on
+  the dataset-wide total, as before; so does a table whose file another entry
+  of the same kind (literal or pattern) takes as well, since `load_delivery()`
+  hands such a file to the first of them. Qualification: REQ-VAL-042 (OQ-VAL-059);
+  REQ-VAL-036 now says when the sum applies.
+- `lint_dta()` reports a file name pattern that is not a regular expression
+  (`lab_[0-9.csv`) as the error `file_pattern_invalid`. It used to abort with
+  the regular-expression engine's own message once two datasets had pattern
+  entries, and to report nothing for one. The same finding is given for a
+  parsed list, a YAML file and a `DTA` object, and the file-name conflict scan
+  is skipped while it stands. Reading a specification that holds such a pattern
+  now stops at the read (class `dta_lint_error`) instead of at the first match,
+  and `validate_template()` reports the template as `instantiate_failed` with
+  the finding in its message (it was `lint_failed`). Qualification: REQ-SPEC-040
+  (OQ-SPEC-068), REQ-TMPL-071 (OQ-TMPL-166); OQ-TMPL-162 now replaces the linter
+  with one that aborts.
+- `write_columns_to_json()`, `write_columns_to_yaml()` and `as_json_schema()`
+  write a number with up to 15 significant digits. jsonlite rounded to 4
+  decimals and yaml to 7 significant digits, so a bound of `0.123456789012345`
+  was written `0.1235` (JSON, and the schema) and `0.1234568` (YAML) and read
+  back as a different specification; any decimal of 15 digits or fewer now
+  reads back bit for bit. A number computed with more digits is written to 15,
+  except above `1.797693134862315e308` (the largest finite double included),
+  which is written with 17 digits, so that a correctly rounding reader gets the
+  double back (in a JSON file every number is then written with 17 digits).
+  Qualification: REQ-EXPORT-050 (OQ-EXPORT-082).
+- **The description of a rule follows the declared type of its columns.** A
+  rule is evaluated on the table as its column specifications type it: a value
+  a declared number cannot be read as becomes a missing value and is reported
+  as an import error. The notes on non-numeric values said what happens to
+  text -- "A value that is present but is not a number violates the rule" --
+  and the notes on missing values told of an exception for a value that is not a
+  number, so for every column a specification declares as a number the wording
+  of the Word and Markdown exports, the template guide, the validation report
+  and `explain_messages()` said the opposite of what the check does. A
+  specification that passes validation cannot compare numbers in a text column,
+  so this was the wording of every rule such a document showed. For a column
+  declared as anything but text the description now says "A value in AGE that
+  cannot be read as its declared type is an import error and counts as
+  missing" (a range rule: "A value that cannot be read as the declared type is
+  an import error and counts as missing") and leaves the exception out. A rule
+  described without specifications, or over a column declared as text, reads as
+  before. Qualification: REQ-EXPORT-036, with OQ-EXPORT-073 and the wording
+  expectations that OQ-EXPORT-051, -056, -057 and -058 share rewritten.
+- **A file that is not there, a header that cannot be read and an archive cut
+  short are refused with classes of their own.** Arrow's refusals of an
+  unreadable file reached the caller as the same unclassed `rlang_error` (out of
+  `load_file()` of a file in memory) and `simpleError` (out of the scan that
+  `check()` runs), so a caller could only tell them apart by matching message
+  text. `load_file()` and `check()` now raise `dta_file_not_found` for a file
+  that does not exist (so do `read_dta_from_yaml()`, `read_dataset_from_yaml()`,
+  `lint_dta()` of a YAML path, `validate_file_stream()` and
+  `cache_as_parquet()`), `dta_header_unreadable` for a delimited file
+  whose first lines hold no usable header -- a binary file, an empty one, a row
+  of the wrong width among the first rows, repeated names -- and
+  `dta_archive_truncated` for a compressed archive that ends before its data
+  does, in memory or streamed, naming the file; Arrow's message stays the
+  condition's `parent`. The helper that gave bytes that are not valid in the
+  file's encoding their class now gives these theirs too. A row of the wrong
+  width further down a file is still refused without a class of its own.
+  Qualification: REQ-ROBUST-015 and REQ-ROBUST-018 amended, with OQ-ROBUST-015
+  rewritten (it asserted only `rlang_error`, which every package error carries)
+  and OQ-ROBUST-019.
+
+### Fixed
+
+- App: an option of a dataset template that has no `default:` and gets no
+  selection writes nothing. Before, it deleted what its `target:` or effect
+  named, such as a column's permitted values, so values that should fail
+  passed, and `validate_template()` reported nothing.
+- App: a restored session sets a dataset whose saved table cannot be read
+  back to pending and says so. Before, it kept its verdict, and the summary
+  showed "VALIDATION PASSED" for data that was gone.
+- `metadata_import_errors()` no longer reports a date that has been changed
+  since loading. Before, a date corrected in the app's metadata editor kept the
+  import notice and a failing metadata check until the document was saved and
+  loaded again.
+- App: opening the metadata form in edit mode no longer rewrites the
+  document. Before, the values the fields reported on first rendering were saved
+  as edits, which overwrote text typed in the Raw YAML editor and not yet
+  applied.
+- A delimited file whose header (or a run of empty lines before it) does not
+  end within 64 MiB is refused with a condition of class
+  `dta_header_too_large`. Before, a matrix header without a line end was read
+  into memory whole before any size limit, also from a small gzip upload in
+  the app.
+- App: renaming a named condition in the grouped-condition rule editor moves
+  every constraint that used it to the new name. Before, the constraint
+  selectors lost the condition.
+- App: **a constraint with an empty Left or Right is a save error that names
+  it.** Before, such a row was left out of the saved rule and the save was
+  reported as successful. A constraint row left entirely empty is still
+  ignored.
+- App: an uploaded specification (landing page and carry-over file) is judged
+  by its name (`.yaml`, `.yml`) and its size before anything reads it; the
+  limit is `options(dta_app.max_spec_bytes)`, 5 MB by default. Before, any
+  dropped file up to the upload cap was read, parsed and sent back in the
+  failure dialog.
+- App: a failing autosave is reported (one notification per outage, the reason
+  in the log) instead of swallowed. The snapshot is written beside the old
+  one, read back and renamed over it, so a write that dies half-way keeps the
+  last good state. A bound table that cannot be written fails the autosave;
+  before, the snapshot was saved without that table.
+- **Qualification: the scale generator wrote a nine-character subject id at row
+  10,000,000**, so the largest tier reported a column-specification error that
+  nobody had injected.
+- `validate_template()` no longer warns "Dropping … parent entry with a missing
+  or empty id" for a creation template that has `variants:` beside
+  `options: {add: …, modify: …}`.
+- `validate_template()` now checks the `target:` and effect paths of variant
+  options written with `options: {add: …, modify: …}`. They were skipped.
+- An option effect written as one operation instead of a list of them
+  (`<choice>: {path: …, value: …}`, `effects: {set: …}`, or `effects_all:` as a
+  single mapping) is now applied. It was ignored without a message, and took the
+  place of the option's `target:` as well.
+- **`inspect()` of a streamed table agrees with `check()`.** A table held lazily
+  is untouched text that `check()` types batch by batch, and `inspect()` and
+  `explain_messages()` re-read it as text before recomputing the rows a rule
+  failed on. With AGE declared as a number, a range of 18 to 65 and the values
+  30, abc and 70, `check()` counted one violation (row 3: abc is an import error
+  and a missing value) and `inspect()` listed rows 2 and 3; with 1.50, 1.5 and 2
+  in a unique AMOUNT, `check()` counted a duplicate and `inspect()` found no
+  failing row, and `explain_messages()` said "No offending rows were captured".
+  `inspect()` now types what it reads back by the column specifications, as the
+  scan does, for the rule rows and for the row context of a column-specification
+  or an import message alike. Qualification: REQ-STREAM-026 (OQ-STREAM-033).
+- **`inspect()` no longer stops at a rule the table cannot answer, and no longer
+  reports it as a rule with no failing rows.** For a rule that names a column
+  the table lacks, `check()` reports "could not be evaluated"; `inspect()` raised
+  the evaluator's refusal for an IF/THEN rule, which ended every message of the
+  delivery behind it (`explain_messages()` swallowed it and printed no detail at
+  all), and gave 0 failing rows for a range, a uniqueness and a group rule,
+  which reads as a pass. It now returns a record with no failing-row count and
+  a reason for each kind of rule, and `explain_messages()` gives the reason in
+  place of "No offending rows were captured" (so it does for a table held as
+  a one-shot stream already read to its end, which `inspect()` cannot re-read
+  and which got that sentence too).
+  Qualification: REQ-STREAM-027 (OQ-STREAM-034).
+- **The summary of the violations of a streamed scan no longer depends on
+  `max_errors`.** `summarised_error` (the first row, last row and count of each
+  group of violations) was built from the head the scan kept, so once more than
+  `max_errors` violations occurred it under-counted every group and left the
+  later ones out, and with `max_errors = 0` it was missing, where the summary of
+  a table in memory is exact at any cap. It is now the summary of every
+  violation, folded over the retained head and the spilled parts one part at a
+  time. A group is a distinct bad value, so the summary holds at most as many
+  groups as the larger of `max_errors` and 10000; a group it holds is exact, and
+  when groups were left out it carries `truncated` and `unsummarised_errors`.
+  Qualification: REQ-STREAM-028 (OQ-STREAM-035).
+- **`inspect()`, `explain_messages()` and the validation report read a streamed
+  table once, not once per message.** For a column-specification or an import
+  message `inspect()` opened a scanner and read the table from the first row to
+  the message's row, so the cost of a report grew with the number of messages
+  times the number of rows. The rows all the messages of a table are about are
+  now picked out in one pass. Measured on a 1,000,000-row delivery with 300
+  messages: `inspect()` took 60 s before and 1.4 s after, and
+  `write_validation_report()` 63 s before and 2.2 s after.
+- **Bytes that are not valid UTF-8, met when a streamed table is read back, are
+  refused with `dta_encoding_invalid`.** `write_table_to_file()` (which reads
+  every column, so it meets bytes in a column no specification declares, which
+  the scan does not read) and the read-back of `inspect()` gave Arrow's own
+  error. `explain_messages()` and `write_validation_report()` swallowed it: the
+  report was written without that dataset's detail and showed values that are
+  there as missing. Both now stop with the same class (and so for an archive cut
+  short, `dta_archive_truncated`), and the report is not written. `tables()` and
+  `get_table()` return the lazy table as it is, so converting it is the caller's
+  own read. The scan still does not read a column nothing declares; the column
+  is reported as undeclared, so no verdict is clean on account of it (LIM-038).
+  Qualification: REQ-ROBUST-018 (OQ-ROBUST-019).
+- **A row of the wrong width among the first rows of a file, holding bytes that
+  are not valid text, no longer stops in a base-R error.** `grepl()` on Arrow's
+  message, which quotes the row, ended in "input string 1 is invalid" in place
+  of the refusal naming the file. It is now `dta_header_unreadable`, with the
+  bytes spelled out in the message.
+- **SAS files read correctly with haven 2.6.0.** haven 2.6.0 no longer reads
+  compressed files, so every `.sas7bdat.gz` and `.xpt.gz` delivery failed with a
+  read error. It also believes the observation count in the header of a version 8
+  transport file outright: a count above the rows stored turned the padding into
+  empty rows, and one below them cut rows off, which could then come back as
+  blank ones. DTAtools now unpacks a compressed file itself and keeps that count
+  from haven, counting the rows from the file's layout as before. Both happen in
+  a temporary copy in `tempdir()` that is removed once read. haven 2.5.2 and
+  later remain supported.
+- **A PDF that came from a fallback backend now says so.** `write_dta()`,
+  `write_dta(template = )` and `write_dataset_metadata()` (and
+  `write_template_guide()`) convert a Word document to PDF with the first
+  backend that works: Word, then LibreOffice, TinyTeX, pandoc. When Word failed
+  on the day, the PDF came from TinyTeX or pandoc without a word, although those
+  two routes re-typeset the document and leave out the running page header and
+  footer. The fallback is kept (many machines have only TinyTeX), but it always
+  warns now, whatever `quiet` says, with a condition of class
+  `dta_pdf_backend_fallback` that names every backend that failed with its
+  reason, the backend that made the file and, for TinyTeX and pandoc, that the
+  header and footer are not in it; the condition carries `used`, `failed` and
+  `furniture_lost`. A machine whose only backend is TinyTeX or pandoc is not
+  warned. The qualification report's PDF keeps such a fallback result and
+  records it in the run log.
+- **A template's unrendered block placeholders and broken `{#DATASETS}` markers
+  are always reported.** They were reported only with `quiet = FALSE`, and
+  `write_dta(template = )` and the app's Word export both pass `quiet = TRUE`,
+  so a template with a typo such as `{COLUMN_SPECS:ADLS}`, a block inside a
+  table cell or an unclosed region produced a document with the literal text in
+  it and no warning. The warning (class `dta_template_blocks_unrendered`, plus
+  `dta_template_region_malformed` when a region marker is among the leftovers;
+  both carry the `tokens`) is raised whatever `quiet` is: `quiet` no longer
+  silences it, only the progress message. The warning for an inline placeholder without a value
+  now has its own class, `dta_template_placeholders_unresolved`. The app shows
+  both to the user as a notification and still delivers the document. The
+  internal functions behind this no longer take a `quiet` argument.
+- **An open maximum number of files is no longer exported as a range ending at
+  0.** A file entry with a minimum and no maximum (`min_number_of_files: 2` only)
+  accepts any number of files from the minimum up, as `check()` and `print()`
+  already treated it, but the Word, PDF and Markdown documents printed
+  "2 to 0" in the file table, and "3 to 1 files are expected" for a dataset with
+  such an entry next to a single file. They read "2 or more" and "3 or more
+  files are expected for this dataset in total". A failure to read the count of
+  a file entry is an error now and is no longer turned into 0.
+- **The qualification verdict is no longer a PASS when nothing was executed.** A
+  run with no test case that passed (`stages = character()`, or a filter that
+  selects only skipped cases) read `PASS (PARTIAL)`, printed as a success, and
+  the CI gate accepted it. Its verdict is `NOT EXECUTED`, and
+  `.github/scripts/qualification_verdict.R` now fails on every verdict that does
+  not begin with `PASS`, not only on `FAIL`.
+- **The qualification report names the hash manifest it asks the auditor to
+  check.** The report is written before the manifest name was recorded, so every
+  report's evidence inventory read "Verify with `sha256sum -c ` from the bundle
+  directory" with no file in it.
+- **A dataset template that no longer builds is reported by the template guide
+  with its cause.** The guide read every failure of the dataset-template build
+  as "no template to compare with", so a dataset template rejected by the strict
+  specification reader (a misspelt column key, columns on a file dataset) lost
+  its change marks, or its cause, without a word. Each way that build can fail
+  is now a row of the guide's problem list with the reason, and
+  `write_template_guide()` warns with class `dta_template_guide_problems`
+  whenever the guide of a template lists a problem, not only when its own
+  sample could not be built.
+- **A template with a required party slot can be guided, tracked in the history
+  and rebased.** `validate_template()` fills a `required: true` party slot with
+  the first profile the slot accepts and passes the template, but the template
+  guide, the version history in the template picker and the rebase built it
+  with no selection, so the guide showed "A sample DTA could not be built" and
+  no Datasets chapter, every history entry showed "Party slot ... is required",
+  and every rebase stopped at "Could not build target template". All four now
+  use one selection function (`dta_template_party_dry_selections()` in the
+  app's `party_profiles.R`; the validator's private copy is gone). A rebase
+  builds its ancestor and target with that stand-in profile, which the
+  document's author did not choose, so the fields a required party slot fills
+  (`supplier.*` or `receiver.*`) are listed in the plan's `not_rebased` table
+  instead of as changes or conflicts: the document keeps its own supplier, and a
+  document made before the slot existed is not handed one. A rebase of a
+  template whose vocabulary slot has a `min:` its default does not reach
+  stopped the same way ("requires at least 1 selection") and is fixed with it.
+- **A child template can no longer change the permitted values of a sealed
+  column through a vocabulary slot.** The seal compared the template's
+  definition, which a slot never changes (it replaces the column's `values` and
+  drops its `values_from` when a document is created), and the paths an option
+  or party slot writes, so a deviation template could add `vocabulary_slots:`
+  on a column its ancestor had sealed and the validator reported nothing. A
+  slot on a sealed column, on its `values` or `values_from`, or on a dataset or
+  column list containing it, is now `sealed_violation`, also when it comes
+  from a mixin; a seal on another field of the column, or on a column whose id
+  merely begins like it (`Wt` and `Wt. (kg)`), does not catch it.
+- **A rebase writes a list of records (a supplier's contacts) by position.**
+  `supplier.contacts.1.email` was written as an element literally named `"1"`:
+  a changed contact email appended a second, nameless contact holding the email
+  and left the old one unchanged, and a contact the new template version added
+  became a record named `"2"`. `list_set_path()` now reads a digit key as a
+  position when the list it is looked up in has no names, appends at the next
+  position, removes a record whose last field is removed, and refuses a write
+  that would leave a gap with a condition of class `dta_list_path_gap`;
+  `list_get_path()` reads such a key by position too. `rebase_apply()` writes
+  what the target has in the order the target lists it (ascending positions,
+  the fields of a record as the template declares them, so more than nine
+  records are one list) and what it dropped last, from the highest position
+  down. A record is still rebased field by field, and records are matched by
+  position: a document that lacks an earlier record the template still has
+  cannot take a later one and the rebase fails with that message.
+- **An option that targets a field of a listed record writes into that
+  record.** `target: metadata.supplier.contacts.1.email` used to append a
+  record named `"1"` when it was answered. It now writes the first contact's
+  email, and an option nobody answers keeps the template's own value there (its
+  default is read back from the same position).
+- **The version history no longer reports the stand-in profile as a change.**
+  A template with a required party slot is built with a stand-in profile on both
+  sides of a comparison, so narrowing the slot's `profiles:` (which moves the
+  stand-in) or adding the slot showed `supplier > affiliation > name` as a
+  change of the metadata. The slot's own change is one line of the Template
+  area; the supplier or receiver it fills is left out of the comparison.
+
+Qualification: REQ-EXPORT-047 to REQ-EXPORT-049, REQ-CORE-014, REQ-CORE-015,
+REQ-TMPL-070 and REQ-APP-066, with OQ-EXPORT-078 to OQ-EXPORT-081,
+OQ-CORE-014, OQ-CORE-015, OQ-TMPL-164, OQ-TMPL-165 and OQ-APP-085; the case
+OQ-CORE-004 now also tries the statuses `error` and `file_error`.
+
+Qualification (templates): REQ-TMPL-021 now covers vocabulary slots, REQ-TMPL-072
+to REQ-TMPL-074 are new, with OQ-TMPL-167 to OQ-TMPL-172.
 
 ## [0.30.0] - 2026-11-25
 
@@ -5793,7 +6367,8 @@ All of the following belong to the manifest verification work above.
 
 - Initial internal release
 
-[Unreleased]: https://github.com/Boehringer-Ingelheim/DTAtoolsR/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/Boehringer-Ingelheim/DTAtoolsR/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/Boehringer-Ingelheim/DTAtoolsR/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/Boehringer-Ingelheim/DTAtoolsR/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/Boehringer-Ingelheim/DTAtoolsR/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/Boehringer-Ingelheim/DTAtoolsR/compare/v0.27.0...v0.28.0

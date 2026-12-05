@@ -10,7 +10,12 @@
 #' @import S7
 #' @importFrom cli cli_abort
 #' @param filename Character vector of file names or regular expression patterns
-#'   to match files.
+#'   to match files. With \code{pattern = FALSE}, several names are
+#'   \emph{alternatives} for one file: a file under any one of them satisfies
+#'   the entry, and how many files the entry takes is governed by the count
+#'   arguments, which a literal entry fixes at 1. To expect two files, declare
+#'   two entries. With \code{pattern = TRUE} every element is a regular
+#'   expression of its own.
 #' @param pattern Logical; if \code{TRUE}, \code{filename} is treated as a regex
 #'   pattern. Default is \code{FALSE}. A pattern may contain a date mask such as
 #'   \code{<<yyyyMMddHHmm>>}, which matches only an in-range date and time
@@ -409,6 +414,21 @@ dta_file_count_bounds_problem <- function(min, max, number = NULL, pattern = TRU
   NULL
 }
 
+# The bounds a file entry declares, as the file counts read them: list(lo, hi),
+# NULL for no bound. A literal entry (`pattern` FALSE) names ONE file, so a bound
+# it leaves unset is 1 as well: `min_number_of_files = 1` alone is accepted, and
+# without this its maximum would be no bound, so two files under its names would
+# pass. A pattern entry keeps an unset bound as no bound.
+dta_entry_count_bounds <- function(h) {
+  lo <- h@min_number_of_files
+  hi <- h@max_number_of_files
+  if (!isTRUE(h@pattern)) {
+    if (is.null(lo)) lo <- 1
+    if (is.null(hi)) hi <- 1
+  }
+  list(lo = lo, hi = hi)
+}
+
 dta_container_value_problem <- function(value) {
   if (is.null(value)) {
     return(NULL)
@@ -434,9 +454,8 @@ dta_container_value_problem <- function(value) {
   NULL
 }
 
-# The only reader of the property. A handler restored from an autosave written
-# before `container` existed has no such slot, and reads as "no container".
-dta_handler_container <- function(h) tryCatch(h@container, error = function(e) NULL)
+# The only reader of the property.
+dta_handler_container <- function(h) h@container
 
 # ---- container references ------------------------------------------------------
 # A file entry's `container` is a REFERENCE, and the three kinds are disjoint by
@@ -471,13 +490,12 @@ dta_container_ref_problem <- function(value) {
   NULL
 }
 
-# The containers a DTA (or an already-extracted list) holds; an object restored
-# from before the property existed holds none.
+# The containers a DTA (or an already-extracted list) holds.
 dta_containers <- function(x) {
   if (!inherits(x, "S7_object")) {
     return(if (is.null(x)) list() else x)
   }
-  tryCatch(x@containers, error = function(e) list())
+  x@containers
 }
 
 # "Container info", the one representation every consumer uses:
@@ -641,7 +659,7 @@ dta_check_readable_file <- function(x, file, namecheck, .caller) {
   }
 
   if (!file.exists(file)) {
-    cli::cli_abort("File {.path {file}} cannot be found.")
+    cli::cli_abort("File {.path {file}} cannot be found.", class = "dta_file_not_found")
   }
 
   dta_assert_not_directory(file, .caller)

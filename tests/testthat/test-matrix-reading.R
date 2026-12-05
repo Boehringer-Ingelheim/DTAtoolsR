@@ -367,3 +367,23 @@ test_that("dta_matrix_read_head names an unsupported encoding itself", {
     class = "dta_encoding_unsupported"
   )
 })
+
+test_that("a header without a line end is refused instead of read to the end", {
+  head_error <- "dta_header_too_large"
+  path <- mx_file(strrep("a", 3L * 1048576L))
+  expect_error(dta_head_records(path, 2L, max_head = 1048576), class = head_error)
+  # A run of empty lines before the header is part of what has to be read.
+  blank <- mx_file(strrep("\n", 3L * 1048576L))
+  expect_error(dta_head_records(blank, 2L, max_head = 1048576), class = head_error)
+
+  # The default bound, on the route a matrix load takes: a small gzip upload.
+  gz <- file.path(withr::local_tempdir(), "bomb.csv.gz")
+  con <- gzfile(gz, "wb")
+  writeBin(rep(charToRaw("a"), 65 * 1048576), con)
+  close(con)
+  expect_error(dta_matrix_read_head(DTAFileCSV(filename = "m.csv"), gz), class = head_error)
+
+  # A long header under the bound is still read whole.
+  long <- mx_file(paste0(strrep("a", 2L * 1048576L), "\n1\n"))
+  expect_identical(length(dta_head_records(long, 2L, max_head = 8 * 1048576)$records[[1L]]), 2L * 1048576L)
+})

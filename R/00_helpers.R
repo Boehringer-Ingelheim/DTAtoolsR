@@ -645,6 +645,24 @@ DTAColumnSpecStructureFactory <- function(
     )
   }
 
+  # `type: SAS` names a backend and declares nothing: no type, and no format to
+  # infer one from. A SAS structure cannot say how it validates without a type,
+  # so such a column used to build, lint clean and then lose every one of its
+  # value checks at check time. It is refused where it is written instead. (A
+  # structure built directly with a length and no type is a different, designed
+  # state -- see as_r_type() -- and is not reached from here.)
+  if (identical(backend, "SAS") &&
+    !.structure_value_is_set(type_info[["rest"]]) &&
+    !.structure_value_is_set(format_info[["rest"]])) {
+    cli_abort(
+      c(
+        "The SAS backend is named, but no type or format follows it.",
+        i = "Write the type after the backend, e.g. {.val SAS Char}, or give a format such as {.val SAS $10.}."
+      ),
+      class = "dta_spec_bare_backend"
+    )
+  }
+
   switch(backend,
     SAS = DTAtools::DTAColumnSpecStructureSAS(
       type = type_info[["rest"]],
@@ -670,8 +688,15 @@ DTAColumnSpecStructureFactory <- function(
 #' @param type Character. Dataset type, \code{"tabular"}, \code{"file"} or
 #'   \code{"matrix"}.
 #' @param columns A list with column specifications (optional). Not allowed for
-#'   a \code{"matrix"}, whose row-label columns are given as \code{row_labels}.
-#' @param rules A list of rules specifications (optional)
+#'   a \code{"matrix"}, whose row-label columns are given as \code{row_labels},
+#'   and not allowed, unless empty, for a \code{"file"} dataset, which reads no
+#'   rows: either is an error (classes \code{dta_matrix_columns_key} and
+#'   \code{dta_file_columns_key}). A column accepts exactly the keys of
+#'   \code{\link{DTAColumnSpec}}; any other key is an error of class
+#'   \code{dta_column_unknown_field}, and a key is never completed from its first
+#'   letters.
+#' @param rules A list of rules specifications (optional). Not allowed, unless
+#'   empty, for a \code{"file"} dataset (class \code{dta_file_rules_key}).
 #' @param files Specification of the dataset's file handlers (optional). Either
 #'   a single named list -- one handler, the shape a YAML \code{files:} mapping
 #'   parses to -- or an unnamed list of such lists, one per handler, the shape a
@@ -688,7 +713,9 @@ DTAColumnSpecStructureFactory <- function(
 #'   first row label only). Only for \code{type = "matrix"}.
 #' @param ... Further arguments passed on to the \code{DTADataSetTabular()},
 #'   \code{DTADataSetFile()} or \code{DTADataSetMatrix()} constructor,
-#'   according to \code{type}.
+#'   according to \code{type}. Every argument name is read exactly as written:
+#'   an abbreviation (\code{desc}, \code{ty}) or an unknown name is an error of
+#'   class \code{dta_dataset_unknown_key}, which names it without its value.
 #' @importFrom cli cli_abort
 #' @return An object derived from class \code{DTADataSet} like \code{DTADataSetTabular},
 #' depending on \code{type}.
@@ -734,6 +761,11 @@ DTADataSetFactory <- function(
   row_labels = NULL,
   ...
 ) {
+  # The names as written, before anything reads an argument: R completes `ty`
+  # to `type` and `desc` to `description` without a word. `paths` and `tables`
+  # are for R callers only; a specification cannot set them.
+  unknown <- setdiff(dta_written_names(sys.call(), parent.frame()), c("", dta_dataset_keys(), "paths", "tables"))
+  if (length(unknown) > 0L) dta_abort_unknown_dataset_keys(unknown, type = if (!missing(type)) type)
   # check that type is not NULL and
   if (!type %in% `__DTAtools_supported_dataset_types__`) {
     cli_abort(
@@ -765,6 +797,32 @@ DTADataSetFactory <- function(
       ),
       class = "dta_matrix_columns_key"
     )
+  }
+
+  if (identical(type, "file")) {
+    # A file dataset reads no rows, so nothing it holds could be judged by
+    # columns or rules. Dropping them without a word would let a specification
+    # that declares constraints pass with none of them evaluated. An EMPTY list
+    # declares nothing and drops nothing: a template that keeps its parent's
+    # `rules: []` for a dataset it turns into a file one is not an error.
+    if (length(columns) > 0L) {
+      cli_abort(
+        c(
+          "A {.val file} dataset has no {.field columns}.",
+          "i" = "It only checks that its files arrive; it reads no rows. Use {.code type: tabular} to describe what a file holds."
+        ),
+        class = "dta_file_columns_key"
+      )
+    }
+    if (length(rules) > 0L) {
+      cli_abort(
+        c(
+          "A {.val file} dataset has no {.field rules}.",
+          "i" = "It only checks that its files arrive; it reads no rows. Use {.code type: tabular} to describe what a file holds."
+        ),
+        class = "dta_file_rules_key"
+      )
+    }
   }
 
   file_handlers <- dta_file_handlers_from_list(files)
@@ -829,7 +887,12 @@ dta_dataset_spec_key <- function(body) {
 #' sequence (\code{info:}) is still read as the single mapping it is.
 #'
 #' @param files \code{NULL}, a named list (one handler), or an unnamed list of
-#'   named lists (one per handler).
+#'   named lists (one per handler). A handler accepts \code{type} and the
+#'   arguments of its type's constructor, read exactly as written: any other
+#'   key, an abbreviated one included, or a value without a key is an error of
+#'   class \code{dta_file_unknown_key}, a key written twice one of class
+#'   \code{dta_duplicate_key}, and a missing or unsupported \code{type} one of
+#'   class \code{dta_file_type_invalid}.
 #' @importFrom cli cli_abort
 #' @return A list of \code{DTAFile} objects, empty when \code{files} is
 #'   \code{NULL} or empty.
@@ -861,7 +924,7 @@ dta_file_handlers_from_list <- function(files) {
   fully_unnamed <- is.null(nms) || !any(nzchar(nms))
 
   if (fully_named) {
-    return(list(do.call(DTAFileFactory, files)))
+    return(list(dta_file_handler_from_entry(files)))
   }
 
   if (!fully_unnamed) {
@@ -877,8 +940,74 @@ dta_file_handlers_from_list <- function(files) {
         "File handler {i} must be a named list with at least a 'type' and a 'filename'."
       )
     }
-    do.call(DTAFileFactory, entry)
+    dta_file_handler_from_entry(entry)
   })
+}
+
+
+# One file entry as a handler. The keys are judged here, before do.call(): it
+# completes `t` to `type`, reads a value without a name by position, and fails
+# on a key written twice with a message about its own arguments.
+#' @keywords internal
+dta_file_handler_from_entry <- function(entry) {
+  dta_check_file_keys(names(entry), entry[["type"]])
+  do.call(DTAFileFactory, entry)
+}
+
+
+# The constructors DTAFileFactory() dispatches to, by `type`.
+#' @keywords internal
+dta_file_constructors <- function() {
+  list(csv = DTAFileCSV, tsv = DTAFileTSV, any = DTAFileAny, sas7bdat = DTAFileSAS7BDAT, xpt = DTAFileXPT)
+}
+
+
+# The keys a file entry of `type` is written with: `type` and what its
+# constructor takes. Without a supported type, the keys of every type.
+#' @keywords internal
+dta_file_entry_keys <- function(type = NULL) {
+  ctors <- dta_file_constructors()
+  if (is.character(type) && length(type) == 1L && type %in% names(ctors)) ctors <- ctors[type]
+  unique(c("type", unlist(lapply(ctors, function(f) names(formals(f))), use.names = FALSE)))
+}
+
+
+# Refuses a key a file entry of `type` writes twice or does not have. Only the
+# NAME of a key is ever printed, never its value.
+#' @keywords internal
+dta_check_file_keys <- function(given, type = NULL) {
+  dta_abort_duplicate_keys(given, "A file entry")
+  accepted <- dta_file_entry_keys(type)
+  unknown <- setdiff(given, accepted)
+  if (length(unknown) == 0L) {
+    return(invisible(NULL))
+  }
+  shown <- ifelse(nzchar(unknown), unknown, "(no name)")
+  noun <- if (length(shown) == 1L) "key" else "keys"
+  cli::cli_abort(
+    c(
+      "Unknown {noun} {.val {shown}} in a file entry.",
+      i = "Such an entry accepts exactly {.val {accepted}}; a name is not completed from its first letters."
+    ),
+    class = "dta_file_unknown_key", keys = unknown
+  )
+}
+
+
+# The keys a mapping writes more than once. R reads the first of them and drops
+# the rest, or refuses a call with a message about its own arguments.
+#' @keywords internal
+dta_duplicated_keys <- function(given) {
+  unique(given[duplicated(given) & nzchar(given)])
+}
+
+
+#' @keywords internal
+dta_abort_duplicate_keys <- function(given, what) {
+  twice <- dta_duplicated_keys(given)
+  if (length(twice) > 0L) {
+    cli::cli_abort("{what} writes {.val {twice}} more than once.", class = "dta_duplicate_key", keys = twice)
+  }
 }
 
 
@@ -897,10 +1026,14 @@ dta_file_handlers_from_list <- function(files) {
 #' the final say.
 #'
 #' @param type Character. File type, \code{"csv"}, \code{"tsv"},
-#'   \code{"sas7bdat"}, \code{"xpt"} or \code{"any"}.
+#'   \code{"sas7bdat"}, \code{"xpt"} or \code{"any"}. A missing or unsupported
+#'   one is an error of class \code{dta_file_type_invalid}.
 #' @param ... Additional arguments passed to the specific backend constructor.
 #'   For `type = "any"` this includes the optional `extensions` restriction; see
-#'   \code{\link{DTAFileAny}}.
+#'   \code{\link{DTAFileAny}}. Every argument name, \code{type} included, is
+#'   read exactly as written: an abbreviation (\code{typ}, \code{file}), a name
+#'   the file type does not take or one written twice is an error of class
+#'   \code{dta_file_unknown_key} or \code{dta_duplicate_key}.
 #'
 #' @return An object derived from class \code{DTAFile}, depending on the backend specified.
 #'
@@ -928,8 +1061,13 @@ DTAFileFactory <- function(
   type,
   ...
 ) {
-  if (is.null(type) || type == "") {
-    cli_abort("'type' must be a non-empty string.")
+  # The names as written, before `type` is read: R completes `typ` to `type`,
+  # and a constructor completes `file` to `filename`. "" is a positional call.
+  given <- dta_written_names(sys.call(), parent.frame())
+  dta_check_file_keys(given[nzchar(given)], if (!missing(type)) type)
+
+  if (missing(type) || !is.character(type) || length(type) != 1L || is.na(type) || !nzchar(type)) {
+    cli_abort("'type' must be a non-empty string.", class = "dta_file_type_invalid")
   }
 
   if (!type %in% `__DTAtools_supported_file_types__`) {
@@ -939,7 +1077,8 @@ DTAFileFactory <- function(
         if (identical(type, "zip")) {
           c("i" = "To say a file arrives inside a .zip, add {.code container: <name>.zip} to its entry.")
         }
-      )
+      ),
+      class = "dta_file_type_invalid"
     )
   }
 

@@ -32,8 +32,13 @@ itself, so an inconsistent specification can never exist as an object.
 }
 \section{Codes}{
 
-Errors: \code{yaml_unreadable}, \code{metadata_invalid}, \code{dataset_invalid},
-\code{dataset_id_missing}, \code{dataset_id_duplicate}, \code{column_spec_invalid},
+Errors: \code{yaml_unreadable}, \code{document_field_unknown} (a top-level key other
+than \code{metadata}, \code{containers} and \code{datasets}), \code{metadata_invalid},
+\code{dataset_invalid}, \code{dataset_field_unknown} (a dataset key no dataset type
+has, a misspelt or abbreviated one included), \code{key_duplicate} (the document,
+its metadata, a dataset, a file entry or a container writes a key twice,
+which only a list built in R can do), \code{dataset_id_missing},
+\code{dataset_id_duplicate}, \code{column_spec_invalid},
 \code{column_id_duplicate}, \code{rule_invalid}, \code{rule_id_duplicate},
 \code{rule_column_undeclared}, \code{rule_range_non_numeric},
 \code{rule_condition_operator_invalid}, \code{rule_condition_numeric_on_text},
@@ -45,12 +50,20 @@ row-label id contains whitespace: write the exact header text under
 \code{matrix_file_type}, \code{matrix_field_missing},
 \code{matrix_columns_count_unsatisfiable}, \code{matrix_row_key_invalid},
 \code{matrix_key_nullable}, \code{matrix_rule_id_reserved},
-\code{row_label_header_position} and \code{row_label_header_invalid}, a code named
+\code{row_label_header_position} and \code{row_label_header_invalid}, \code{file_columns_key}
+and \code{file_rules_key} (a \code{file} dataset has no \code{columns} or \code{rules}: it reads
+no rows, so they would never be evaluated), a code named
 after the matrix reader's own condition for a \verb{matrix:} block it refuses
 (\code{matrix_field_unknown}, \code{matrix_header_invalid}, ...; \code{matrix_invalid} when
 it has none), \code{file_container_invalid},
-\code{file_field_unknown}, \code{file_container_misplaced}, \code{file_count_bound_invalid},
+\code{file_field_unknown} (a key the entry's \code{type} does not take; without a
+supported \code{type}, one no file type takes), \code{file_type_invalid} (a file entry
+without a \code{type}, or with an unsupported one), \code{file_container_misplaced},
+\code{file_count_bound_invalid},
 \code{date_pattern_invalid} (a \code{filename}'s \verb{<<date-mask>>} is malformed),
+\code{file_pattern_invalid} (a \code{filename} with \code{pattern: true} is not a regular
+expression, so no file name could ever be matched against it; the
+file-name-conflict scan is skipped while one stands),
 \code{container_invalid} (the \code{containers} section is malformed, an element lacks
 an \code{id} or \code{filename}, has an unknown field or a value a container cannot
 hold), \code{container_duplicate} (an id or file name used twice, or more than one
@@ -74,8 +87,7 @@ template path \verb{columns.X.<field>} is read as that field of \code{X}, so a s
 \code{metadata_import_issue}, \code{version_unquoted}
 (an unquoted numeric \code{metadata.version} in a YAML file, which YAML reads
 as a number: \code{1.10} becomes \code{1.1}), \code{container_unused} (an explicit,
-non-default container no file entry refers to), \code{document_field_unknown} (a
-top-level key other than \code{metadata}, \code{containers} and \code{datasets}),
+non-default container no file entry refers to),
 \code{container_reference_by_filename} (a file entry names a container by its
 file name although the container has an id; refer to it by the id, which
 survives renaming the file) and \code{file_name_conflict} (file entries of two

@@ -95,6 +95,13 @@ example longer than its declared length), \code{vocabulary_invalid},
 \code{vocabulary_extends_failed}, \code{no_templates}, \code{template_misplaced} (a
 template file outside the folder of its kind), \code{library_subfolder_given}
 (\code{path} is itself one of the kind folders),
+\code{dataset_entry_unknown_key} (a creation template's \verb{datasets:} entry writes
+a key it does not have: a \verb{template:} entry takes \code{template}, \code{as},
+\code{options}, \code{patch} and \code{remove}, a \verb{source:} entry \code{source}, \code{as} and
+\code{remove}), \code{patch_unknown_key} (a \verb{patch:} key other than \code{columns},
+\code{remove_columns}, \code{add_columns}, \code{modify_columns} and \code{set}),
+\code{dataset_option_unknown} (an entry's \verb{options:} answers an option its
+dataset template does not have),
 \code{variant_invalid}, \code{prior_versions_invalid} (a malformed entry in a
 creation template's hand-written \verb{prior_versions:}), \code{mixin_invalid} (a
 malformed \verb{mixins:} value, or a named template that is not a valid mixin),
@@ -116,16 +123,24 @@ below), \code{rule_condition_value_outside_values} (only for \code{equals}/\verb
 operators raise no finding), \code{group_constraint_unknown_condition}, and
 \code{file_name_conflict} (file entries of two datasets could take the same file
 name; the linter's warning is an error here). Any other \code{\link[=lint_dta]{lint_dta()}} code
-(see its Codes section) is passed on with the linter's severity.
+(see its Codes section) is passed on with the linter's severity. When the
+linter itself aborts it has judged nothing, and that is reported as the error
+\code{lint_failed}, carrying the cause, rather than as a template without
+findings.
 The linter codes come from the columns and rules of a dataset template's
-body, and from every instantiated variant of a creation template.
+body, and from every instantiated variant of a creation template. A variant
+is also built once for every choice of each option that writes a dataset's
+files (\verb{datasets.<id>.files…}), one option at a time; what only such a build
+finds is reported with a leading \verb{[option=value]}.
 Warnings: the linter's \code{rules_without_columns}, \code{rule_not_checkable},
 \code{format_narrower_than_length}, \code{column_id_shadows_field} (a column \verb{X.<field>}
 beside a column \code{X}, where \verb{<field>} is a column field such as \code{values}) and,
 in the cases that are not errors, \code{rule_condition_numeric_on_text} (the column
 is a date, which a file read holds as text) and \code{rule_condition_value_unfit}
 (a number is written where the column holds text), plus \code{kind_unknown}, \code{id_missing}, \code{version_missing},
-\code{version_unparseable}, \code{target_invalid}, \code{party_slot_invalid},
+\code{version_unparseable}, \code{target_invalid}, \code{target_ignored} (an option's
+\verb{target:} is not written because its \verb{effects:} writes metadata, which takes
+its place, without writing that field in every branch), \code{party_slot_invalid},
 \code{vocab_slot_unresolved}, \code{dataset_template_unresolved}, \code{patch_incoherent},
 \code{dataset_no_files} (a dataset template body, or a dataset built by a
 non-abstract creation template, that declares no files, so nothing can be

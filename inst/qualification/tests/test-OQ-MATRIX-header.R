@@ -528,3 +528,15 @@ test_that("OQ-MATRIX-015 | matrix.columns.values with a count of the same size f
     )
   })
 })
+
+# A header that never ends (REQ-MATRIX-062). The header is read by an internal
+# function (white-box). The 64 MiB and the condition class are the
+# requirement's own.
+test_that("OQ-MATRIX-060 | a gzip matrix whose header does not end within 64 MiB is refused | REQ-MATRIX-062 | tags: white-box", {
+  path <- file.path(qa_tempdir(), "endless.csv.gz")
+  con <- gzfile(path, "wb")
+  writeBin(rep(charToRaw("a"), 65 * 1048576), con)
+  close(con)
+  refused <- tryCatch(DTAtools:::dta_matrix_read_head(DTAtools::DTAFileCSV(filename = "m.csv"), path), dta_header_too_large = function(e) TRUE)
+  qa_step("the file is refused as too large a header", TRUE, isTRUE(refused))
+})

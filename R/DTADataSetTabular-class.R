@@ -511,6 +511,9 @@ write_table_to_file <- function(
   }
 
   table_data <- DTADataSetTabular@tables[[table]]
+  # Named in a refusal, before arranging turns a lazy table into a query that
+  # no longer knows the file it reads.
+  source_file <- dta_single_source_file(table_data)
 
   # Arrange the table by specified columns
   if (!is.null(arrange_by)) {
@@ -550,7 +553,14 @@ write_table_to_file <- function(
   # `$to_data_frame()`, not via `data.frame()`), but check.names = FALSE is
   # passed anyway to say so explicitly. Once table_data is already a
   # data.frame, write.table()'s guard above is a no-op.
-  table_data <- as.data.frame(table_data, check.names = FALSE)
+  #
+  # A table held lazily is read here, every column of it: bytes that are not
+  # valid in its encoding in a column no spec declares were never met by
+  # check(), which reads only the columns it validates, and are met now.
+  table_data <- dta_with_read_refusals(
+    as.data.frame(table_data, check.names = FALSE),
+    path = source_file
+  )
 
   # Unquoted output is only a table again if no cell or column name contains
   # the separator, a line break or a quote: write.table() writes them raw, and
@@ -888,9 +898,6 @@ method(load_file, DTADataSetTabular) <- function(
   name = dta_default_table_name(file),
   stream = getOption("DTAtools.stream", "auto")
 ) {
-  # An object restored from an older version lacks properties its class now has.
-  if (dta_is_stale(x)) x <- dta_upgrade(x)
-
   # Shared with the file dataset's method rather than restated. The guard this
   # replaces was `handler_index < 1 || handler_index > length(x@files)`, run on
   # a value that could be NULL, NA, length > 1 or character -- so `"1"` reached
@@ -912,7 +919,7 @@ method(load_file, DTADataSetTabular) <- function(
   }
   dta_assert_not_container(x, handler, file)
 
-  dta_load_tabular(x, file, handler, name, stream)
+  dta_load_tabular(x, file, handler, name, stream, handler_index = handler_index)
 }
 
 # The compression suffix is stripped BEFORE the extension, so `x.csv` and
@@ -956,9 +963,14 @@ dta_load_is_lazy <- function(stream, file, handler) {
 # matrix changes; the defaults are tabular behaviour.
 #' @keywords internal
 dta_load_tabular <- function(x, file, handler, name, stream, column_names = NULL, coerce_specs = x@specs,
-                             lazy = dta_load_is_lazy(stream, file, handler)) {
-  # How it arrived: on its own. load_delivery() overwrites this with its chain.
-  rec <- list(file = basename(file), container = character(), via = "file")
+                             lazy = dta_load_is_lazy(stream, file, handler),
+                             handler_index = NA_integer_) {
+  # How it arrived: on its own, and for which file entry (what the per-entry
+  # file count is judged by). load_delivery() overwrites this with its chain.
+  rec <- list(
+    file = basename(file), container = character(), via = "file",
+    handler = as.integer(handler_index)
+  )
 
   # Whatever is bound under this name now is about to be replaced, so any
   # verdict recorded against it describes data that is no longer here. Left
@@ -1068,6 +1080,15 @@ dta_missing_table_files <- function(table) {
 # `load_file()` binds one table, so the supplied count is `length(ds@tables)`.
 # NULL when there is nothing to judge (no handlers, no tables, not tabular) or
 # the count is within bounds; otherwise a list describing the mismatch.
+#
+# The declared counts belong to the file ENTRIES. With two or more entries, and
+# the entry of every table known (load_file() and load_delivery() record it in
+# the table's provenance, `handler`), each entry is judged against its own
+# bounds, so one entry's surplus cannot hide another entry's missing file; the
+# numeric fields of the result stay dataset-wide (tables supplied, the sums of
+# the minimums and of the maximums) and the message names every entry that is
+# out of bounds. A table put into `@tables` directly has no such record: its
+# presence puts the dataset back on the one dataset-wide total.
 #' @keywords internal
 dta_tabular_file_count_finding <- function(ds) {
   if (!inherits(ds, "DTAtools::DTADataSetTabular") ||
@@ -1079,21 +1100,48 @@ dta_tabular_file_count_finding <- function(ds) {
   n <- length(ds@tables)
   # A bound that is missing, NaN or not a single number is no bound on that side
   # (min -> 0, max -> Inf). `if (NA)` would otherwise abort the whole DTA check.
-  lo <- min_number_of_files(ds)
-  hi <- max_number_of_files(ds)
-  lo <- if (length(lo) != 1 || !is.numeric(lo) || is.na(lo)) 0 else lo
-  hi <- if (length(hi) != 1 || !is.numeric(hi) || is.na(hi)) Inf else hi
-  if (n >= lo && n <= hi) {
-    return(NULL)
-  }
+  as_bound <- function(v, none) if (length(v) != 1 || !is.numeric(v) || is.na(v)) none else v
+  lo <- as_bound(min_number_of_files(ds), 0)
+  hi <- as_bound(max_number_of_files(ds), Inf)
 
   fmt <- function(v) format(v, scientific = FALSE)
-  want <- if (lo == hi) {
-    fmt(lo)
-  } else if (is.infinite(hi)) {
-    paste0("at least ", fmt(lo))
+  wanted <- function(lo, hi) {
+    if (lo == hi) {
+      fmt(lo)
+    } else if (is.infinite(hi)) {
+      paste0("at least ", fmt(lo))
+    } else {
+      paste0("between ", fmt(lo), " and ", fmt(hi))
+    }
+  }
+
+  entry_of <- dta_tabular_table_entries(ds)
+  if (length(ds@files) > 1L && !anyNA(entry_of)) {
+    out_of_bounds <- character()
+    for (k in seq_along(ds@files)) {
+      h <- ds@files[[k]]
+      bounds <- dta_entry_count_bounds(h)
+      lo_k <- as_bound(bounds$lo, 0)
+      hi_k <- as_bound(bounds$hi, Inf)
+      n_k <- sum(entry_of == k)
+      if (n_k < lo_k || n_k > hi_k) {
+        out_of_bounds <- c(out_of_bounds, paste0(
+          "entry '", paste(h@filename, collapse = " | "), "' expects ",
+          wanted(lo_k, hi_k), " file(s), got ", fmt(n_k)
+        ))
+      }
+    }
+    if (length(out_of_bounds) == 0) {
+      return(NULL)
+    }
+    message <- paste0("Dataset '", ds@id, "': ", paste(out_of_bounds, collapse = "; "), ".")
   } else {
-    paste0("between ", fmt(lo), " and ", fmt(hi))
+    if (n >= lo && n <= hi) {
+      return(NULL)
+    }
+    message <- paste0(
+      "Dataset '", ds@id, "' expects ", wanted(lo, hi), " file(s), got ", fmt(n), "."
+    )
   }
 
   list(
@@ -1101,10 +1149,43 @@ dta_tabular_file_count_finding <- function(ds) {
     n_supplied = n,
     min = lo,
     max = hi,
-    message = paste0(
-      "Dataset '", ds@id, "' expects ", want, " file(s), got ", fmt(n), "."
-    )
+    message = message
   )
+}
+
+# The file entry (an index into `ds@files`) each table was loaded for, in table
+# order, as the table's provenance records it; NA where there is no record, or
+# where the recorded entry no longer exists or no longer takes the recorded file
+# name (entries removed or reordered after loading leave indices that point
+# elsewhere, and a record is believed only while it is still true), and where
+# another entry of the same kind takes the file too.
+#' @keywords internal
+dta_tabular_table_entries <- function(ds) {
+  prov <- dta_provenance(ds)
+  vapply(names(ds@tables), function(nm) {
+    rec <- prov[[nm]]
+    k <- if (is.list(rec)) rec[["handler"]] else NULL
+    file <- if (is.list(rec)) rec[["file"]] else NULL
+    if (!is.numeric(k) || length(k) != 1L || is.na(k) || k < 1 || k > length(ds@files) ||
+      !is.character(file) || length(file) != 1L || is.na(file)) {
+      return(NA_integer_)
+    }
+    if (!isTRUE(any(matches_filename(ds@files[[k]], file)))) {
+      return(NA_integer_)
+    }
+    # A file that another entry of the same kind (literal or pattern) takes as
+    # well is not attributable: load_delivery() hands it to the first of them,
+    # which says nothing of which entry its deliverer meant. (A literal entry
+    # that takes the file wins over a pattern entry, as routing documents.)
+    same_kind <- isTRUE(ds@files[[k]]@pattern)
+    for (j in setdiff(seq_along(ds@files), k)) {
+      other <- ds@files[[j]]
+      if (identical(isTRUE(other@pattern), same_kind) && isTRUE(any(matches_filename(other, file)))) {
+        return(NA_integer_)
+      }
+    }
+    as.integer(k)
+  }, integer(1), USE.NAMES = FALSE)
 }
 
 # The status row of a table checked against zero column specs. There is nothing
@@ -1286,9 +1367,9 @@ S7::method(validation_errors, DTADataSetTabular) <- function(
   if (source %in% c("auto", "memory")) {
     in_memory <- x@validation_store[[table_name]]
     if (!is.null(in_memory)) {
-      # Migrated on read as well: a store entry can have been restored from a
-      # session that predates the import axis.
-      return(dta_as_validation_details(dta_migrate_validation_details(in_memory)))
+      return(dta_as_validation_details(dta_assert_current_details(
+        in_memory, sprintf("The validation result held for table '%s'", table_name)
+      )))
     }
   }
 
@@ -1305,10 +1386,11 @@ S7::method(validation_errors, DTADataSetTabular) <- function(
     )
   }
 
-  # Tagged and migrated on read, so memory and artifact results stay identical.
-  dta_as_validation_details(
-    dta_migrate_validation_details(readRDS(entry$artifact_path))
-  )
+  # Tagged on read, so memory and artifact results stay identical.
+  dta_as_validation_details(dta_assert_current_details(
+    readRDS(entry$artifact_path),
+    sprintf("The validation artifact for table '%s'", table_name)
+  ))
 }
 
 
@@ -1488,8 +1570,6 @@ S7::method(check, DTADataSetTabular) <- function(
   # dataset has a missing target to name it in.
   .container_globs = NULL
 ) {
-  if (dta_is_stale(x)) x <- dta_upgrade(x)
-
   # Matched here rather than only downstream so a typo is reported once, before
   # any table is touched, instead of after the first one has been scanned.
   on_missing_column <- match.arg(on_missing_column, c("scan", "stop"))
@@ -1782,8 +1862,8 @@ S7::method(check, DTADataSetTabular) <- function(
     # `import_errors` merges typing with everything else the scan folded into
     # the import axis. Taking the merged frame put a different KIND of value in
     # @import_issues depending on how the table happened to be held. The
-    # fallback keeps working against a result (or a restored store entry) that
-    # predates the split.
+    # fallback serves a result that carries no import_typing_errors (a
+    # structural failure).
     #
     # The field's PRESENCE decides, not its contents. Testing the value for
     # NULL could not tell an empty typing axis from a result written before the
@@ -1827,6 +1907,11 @@ S7::method(check, DTADataSetTabular) <- function(
       n_columnspec_errors = details$n_columnspec_errors,
       n_rule_errors = details$n_rule_errors,
       n_import_errors = details$n_import_errors,
+      # The rows the verdict is about. A table with none is valid, deliberately,
+      # but no value check ran on it; the summary below says so, and has to be
+      # able to when this entry is reused by a later check() that skips the
+      # table.
+      n_rows = dta_validated_row_count(current_table, details),
       run_id = run_id,
       validation_run = validation_run,
       artifact_path = artifact_path,
@@ -1893,11 +1978,51 @@ S7::method(check, DTADataSetTabular) <- function(
           "{n_valid} of {n_total} {table_word} valid; {n_unchecked} not checked"
         )
       } else {
-        cli::cli_alert_success("{n_total} {table_word} passed validation")
+        # Every table is valid. A table with a header and no rows is valid too,
+        # on purpose -- an analysis that yielded nothing is a legitimate result
+        # -- but nothing was looked at in it: every value check is `not_checked`
+        # and every rule passes vacuously. "Passed validation" certified that.
+        n_empty <- sum(vapply(
+          val_status$table,
+          function(t) {
+            entry <- x@validation_index[[t]]
+            isTRUE(entry$ok) && isTRUE(entry$n_rows == 0)
+          },
+          logical(1)
+        ))
+        n_filled <- n_total - n_empty
+        if (n_empty == 0) {
+          cli::cli_alert_success("{n_total} {table_word} passed validation")
+        } else if (n_filled == 0) {
+          cli::cli_alert_warning(
+            "{n_total} {table_word} checked, with 0 rows: no value check was run"
+          )
+        } else {
+          cli::cli_alert_warning(
+            "{n_filled} of {n_total} {table_word} passed validation; {n_empty} had 0 rows, so no value check was run on {?it/them}"
+          )
+        }
       }
     }
   }
 
   # Return the updated dataset so validation state is not lost
   invisible(x)
+}
+
+#' @title Rows a Validation Run Looked At
+#' @description
+#' The number of rows the verdict recorded for a table is about: the table's own
+#' count when it is held in memory, the scan's count when it was streamed.
+#' @param table The table that was validated.
+#' @param details The validation details the run returned.
+#' @return A single number, or `NA_real_` when it cannot be told.
+#' @keywords internal
+dta_validated_row_count <- function(table, details) {
+  n <- if (dta_table_is_lazy(table)) {
+    attr(details, "n_rows_scanned")
+  } else {
+    tryCatch(nrow(table), error = function(e) NULL)
+  }
+  if (is.numeric(n) && length(n) == 1 && !is.na(n)) as.numeric(n) else NA_real_
 }

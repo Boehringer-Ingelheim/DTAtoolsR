@@ -34,12 +34,21 @@
 #' \code{report.pdf.gz} passes \code{extensions = "pdf"}, exactly as
 #' \code{data.csv.gz} already matches a handler declared as \code{data.csv}.
 #'
-#' \code{\link{matches_filename}()} keeps its usual shape here: one logical per
-#' declared name or pattern, so a handler carrying several is not collapsed to a
-#' single verdict by the extension test.
+#' \code{\link{matches_filename}()} keeps its usual shape here: with
+#' \code{pattern = TRUE} one logical per declared pattern, so a handler carrying
+#' several is not collapsed to a single verdict by the extension test; with
+#' \code{pattern = FALSE} one logical, because several names are alternatives
+#' for one file (see \code{filename}).
 #'
 #' @param filename Character vector of file names or regular expression patterns
-#'   to match files.
+#'   to match files. With \code{pattern = FALSE}, several names are
+#'   \emph{alternatives} for one file: a file under any one of them satisfies
+#'   the entry, and nothing delivered under any of them is one missing entry.
+#'   The number of files is governed by the count arguments, which a literal
+#'   entry fixes at 1, so delivering two of the names fails the count; to expect
+#'   two files, declare two entries. With \code{pattern = TRUE} every element is
+#'   a regular expression of its own, and each one with no delivered file is
+#'   reported.
 #' @param pattern Logical; if \code{TRUE}, \code{filename} is treated as a regex
 #'   pattern. Default is \code{FALSE}.
 #' @param pattern_description Character or \code{NULL}; human-readable
@@ -231,10 +240,11 @@ method(matches_filename, DTAFileAny) <- function(x, file) {
     return(matched)
   }
 
-  # `&` rather than a guard clause that returns a scalar: `matched` is one
-  # logical PER declared name/pattern, and recycling a length-1 FALSE across it
-  # preserves that shape. Returning a bare FALSE would collapse a multi-name
-  # handler to a single verdict.
+  # `&` rather than a guard clause that returns a scalar: with `pattern = TRUE`
+  # `matched` is one logical PER declared pattern, and recycling a length-1 FALSE
+  # across it preserves that shape. Returning a bare FALSE would collapse a
+  # multi-pattern handler to a single verdict. (With `pattern = FALSE` it is one
+  # logical for the whole entry: several names are alternatives.)
   matched & dta_file_extension_allowed(file, x@extensions)
 }
 

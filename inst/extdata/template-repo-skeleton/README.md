@@ -313,7 +313,8 @@ The existing `transmission` mapping accepts these optional text fields:
 | `blinding_requirements` | Which information must be withheld and under what conditions |
 
 These fields are editable in the Metadata tab. Empty editor input removes a
-field; existing custom transmission fields survive unrelated edits.
+field. `transmission` takes no field of your own: a key it does not list in
+`DTA_YAML_GUIDE.md` is refused.
 Statements describe the agreement: they do not send, encrypt, checksum or
 redact data. Unspecified test-upload/blinding flags remain unspecified.
 
@@ -469,8 +470,9 @@ These option fields are supported:
 - `effects` maps selected values to one or more `{path, value}` operations.
 - `effects_all` adds operations that apply regardless of the selected value.
 
-For a simple one-field update, use `target:` instead of writing an `effects:` block. When `effects:` is present, it takes precedence over
-`target:`. Each operation uses `path` and `value`:
+For a simple one-field update, use `target:` instead of writing an `effects:` block. An `effects:` block that writes metadata takes the place of
+`target:`, which is then not written. One that writes only [a dataset's files](#writing-a-datasets-files-from-an-option) is added to it: the
+`target:` is still written. Each operation uses `path` and `value`, or `set:` with a mapping of several paths to values:
 
 ```yaml
 options:
@@ -493,6 +495,65 @@ have coerced by YAML 1.1; quoted string keys or `true`/`false` values avoid surp
 A target rooted at `metadata.` must resolve to a real, non-machine-owned metadata field. Unknown fields produce `target_invalid` as a warning;
 machine-owned fields produce `target_machine_owned` as an error. Conditional effects must use paths the app can set.
 
+#### Writing a dataset's files from an option
+
+Besides metadata, a creation-template option may write the file entry of a dataset the document builds, so that the answer to "which data format?"
+also changes which files the dataset accepts. Two paths are accepted:
+
+- `datasets.<id>.files` replaces the whole entry with a mapping, or a list of mappings;
+- `datasets.<id>.files.<field>` sets one field, such as `type`, `filename`, `pattern`, `pattern_description` or `container`. `value: ~` removes the
+  field. A field path needs a single file handler; with several, write `datasets.<id>.files`.
+
+`<id>` is the id of the dataset as built, which is the `as:` name when the entry has one. The dataset must be given inline or by `template:`: a
+`source:` or file-name entry cannot be written. There is no wildcard, and columns and rules cannot be written this way. A path that matches no
+dataset of the selected variant stops the document from being created, a `target:` included whether or not it is answered.
+
+A base template can ask the question and write the answer into the metadata:
+
+```yaml
+options:
+  - id: data_format
+    label: Data format
+    type: textarea
+    target: metadata.transmission.packaging
+    choices: [Tab-delimited text, SAS dataset, SAS transport, Zipped text]
+    help: Choosing one of the listed formats also sets the expected data file.
+```
+
+A concrete child then adds what each choice does to its dataset. The inherited `target:` is still written:
+
+```yaml
+options:
+  modify:
+    - id: data_format
+      effects:
+        SAS dataset:
+          - set:
+              datasets.starter_data.files.type: sas7bdat
+              datasets.starter_data.files.filename: '^s${study.id_underscore}_data\.sas7bdat$'
+              datasets.starter_data.files.pattern: true
+        SAS transport:
+          - set:
+              datasets.starter_data.files.type: xpt
+              datasets.starter_data.files.filename: '^data\.xpt$'
+              datasets.starter_data.files.pattern: true
+        Zipped text:
+          - {path: datasets.starter_data.files.container, value: 'data_*.zip'}
+```
+
+- A field no effect writes keeps the dataset's value. A regular-expression file name therefore needs `pattern: true` when the dataset declares a
+  literal one, and a dataset with a `pattern_description` needs a new one in each choice that changes the format.
+- An `effects:` key must equal the choice's `value:`, not its `label:`. An answer that matches no key, an edited suggestion included, writes the
+  `target:` and leaves the files as the dataset declares them, so say in `help:` which answers change the files.
+- A `target:` that is itself a dataset path leaves the field alone while the option is unanswered or blank. A checkbox and a number field are never
+  blank in the app, so give a `boolean` or `number` option with such a target a `default:`; without one the untouched control writes `false` or `0`.
+- Study tokens work in effect values and are escaped inside a pattern file name. A `container:` written this way behaves as one written in a
+  dataset template.
+- `validate_template()` builds the template once more for every choice and effect key (`true` and `false` for a boolean) of each option that
+  writes a dataset, one option at a time, and starts those findings with `[option=value]`. Combinations of two such options are not built.
+- A rebase reports dataset differences but does not apply them, and it reads an answer back from the metadata: an option that writes only dataset
+  files, with no metadata `target:`, cannot be read back.
+
 There is no option-level `required`, `order`, or `min` control in the creation-option input model. `required` is a creation-template path
 requirement, `order` belongs to collection inheritance, and `min` belongs to a vocabulary slot. Do not add these to an option expecting them to
 have those meanings.
@@ -509,11 +570,15 @@ datasets:
 ```
 
 - `template` names a dataset template by ID, optionally pinned to a version.
-- `as` supplies the id for the dataset in the created DTA.
+- `as` supplies the id for the dataset in the created DTA. On a `source:` entry it only names the entry, so that a child template can override
+  or remove it; the dataset keeps the id its file gives it.
 - `options` supplies values for the dataset template's options; these are static values for that dataset build, not additional creation-dialog
   controls.
 - `patch` modifies the dataset template's result.
 - `source` names a finished dataset YAML relative to the creation-template file. Keep such supporting files in `templates/`, beside the creation template that names them.
+
+An entry with `template:` takes `template`, `as`, `options`, `patch` and `remove`; one with `source:` takes `source`, `as` and `remove`. Any other
+key, a misspelt one included, is an error, and so is an `options:` name the dataset template does not have.
 
 A bare string or `{source: ...}` reads a finished dataset YAML. An inline mapping contains the dataset definition itself. In a private library,
 prefer `template:` when sharing a reusable dataset schema and use `source:` only when a ready-made dataset specification is actually the intended
@@ -988,6 +1053,8 @@ patch:
 `order` lists known IDs in the requested order. Unknown or incoherent operations are reported as `patch_incoherent` by the validator. Use one
 style for a given change so the resulting intent is clear in review.
 
+A `patch:` takes `columns`, `remove_columns`, `add_columns`, `modify_columns` and `set`, and no other key.
+
 A patch is applied to the dataset template's `dataset:` body before the DTA is built. The imported dataset's rules and file handlers remain part
 of that body unless a patch explicitly changes a supported path.
 
@@ -1201,7 +1268,15 @@ itself declares: a column that comes in through a `datasets[].template` import i
 
 A seal on a parent constrains descendants, not the parent itself. An unknown sealed path protects nothing and is reported as
 `sealed_path_unknown` with warning severity. A descendant that changes a sealed value is reported as `sealed_violation`; the validator also
-reports `instantiate_failed` for a concrete template that cannot be built.
+reports `instantiate_failed` for a concrete template that cannot be built. The same holds for an option, a party slot or a vocabulary slot a
+descendant adds or changes whose effect would write a sealed field when a document is created: a vocabulary slot replaces its column's permitted
+values and drops the column's `values_from:` binding, so sealing the column, its `values` or its `values_from` stops a descendant from adding a
+slot on it.
+
+A seal on a dataset or its `files` stops an option's effect or `target:` that writes those [files](#writing-a-datasets-files-from-an-option). The
+seal names the dataset as the definition keys it (its `as:` name, else the template id of a `template:` entry, else its `source:` or `id`), while
+the effect names the built dataset's id, so give an imported dataset an `as:` when the two differ. An imported entry declares no `files` of its
+own, so seal the whole entry there (`datasets.<id>`): a deeper seal is reported as `sealed_path_unknown`.
 
 `required` lists paths that must have a value when the resulting document is created. For example:
 
@@ -1636,8 +1711,9 @@ Where the editor and the validator differ:
   as a parent. A file without an `id` or a `version` is marked; the validator only warns (`id_missing`, `version_missing`), although the app
   skips such a file (a party profile and a vocabulary are refused by their readers instead: `party_profile_invalid`, `vocabulary_invalid`).
   A vocabulary slot's `min` must be an integer; DTAtools cuts a fraction off without a finding (`min: 1.5` is read as `1`).
-- **Looser.** A dataset (`dataset:` in a dataset template, or one written out in `datasets:`) is checked for its outline only: `id`, `type`,
-  `files` and `columns`. Its columns and rules are not described by the schema. A vocabulary slot without a `target` or a `vocabulary`, and a
+- **Looser.** Of a dataset (`dataset:` in a dataset template, or one written out in `datasets:`) the schema checks the keys, the keys of its
+  columns and row labels, and that a file dataset has no columns or rules. Their values, the rules and the file entries are not described by
+  the schema. A vocabulary slot without a `target` or a `vocabulary`, and a
   party slot without a `target`, pass the schema, but the app's reader aborts on them (`vocab_slot_invalid`, `party_slot_invalid`). A variant
   choice whose `value` is `__blank__` or `__custom__` passes too; the validator reports it as `variant_invalid`. Options, party slots and
   vocabulary slots are open: the schema accepts any key in such an entry, and `validate_template()` does not flag one either, so a misspelt key
@@ -1731,14 +1807,18 @@ It also passes on the `lint_dta()` codes of the columns and rules it builds (`?v
 | `template_misplaced` | error | A template file is outside the folder for its kind, for example at the repository root, or a party profile in `templates/`. | Move it into `templates/`, `parties/` or `vocabulary/` as its kind requires, and update related paths. |
 | `library_subfolder_given` | error | The path given to the validator is itself `templates/`, `parties/` or `vocabulary/`. | Validate its parent, the library root; if it is a flat library, move its files into the kind sub-folders instead. |
 | `target_invalid` | warning | An option target is unknown, malformed, or does not resolve in its dataset body. | Correct the target path and use a supported metadata or dataset field. |
+| `target_ignored` | warning | An option's `target:` is switched off: its `effects:` writes metadata (or names no path), which takes the place of the target, and neither `effects_all:` nor every `effects:` branch writes the target itself. | Write the target in every branch or in `effects_all:`, or drop `target:`. |
 | `target_machine_owned` | error | An option targets `metadata.template`, `metadata.import_issues` or `metadata.dtatools_version`. | Remove the option/effect; these fields are written by DTAtools. |
 | `prior_versions_invalid` | error | A `prior_versions:` entry lacks a version or changes text, has a bad date or unknown key, repeats a version, or is not older than the template's first version in the library. | Fix the entry; see "Versions from before the library: `prior_versions:`". |
 | `party_slot_invalid` | warning | A party slot is malformed or names a profile ID not found in the library. | Check target, slot fields, role, and profile IDs. |
-| `party_profile_invalid` | error | A party profile cannot be read the way the app reads it, for example because of an unknown `role`; the app skips it. The message is the reader's own. | Correct the field the message names. May appear next to `id_missing` or `version_missing`. |
+| `party_profile_invalid` | error | A party profile cannot be read the way the app reads it, for example because of an unknown `role` or a misspelt contact key; the app skips it. The message is the reader's own. | Correct the field the message names. May appear next to `id_missing` or `version_missing`. |
 | `vocab_slot_invalid` | error | A vocabulary slot is malformed, has a bad target, or has invalid selections. | Correct its target, vocabulary, mode, field, or term selections. |
 | `vocab_slot_unresolved` | warning | The slot's vocabulary reference is not found in the validated directory. | Add the vocabulary file or correct the reference. |
 | `dataset_template_unresolved` | warning | A `datasets[].template` reference does not resolve to a dataset template. | Correct the ID/version or add the referenced file. |
 | `patch_incoherent` | warning | A dataset patch cannot be applied to the referenced dataset template. | Check operation order, IDs, and patch fields. |
+| `dataset_entry_unknown_key` | error | A creation template's `datasets:` entry writes a key it does not have, for example `patchh:`. | Correct the key the message names. |
+| `patch_unknown_key` | error | A `patch:` writes a key other than `columns`, `remove_columns`, `add_columns`, `modify_columns` or `set`. | Correct the key the message names. |
+| `dataset_option_unknown` | error | An entry's `options:` names an option its dataset template does not have. | Use the dataset template's option ids. |
 | `dataset_missing` | error | A dataset template lacks its required singular `dataset:` body. | Add a dataset body; do not use creation-template `datasets:` here. |
 | `dataset_id_missing` | error | A dataset template's body, or an inline dataset in a creation template, has no `id` (absent, null or empty). | Add an `id`; `as:` on an import does not replace it. |
 | `dataset_field_invalid` | error | A dataset's `id`, `name` or `description` is a list, a sequence or a missing value. | Write a single text value. |

@@ -556,3 +556,277 @@ test_that("a run filter that selects no test in any stage aborts instead of pass
   )
   expect_s3_class(bundle, "dta_qualification")
 })
+
+# ---- a run that executed nothing is not a pass (c4-tmpl-export-03) -----------
+#
+# The verdict was derived from the ABSENCE of failures, so a run that executed
+# no test at all (stages = character(0), a documented mode) had none and read
+# "PASS (PARTIAL)" -- printed green, and accepted by the CI gate. A verdict that
+# begins with PASS is a claim that something was shown to hold: it needs at
+# least one test case that passed.
+
+test_that("a run in which no test case passed is NOT EXECUTED, never a PASS", {
+  meta_ok <- data.frame(ok = TRUE)
+  dev_ok <- data.frame(state = "open", status_run = "reproduced")
+
+  # Nothing ran, partial or not.
+  none <- qual_tests_empty()
+  expect_identical(qual_verdict(none, meta_ok, dev_ok, partial = TRUE), "NOT EXECUTED")
+  expect_identical(qual_verdict(none, meta_ok, dev_ok, partial = FALSE), "NOT EXECUTED")
+  # Everything that ran was skipped: nothing was shown to hold either.
+  skipped <- data.frame(status = c("skip", "skip"))
+  expect_identical(qual_verdict(skipped, meta_ok, dev_ok, partial = FALSE), "NOT EXECUTED")
+
+  # A failure still outranks it, and one passing case is enough to be a PASS.
+  expect_identical(qual_verdict(none, data.frame(ok = FALSE), dev_ok, partial = TRUE), "FAIL (PARTIAL)")
+  expect_identical(
+    qual_verdict(data.frame(status = c("pass", "skip")), meta_ok, dev_ok, partial = FALSE),
+    "PASS WITH NOT-EXECUTED TESTS"
+  )
+  expect_identical(qual_verdict(data.frame(status = "pass"), meta_ok, dev_ok, partial = TRUE), "PASS (PARTIAL)")
+})
+
+test_that("run_qualification(stages = character()) ends NOT EXECUTED in the object, SUMMARY.txt and the report", {
+  skip_on_cran()
+  dir <- withr::local_tempdir()
+  res <- run_qualification(
+    dir,
+    stages = character(0), formats = "md", quiet = TRUE, include_unit_tests = "never"
+  )
+
+  expect_identical(res$verdict, "NOT EXECUTED")
+  summary_lines <- readLines(file.path(res$bundle_dir, "SUMMARY.txt"))
+  expect_true(any(grepl("^Verdict +: NOT EXECUTED$", summary_lines)))
+  report <- readLines(file.path(res$bundle_dir, "report", "qualification-report.md"))
+  expect_true(any(grepl("NOT EXECUTED", report, fixed = TRUE)))
+  expect_false(any(grepl("PASS", summary_lines[grepl("^Verdict", summary_lines)], fixed = TRUE)))
+})
+
+test_that("the CI gate passes a complete run, or one whose every skip is on the allow-list", {
+  skip_if_no_source_tree("the CI gate script lives in the source tree")
+  script <- test_path("..", "..", ".github", "scripts", "qualification_verdict.R")
+  skip_if_not(file.exists(script), "the .github scripts are not part of this copy of the package")
+  # Absolute: the script runs from another working directory.
+  script <- normalizePath(script)
+
+  # `skips` is named by test case id and holds the recorded skip reasons.
+  gate_status <- function(verdict, skips = character(0)) {
+    dir <- withr::local_tempdir(.local_envir = parent.frame())
+    out_dir <- file.path(dir, "qualification-output", "bundle")
+    dir.create(file.path(out_dir, "results"), recursive = TRUE)
+    writeLines(
+      c("DTAtools qualification QUAL-x", "", paste("Verdict          :", verdict)),
+      file.path(out_dir, "SUMMARY.txt")
+    )
+    file.create(file.path(out_dir, "run.log"))
+    utils::write.csv(
+      data.frame(
+        tc_id = c("T-0", names(skips)),
+        status = c("pass", rep("skip", length(skips))),
+        skip_reason = c(NA, unname(skips))
+      ),
+      file.path(out_dir, "results", "tests.csv"),
+      row.names = FALSE
+    )
+    dir.create(file.path(dir, ".github"))
+    writeLines(
+      c("# a comment", "tc_id,reason,why", "T-1,^no browser$,none on this runner"),
+      file.path(dir, ".github", "qualification-allowed-skips.csv")
+    )
+    res <- withr::with_dir(
+      dir,
+      suppressWarnings(system2(
+        file.path(R.home("bin"), "Rscript"), c("--no-init-file", shQuote(script)),
+        stdout = TRUE, stderr = TRUE
+      ))
+    )
+    attr(res, "status") %||% 0L
+  }
+
+  incomplete <- "PASS WITH NOT-EXECUTED TESTS"
+  expect_identical(gate_status("PASS"), 0L)
+  expect_identical(gate_status(incomplete, c("T-1" = "no browser")), 0L)
+
+  # The listed case for another reason, an unlisted case with a listed reason,
+  # and an unlisted case beside a listed one.
+  expect_false(identical(gate_status(incomplete, c("T-1" = "no browser found today")), 0L))
+  expect_false(identical(gate_status(incomplete, c("T-2" = "no browser")), 0L))
+  expect_false(identical(gate_status(incomplete, c("T-1" = "no browser", "T-2" = "x")), 0L))
+
+  for (bad in c(
+    "FAIL", "FAIL (PARTIAL)", "NOT EXECUTED", "PASS (PARTIAL)",
+    "PASS WITH NOT-EXECUTED TESTS (PARTIAL)"
+  )) {
+    expect_false(identical(gate_status(bad), 0L), label = bad)
+  }
+})
+
+test_that("every allow-listed skip names an existing case and an anchored reason", {
+  skip_if_no_source_tree("the allow-list lives in the source tree")
+  path <- test_path("..", "..", ".github", "qualification-allowed-skips.csv")
+  skip_if_not(file.exists(path), "the .github files are not part of this copy of the package")
+  allowed <- utils::read.csv(path, comment.char = "#")
+  cases <- qual_discover_tests(file.path(qual_root(), "tests"))$tc_id
+
+  expect_identical(names(allowed), c("tc_id", "reason", "why"))
+  expect_identical(setdiff(allowed$tc_id, cases), character(0))
+  # A pattern open at either end would also cover a reason nobody looked at.
+  expect_identical(allowed$reason[!grepl("^\\^.*\\$$", allowed$reason)], character(0))
+  expect_true(all(nzchar(allowed$why)))
+})
+
+# ---- the report names the manifest it tells the auditor to check (c4-tmpl-export-02)
+#
+# The report was written before run$hash_manifest was set, so every real
+# report's evidence inventory read "Verify with `sha256sum -c ` from the bundle
+# directory." -- a command with no file in it, in the signed document. The
+# helper test above passes a hand-built `run` list that run_qualification()
+# never produces; this one reads the report of an actual run.
+
+test_that("the report of a real run quotes a complete verification command naming the manifest", {
+  skip_on_cran()
+  dir <- withr::local_tempdir()
+  res <- run_qualification(
+    dir,
+    stages = character(0), formats = "md", quiet = TRUE, include_unit_tests = "never"
+  )
+  # What the manifest is called follows from the hash algorithm tools offers.
+  has_sha256 <- "sha256sum" %in% getNamespaceExports("tools")
+  manifest <- if (has_sha256) "SHA256SUMS" else "MD5SUMS"
+  tool <- if (has_sha256) "sha256sum" else "md5sum"
+  report <- readLines(file.path(res$bundle_dir, "report", "qualification-report.md"))
+
+  expect_true(file.exists(file.path(res$bundle_dir, manifest)))
+  expect_true(any(report == sprintf("Verify with `%s -c %s` from the bundle directory.", tool, manifest)))
+  expect_true(any(startsWith(report, sprintf("`%s` lists every file in this evidence bundle", manifest))))
+  expect_false(any(grepl("sum -c `", report, fixed = TRUE)))
+  expect_false(any(grepl("`the hash manifest`", report, fixed = TRUE)))
+})
+
+test_that("the report renderer keeps a PDF that a fallback backend made, and logs the fallback", {
+  # qual_safe() returns its default for ANY warning. The fallback warning of the
+  # PDF conversion (c4-tmpl-export-16) would therefore have discarded a good PDF
+  # and sent the report down the Unicode-engine route instead.
+  dir <- withr::local_tempdir()
+  md <- file.path(dir, "qualification-report.md")
+  writeLines("# report", md)
+  docx <- file.path(dir, "qualification-report.docx")
+  print(officer::read_docx(), target = docx)
+  logged <- character(0)
+  local_mocked_bindings(
+    dta_pdf_backend = function() list(name = "word", engine = "", available = c("word", "pandoc")),
+    .pdf_backends_available = function() c("word", "pandoc"),
+    .word_docx_to_pdf = function(docx_file, pdf_file) cli::cli_abort("word down"),
+    .pandoc_docx_to_pdf = function(docx_file, pdf_file) {
+      writeBin(charToRaw("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n"), pdf_file)
+      invisible(pdf_file)
+    },
+    qual_log = function(...) logged <<- c(logged, paste(unlist(list(...)), collapse = " "))
+  )
+  local_mocked_bindings(
+    render = function(...) stop("the Unicode-engine route must not run"),
+    .package = "rmarkdown"
+  )
+
+  got <- qual_render_pdf(md, docx)
+
+  expect_identical(
+    normalizePath(got, winslash = "/"),
+    normalizePath(file.path(dir, "qualification-report.pdf"), winslash = "/")
+  )
+  expect_identical(readBin(got, "raw", n = 4L), charToRaw("%PDF"))
+  expect_true(any(grepl("render pdf-fallback made by pandoc after word failed", logged, fixed = TRUE)))
+})
+
+# ---- a requirement is verified only by cases that all ran and passed ---------
+
+test_that("one passing case does not verify a requirement whose other case did not run", {
+  req_df <- data.frame(id = c("R-1", "R-2", "R-3"), area = "X", risk = "high")
+  disc_df <- data.frame(
+    tc_id = c("T-1", "T-2", "T-3", "T-4", "T-5"),
+    req_ids = c("R-1", "R-1", "R-2", "R-2", "R-3"), stage = "OQ"
+  )
+  # T-4 is discovered and absent from the results: it was never run.
+  tests_df <- data.frame(tc_id = c("T-1", "T-2", "T-3", "T-5"), status = c("pass", "skip", "pass", "pass"))
+
+  req <- attr(qual_traceability(req_df, disc_df, tests_df, "OQ"), "requirements")
+
+  expect_identical(req$status, c("partially_verified", "partially_verified", "verified"))
+})
+
+test_that("a run counts partially verified requirements in the result, SUMMARY.txt and the report", {
+  skip_on_cran()
+  real <- qual_traceability
+  # A run of no stage verifies nothing, so the statuses are set here: what is
+  # under test is that the run counts and prints them.
+  local_mocked_bindings(qual_traceability = function(...) {
+    out <- real(...)
+    req <- attr(out, "requirements")
+    req$status[] <- "verified"
+    req$status[1:3] <- "partially_verified"
+    attr(out, "requirements") <- req
+    out
+  })
+  res <- run_qualification(withr::local_tempdir(), stages = character(0), formats = "md", quiet = TRUE)
+  n <- nrow(res$requirements)
+
+  expect_identical(res$summary$n_partially_verified, 3L)
+  expect_true(sprintf(
+    "Requirements     : %d total, %d verified, 0 verified with deviation, 3 partially verified, 0 failed, 0 not verified",
+    n, n - 3L
+  ) %in% readLines(file.path(res$bundle_dir, "SUMMARY.txt")))
+  expect_true(sprintf(
+    "%d requirements; %d verified, 0 verified with deviation, 3 partially verified, 0 failed, 0 not verified, 0 uncovered.",
+    n, n - 3L
+  ) %in% readLines(file.path(res$bundle_dir, "report", "qualification-report.md")))
+})
+
+test_that("an open deviation whose binding did not run fails a run of the whole suite", {
+  register <- data.frame(id = c("D-1", "D-2"), status = c("open", "pending"))
+  unrun <- qual_deviation_status(register, qual_expectations_df(NULL, "OQ"))
+  tests <- data.frame(status = "pass")
+  meta_ok <- data.frame(ok = TRUE)
+
+  expect_identical(qual_verdict(tests, meta_ok, unrun, partial = FALSE), "FAIL")
+  expect_identical(qual_verdict(tests, meta_ok, unrun, partial = TRUE), "PASS (PARTIAL)")
+  expect_identical(qual_verdict(tests, meta_ok, unrun[unrun$state == "pending", ], partial = FALSE), "PASS")
+})
+
+test_that("a run shows each documented limitation against the requirements it affects", {
+  skip_on_cran()
+  res <- run_qualification(withr::local_tempdir(), stages = character(0), formats = "md", quiet = TRUE)
+  req <- attr(res$traceability, "requirements")
+
+  # Read from deviations.yaml: LIM-003 affects REQ-VAL-026.
+  expect_identical(req$limitations[req$req_id == "REQ-VAL-026"], "LIM-003")
+  expect_identical(req$limitations[req$req_id == "REQ-CORE-001"], "")
+})
+
+# ---- a lost evidence base fails the installation stage (q1-qual-infra-03) ------
+
+test_that("a missing or unreadable file manifest fails IQ-ENV-016 instead of skipping it", {
+  skip_on_cran()
+  source_root <- system.file("qualification", package = "DTAtools")
+
+  status_with <- function(manifest) {
+    root <- withr::local_tempdir(.local_envir = parent.frame())
+    file.copy(list.files(source_root, full.names = TRUE), root, recursive = TRUE)
+    path <- file.path(root, "baseline", "inst-files.sha256")
+    if (is.null(manifest)) {
+      file.rename(path, paste0(path, ".gone"))
+    } else {
+      writeLines(manifest, path)
+    }
+    local_mocked_bindings(qual_root = function(dir = NULL) root)
+    res <- run_qualification(
+      withr::local_tempdir(.local_envir = parent.frame()),
+      stages = "IQ", filter = "IQ-ENV", formats = "md", quiet = TRUE,
+      include_unit_tests = "never"
+    )
+    tests <- utils::read.csv(file.path(res$bundle_dir, "results", "tests.csv"))
+    tests$status[tests$tc_id == "IQ-ENV-016"]
+  }
+
+  expect_identical(status_with(NULL), "fail")
+  expect_identical(status_with("0000  some/file"), "fail")
+})

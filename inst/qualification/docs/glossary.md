@@ -69,9 +69,15 @@ work end to end, on realistic data, at the volumes it will meet).
 
 **Meta-consistency check**. A check on the suite rather than on the package:
 every test traced to a requirement that exists, every requirement exercised,
-every exported function claimed by a requirement, no snapshot expectations, and
-every declared test case actually executed. Recorded as `M1` upward, and a
+every exported function listed by a requirement, no snapshot expectations, and
+every selected test case reporting a result. Recorded as `M1` upward, and a
 failure fails the run.
+
+**Requirement status**. `verified` (every test case of the requirement ran and
+passed), `verified_with_deviation` (the same, with a registered defect against
+it), `partially_verified` (some passed, others did not run), `not_verified`
+(none passed), `not_executed` (none of its cases was run), `failed` or
+`uncovered`.
 
 **Row key**. The row label column(s) that identify a row of a matrix and must be
 unique; by default the first row label.
@@ -101,6 +107,8 @@ traceability matrix is built, which is why it cannot drift from the tests.
 **Traceability matrix**. The mapping from each requirement to the test cases
 that verify it and to their outcome. Section 7 of the report.
 
-**Verdict**. `PASS`, `PASS WITH NOT-EXECUTED TESTS`, or `FAIL`, optionally
-marked `(PARTIAL)` when a filter or a stage selection means the run cannot
-support a complete claim.
+**Verdict**. `PASS`, `PASS WITH NOT-EXECUTED TESTS`, `NOT EXECUTED` or `FAIL`.
+The first two, and `FAIL`, are optionally marked `(PARTIAL)` when a filter or a
+stage selection means the run cannot support a complete claim. `NOT EXECUTED`
+is the verdict of a run in which no test case passed; it is never marked
+`(PARTIAL)`, because it claims nothing.
