@@ -1865,6 +1865,8 @@ server <- function(input, output, session) {
     }), names_ds)
   }
 
+  # TRUE from a failed autosave until the next one that works.
+  autosave_failing <- FALSE
   autosave <- function() {
     target <- session_file()
     if (is.null(target)) {
@@ -1872,32 +1874,52 @@ server <- function(input, output, session) {
     }
     store <- session_tables()
     own("autosave", c(target, attr(store, "dir")))
-    saved <- try(saveRDS(
-      list(
-        # Re-checked by restore_session: the file must have been written for
-        # the user now asking for it (NULL == NULL where nobody signs in).
-        user = session$user,
-        # Re-checked by restore_session: only the version that wrote a
-        # snapshot reads it back.
-        dtatools_version = dta_snapshot_version(),
-        dump = store$dump(isolate(rv$dta)),
-        yaml_text = isolate(rv$yaml_text),
-        structure = isolate(rv$structure),
-        active = isolate(rv$active),
-        uploads = isolate(rv$uploads),
-        last_delivery = isolate(rv$last_delivery),
-        status = isolate(rv$status),
-        is_example = isolate(rv$is_example),
-        version_locked = isolate(rv$version_locked),
-        version_baseline_yaml = isolate(rv$version_baseline_yaml),
-        version_entry_index = isolate(rv$version_entry_index),
-        version_note = isolate(rv$version_note),
-        editing = isolate(rv$editing)
-      ),
-      target
-    ), silent = TRUE)
-    # Superseded table files go only once nothing on disk refers to them.
-    if (!inherits(saved, "try-error")) store$commit()
+    failure <- tryCatch(
+      {
+        dta_write_snapshot(list(
+          # Re-checked by restore_session: the file must have been written for
+          # the user now asking for it (NULL == NULL where nobody signs in).
+          user = session$user,
+          # Re-checked by restore_session: only the version that wrote a
+          # snapshot reads it back.
+          dtatools_version = dta_snapshot_version(),
+          dump = store$dump(isolate(rv$dta)),
+          yaml_text = isolate(rv$yaml_text),
+          structure = isolate(rv$structure),
+          active = isolate(rv$active),
+          uploads = isolate(rv$uploads),
+          last_delivery = isolate(rv$last_delivery),
+          status = isolate(rv$status),
+          is_example = isolate(rv$is_example),
+          version_locked = isolate(rv$version_locked),
+          version_baseline_yaml = isolate(rv$version_baseline_yaml),
+          version_entry_index = isolate(rv$version_entry_index),
+          version_note = isolate(rv$version_note),
+          editing = isolate(rv$editing)
+        ), target)
+        NULL
+      },
+      error = function(e) e
+    )
+    if (is.null(failure)) {
+      # Superseded table files go only once nothing on disk refers to them.
+      store$commit()
+      if (autosave_failing) removeNotification("dta_autosave_failed", session = session)
+      autosave_failing <<- FALSE
+      return(invisible(NULL))
+    }
+    message("DTAtools app: autosave failed: ", conditionMessage(failure))
+    if (!autosave_failing) {
+      showNotification(
+        paste(
+          "This session is not being saved: the autosave failed.",
+          "\"Restore previous session\" would bring back an older state.",
+          "Download your work now."
+        ),
+        id = "dta_autosave_failed", type = "error", duration = NULL, session = session
+      )
+    }
+    autosave_failing <<- TRUE
   }
 
   # Tell the user a document that just arrived (load, example, template,
@@ -2104,7 +2126,8 @@ server <- function(input, output, session) {
       if (is.null(f) || is.null(f$datapath) || !nzchar(f$datapath)) {
         return(list(ok = FALSE, error = paste("Choose a", cfg$document$abbr, "YAML file to carry metadata over from.")))
       }
-      res <- dta_read_yaml(f$datapath)
+      problem <- dta_spec_upload_problem(f$name, f$datapath)
+      res <- if (is.null(problem)) dta_read_yaml(f$datapath) else list(ok = FALSE, error = problem)
       if (!isTRUE(res$ok)) {
         return(list(ok = FALSE, error = paste("Could not read the carry-over file:", res$error)))
       }
@@ -2251,6 +2274,15 @@ server <- function(input, output, session) {
       return()
     }
     req(f)
+    problem <- dta_spec_upload_problem(f$name, f$datapath)
+    if (!is.null(problem)) {
+      showNotification(
+        paste("Could not load", cfg$document$abbr, "YAML:", problem),
+        type = "error", duration = 10
+      )
+      session$sendCustomMessage("dta_reset_fileinput", "dta_file")
+      return()
+    }
     txt <- tryCatch(paste(readLines(f$datapath, warn = FALSE), collapse = "\n"),
       error = function(e) NULL
     )
@@ -6671,8 +6703,8 @@ server <- function(input, output, session) {
 
     deps <- character(0)
     for (j in visible_group_constraint_rows()) {
-      left <- trimws(input[[paste0("gconstr_left_", j)]] %||% "")
-      right <- trimws(input[[paste0("gconstr_right_", j)]] %||% "")
+      left <- gconstr_value(paste0("gconstr_left_", j))
+      right <- gconstr_value(paste0("gconstr_right_", j))
       if (identical(left, condition_name) || identical(right, condition_name)) {
         cid <- trimws(input[[paste0("gconstr_id_", j)]] %||% "")
         deps <- c(deps, if (nzchar(cid)) cid else paste0("constraint_", j))
@@ -6690,6 +6722,7 @@ server <- function(input, output, session) {
   }
 
   clear_group_constraint_row <- function(i) {
+    gconstr_bind$side[paste0(c("gconstr_left_", "gconstr_right_"), i)] <<- NULL
     updateTextInput(session, paste0("gconstr_id_", i), value = "")
     updateSelectInput(session, paste0("gconstr_type_", i), selected = "mutually_exclusive")
     updateSelectInput(session, paste0("gconstr_left_", i), selected = "")
@@ -6770,18 +6803,38 @@ server <- function(input, output, session) {
     })
   }
 
+  # Which condition each constraint selector means, kept by condition ROW so
+  # that renaming a condition carries its references along. By selector id:
+  # `value` is the name it should show, `rows` the condition rows behind that
+  # name, `input` the last value the browser reported and `sent` the values sent
+  # to it and not reported back yet. Seeded per rendering of the form.
+  gconstr_bind <- list(token = NULL, side = list())
+
+  # A selector's value as of now. The browser's own value is behind after a
+  # rename until it reports back, and Save can arrive first.
+  gconstr_value <- function(id) {
+    reported <- isolate(input[[id]])
+    b <- gconstr_bind$side[[id]]
+    trimws((if (!is.null(b) && identical(reported, b$input)) b$value else reported) %||% "")
+  }
+
   collect_group_constraints <- function(n) {
     out <- list()
     removed <- isolate(rv$gconstr_removed)
     for (i in seq_len(max(1L, n))) {
       if (i %in% removed) next
       ctype <- trimws(input[[paste0("gconstr_type_", i)]] %||% "")
-      left <- trimws(input[[paste0("gconstr_left_", i)]] %||% "")
-      right <- trimws(input[[paste0("gconstr_right_", i)]] %||% "")
-      if (!nzchar(ctype) || !nzchar(left) || !nzchar(right)) next
-
+      left <- gconstr_value(paste0("gconstr_left_", i))
+      right <- gconstr_value(paste0("gconstr_right_", i))
       cid <- trimws(input[[paste0("gconstr_id_", i)]] %||% "")
       msg <- trimws(input[[paste0("gconstr_msg_", i)]] %||% "")
+      # A row nobody has filled in is the form's empty one. Anything else is a
+      # constraint, and is saved or refused, never left out.
+      if (!any(nzchar(c(cid, left, right, msg)))) next
+      if (!nzchar(left) || !nzchar(right)) {
+        name <- if (nzchar(cid)) cid else paste0("constraint_", i)
+        form_value_error("", "constraint {.val {name}} needs both a Left / IF and a Right / THEN condition.")
+      }
       left_scope <- trimws(input[[paste0("gconstr_lscope_", i)]] %||% "any")
       right_scope <- trimws(input[[paste0("gconstr_rscope_", i)]] %||% "any")
 
@@ -7271,39 +7324,71 @@ server <- function(input, output, session) {
     )
   })
 
-  observe({
-    req(identical(rv$rule_view, "form"))
-    req(rv$gconstr_n >= 1)
+  # Ahead of Save (priority), so a rename and a click that arrive together are
+  # taken in that order.
+  observe(
+    {
+      req(identical(rv$rule_view, "form"))
+      req(rv$gconstr_n >= 1)
 
-    for (i in seq_len(max(1L, rv$gcond_n))) {
-      ensure_gcond_remove_observer(i)
-    }
-    for (i in seq_len(max(1L, rv$gconstr_n))) {
-      ensure_gconstr_remove_observer(i)
-    }
+      for (i in seq_len(max(1L, rv$gcond_n))) {
+        ensure_gcond_remove_observer(i)
+      }
+      for (i in seq_len(max(1L, rv$gconstr_n))) {
+        ensure_gconstr_remove_observer(i)
+      }
 
-    cond_names <- current_group_condition_names()
+      cond_names <- current_group_condition_names()
+      rows <- as.character(setdiff(seq_len(max(1L, rv$gcond_n)), rv$gcond_removed))
+      row_names <- vapply(rows, function(i) trimws(input[[paste0("gcond_name_", i)]] %||% ""), character(1))
 
-    for (i in seq_len(max(1L, rv$gconstr_n))) {
-      left_id <- paste0("gconstr_left_", i)
-      right_id <- paste0("gconstr_right_", i)
-      left_selected <- input[[left_id]]
-      right_selected <- input[[right_id]]
+      # A new rendering of the form: its selectors mean what it was filled with,
+      # and the inputs may still be the previous rendering's, so nothing is
+      # followed yet.
+      token <- rv$rule_token
+      fresh <- !identical(token, gconstr_bind$token)
+      if (fresh) {
+        prefill <- isolate(rv$rule_prefill)
+        cond_rows <- vapply(flatten_group_conditions(prefill$conditions), function(r) r$name, character(1))
+        constraints <- flatten_group_constraints(prefill$constraints)
+        side <- list()
+        for (i in seq_along(constraints)) {
+          pf <- constraints[[i]]
+          values <- c(left = pf$left %||% pf[["if"]] %||% "", right = pf$right %||% pf$then %||% "")
+          for (which_side in names(values)) {
+            id <- paste0("gconstr_", which_side, "_", i)
+            side[[id]] <- list(
+              value = values[[which_side]], input = isolate(input[[id]]),
+              rows = as.character(which(cond_rows == values[[which_side]])), sent = character(0)
+            )
+          }
+        }
+        gconstr_bind <<- list(token = token, side = side)
+      }
 
-      updateSelectInput(
-        session,
-        left_id,
-        choices = c("(select)" = "", cond_names),
-        selected = if (!is.null(left_selected) && nzchar(left_selected)) left_selected else ""
-      )
-      updateSelectInput(
-        session,
-        right_id,
-        choices = c("(select)" = "", cond_names),
-        selected = if (!is.null(right_selected) && nzchar(right_selected)) right_selected else ""
-      )
-    }
-  })
+      for (i in seq_len(max(1L, rv$gconstr_n))) {
+        for (id in paste0(c("gconstr_left_", "gconstr_right_"), i)) {
+          reported <- input[[id]]
+          b <- gconstr_bind$side[[id]]
+          # A row inserted just now starts empty; whatever the input holds is a
+          # previous form's.
+          if (is.null(b)) b <- list(value = "", input = reported, rows = character(0), sent = character(0))
+          if (!fresh) b <- dta_follow_condition(b, reported, row_names)
+          if (!identical(b$value, b$input %||% "") && !identical(b$value, utils::tail(b$sent, 1))) {
+            b$sent <- c(b$sent, b$value)
+          }
+          gconstr_bind$side[[id]] <<- b
+          updateSelectInput(
+            session, id,
+            # A name being retyped is on no row for a moment; it stays offered.
+            choices = c("(select)" = "", unique(c(cond_names, b$value[nzchar(b$value)]))),
+            selected = b$value
+          )
+        }
+      }
+    },
+    priority = 10
+  )
 
   # When the user switches the rule type, reset the type-specific part but keep
   # the id/description they typed. A programmatic sync (the select rendering with
@@ -7446,7 +7531,12 @@ server <- function(input, output, session) {
         return()
       }
 
-      gconstraints <- collect_group_constraints(isolate(rv$gconstr_n))
+      gconstraints <- dta_try(collect_group_constraints(isolate(rv$gconstr_n)))
+      if (!isTRUE(gconstraints$ok)) {
+        rv$rule_msg <- list(ok = FALSE, error = gconstraints$error)
+        return()
+      }
+      gconstraints <- gconstraints$value
       if (length(gconstraints) == 0) {
         rv$rule_msg <- list(ok = FALSE, error = "Define at least one grouped constraint.")
         return()
