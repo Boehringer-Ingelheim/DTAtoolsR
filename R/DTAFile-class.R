@@ -41,11 +41,13 @@
 #'   the name of a \code{.zip} archive or \code{.xpt} SAS transport file
 #'   (\code{"sdtm_*.zip"}; \code{*} matches any text and \code{?} one
 #'   character, the name is matched as a whole, independently of
-#'   \code{pattern}), or \code{"none"} (no container needed, even when the
-#'   document has a default container). \code{NULL} (the default) means the
-#'   document's default container if it has one, otherwise the file may
-#'   arrive loose or inside any container. An id resolves only inside a
-#'   \code{\link{DTA}}.
+#'   \code{pattern}). A container filename glob may also contain a date mask
+#'   such as \code{<<yyyyMMddHHmm>>}, which checks in-range date/time
+#'   components and remains stored as authored. \code{"none"} means no
+#'   container is needed, even when the document has a default container.
+#'   \code{NULL} (the default) means the document's default container if it
+#'   has one, otherwise the file may arrive loose or inside any container. An
+#'   id resolves only inside a \code{\link{DTA}}.
 #'
 #' @return An object of class \code{DTAFile} containing file parsing
 #'   information.
@@ -365,11 +367,40 @@ dta_matches_filename_base <- function(x, file) {
 # arrives inside (`container`). Only load_delivery() consults it; read_file()
 # and open_file() work on the file they are given.
 
+# Compile ordinary glob text; mask contents are compiled separately by the
+# date-mask grammar, so generated regex fragments are never escaped here.
+dta_container_glob_segment_regex <- function(segment) {
+  esc <- gsub("([.+^$(){}|\\\\\\[\\]])", "\\\\\\1", segment, perl = TRUE)
+  gsub("?", ".", gsub("*", ".*", esc, fixed = TRUE), fixed = TRUE)
+}
+
 # The regular expression for a container name: `*` is any text, `?` one
-# character, every other character is literal, and the whole name must match.
+# character, every other character is literal, date masks constrain their
+# tokens, and the whole name must match.
 dta_container_regex <- function(glob) {
-  esc <- gsub("([.+^$(){}|\\\\\\[\\]])", "\\\\\\1", glob, perl = TRUE)
-  paste0("^", gsub("?", ".", gsub("*", ".*", esc, fixed = TRUE), fixed = TRUE), "$")
+  parts <- character()
+  rest <- glob
+  repeat {
+    open <- regexpr("<<", rest, fixed = TRUE)
+    if (open < 0L) {
+      parts <- c(parts, dta_container_glob_segment_regex(rest))
+      break
+    }
+
+    parts <- c(
+      parts,
+      dta_container_glob_segment_regex(substring(rest, 1L, open - 1L))
+    )
+    after_open <- substring(rest, open + 2L)
+    close <- regexpr(">>", after_open, fixed = TRUE)
+    if (close < 0L) {
+      dta_expand_date_pattern_tokens(rest)
+    }
+    mask <- substring(after_open, 1L, close - 1L)
+    parts <- c(parts, dta_date_mask_regex(mask))
+    rest <- substring(after_open, close + 2L)
+  }
+  paste0("^", paste(parts, collapse = ""), "$")
 }
 
 # NULL when `value` is an acceptable container, else the sentence that says
@@ -442,13 +473,20 @@ dta_container_value_problem <- function(value) {
   if (grepl("[/\\\\]", value)) {
     return(sprintf("The container '%s' must be a file name, not a path.", value))
   }
+  if (grepl("<<", value, fixed = TRUE)) {
+    problem <- dta_date_pattern_problem(value)
+    if (!is.null(problem)) {
+      return(problem)
+    }
+  }
   if (is.na(dta_container_kind(value))) {
     return(sprintf("The container '%s' must name a .zip archive or a .xpt SAS transport file.", value))
   }
   # Each `*` is a backtracking choice point when two globs are compared for
   # overlap (file_name_conflicts()): matching a long literal costs about
   # length^stars steps. Real names use one or two.
-  if (nchar(gsub("[^*]", "", value)) > 3L) {
+  outside_masks <- gsub("<<.*?>>", "", value, perl = TRUE)
+  if (nchar(gsub("[^*]", "", outside_masks)) > 3L) {
     return(sprintf("The container '%s' has more than three `*`; use fewer wildcards.", value))
   }
   NULL

@@ -110,8 +110,10 @@ requirements:
   - id: REQ-CONT-006
     text: >
       A file entry shall refer to its container by a container id, by a dotted
-      file name (a glob in which * matches any text and ? one character, and
-      the whole name must match, letter case included), by the reserved word
+      file name (a case-sensitive glob matched against the whole name, where
+      * matches any text and ? one character outside a date mask, and tokens
+      inside <<...>> use the date/time mask grammar and ranges in
+      R/datePatternTokens.R), by the reserved word
       none, or by nothing, in which case the document's default container, if
       it has one, applies. none exempts the entry from the default container.
       load_delivery() shall load a file that an entry takes even when the file
@@ -128,7 +130,7 @@ requirements:
     risk: high
     category: functional
     covers: [DTAFile, DTAFileFactory, load_delivery]
-    source: R/DTAFile-class.R (dta_container_regex, dta_resolve_container, dta_effective_container); R/loadDelivery.R; plan PLAN-container-manager.md D2, D3 and D4
+    source: R/DTAFile-class.R (dta_container_regex, dta_resolve_container, dta_effective_container); R/datePatternTokens.R; R/loadDelivery.R; plan PLAN-container-manager.md D2, D3 and D4
     notes: >
       Rewritten for the container manager. Until 0.27.0 a file outside the
       declared container was listed as unused and not loaded; it is now loaded
@@ -408,8 +410,12 @@ requirements:
       class dta_container_invalid an id that does not start with a letter or
       holds a character other than letters, digits, underscore and hyphen, an
       id that is none in any letter case, a file name that is not a single
-      .zip or .xpt file name, and a default that is not TRUE or FALSE, at
-      construction and when a property is assigned. A DTA shall hold its
+      .zip or .xpt file name, a malformed date/time mask in that glob, and a
+      default that is not TRUE or FALSE, at construction and when a property
+      is assigned. The same mask validation shall apply to an implied
+      DTAFile@container reference. A valid mask such as <<yyyyMMddHHmm>> is
+      kept as authored; the container glob compiler interprets it only when
+      matching names. A DTA shall hold its
       containers keyed by id, shall refuse duplicate ids, duplicate file
       names and more than one default container with the same condition
       class, and shall refuse a file entry whose reference without a dot names
@@ -427,7 +433,7 @@ requirements:
     risk: high
     category: interface
     covers: [DTAContainer, DTA, read_dta_from_yaml, container_assignments, print]
-    source: R/DTAContainer-class.R; R/DTA-class.R; R/containerAssignments.R; plan PLAN-container-manager.md D1, D2, D3, sections 4.1 to 4.5
+    source: R/DTAContainer-class.R; R/DTAFile-class.R (dta_container_value_problem); R/datePatternTokens.R; R/DTA-class.R; R/containerAssignments.R; plan PLAN-container-manager.md D1, D2, D3, sections 4.1 to 4.5
     notes: >
       An id can never be mistaken for a file name because only a file name
       contains a dot. A container that no entry names is implied by the file
@@ -564,7 +570,9 @@ requirements:
       errors on a document whose containers section is malformed (an element
       without an id or a filename, of the wrong type, with an unknown field or
       a value the container refuses; a duplicate id or file name; more than one
-      default), file_container_unknown as an error for a reference without a
+      default or a malformed date/time mask), file_container_invalid as an
+      error for an implied file-container reference with a malformed mask,
+      file_container_unknown as an error for a reference without a
       dot that names no container of the document, container_unused as a
       warning for a defined, non-default container no entry refers to,
       document_field_unknown as an error for a top-level key other than
@@ -578,7 +586,7 @@ requirements:
     risk: medium
     category: interface
     covers: [lint_dta, read_dta_from_yaml]
-    source: R/lintDTA.R; plan PLAN-container-manager.md section 4.13 and Appendix D
+    source: R/lintDTA.R; R/DTAFile-class.R (dta_container_value_problem); R/datePatternTokens.R; plan PLAN-container-manager.md section 4.13 and Appendix D
 
   - id: REQ-CONT-027
     text: >

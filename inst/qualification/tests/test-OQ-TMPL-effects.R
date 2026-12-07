@@ -241,3 +241,85 @@ test_that("OQ-TMPL-177 | validate_template() builds every answer that writes a d
   qa_step("the target one branch leaves out is warned about, once", "warning", ignored$severity)
   qa_check("naming the option", grepl("label", ignored$message, fixed = TRUE))
 })
+
+test_that("OQ-TMPL-180 | all study and today tokens resolve as glob text in dataset templates, option effects and dataset patches | REQ-TMPL-058 | tags: white-box", {
+  root <- tfx_library()
+  dataset_path <- file.path(root, "templates", "records.dta-dataset-template.yaml")
+  base_path <- file.path(root, "templates", "transfer_base.dta-template.yaml")
+  template_path <- file.path(root, "templates", "transfer.dta-template.yaml")
+  dataset_value <- "dataset_${study.id}_${study.id_underscore}_${study.protocol_id}_${study.protocol_id_underscore}_${today}_<<yyyyMMddHHmm>>.zip"
+  effect_value <- "effect_${study.id}_${study.id_underscore}_${study.protocol_id}_${study.protocol_id_underscore}_${today}_<<yyyyMMddHHmm>>.zip"
+  patch_value <- "patch_${study.id}_${study.id_underscore}_${study.protocol_id}_${study.protocol_id_underscore}_${today}_<<yyyyMMddHHmm>>.zip"
+
+  replace_line <- function(path, from, to) {
+    lines <- readLines(path, warn = FALSE)
+    hit <- which(lines == from)
+    qa_step(paste("the fixture line exists once in", basename(path)), 1L, length(hit))
+    lines[[hit]] <- to
+    writeLines(lines, path)
+  }
+  replace_line(
+    dataset_path,
+    "  files: {filename: records.tsv, type: tsv, container: records.zip}",
+    paste0("  files: {filename: records.tsv, type: tsv, container: '", dataset_value, "'}")
+  )
+  replace_line(
+    base_path,
+    "    study: {id: ST-9}",
+    "    study: {id: 'S*?-9', protocol_id: P-7}"
+  )
+  replace_line(
+    template_path,
+    "          - {path: datasets.records.files.container, value: 'records_*.zip'}",
+    paste0("          - {path: datasets.records.files.container, value: '", effect_value, "'}")
+  )
+  definition <- readLines(template_path, warn = FALSE)
+  variant <- "    - {value: two, datasets: [{template: records@1.0}]}"
+  at <- match(variant, definition)
+  qa_step("the second fixture variant is present once", 1L, sum(definition == variant))
+  definition <- append(
+    definition[-at],
+    c(
+      "    - value: two",
+      "      datasets:",
+      "        - template: records@1.0",
+      "          patch:",
+      "            set:",
+      paste0("              files.container: '", patch_value, "'")
+    ),
+    after = at - 1L
+  )
+  writeLines(definition, template_path)
+
+  ctx <- tfx_engine(root)
+  loaded <- ctx$engine$load_template_definition("transfer@1.0", ctx$index)
+  qa_check("the creation template loads", isTRUE(loaded$ok), loaded$error)
+  build <- function(platform, data_format) {
+    result <- ctx$engine$create_dta_from_template(
+      loaded$value$def, loaded$value$path,
+      selections = list(platform = platform, data_format = data_format),
+      index = ctx$index
+    )
+    qa_check(paste(platform, data_format, "builds"), isTRUE(result$ok), result$error)
+    result$value@datasets[["records"]]@files[[1]]@container
+  }
+  created <- c(
+    dataset = build("one", "Delimited text"),
+    effect = build("one", "Zipped text"),
+    patch = build("two", "Delimited text")
+  )
+  today <- format(Sys.Date(), "%Y-%m-%d")
+  expected <- c(
+    dataset = paste0("dataset_S*?-9_S*?_9_P-7_P_7_", today, "_<<yyyyMMddHHmm>>.zip"),
+    effect = paste0("effect_S*?-9_S*?_9_P-7_P_7_", today, "_<<yyyyMMddHHmm>>.zip"),
+    patch = paste0("patch_S*?-9_S*?_9_P-7_P_7_", today, "_<<yyyyMMddHHmm>>.zip")
+  )
+  qa_step(
+    "each route resolves all five tokens and retains the authored date mask",
+    expected,
+    created
+  )
+  rx <- getFromNamespace("dta_container_regex", "DTAtools")(created[["dataset"]])
+  archive <- paste0("dataset_SabcX-9_SyZ_9_P-7_P_7_", today, "_202511281200.zip")
+  qa_step("stars and question marks from the study id remain wildcard operators", TRUE, grepl(rx, archive, perl = TRUE))
+})

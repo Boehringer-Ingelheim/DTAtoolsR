@@ -13,6 +13,21 @@ test_that("the Files table gains Delivered In only when an entry declares a cont
   expect_identical(declared[["Delivered In"]], c("sdtm.zip", ""))
 })
 
+test_that("the Files table resolves an explicit masked container without rewriting it", {
+  glob <- "s1234_5678_<<yyyyMMddHHmm>>_???_pgx.zip"
+  files <- list(DTAFileCSV("ae.csv", container = "pgx"))
+  dta <- DTA(
+    datasets = list(tab_ds("ae", files)),
+    containers = list(DTAContainer("pgx", glob))
+  )
+
+  delivered_in <- .file_specs_df(
+    files,
+    ctx = .container_ctx(dta), dataset = "ae"
+  )[["Delivered In"]]
+  expect_identical(delivered_in, glob)
+})
+
 test_that("the Word Files table has six columns when a container is declared", {
   with_container <- .build_file_specs_table(list(DTAFileCSV("ae.csv", container = "sdtm.zip")))
   expect_identical(flextable::ncol_keys(with_container), 6L)

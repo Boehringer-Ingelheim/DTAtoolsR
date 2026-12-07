@@ -1470,7 +1470,17 @@ requirements:
       else is changed, so that the id 1199.187-a gives 1199.187_a; in a
       regular expression that value shall be escaped as above. The study
       identity stored in metadata.study shall keep the id as entered. Creating
-      the document shall fail,
+      a dataset whose files.container uses any of ${study.id},
+      ${study.id_underscore}, ${study.protocol_id},
+      ${study.protocol_id_underscore} or ${today} shall replace it with the
+      corresponding study value (hyphens changed to underscores only for the
+      _underscore forms) or the current ISO date. Unlike a regular expression,
+      the resolved value in files.container is glob text: any * or ? in the
+      resolved value remains a glob wildcard, and a date mask such as
+      <<yyyyMMddHHmm>> remains authored text and is interpreted by the
+      container matcher. This applies when the file entry comes from a
+      dataset template, an option effect, or a dataset patch.
+      Creating the document shall fail,
       naming the dataset or metadata field and the placeholder, when a
       placeholder is used and neither the metadata nor the creation call has a
       non-blank value for it. validate_template() shall build such a template
@@ -1951,3 +1961,19 @@ requirements:
       R/validateTemplate.R (.dta_template_classify_metadata_target,
       .dta_template_metadata_tail_known);
       inst/shiny/dta_app/R/party_profiles.R (read_party_profile)
+
+  - id: REQ-TMPL-081
+    text: >
+      validate_template() shall report a malformed date/time mask in a
+      standalone dataset template's files.container as file_container_invalid
+      at severity error. If a creation template's dry run builds a dataset
+      whose files.container contains a malformed mask, it shall report
+      instantiate_failed at severity error.
+    risk: medium
+    category: functional
+    covers: [validate_template]
+    source: >
+      R/validateTemplate.R (.dta_template_check_dataset_tpl,
+      .dta_template_check_creation);
+      R/DTAFile-class.R (dta_container_ref_problem, dta_container_value_problem);
+      R/datePatternTokens.R

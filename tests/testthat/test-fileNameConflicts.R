@@ -168,6 +168,45 @@ test_that("containers decide whether two entries can tie", {
   expect_identical(nrow(by_id), 1L)
 })
 
+test_that("container overlap and conflict detection respect date masks", {
+  timestamp <- "s1234_5678_<<yyyyMMddHHmm>>_*_pgx.zip"
+  any_timestamp <- "s1234_5678_*_pgx.zip"
+  date_only <- "s1234_5678_<<yyyyMMdd>>_bi_pn.zip"
+  date_and_time <- "s1234_5678_<<yyyyMMddHHmm>>_bi_pn.zip"
+  hour_examples <- dta_pattern_examples(dta_container_regex(timestamp), limit = 10L)
+
+  expect_gt(length(hour_examples), 0L)
+  expect_true(all(grepl(dta_container_regex(timestamp), hour_examples, perl = TRUE)))
+  expect_true(dta_globs_overlap(timestamp, any_timestamp))
+  expect_false(dta_globs_overlap(
+    "s1234_5678_<<yyyyMMddHHmm>>_alm_pgx.zip",
+    "s1234_5678_<<yyyyMMddHHmm>>_cgh_pgx.zip"
+  ))
+  expect_false(dta_globs_overlap(date_only, date_and_time))
+
+  conflict_for <- function(container_a, container_b) {
+    spec <- lb_pair()
+    spec[[1]]$files[[1]]$container <- container_a
+    spec[[2]]$files[[1]]$container <- container_b
+    file_name_conflicts(cfn_dta(spec))
+  }
+  expect_identical(nrow(conflict_for(timestamp, any_timestamp)), 1L)
+  expect_identical(nrow(conflict_for(
+    "s1234_5678_<<yyyyMMddHHmm>>_alm_pgx.zip",
+    "s1234_5678_<<yyyyMMddHHmm>>_cgh_pgx.zip"
+  )), 0L)
+  expect_identical(nrow(conflict_for(date_only, date_and_time)), 0L)
+})
+
+test_that("compiled container masks are not expanded a second time", {
+  compiled <- dta_container_regex("s_<<yyyy<<MM>>.zip")
+  examples <- dta_pattern_examples(compiled, expand_date_tokens = FALSE)
+
+  expect_gt(length(examples), 0L)
+  expect_true(all(stringr::str_detect(examples, compiled)))
+  expect_true(dta_globs_overlap("s_<<yyyy<<MM>>.zip", "s_*.zip"))
+})
+
 test_that("two entries under the default container conflict; 'none' leaves it", {
   default <- list(DTAtools::DTAContainer("d", "delivery.zip", default = TRUE))
   expect_identical(nrow(file_name_conflicts(cfn_dta(lb_pair(), default))), 1L)

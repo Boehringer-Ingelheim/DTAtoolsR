@@ -53,6 +53,21 @@ dc_fixture_b <- function() {
   )
 }
 
+dc_fixture_masked <- function() {
+  DTAtools::DTA(
+    datasets = list(
+      dc_ds("ae", "ae.xpt", "Adverse Events", "sdtm"),
+      dc_ds("dm", "dm.xpt", "Demographics", "sdtm"),
+      dc_ds("ts", "ts.xpt", "Trial Summary")
+    ),
+    metadata = dc_meta(),
+    containers = list(DTAtools::DTAContainer(
+      "sdtm", "STUDY_SDTM_<<yyyyMMddHHmm>>_*.zip",
+      description = "All SDTM domains."
+    ))
+  )
+}
+
 dc_md <- function(dta, env = parent.frame()) {
   out <- file.path(qa_tempdir(env), "doc.md")
   DTAtools::write_dta(dta, out, format = "md", quiet = TRUE)
@@ -295,5 +310,45 @@ test_that("OQ-CONT-055 | {CONTAINERS_TABLE} renders the sentence and the table, 
     "dta_template_placeholders() lists {CONTAINERS_TABLE} as a block",
     list(listed = TRUE, kind = "block"),
     list(listed = "{CONTAINERS_TABLE}" %in% names(ph), kind = unname(attr(ph, "kind")[["{CONTAINERS_TABLE}"]]))
+  )
+
+  masked_out <- file.path(qa_tempdir(), "block-masked.docx")
+  DTAtools::export_with_template(dc_fixture_masked(), template, masked_out, quiet = TRUE)
+  masked_table <- qa_docx_tables(masked_out)[[1]]
+  qa_step(
+    "the container table block preserves the authored date mask",
+    "STUDY_SDTM_<<yyyyMMddHHmm>>_*.zip",
+    as.character(masked_table[2, 1])
+  )
+  qa_check(
+    "the block does not expose a generated regex",
+    !grepl("(?:", as.character(masked_table[2, 1]), fixed = TRUE) &&
+      !grepl("[0-9]", as.character(masked_table[2, 1]), fixed = TRUE)
+  )
+})
+
+test_that("OQ-CONT-068 | Word and Markdown exports preserve authored container masks and escape Markdown table text | REQ-CONT-027", {
+  dta <- dc_fixture_masked()
+  glob <- "STUDY_SDTM_<<yyyyMMddHHmm>>_*.zip"
+  markdown <- dc_md(dta)
+  word <- dc_docx(dta)
+  word_cells <- word$text[word$content_type == "table cell"]
+  masked_cells <- word_cells[grepl(glob, word_cells, fixed = TRUE)]
+
+  qa_step(
+    "the Word tables carry the authored mask in the container and its two file assignments",
+    rep(glob, 3L),
+    masked_cells
+  )
+  qa_check(
+    "the container cells have no generated regex fragments",
+    !any(grepl("(?:", masked_cells, fixed = TRUE)) &&
+      !any(grepl("[0-9]", masked_cells, fixed = TRUE))
+  )
+  markdown_container <- markdown[startsWith(markdown, "| STUDY\\_SDTM\\_")]
+  qa_step(
+    "Markdown HTML-escapes the mask delimiters and escapes underscores and asterisk in the table cell",
+    "| STUDY\\_SDTM\\_&lt;&lt;yyyyMMddHHmm&gt;&gt;\\_\\*.zip | All SDTM domains. | ae.xpt (Adverse Events); dm.xpt (Demographics) |",
+    markdown_container
   )
 })

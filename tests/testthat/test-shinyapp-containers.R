@@ -1036,6 +1036,9 @@ test_that("a container is added with an invisible id, assigned, renamed and the 
     session$setInputs(ctr_add = 1)
     html <- ui_text(output$ctr_modal_body)
     expect_match(html, 'id="ctr_filename"', fixed = TRUE)
+    expect_match(html, "* = any text", fixed = TRUE)
+    expect_match(html, "? = one character", fixed = TRUE)
+    expect_match(html, "yyyyMMddHHmm", fixed = TRUE)
     expect_match(html, "Files added later are included automatically.", fixed = TRUE)
     expect_match(html, "All other files must arrive inside it too", fixed = TRUE)
 
@@ -1300,6 +1303,9 @@ test_that("the Files editor offers the containers and the empty choice, and crea
     expect_match(html, '"allowEmptyOption":true', fixed = TRUE)
     expect_match(html, '"create":true', fixed = TRUE)
     expect_match(html, "Containers are listed under Metadata \u25B8 Containers.", fixed = TRUE)
+    expect_match(html, "* = any text", fixed = TRUE)
+    expect_match(html, "? = one character", fixed = TRUE)
+    expect_match(html, "yyyyMMddHHmm", fixed = TRUE)
 
     # A new archive name typed into the select becomes an explicit container.
     mg_file_form(session, "ae.csv")
@@ -1527,20 +1533,25 @@ test_that("the Metadata tab lists the containers, offers the manager only in edi
 test_that("the manager's body is empty once it is closed, and the form's match line reads the last delivery", {
   clean_session_file()
   spec <- ct_spec()
-  zip1 <- cont_fx("sdtm_csv.zip")
+  zip1 <- cont_zip(
+    list(ae.csv = CONT_AE_CSV, dm.csv = CONT_DM_CSV),
+    name = "s1234_5678_202511281200_alm_pgx.zip"
+  )
+  zip2 <- cont_zip(
+    list(ae.csv = CONT_AE_CSV, dm.csv = CONT_DM_CSV),
+    name = "s1234_5678_202513991200_alm_pgx.zip"
+  )
   ct_notes()
 
   shiny::testServer(app_server_dir(), {
     session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
-    session$setInputs(delivery_files = ct_fi(zip1, "sdtm_csv.zip"))
+    session$setInputs(delivery_files = ct_fi(zip1, "s1234_5678_202511281200_alm_pgx.zip"))
     unlock_editing(session)
     expect_identical(ui_text(output$ctr_modal_body), "")
     session$setInputs(open_containers = 1)
     session$setInputs(ctr_add = 1)
-    session$setInputs(ctr_filename = "sdtm_*.zip")
-    expect_match(ui_text(output$ctr_match), "Matches sdtm_csv.zip from the last delivery.", fixed = TRUE)
-    session$setInputs(ctr_filename = "other_*.zip")
-    expect_match(ui_text(output$ctr_match), "Matches none of the last delivery's archives (sdtm_csv.zip).", fixed = TRUE)
+    session$setInputs(ctr_filename = "s1234_5678_<<yyyyMMddHHmm>>_???_pgx.zip")
+    expect_match(ui_text(output$ctr_match), "Matches s1234_5678_202511281200_alm_pgx.zip from the last delivery.", fixed = TRUE)
 
     # The browser reports the dialog hidden: the body empties, so a reopened
     # dialog never shows the cached form.
@@ -1548,6 +1559,26 @@ test_that("the manager's body is empty once it is closed, and the form's match l
     expect_false(rv$ctr_open)
     expect_identical(ui_text(output$ctr_modal_body), "")
     expect_identical(ui_text(output$ctr_match), "")
+  })
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
+    session$setInputs(delivery_files = ct_fi(zip2, "s1234_5678_202513991200_alm_pgx.zip"))
+    unlock_editing(session)
+    session$setInputs(open_containers = 1)
+    session$setInputs(ctr_add = 1)
+    session$setInputs(ctr_filename = "s1234_5678_<<yyyyMMddHHmm>>_???_pgx.zip")
+    expect_match(
+      ui_text(output$ctr_match),
+      "Matches none of the last delivery's archives (s1234_5678_202513991200_alm_pgx.zip).",
+      fixed = TRUE
+    )
+    session$setInputs(ctr_filename = "other_*.zip")
+    expect_match(
+      ui_text(output$ctr_match),
+      "Matches none of the last delivery's archives (s1234_5678_202513991200_alm_pgx.zip).",
+      fixed = TRUE
+    )
   })
 })
 
