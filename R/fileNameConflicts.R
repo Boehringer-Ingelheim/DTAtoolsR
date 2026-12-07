@@ -11,13 +11,13 @@
 # inline flags, back-references, possessive quantifiers, \p{..}, ...). Every
 # example is verified with stringr::str_detect(), the engine matches_filename()
 # uses, so an expansion mistake can only lose examples, never invent one.
-dta_pattern_examples <- function(pattern, limit = 40L) {
+dta_pattern_examples <- function(pattern, limit = 40L, expand_date_tokens = TRUE) {
   if (!is.character(pattern) || length(pattern) != 1L || is.na(pattern)) {
     return(character(0))
   }
-  # A `<<yyyyMMdd>>` date mask is outside the subset parsed below; its
-  # expansion is not.
-  pattern <- dta_expand_date_pattern_tokens(pattern)
+  if (isTRUE(expand_date_tokens)) {
+    pattern <- dta_expand_date_pattern_tokens(pattern)
+  }
   cap <- max(as.integer(limit) * 4L, 40L)
   chars <- strsplit(pattern, "", fixed = TRUE)[[1]]
   n <- length(chars)
@@ -263,7 +263,10 @@ dta_pattern_examples <- function(pattern, limit = 40L) {
   if (length(ex) == 0L) {
     return(character(0))
   }
-  ok <- tryCatch(dta_str_detect(ex, pattern), error = function(e) rep(FALSE, length(ex)))
+  ok <- tryCatch(
+    dta_str_detect(ex, pattern, expand_date_tokens = expand_date_tokens),
+    error = function(e) rep(FALSE, length(ex))
+  )
   ex <- ex[!is.na(ok) & ok]
   ex <- ex[order(nchar(ex), ex, method = "radix")]
   utils::head(ex, as.integer(limit))
@@ -285,8 +288,10 @@ dta_globs_overlap <- function(g1, g2, memo = new.env(parent = emptyenv())) {
   if (is.null(hit)) {
     r1 <- dta_container_regex(g1)
     r2 <- dta_container_regex(g2)
-    hit <- any(dta_str_detect(dta_pattern_examples(r2), r1)) ||
-      any(dta_str_detect(dta_pattern_examples(r1), r2))
+    examples_r1 <- dta_pattern_examples(r1, expand_date_tokens = FALSE)
+    examples_r2 <- dta_pattern_examples(r2, expand_date_tokens = FALSE)
+    hit <- any(dta_str_detect(examples_r2, r1, expand_date_tokens = FALSE)) ||
+      any(dta_str_detect(examples_r1, r2, expand_date_tokens = FALSE))
     assign(key, hit, envir = memo)
   }
   hit

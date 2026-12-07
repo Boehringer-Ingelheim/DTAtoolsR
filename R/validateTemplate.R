@@ -1622,6 +1622,18 @@
   # that template's own suggestion. The rest of the column (type, format,
   # length, ...) is still judged here.
   spec_key0 <- if (is.list(plain_ds)) dta_dataset_spec_key(plain_ds) else ""
+  if (!identical(spec_key0, "row_labels")) {
+    file_entries <- if (is.list(plain_ds)) dta_lint_file_entries(plain_ds[["files"]]) else list()
+    for (entry in file_entries) {
+      if (!is.list(entry) || is.null(entry[["container"]])) {
+        next
+      }
+      problem <- dta_container_ref_problem(entry[["container"]])
+      if (!is.null(problem)) {
+        add("error", "file_container_invalid", problem)
+      }
+    }
+  }
   if (nzchar(spec_key0) && is.list(plain_ds[[spec_key0]])) {
     plain_ds[[spec_key0]] <- lapply(plain_ds[[spec_key0]], function(col) {
       if (!is.list(col) || is.null(names(col))) {

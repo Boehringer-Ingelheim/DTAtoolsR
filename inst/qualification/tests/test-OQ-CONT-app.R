@@ -1370,3 +1370,62 @@ test_that("OQ-CONT-065 | a packaging check that cannot be carried out reads as n
     qa_check("and never Packaging conforms", !grepl("Packaging conforms", view, fixed = TRUE))
   })
 })
+
+test_that("OQ-CONT-069 | the container editor uses date-mask matching and explains glob wildcards and timestamp masks | REQ-CONT-006 REQ-CONT-031", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  ap_notes()
+  glob <- "s1234_5678_<<yyyyMMddHHmm>>_???_pgx.zip"
+  valid_name <- "s1234_5678_202511281200_alm_pgx.zip"
+  invalid_name <- "s1234_5678_202513991200_alm_pgx.zip"
+  hit <- qapp_fn("dv_glob_hits")
+  qa_step(
+    "the app helper accepts a valid timestamp and rejects month 13 and day 99",
+    c(TRUE, FALSE),
+    unname(hit(glob, c(valid_name, invalid_name)))
+  )
+
+  spec <- ap_doc(
+    containers = c("containers:", "  - id: pgx", paste0("    filename: '", glob, "'")),
+    ae = "{filename: ae.csv, type: csv, container: pgx}",
+    dm = "{filename: dm.csv, type: csv, container: pgx}"
+  )
+  good <- cont_zip(list(ae.csv = CONT_AE_CSV, dm.csv = CONT_DM_CSV), name = valid_name)
+  bad <- cont_zip(list(ae.csv = CONT_AE_CSV, dm.csv = CONT_DM_CSV), name = invalid_name)
+
+  ap_serve(app, {
+    session$setInputs(dta_file = cont_fi(spec, "spec.yaml"))
+    session$setInputs(delivery_files = cont_fi(good, valid_name))
+    qapp_unlock_editing(session)
+    session$setInputs(open_containers = 1)
+    session$setInputs(ctr_add = 1)
+    help <- ap_text(output$ctr_modal_body)
+    qa_check("the help says * matches any text", grepl("* = any text", help, fixed = TRUE))
+    qa_check("the help says ? matches one character", grepl("? = one character", help, fixed = TRUE))
+    qa_check("the help names the timestamp mask", grepl("yyyyMMddHHmm", help, fixed = TRUE))
+    session$setInputs(ctr_filename = glob)
+    qa_check(
+      "the editor match line accepts the valid archive",
+      grepl(paste0("Matches ", valid_name, " from the last delivery."), ap_text(output$ctr_match), fixed = TRUE)
+    )
+  })
+
+  # A separate document avoids the app's replacement confirmation for a second
+  # delivery of the same dataset files.
+  ap_serve(app, {
+    session$setInputs(dta_file = cont_fi(spec, "spec.yaml"))
+    session$setInputs(delivery_files = cont_fi(bad, invalid_name))
+    qapp_unlock_editing(session)
+    session$setInputs(open_containers = 1)
+    session$setInputs(ctr_add = 1)
+    session$setInputs(ctr_filename = glob)
+    qa_check(
+      "the editor match line rejects the invalid archive date",
+      grepl(
+        paste0("Matches none of the last delivery's archives (", invalid_name, ")."),
+        ap_text(output$ctr_match),
+        fixed = TRUE
+      )
+    )
+  })
+})

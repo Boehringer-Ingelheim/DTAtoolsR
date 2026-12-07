@@ -148,6 +148,28 @@ test_that(".report_html_escape escapes HTML special characters", {
   expect_equal(result, c("&lt;b&gt;&amp;&quot;&#39;", ""))
 })
 
+test_that("the HTML validation report escapes masked container findings", {
+  glob <- "s1234_5678_<<yyyyMMddHHmm>>_???_pgx.zip"
+  dta <- DTA(
+    datasets = list(tab_ds("ae", list(DTAFileCSV("ae.csv", container = "pgx")))),
+    metadata = DTAMetaData(title = "Masked container"),
+    containers = list(DTAContainer("pgx", glob))
+  )
+  invalid <- cont_zip(
+    list(ae.csv = CONT_AE_CSV),
+    name = "s1234_5678_202513991200_alm_pgx.zip"
+  )
+  checked <- suppressMessages(suppressWarnings(
+    check(ld(dta, invalid), quiet = TRUE, persist = FALSE)
+  ))
+  out <- withr::local_tempfile(fileext = ".html")
+  write_validation_report(checked, out, quiet = TRUE)
+  html <- paste(readLines(out, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+
+  expect_true(grepl("&lt;&lt;yyyyMMddHHmm&gt;&gt;", html, fixed = TRUE))
+  expect_false(grepl("<<yyyyMMddHHmm>>", html, fixed = TRUE))
+})
+
 test_that("write_validation_report escapes HTML in metadata title", {
   # Use a validated DTA with valid data to test escaping in title
   dta <- app_fixture_dta_with_data("clinical_data.csv", checked = TRUE)

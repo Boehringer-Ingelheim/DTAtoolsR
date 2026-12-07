@@ -1263,7 +1263,7 @@ test_that(".tgc_select_ids picks the newest version of every non-abstract templa
 
 # ---- study tokens -----------------------------------------------------------
 
-write_study_token_library <- function(dir) {
+write_study_token_library <- function(dir, container = NULL) {
   write_lines(dir, "stu.dta-dataset-template.yaml", c(
     "kind: dta_dataset_template", "id: stu_dt", "version: '1.0'", "label: Study data",
     "dataset:",
@@ -1271,6 +1271,7 @@ write_study_token_library <- function(dir) {
     "  name: Study data",
     "  type: tabular",
     "  files:",
+    if (!is.null(container)) paste0("    container: '", container, "'"),
     "    filename: ^s${study.id}_[0-9]{12}\\.csv$",
     "    pattern: true",
     "    pattern_description: s${study.id}_YYYYMMDDHHMM.csv",
@@ -1301,6 +1302,21 @@ test_that("a creation template importing a study-token dataset builds a guide wi
   expect_identical(ids, c("STUDYID", "PROTID"))
   # Both sides resolve the tokens to the same stand-ins, so neither is "Changed".
   expect_identical(cols$Change, c("", ""))
+})
+
+test_that("a study-token container is rendered in Delivered in with its authored mask", {
+  dir <- withr::local_tempdir()
+  write_study_token_library(dir, "${study.id_underscore}_<<yyyyMMddHHmm>>.zip")
+  g <- .template_guide_collect(dir)
+
+  expect_identical(nrow(g$problems), 0L)
+  ds <- entry_by_id(g$creation, "stu_ct")$datasets[[1]]
+  about <- stats::setNames(ds$about$value, ds$about$key)
+  expect_identical(about[["Delivered in"]], "STUDY_ID_<<yyyyMMddHHmm>>.zip")
+  expect_identical(
+    .tgc_value_text("${study.id_underscore}_<<yyyyMMddHHmm>>.zip"),
+    "(the study ID you enter, hyphens written as underscores)_<<yyyyMMddHHmm>>.zip"
+  )
 })
 
 test_that("a study option's default reaches both sides of the guide's comparison", {

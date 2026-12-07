@@ -547,6 +547,17 @@ test_that("file_container_invalid flags a container that is not a .zip or .xpt",
   )
 })
 
+test_that("malformed file container masks keep the file_container_invalid code", {
+  p <- withr::local_tempfile(fileext = ".yaml")
+  for (mask in c("<<YYYYMMDD>>", "<<yyyyMMdd", "<<>>")) {
+    value <- paste0("s_", mask, ".zip")
+    writeLines(container_yaml_lines(paste0("container: '", value, "'")), p)
+    out <- lint_dta(p)
+    expect_identical(out$code, "file_container_invalid", info = value)
+    expect_identical(out$severity, "error", info = value)
+  }
+})
+
 test_that("valid containers lint clean", {
   out <- lint_dta(list(datasets = list(list(
     id = "ae", type = "tabular",
@@ -808,6 +819,22 @@ test_that("container_invalid is an error on a container row", {
   }
 })
 
+test_that("malformed explicit container masks keep the container_invalid code", {
+  p <- withr::local_tempfile(fileext = ".yaml")
+  for (mask in c("<<YYYYMMDD>>", "<<yyyyMMdd", "<<>>")) {
+    value <- paste0("s_", mask, ".zip")
+    writeLines(c(
+      "metadata:", "  title: T", "  version: '1'",
+      "containers:", "  - id: a", paste0("    filename: '", value, "'"),
+      "datasets: []"
+    ), p)
+    out <- lint_dta(p)
+    hit <- out[out$code == "container_invalid", , drop = FALSE]
+    expect_identical(nrow(hit), 1L, info = value)
+    expect_identical(hit$severity, "error", info = value)
+  }
+})
+
 test_that("container_duplicate covers ids, file names and several defaults", {
   dup_id <- lint_doc(list(
     list(id = "a", filename = "a.zip"), list(id = "a", filename = "b.zip")
@@ -973,6 +1000,20 @@ test_that("file_name_conflict is a warning with the section 4.14 sentence", {
   obj <- lint_dta(dta)
   expect_identical(obj$code, "file_name_conflict")
   expect_identical(obj$message, out$message)
+})
+
+test_that("conflict lint handles literal delimiters inside a container mask", {
+  out <- lint_doc(
+    containers = list(
+      list(id = "literal", filename = "s_<<yyyy<<MM>>.zip"),
+      list(id = "wildcard", filename = "s_*.zip")
+    ),
+    files = list(
+      list(type = "csv", filename = "^same[.]csv$", pattern = TRUE, container = "literal"),
+      list(type = "csv", filename = "^same[.]csv$", pattern = TRUE, container = "wildcard")
+    )
+  )
+  expect_identical(out$code, "file_name_conflict")
 })
 
 test_that("conflicts are not looked for while the document has lint errors", {

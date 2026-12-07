@@ -1119,15 +1119,21 @@ dta_regex_stack_limit <- 1e6
 # names is cut off after this many trips; the names not yet tried stay FALSE.
 dta_regex_max_trips <- 5L
 
-dta_str_detect <- function(string, pattern) {
+dta_str_detect <- function(string, pattern, expand_date_tokens = TRUE) {
   if (length(pattern) != 1L) {
     # stringr recycles a single string over several patterns; keep that.
     n <- if (length(string) == 0L || length(pattern) == 0L) 0L else max(length(string), length(pattern))
     string <- rep_len(string, n)
     pattern <- rep_len(pattern, n)
-    return(vapply(seq_len(n), function(i) dta_str_detect(string[i], pattern[i]), logical(1)))
+    return(vapply(
+      seq_len(n),
+      function(i) dta_str_detect(string[i], pattern[i], expand_date_tokens = expand_date_tokens),
+      logical(1)
+    ))
   }
-  pattern <- dta_expand_date_pattern_tokens(pattern)
+  if (isTRUE(expand_date_tokens)) {
+    pattern <- dta_expand_date_pattern_tokens(pattern)
+  }
   rx <- stringr::regex(pattern, time_limit = dta_regex_time_limit, stack_limit = dta_regex_stack_limit)
   # ICU names its limit errors by code, which is not translated.
   is_limit <- function(e) grepl("U_REGEX_(TIME_OUT|STACK_OVERFLOW)", conditionMessage(e))

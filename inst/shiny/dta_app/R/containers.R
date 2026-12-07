@@ -91,20 +91,16 @@ dta_container_normalise_ref <- function(dta, ref) {
   ref
 }
 
-# A container file name (a glob: `*` and `?`, letter case must match) as an
-# anchored regular expression.
+# A container file name glob, compiled by the same matcher used for delivery.
 dv_glob_rx <- function(glob) {
-  x <- gsub("([.+^${}()|\\[\\]\\\\])", "\\\\\\1", glob, perl = TRUE)
-  x <- gsub("*", ".*", x, fixed = TRUE)
-  x <- gsub("?", ".", x, fixed = TRUE)
-  paste0("^", x, "$")
+  utils::getFromNamespace("dta_container_regex", "DTAtools")(glob)
 }
 
 # Which of `names` the container file name `glob` takes: as the package matches,
 # also with a compression suffix (`.gz`) removed.
 dv_glob_hits <- function(glob, names) {
   rx <- dv_glob_rx(glob)
-  grepl(rx, names) | grepl(rx, sub("\\.gz$", "", names, ignore.case = TRUE))
+  grepl(rx, names, perl = TRUE) | grepl(rx, sub("\\.gz$", "", names, ignore.case = TRUE), perl = TRUE)
 }
 
 # `ca` (container_assignments()) and `base` (dta_container_choices_base()) let a

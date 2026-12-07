@@ -3039,6 +3039,74 @@ test_that("token_unknown fires once per file for a mistyped placeholder, and nev
   expect_equal(sum(strict$code == "token_unknown"), 2L)
 })
 
+test_that("container option effects report unanswered and unknown template tokens", {
+  dir <- withr::local_tempdir()
+  writeLines(
+    c(
+      "kind: dta_creation_template", "id: ctr_tokens", "version: \"1.0\"",
+      "base:", "  metadata:", "    title: Container tokens",
+      "datasets:",
+      "  - id: ds1",
+      "    type: tabular",
+      "    files: {filename: x.csv, type: csv}",
+      "    columns:",
+      "      - {id: A, type: SAS Char}",
+      "options:",
+      "  - id: container",
+      "    type: text",
+      "    default: set",
+      "    effects_all:",
+      "      - {path: datasets.ds1.files.container, value: '${study.id_underscore}_${study.unknown}_<<yyyyMMddHHmm>>.zip'}"
+    ),
+    lib_file(dir, "ctr_tokens.dta-template.yaml")
+  )
+
+  result <- validate_template(dir)
+  unanswered <- expect_code_row(result, "study_token_unanswered", "warning")
+  expect_match(unanswered$message, "${study.id_underscore}", fixed = TRUE)
+  unknown <- expect_code_row(result, "token_unknown", "warning")
+  expect_match(unknown$message, "${study.unknown}", fixed = TRUE)
+})
+
+test_that("a malformed container mask in a creation dry run is instantiate_failed", {
+  dir <- withr::local_tempdir()
+  writeLines(
+    c(
+      "kind: dta_creation_template", "id: bad_ctr_ct", "version: \"1.0\"",
+      "base:", "  metadata:", "    title: Bad container",
+      "datasets:",
+      "  - id: ds1",
+      "    type: tabular",
+      "    files: {filename: x.csv, type: csv, container: 's_<<YYYYMMDD>>.zip'}",
+      "    columns:",
+      "      - {id: A, type: SAS Char}"
+    ),
+    lib_file(dir, "bad_ctr_ct.dta-template.yaml")
+  )
+
+  failed <- expect_code_row(validate_template(dir), "instantiate_failed", "error")
+  expect_match(failed$message, "YYYYMMDD", fixed = TRUE)
+})
+
+test_that("a standalone dataset template rejects malformed container masks", {
+  dir <- withr::local_tempdir()
+  writeLines(
+    c(
+      "kind: dta_dataset_template", "id: bad_ctr_dt", "version: \"1.0\"",
+      "dataset:",
+      "  id: ds1",
+      "  type: tabular",
+      "  files: {filename: x.csv, type: csv, container: 's_<<YYYYMMDD>>.zip'}",
+      "  columns:",
+      "    - {id: A, type: SAS Char}"
+    ),
+    lib_file(dir, "bad_ctr_dt.dta-dataset-template.yaml")
+  )
+
+  invalid <- expect_code_row(validate_template(dir), "file_container_invalid", "error")
+  expect_match(invalid$message, "YYYYMMDD", fixed = TRUE)
+})
+
 # ---- Slots and options a child writes: verb form, partial entries --------------
 #
 # A child may write a keyed section as a verb mapping, or as a bare entry that

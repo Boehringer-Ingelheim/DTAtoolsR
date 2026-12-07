@@ -4313,7 +4313,7 @@ server <- function(input, output, session) {
         ),
         div(
           class = "msg-hint", style = "margin:-8px 0 10px;",
-          "A .zip archive or a .xpt SAS transport file. * stands for any text, e.g. STUDY_SDTM_*.zip (letter case must match)."
+          "A .zip archive or a .xpt SAS transport file. * = any text; ? = one character; <<yyyyMMddHHmm>> checks a timestamp. E.g. STUDY_SDTM_*.zip (letter case must match)."
         ),
         uiOutput("ctr_match"),
         textAreaInput("ctr_description", "Description",
@@ -5315,7 +5315,7 @@ server <- function(input, output, session) {
             options = list(create = TRUE, allowEmptyOption = TRUE, delimiter = "\u0001")
           ),
           div(class = "msg-hint", style = "margin:-8px 0 10px;", paste(
-            "Pick a container, or type a new archive name (e.g. sdtm_*.zip; * = any text, letter case must match) to add one.",
+            "Pick a container, or type a new archive name (e.g. sdtm_*.zip; * = any text, ? = one character, <<yyyyMMddHHmm>> checks a timestamp; letter case must match) to add one.",
             "Containers are listed under Metadata \u25B8 Containers."
           )),
           conditionalPanel(

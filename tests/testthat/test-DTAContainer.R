@@ -52,6 +52,23 @@ test_that("a container refuses what the specification refuses", {
   expect_error(c1@filename <- "x.tar", class = "dta_container_invalid")
 })
 
+test_that("a container refuses malformed date masks on construction and assignment", {
+  for (mask in c("<<YYYYMMDD>>", "<<yyyyMMdd", "<<>>")) {
+    value <- paste0("s_", mask, ".zip")
+    expect_error(
+      DTAContainer("a", value),
+      class = "dta_container_invalid",
+      info = value
+    )
+    container <- DTAContainer("a", "a.zip")
+    expect_error(
+      container@filename <- value,
+      class = "dta_container_invalid",
+      info = value
+    )
+  }
+})
+
 test_that("braces in a file name are data, never evaluated", {
   c1 <- DTAContainer("sdtm", "{1+1}.zip")
   expect_identical(c1@filename, "{1+1}.zip")
@@ -161,6 +178,18 @@ test_that("container_assignments lists every entry with its container", {
   expect_identical(names(empty), names(ca))
 })
 
+test_that("container_assignments preserves authored date masks", {
+  glob <- "s1234_5678_<<yyyyMMddHHmm>>_???_pgx.zip"
+  explicit <- DTA(
+    datasets = list(csv_ds("ae", "pgx")),
+    containers = list(DTAContainer("pgx", glob))
+  )
+  implied <- DTA(datasets = list(csv_ds("ae", glob)))
+
+  expect_identical(container_assignments(explicit)$filename, glob)
+  expect_identical(container_assignments(implied)$filename, glob)
+})
+
 test_that("print names the containers in effect", {
   d <- DTA(
     datasets = list(csv_ds("ae"), csv_ds("lb", "zzz.zip")),
@@ -195,6 +224,28 @@ test_that("YAML: a containers section is read as written, an id reference includ
   writeLines(cn_yaml(c("containers:", "  - id: adam", "    filename: adam.zip"), "container: adam.zip"), p)
   d2 <- suppressWarnings(read_dta_from_yaml(p))
   expect_identical(d2@datasets$ae@files[[1]]@container, "adam")
+})
+
+test_that("YAML keeps explicit and implied container masks as authored", {
+  p <- withr::local_tempfile(fileext = ".yaml")
+  writeLines(c(
+    "metadata:", "  title: T", "  version: '1'",
+    "containers:", "  - id: explicit",
+    "    filename: 's_<<yyyyMMdd>>_explicit.zip'",
+    "datasets:",
+    "  - id: ae", "    type: tabular", "    files:",
+    "      type: csv", "      filename: ae.csv", "      container: explicit",
+    "  - id: dm", "    type: tabular", "    files:",
+    "      type: csv", "      filename: dm.csv",
+    "      container: 's_<<yyyyMMdd>>_implied.zip'"
+  ), p)
+
+  d <- suppressWarnings(read_dta_from_yaml(p))
+  expect_identical(d@containers$explicit@filename, "s_<<yyyyMMdd>>_explicit.zip")
+  expect_identical(
+    d@datasets$dm@files[[1]]@container,
+    "s_<<yyyyMMdd>>_implied.zip"
+  )
 })
 
 test_that("YAML: an unknown container field is a lint error naming it", {
