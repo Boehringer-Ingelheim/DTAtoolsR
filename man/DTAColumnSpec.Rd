@@ -35,8 +35,10 @@ break).}
 
 \item{nullable}{Logical or NULL. Whether the column can be null.}
 
-\item{pattern}{Character or NULL. The pattern of the column: a
-Perl-compatible regular expression. It may contain a date mask such as
+\item{pattern}{Character or NULL. The pattern of the column: an ICU
+regular expression, the dialect of a file-name pattern, matched within a
+time and a stack limit (a value not decided within them is reported as not
+checked). It may contain a date mask such as
 \code{<<yyyy-MM-dd>>}, matching only an in-range date or time written
 that way (see the \code{pattern} argument of \code{\link{DTAFile}} for the
 tokens); a malformed mask is refused here.}

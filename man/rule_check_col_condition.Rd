@@ -51,7 +51,7 @@ Supported operators per column:
 \item Set: \verb{in}, \code{not_in}
 \item Numeric comparisons: \code{greater}, \code{less}, \code{greater_equal}, \code{less_equal},
 \code{min}, \code{max}, \code{range}
-\item Text: \code{pattern} (a Perl-compatible regular expression; row passes when the
+\item Text: \code{pattern} (an ICU regular expression; row passes when the
 value matches). A missing value (\code{NA}, \code{NaN}) and an empty string never
 match, whatever the expression: \verb{^$} and \verb{.*} select neither, so a \code{then}
 \code{pattern} counts them as violations and an \code{if} \code{pattern} leaves their rows

@@ -144,8 +144,10 @@ dta_column_id_problem <- function(id) {
 #' @param format Character or NULL. The format of the column.
 #' @param length Numeric or NULL. The max character length.
 #' @param nullable Logical or NULL. Whether the column can be null.
-#' @param pattern Character or NULL. The pattern of the column: a
-#'   Perl-compatible regular expression. It may contain a date mask such as
+#' @param pattern Character or NULL. The pattern of the column: an ICU
+#'   regular expression, the dialect of a file-name pattern, matched within a
+#'   time and a stack limit (a value not decided within them is reported as not
+#'   checked). It may contain a date mask such as
 #'   \code{<<yyyy-MM-dd>>}, matching only an in-range date or time written
 #'   that way (see the \code{pattern} argument of \code{\link{DTAFile}} for the
 #'   tokens); a malformed mask is refused here.
@@ -279,9 +281,9 @@ DTAColumnSpec <- S7::new_class(
         cli_abort("{self@id}: 'values' cannot be set if pattern is provided.")
       }
 
-      # The data is matched with PCRE (dta_check_column_spec()), so the pattern
-      # must compile as PCRE: an invalid one would otherwise abort the whole
-      # check() much later, on the first column that reaches it.
+      # The pattern must compile for the matcher that reads the data
+      # (dta_spec_pattern_match()): an invalid one would otherwise abort the
+      # whole check() much later, on the first column that reaches it.
       # A `<<yyyyMMdd>>` date mask is expanded where the pattern is used; the
       # messages below quote the pattern as written.
       problem <- dta_date_pattern_problem(self@pattern)
@@ -289,26 +291,17 @@ DTAColumnSpec <- S7::new_class(
         cli_abort("{self@id}: {problem}", class = "dta_date_pattern_invalid")
       }
       expanded_pattern <- dta_expand_date_pattern_tokens(self@pattern)
-      if (!is.na(self@pattern)) {
-        compiles <- tryCatch(
-          {
-            suppressWarnings(grepl(expanded_pattern, "", perl = TRUE))
-            TRUE
-          },
-          error = function(e) FALSE
+      if (!is.na(self@pattern) && !dta_pattern_compiles(expanded_pattern)) {
+        cli_abort(
+          "{self@id}: 'pattern' '{self@pattern}' is not a valid regular expression.",
+          class = "dta_spec_invalid_pattern"
         )
-        if (!compiles) {
-          cli_abort(
-            "{self@id}: 'pattern' '{self@pattern}' is not a valid regular expression.",
-            class = "dta_spec_invalid_pattern"
-          )
-        }
       }
 
       if (!is.null(self@examples)) {
         for (ex in self@examples) {
           ex_text <- if (is.numeric(ex)) dta_numeric_text(ex) else as.character(ex)
-          if (!is.na(ex_text) && !grepl(expanded_pattern, ex_text, perl = TRUE)) {
+          if (!is.na(ex_text) && dta_spec_pattern_match(ex_text, expanded_pattern) %in% FALSE) {
             cli_abort(
               "{self@id}: example '{ex}' must conform to the pattern '{self@pattern}' provided."
             )

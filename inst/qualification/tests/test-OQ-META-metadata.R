@@ -544,3 +544,45 @@ test_that("OQ-META-025 | a corrected metadata date is no longer an import error 
   md@date <- as.Date("2026-01-15")
   qa_step("after the correction nothing is reported", 0L, nrow(DTAtools::metadata_import_errors(md)))
 })
+
+test_that("OQ-META-026 | a version history date that cannot be read is an import issue, the record kept | REQ-META-026", {
+  record <- function(date) list(version = "1", date = date, changes = "x")
+  md <- DTAMetaData(title = "t", version_history = list(
+    record("2026-12-31 (pending approval)"), record("17.12.2024"), record("2026-01-31")
+  ))
+  issues <- metadata_import_errors(md)
+  qa_step(
+    "the first two records are reported, the third is a date",
+    c("version_history[[1]]$date", "version_history[[2]]$date"), issues$column
+  )
+  qa_step("the words are still in the record", "2026-12-31 (pending approval)", md@version_history[[1]]$date)
+})
+
+test_that("OQ-META-027 | a text field takes one string and date takes one date | REQ-META-027", {
+  refused <- function(expr) {
+    tryCatch(
+      {
+        expr
+        FALSE
+      },
+      error = function(e) grepl("must be a single", conditionMessage(e), fixed = TRUE)
+    )
+  }
+  qa_check("two titles are refused", refused(DTAMetaData(title = c("a", "b"))))
+  qa_check("a missing version is refused", refused(DTAMetaData(version = NA_character_)))
+  qa_check("two headers are refused", refused(DTAMetaData(header = c("a", "b"))))
+  qa_check(
+    "two dates are refused",
+    refused(DTAMetaData(date = as.Date(c("2026-01-01", "2026-02-02"))))
+  )
+  md <- DTAMetaData(title = "t")
+  qa_check("an assigned vector is refused too", refused(md@error_handling <- c("a", "b")))
+})
+
+test_that("OQ-META-028 | a date that names no day is reported, a phrase is not | REQ-META-008", {
+  md <- DTAMetaData(title = "t", transmission = list(
+    date_first_transfer = "2026-02-30", date_last_transfer = "after approval"
+  ))
+  qa_step("one issue, for the impossible date", "transmission$date_first_transfer", metadata_import_errors(md)$column)
+  qa_step("which is kept as written", "2026-02-30", md@transmission$date_first_transfer)
+})

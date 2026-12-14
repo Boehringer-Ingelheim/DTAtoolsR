@@ -1361,8 +1361,7 @@ S7::method(validation_errors, DTADataSetTabular) <- function(
   source = c("auto", "memory", "artifact")
 ) {
   source <- match.arg(source)
-  table_name <- dta_table_id_to_names(x, table)
-  table_name <- table_name[[1]]
+  table_name <- dta_one_table(dta_table_id_to_names(x, table))
 
   if (source %in% c("auto", "memory")) {
     in_memory <- x@validation_store[[table_name]]
@@ -1371,6 +1370,9 @@ S7::method(validation_errors, DTADataSetTabular) <- function(
         in_memory, sprintf("The validation result held for table '%s'", table_name)
       )))
     }
+  }
+  if (source == "memory") {
+    dta_abort_not_in_memory(table_name)
   }
 
   entry <- x@validation_index[[table_name]]

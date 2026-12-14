@@ -550,3 +550,31 @@ test_that("OQ-SPEC-057 | the dataset classes include DTADataSetMatrix, a tabular
     FALSE, inherits(built$tabular, "DTAtools::DTADataSetMatrix")
   )
 })
+
+test_that("OQ-SPEC-074 | a column specification refuses a value of the wrong type or length | REQ-SPEC-045", {
+  refusal <- function(expr) {
+    tryCatch(
+      {
+        expr
+        "accepted"
+      },
+      error = function(e) class(e)[[1L]]
+    )
+  }
+  qa_step(
+    "two labels", "dta_spec_invalid_text",
+    refusal(DTAColumnSpec(id = "A", label = c("a", "b")))
+  )
+  qa_step(
+    "a missing pattern", "dta_spec_invalid_text",
+    refusal(DTAColumnSpec(id = "A", pattern = NA_character_))
+  )
+  qa_step(
+    "a fractional length", "dta_spec_invalid_length",
+    refusal(DTAColumnSpec(id = "A", type = "SAS Char", length = 1.5))
+  )
+  qa_step(
+    "one label, one pattern and a whole length are taken", "accepted",
+    refusal(DTAColumnSpec(id = "A", type = "SAS Char", length = 2, label = "a", pattern = "^a+$"))
+  )
+})

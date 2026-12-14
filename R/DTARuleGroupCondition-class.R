@@ -104,13 +104,7 @@ DTARuleGroupCondition <- S7::new_class(
       ))
     }
 
-    normalized_conditions <- lapply(
-      seq_along(conditions),
-      function(i) {
-        dta_normalize_conditions(conditions[[i]], arg = condition_names[[i]])
-      }
-    )
-    names(normalized_conditions) <- condition_names
+    normalized_conditions <- dta_normalize_group_conditions(conditions)
 
     normalized_constraints <- dta_normalize_group_constraints(constraints, condition_names)
 
@@ -158,9 +152,25 @@ DTARuleGroupCondition <- S7::new_class(
     # rather than stored and never evaluated. Condition names are not judged: a
     # rule naming an unknown one fails when it runs (dta_rule_not_applicable).
     dta_normalize_group_constraints(self@constraints, condition_names = NULL, assigned = TRUE)
+    # So is `rule@conditions <- ...`.
+    dta_normalize_group_conditions(self@conditions)
     NULL
   }
 )
+
+# The named conditions of a group rule, each in the canonical form. One that
+# tests no column would hold on every row, so it is refused.
+dta_normalize_group_conditions <- function(conditions) {
+  out <- lapply(names(conditions), function(name) {
+    clauses <- dta_normalize_conditions(conditions[[name]], arg = name)
+    if (length(clauses) == 0L) {
+      cli_abort("Group condition {.val {name}} tests no column.", class = "dta_group_condition_empty")
+    }
+    clauses
+  })
+  names(out) <- names(conditions)
+  out
+}
 
 #' @keywords internal
 dta_normalize_group_constraints <- function(constraints, condition_names, assigned = FALSE) {
@@ -233,7 +243,19 @@ dta_normalize_group_constraints <- function(constraints, condition_names, assign
     }
 
     cid <- cst[["id"]] %||% paste0("constraint_", i)
+    if (!is_plain_string(cid) || is.na(cid)) {
+      cli_abort(
+        "Invalid constraint at index {.val {i}}: its {.field id} must be plain text.",
+        class = "dta_group_constraint_missing_id"
+      )
+    }
     msg <- cst[["message"]] %||% NULL
+    if (!is.null(msg) && !(is.character(msg) && length(msg) == 1L && !is.na(msg))) {
+      cli_abort(
+        "Invalid constraint {.val {cid}} (index {.val {i}}): its {.field message} must be one string.",
+        class = "dta_group_constraint_invalid_message"
+      )
+    }
 
     if (ctype %in% names(allowed_keys)) {
       allowed <- allowed_keys[[ctype]]
@@ -374,6 +396,7 @@ method(print, DTARuleGroupCondition) <- function(x, ...) {
   cli::cli_alert_info("group_by: {paste(x@group_by, collapse = ', ')}")
   cli::cli_alert_info("conditions: {length(x@conditions)}")
   cli::cli_alert_info("constraints: {length(x@constraints)}")
+  invisible(x)
 }
 
 # check() method for DTARuleGroupCondition; documented at ?check (generic).

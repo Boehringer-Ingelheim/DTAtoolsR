@@ -239,23 +239,66 @@ dta_numeric_cache_get <- function(df, column, numeric_cache = NULL) {
 #' @param value The bound supplied in the specification.
 #' @param converted The result of `dta_as_numeric_strict(x)`, when already
 #'   available, so `x` is not converted twice for the same comparison.
-#' @return A list with the numeric `x` and `value`.
+#' @return A list with the numeric `x` and `value`. A text bound that is no
+#'   number (on a date or date-time column: no ISO date) raises
+#'   `dta_rule_not_applicable`: compared as it is, it would pass or fail every
+#'   row without a word.
 #' @keywords internal
 dta_numeric_operands <- function(x, value, converted = NULL) {
-  # Dates and date-times carry their own comparison semantics -- a character
-  # bound is parsed as a date -- so they are compared exactly as before.
+  text <- any(vapply(as.list(value), function(v) is.character(v) || is.factor(v), logical(1)))
+  # Dates and date-times carry their own comparison semantics.
   if (inherits(x, "Date") || inherits(x, "POSIXt")) {
+    if (is.list(value)) {
+      value <- do.call(c, unname(value))
+    }
+    if (text) {
+      value <- dta_date_bound(x, as.character(value))
+    }
     return(list(x = x, value = value))
   }
 
-  bound <- if (is.character(value) || is.factor(value)) {
-    suppressWarnings(as.numeric(as.character(value)))
-  } else {
-    value
+  bound <- value
+  if (text || is.list(value)) {
+    # A list is read member by member, so a number in it keeps all its digits.
+    bound <- suppressWarnings(as.numeric(if (is.factor(value)) as.character(value) else value))
+    if (any(is.na(bound) & !is.na(value))) {
+      cli::cli_abort(
+        "The bound {.val {as.character(value)}} is not a number.",
+        class = "dta_rule_not_applicable"
+      )
+    }
   }
 
   values <- if (!is.null(converted)) converted$values else dta_as_numeric_strict(x)$values
   list(x = values, value = bound)
+}
+
+# The text bound of a comparison on a date or date-time column: an ISO date, on
+# a date-time column also with a time, read in the column's own time zone.
+# as.Date() would read "01/02/2025" as a day in the year 1.
+dta_date_bound <- function(x, value) {
+  day <- inherits(x, "Date")
+  iso <- paste0("^\\d{4}-\\d{2}-\\d{2}", if (!day) "([ T]\\d{2}:\\d{2}(:\\d{2})?)?", "$")
+  parsed <- NA
+  if (all(grepl(iso, value))) {
+    parsed <- if (day) {
+      as.Date(value, format = "%Y-%m-%d")
+    } else {
+      stamp <- sub("T", " ", value, fixed = TRUE)
+      tz <- attr(x, "tzone")[1L]
+      as.POSIXct(
+        paste0(stamp, substring(" 00:00:00", nchar(stamp) - 9L)),
+        format = "%Y-%m-%d %H:%M:%S", tz = if (is.null(tz)) "" else tz
+      )
+    }
+  }
+  if (anyNA(parsed)) {
+    cli::cli_abort(
+      "The bound {.val {value}} is not an ISO date such as {.val 2025-01-31}.",
+      class = "dta_rule_not_applicable"
+    )
+  }
+  parsed
 }
 
 #' @title Operand of an Equality or Set Operator Against a Logical Column
@@ -348,7 +391,8 @@ dta_logical_bound <- function(value) {
 #'   `not_in`.
 #' @return `value` as numeric when `x` is numeric and every element of
 #'   `value` parses as a number; `value` as logical (or canonical text, see
-#'   [dta_logical_bound()]) when `x` is logical; `value` unchanged otherwise.
+#'   [dta_logical_bound()]) when `x` is logical; a number written as its plain
+#'   decimal text when `x` is text; `value` unchanged otherwise.
 #' @keywords internal
 dta_equality_bound <- function(x, value) {
   if (is.logical(x)) {
@@ -356,6 +400,12 @@ dta_equality_bound <- function(x, value) {
   }
 
   if (!is.numeric(x)) {
+    # A number meets text as `pattern` matches it: R's own coercion writes the
+    # double 100000 as "1e+05", which no cell holds.
+    if (is.character(x) || is.factor(x)) {
+      as_written <- function(v) if (is.numeric(v)) dta_numeric_text(v) else v
+      return(if (is.list(value)) lapply(value, as_written) else as_written(value))
+    }
     return(value)
   }
 
@@ -786,6 +836,12 @@ dta_check_condition_arity <- function(conditions, arg = "condition") {
             class = "dta_date_pattern_invalid"
           )
         }
+        if (length(flat) == 1L && !is.na(flat) && !dta_pattern_compiles(dta_expand_date_pattern_tokens(flat))) {
+          cli::cli_abort(
+            "{.arg {arg}}: operator {.field pattern} on column {.field {column_name}} is not a valid regular expression.",
+            class = "dta_spec_invalid_pattern"
+          )
+        }
       }
     }
   }
@@ -897,12 +953,24 @@ dta_condition_mask <- function(column_name, operator, value, x, converted = NULL
 #' @param x The column vector taken from the table.
 #' @param pattern The regular expression, a single string, in which a `<<...>>`
 #'   date mask is expanded first.
-#' @return A logical vector, one element per element of `x`, never `NA`.
+#' @return A logical vector, one element per element of `x`, never `NA`. A value
+#'   the bounded matcher cannot decide raises `dta_rule_not_applicable`: the rule
+#'   then counts as not evaluated, never as passed.
 #' @keywords internal
 dta_pattern_mask <- function(x, pattern) {
   text <- if (is.numeric(x)) dta_numeric_text(x) else as.character(x)
   # is.na(x), not is.na(text): the text of a NaN is "NaN", which `.*` would match.
-  grepl(dta_expand_date_pattern_tokens(pattern), text, perl = TRUE) & !is.na(x) & nzchar(text)
+  asked <- which(!is.na(x) & nzchar(text))
+  expanded <- dta_expand_date_pattern_tokens(pattern)
+  hit <- logical(length(text))
+  hit[asked] <- dta_map_unique(text[asked], function(u) dta_spec_pattern_match(u, expanded))
+  if (anyNA(hit)) {
+    cli::cli_abort(
+      "Pattern {.val {pattern}} could not be matched against every value within the matching limits.",
+      class = "dta_rule_not_applicable"
+    )
+  }
+  hit
 }
 
 #' @title Supported condition operators
@@ -1253,7 +1321,7 @@ evaluate_conditions <- function(conditions, df, numeric_cache = NULL) {
 #' - Set: `in`, `not_in`
 #' - Numeric comparisons: `greater`, `less`, `greater_equal`, `less_equal`,
 #'   `min`, `max`, `range`
-#' - Text: `pattern` (a Perl-compatible regular expression; row passes when the
+#' - Text: `pattern` (an ICU regular expression; row passes when the
 #'   value matches). A missing value (`NA`, `NaN`) and an empty string never
 #'   match, whatever the expression: `^$` and `.*` select neither, so a `then`
 #'   `pattern` counts them as violations and an `if` `pattern` leaves their rows

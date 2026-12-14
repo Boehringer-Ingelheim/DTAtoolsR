@@ -101,6 +101,10 @@ DTARuleColCondition <- S7::new_class(
         "'then' must map column names to operators, not a character string."
       )
     }
+    # An assigned clause is held to the form and arity construction applies.
+    dta_normalize_conditions(self@condition, arg = "condition")
+    dta_normalize_conditions(self@then, arg = "then")
+    NULL
   }
 )
 

@@ -215,3 +215,397 @@ test_that("the dataset type message carries no stray bracket", {
   err <- expect_error(DTADataSet(id = "a", type = "tabel"), "Property 'type'")
   expect_false(grepl("tabel)", conditionMessage(err), fixed = TRUE))
 })
+
+# ---- specification patterns (bounded matching) --------------------------------
+
+# A backtracking pattern and a value it cannot settle within the limit.
+hostile_pattern <- "^([A-Z]+ ?)+$"
+hostile_value <- paste0(strrep("A", 40), "!")
+
+pattern_specs <- function(rules = list()) {
+  DTAColumnSpecCollection(columns = list(
+    DTAColumnSpec(id = "V", type = "SAS Char", pattern = hostile_pattern),
+    DTAColumnSpec(id = "FLAG", type = "SAS Char")
+  ), rules = rules)
+}
+
+# IF V matches THEN FLAG is "ok". The second alternative is satisfied by the
+# hostile value, so the row is in scope and its FLAG breaks the rule -- if the
+# matcher could say so.
+pattern_rule <- DTARuleColCondition(
+  id = "r",
+  condition = list(V = list(pattern = paste0(hostile_pattern, "|!$"))),
+  then = list(FLAG = list(equals = "ok"))
+)
+
+test_that("a column value the matcher could not decide is reported, never passed", {
+  testthat::local_mocked_bindings(dta_regex_time_limit = 10L, dta_regex_max_trips = 2L)
+  # The third value satisfies the pattern but is never tried once two values
+  # have tripped the limit: not tried is not passed.
+  values <- c(hostile_value, paste0(hostile_value, "?"), "ABC")
+  details <- NULL
+  expect_warning(
+    details <- validate_table_detailed(
+      pattern_specs(), data.frame(V = values, FLAG = "ok"),
+      verbose = FALSE
+    ),
+    class = "dta_regex_limit"
+  )
+  expect_false(details$ok)
+  errors <- details$columnspec_errors$full_error
+  expect_identical(errors$row, 1:3)
+  expect_identical(unique(errors$column), "V")
+  expect_true(all(grepl("was not checked", errors$message, fixed = TRUE)))
+})
+
+test_that("a rule whose pattern cannot be decided is not evaluated, never passed", {
+  testthat::local_mocked_bindings(dta_regex_time_limit = 10L)
+  specs <- DTAColumnSpecCollection(columns = list(
+    DTAColumnSpec(id = "V", type = "SAS Char"),
+    DTAColumnSpec(id = "FLAG", type = "SAS Char")
+  ), rules = list(pattern_rule))
+  details <- suppressWarnings(validate_table_detailed(
+    specs, data.frame(V = hostile_value, FLAG = "bad"),
+    verbose = FALSE
+  ))
+  # The row used to drop out of the IF, and the rule passed.
+  expect_false(details$ok)
+  expect_false(details$rules_valid)
+  expect_match(details$rule_errors[[1]]$message, "could not be evaluated", fixed = TRUE)
+})
+
+test_that("a streamed scan does not pass a value the matcher could not decide", {
+  testthat::local_mocked_bindings(dta_regex_time_limit = 10L)
+  csv <- tempfile(fileext = ".csv")
+  writeLines(c("V,FLAG", paste0(hostile_value, ",bad")), csv)
+  on.exit(unlink(csv))
+  ds <- DTADataSetTabular(
+    id = "d",
+    specs = pattern_specs(rules = list(pattern_rule)),
+    files = list(DTAFileCSV(filename = basename(csv)))
+  )
+  ds <- suppressWarnings(load_file(ds, csv, stream = "always"))
+  ds <- suppressWarnings(check(ds, quiet = TRUE, persist = FALSE))
+  status <- validation_status(ds)
+  expect_false(status$ok)
+  expect_identical(status$n_columnspec_errors, 1L)
+  expect_identical(status$n_rule_errors, 1L)
+})
+
+test_that("column and rule patterns are read in one dialect", {
+  # The dialect of file-name patterns, where a word character is any letter.
+  word <- "^\\w+$"
+  expect_true(column_passes(DTAColumnSpec(id = "A", type = "SAS Char", pattern = word), "\u00e4bc"))
+  rule <- DTARuleColCondition(
+    id = "r", condition = list(A = list(pattern = word)), then = list(B = list(equals = "ok"))
+  )
+  expect_false(rule_check_col_condition(rule, data.frame(A = "\u00e4bc", B = "bad"))$valid)
+  # A pattern that dialect cannot compile is refused where it is written.
+  expect_error(
+    DTAColumnSpec(id = "A", pattern = "[[]"),
+    class = "dta_spec_invalid_pattern"
+  )
+  expect_error(
+    DTARuleColCondition(
+      id = "r", condition = list(A = list(pattern = "[[]")), then = list(B = list(equals = "ok"))
+    ),
+    class = "dta_spec_invalid_pattern"
+  )
+})
+
+# ---- metadata ------------------------------------------------------------------
+
+history_on <- function(date) list(list(version = "1.0", date = date, changes = "first"))
+
+test_that("a version history date that cannot be read as written is an import issue", {
+  md <- DTAMetaData(title = "t", version_history = c(
+    history_on("2026-12-31 (pending approval)"), history_on("17.12.2024"),
+    history_on(20241217L), history_on("2026-01-31"), history_on(as.Date("2026-02-01"))
+  ))
+  errors <- metadata_import_errors(md)
+  expect_identical(errors$column, paste0("version_history[[", 1:3, "]]$date"))
+  expect_identical(errors$reason, c("trailing_residue", "not_convertible", "not_convertible"))
+  expect_identical(errors$raw, c("2026-12-31 (pending approval)", "17.12.2024", "20241217"))
+  # The values are written back as read, so the next reader is told the same.
+  again <- do.call(DTAMetaData, as.list(md))
+  expect_identical(metadata_import_errors(again)$raw, errors$raw)
+  expect_identical(names(as.list(md)$transmission), NULL)
+  md@version_history <- history_on(as.Date("2026-01-01"))
+  expect_identical(nrow(metadata_import_errors(md)), 0L)
+})
+
+test_that("a date that does not exist is reported, not kept as a phrase", {
+  md <- DTAMetaData(title = "t", transmission = list(
+    date_first_transfer = "2026-02-30", date_last_transfer = "after approval"
+  ))
+  errors <- metadata_import_errors(md)
+  expect_identical(errors$column, "transmission$date_first_transfer")
+  expect_identical(errors$raw, "2026-02-30")
+  expect_identical(as.list(md)$transmission$date_first_transfer, "2026-02-30")
+  md@transmission$date_first_transfer <- as.Date("2026-03-02")
+  expect_identical(nrow(metadata_import_errors(md)), 0L)
+})
+
+test_that("a metadata text field takes one string and date takes one date", {
+  for (field in c("title", "version", "header", "error_handling")) {
+    for (value in list(c("a", "b"), NA_character_, character(0))) {
+      expect_error(
+        do.call(DTAMetaData, stats::setNames(list(value), field)),
+        paste0("'", field, "' must be a single"),
+        fixed = TRUE
+      )
+    }
+  }
+  expect_error(
+    DTAMetaData(date = as.Date(c("2026-01-01", "2026-02-02"))),
+    "'date' must be a single date",
+    fixed = TRUE
+  )
+})
+
+test_that("a history record with an unknown date is read back", {
+  md <- DTAMetaData(title = "t", version_history = history_on(as.Date(NA)))
+  again <- do.call(DTAMetaData, as.list(md))
+  expect_identical(names(again@version_history[[1]]), c("version", "date", "changes"))
+  expect_identical(nrow(metadata_import_errors(again)), 0L)
+})
+
+test_that("lint reports an unquoted version in the history", {
+  path <- tempfile(fileext = ".yaml")
+  on.exit(unlink(path))
+  writeLines(c(
+    "metadata:",
+    "  title: t",
+    "  version_history:",
+    "    - {version: 2.0, date: '2026-01-01', changes: [x]}"
+  ), path)
+  out <- lint_dta(path)
+  expect_identical(out$severity[out$code == "version_unquoted"], "warning")
+  expect_identical(out$id[out$code == "version_unquoted"], "version_history[[1]]$version")
+})
+
+# ---- small contracts -----------------------------------------------------------
+
+test_that("print() returns what it printed, invisibly", {
+  objects <- list(
+    DTAColumnSpecCollection(columns = list(DTAColumnSpec(id = "A"))),
+    DTARule(id = "r", type = "col_unique"),
+    DTARuleColRange(id = "r", columns = "A", min = 1, max = 2),
+    DTARuleColUnique(id = "r", columns = "A"),
+    DTARuleGroupCondition(
+      id = "r", group_by = "A",
+      conditions = list(c1 = list(A = list(equals = "x"))),
+      constraints = list(list(type = "requires", `if` = "c1", then = "c1"))
+    )
+  )
+  for (object in objects) {
+    result <- NULL
+    utils::capture.output(suppressMessages(result <- withVisible(print(object))))
+    expect_false(result$visible)
+    expect_identical(result$value, object)
+  }
+})
+
+test_that("a bare rule needs no description and says check() is not for rules", {
+  rule <- DTARule(id = "r", type = "col_unique")
+  expect_null(rule@description)
+  expect_error(check(rule), class = "dta_rule_check_not_implemented")
+})
+
+# ---- rules ---------------------------------------------------------------------
+
+group_rule <- function(conditions = list(c1 = list(A = list(equals = "x"))), ...) {
+  DTARuleGroupCondition(
+    id = "g", group_by = "G", conditions = conditions,
+    constraints = list(list(type = "requires", `if` = "c1", then = "c1", ...))
+  )
+}
+
+# IF A <clause> THEN B is "y".
+if_a <- function(clause) {
+  DTARuleColCondition(id = "r", condition = list(A = clause), then = list(B = list(equals = "y")))
+}
+
+test_that("a group condition without a test is refused", {
+  # It would hold on every row.
+  expect_error(group_rule(conditions = list(c1 = list())), class = "dta_group_condition_empty")
+  rule <- group_rule()
+  expect_error(rule@conditions <- list(c1 = list()), class = "dta_group_condition_empty")
+})
+
+test_that("a condition assigned after construction is checked like a constructed one", {
+  rule <- if_a(list(equals = "x"))
+  # Recycled against the rows, two values would give a verdict that depends on row order.
+  two <- list(A = list(equals = c("x", "y")))
+  expect_error(rule@condition <- two, class = "dta_condition_arity_error")
+  expect_error(rule@then <- two, class = "dta_condition_arity_error")
+  group <- group_rule()
+  expect_error(group@conditions <- list(c1 = two), class = "dta_condition_arity_error")
+})
+
+test_that("a constraint takes a text id and one message", {
+  expect_error(group_rule(id = 7), class = "dta_group_constraint_missing_id")
+  for (message in list(c("a", "b"), 5, NA_character_)) {
+    expect_error(group_rule(message = message), class = "dta_group_constraint_invalid_message")
+  }
+})
+
+test_that("a number compared with text is compared as its plain decimal text", {
+  # R writes the double 100000 as "1e+05", which no cell holds.
+  df <- data.frame(A = "100000", B = "n")
+  expect_false(rule_check_col_condition(if_a(list(equals = 100000)), df)$valid)
+  expect_false(rule_check_col_condition(if_a(list(`in` = c(100000, 200000))), df)$valid)
+  expect_false(rule_check_col_condition(if_a(list(`in` = list(100000, "x"))), df)$valid)
+  # not_in excludes the row, so the THEN is not asked
+  expect_true(rule_check_col_condition(if_a(list(not_in = 100000)), df)$valid)
+  expect_false(rule_check_col_condition(if_a(list(equals = 100000)), data.frame(A = factor("100000"), B = "n"))$valid)
+})
+
+test_that("a text bound that cannot be compared leaves the rule unevaluated", {
+  number <- data.frame(A = 5, B = "n")
+  day <- data.frame(A = as.Date("2025-03-01"), B = "n")
+  for (bound in c("eighteen", "2025-01-01")) {
+    expect_error(
+      rule_check_col_condition(if_a(list(greater = bound)), number),
+      class = "dta_rule_not_applicable"
+    )
+  }
+  # "01/02/2025" used to be read as a day in the year 1.
+  for (bound in c("soon", "01.01.2025", "01/02/2025", "2026-02-30", "5")) {
+    expect_error(
+      rule_check_col_condition(if_a(list(greater = bound)), day),
+      class = "dta_rule_not_applicable"
+    )
+  }
+  expect_false(rule_check_col_condition(if_a(list(greater = "4")), number)$valid)
+  expect_false(rule_check_col_condition(if_a(list(greater = "2025-02-28")), day)$valid)
+  expect_false(rule_check_col_condition(if_a(list(range = list("2025-01-01", "2025-12-31"))), day)$valid)
+})
+
+test_that("a date bound is read in the time zone of the column", {
+  withr::local_timezone("Europe/Berlin")
+  # 23:30 UTC on 31 December is before 1 January in the column's zone, wherever the session runs.
+  df <- data.frame(A = as.POSIXct("2024-12-31 23:30:00", tz = "UTC"), B = "n")
+  expect_false(rule_check_col_condition(if_a(list(less = "2025-01-01")), df)$valid)
+  expect_false(rule_check_col_condition(if_a(list(greater = "2024-12-31 23:00")), df)$valid)
+  expect_true(rule_check_col_condition(if_a(list(greater = "2024-12-31T23:45")), df)$valid)
+})
+
+test_that("asking for the failing rows of an unknown rule is refused, not answered with none", {
+  expect_error(
+    dta_rule_failure_row_indices(list(id = "x"), data.frame(A = 1)),
+    class = "dta_rule_not_applicable"
+  )
+})
+
+# ---- lint ----------------------------------------------------------------------
+
+lint_yaml <- function(lines) {
+  path <- tempfile(fileext = ".yaml")
+  on.exit(unlink(path))
+  writeLines(lines, path)
+  lint_dta(path)
+}
+
+test_that("lint reports a file entry that cannot be built", {
+  for (files in c(
+    "files: {type: csv}",
+    "files: [{type: csv, filename: a.csv, has_header: maybe}]",
+    "files: a.csv",
+    "files: [a.csv]"
+  )) {
+    out <- lint_yaml(c("id: d", "type: tabular", files, "columns:", "  - {id: A, type: SAS Char}"))
+    expect_true(any(out$severity == "error" & out$object == "file"), label = files)
+  }
+  # An entry the builder takes adds nothing.
+  out <- lint_yaml(c(
+    "id: d", "type: tabular", "files: [{type: csv, filename: a.csv}]",
+    "columns:", "  - {id: A, type: SAS Char}"
+  ))
+  expect_false(any(out$severity == "error"))
+})
+
+test_that("lint reports a type or a row-label id that is not one value", {
+  out <- lint_yaml(c("id: d", "type: [tabular, file]", "files: [{type: csv, filename: a.csv}]"))
+  expect_true("dataset_invalid" %in% out$code)
+  out <- lint_yaml(c(
+    "id: d", "type: matrix", "files: [{type: csv, filename: a.csv}]",
+    "row_labels:", "  - {id: [], type: SAS Char}",
+    "matrix:", "  cells: {type: SAS Int}"
+  ))
+  expect_true(any(out$severity == "error"))
+})
+
+# ---- accessors -----------------------------------------------------------------
+
+test_that("source = \"memory\" never reads the artifact, and one table is asked for", {
+  ds <- DTADataSetTabular(
+    id = "d",
+    specs = DTAColumnSpecCollection(columns = list(DTAColumnSpec(id = "A", type = "SAS Char"))),
+    tables = list(t = data.frame(A = "x"), u = data.frame(A = "y"))
+  )
+  ds <- check(ds, quiet = TRUE, persist = TRUE)
+  expect_error(validation_errors(ds, table = c(1, 1)), class = "dta_one_table_required")
+  expect_error(validation_errors(ds, table = NULL), class = "dta_one_table_required")
+  ds@validation_store <- list()
+  expect_error(
+    validation_errors(ds, table = "t", source = "memory"),
+    class = "dta_validation_not_in_memory"
+  )
+  expect_true(validation_errors(ds, table = "t", source = "artifact")$ok)
+})
+
+test_that("the messages of a file dataset come from the source asked for", {
+  path <- tempfile(fileext = ".txt")
+  file.create(path)
+  on.exit(unlink(path))
+  ds <- check(DTADataSetFile(id = "empty", paths = path), quiet = TRUE, persist = TRUE)
+  ds@validation_store <- list()
+  expect_identical(nrow(messages(ds, source = "artifact", as_tibble = FALSE)), 1L)
+  expect_identical(nrow(messages(ds, as_tibble = FALSE)), 1L)
+  expect_identical(nrow(inspect(ds, source = "artifact", as_tibble = FALSE)), 1L)
+  expect_error(messages(ds, source = "memory"), class = "dta_validation_not_in_memory")
+})
+
+matrix_ds <- function() {
+  dta_dataset_from_list(list(
+    id = "m", type = "matrix",
+    files = list(filename = "m.csv", type = "csv"),
+    row_labels = list(list(id = "ID", type = "SAS Char", header = "")),
+    matrix = list(cells = list(type = "SAS Int", nullable = FALSE))
+  ))
+}
+
+test_that("a matrix file is looked at before its header is read", {
+  expect_error(
+    load_file(matrix_ds(), file.path(tempfile(), "m.csv")),
+    class = "dta_file_not_found"
+  )
+  # cli wraps the message at the console width.
+  expect_error(
+    load_file(matrix_ds(), file.path(tempfile(), "other.csv")),
+    "does\\s+not\\s+match\\s+the\\s+filename"
+  )
+})
+
+test_that("a matrix header that cannot be read again says why", {
+  dir <- tempfile()
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE))
+  csv <- file.path(dir, "m.csv")
+  writeLines(c(",S1,S2", "r1,1,2"), csv)
+  ds <- load_file(matrix_ds(), csv, stream = "always", name = "tbl")
+  ds@files[[1]]@encoding <- "nope-1"
+  failure <- dta_table_structure(ds, "tbl", ds@tables[["tbl"]])$failure
+  expect_match(failure, "nope-1", fixed = TRUE)
+  expect_false(grepl("file changed", failure, fixed = TRUE))
+})
+
+test_that("a number in a list of mixed bounds keeps all its digits", {
+  # 0.3 lies below 0.30000000000000004, so only the second cell is in the range.
+  x <- c("0.3", "0.30000000000000004")
+  expect_identical(
+    dta_condition_mask("K", "range", list(0.30000000000000004, "5"), x),
+    c(FALSE, TRUE)
+  )
+})

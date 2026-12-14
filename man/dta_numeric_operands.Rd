@@ -15,7 +15,10 @@ dta_numeric_operands(x, value, converted = NULL)
 available, so \code{x} is not converted twice for the same comparison.}
 }
 \value{
-A list with the numeric \code{x} and \code{value}.
+A list with the numeric \code{x} and \code{value}. A text bound that is no
+number (on a date or date-time column: no ISO date) raises
+\code{dta_rule_not_applicable}: compared as it is, it would pass or fail every
+row without a word.
 }
 \description{
 Returns the column and the bound of a numeric comparison as numbers.

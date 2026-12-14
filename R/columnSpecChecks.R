@@ -250,8 +250,9 @@ dta_check_column_spec <- function(column_name, col_spec, x) {
   # pattern -------------------------------------------------------------------
   # Applies to strings, and to numbers through their plain decimal text (see
   # dta_numeric_text()); booleans are skipped. The generated schema's patterns
-  # were previously evaluated as ECMAScript regex; PCRE is used here, which
-  # agrees for the character-class and anchor constructs these specs use.
+  # were previously evaluated as ECMAScript regex; ICU is used here, with the
+  # time and stack limits file-name patterns have (dta_str_detect()). A value
+  # the matcher cannot decide within them is reported as not checked.
   # A missing value is skipped (nullability decides it), but an empty string is
   # a value like any other and is matched: this asks whether a value may stand
   # in the column. The rule operator `pattern` asks which rows it selects, and
@@ -266,19 +267,29 @@ dta_check_column_spec <- function(column_name, col_spec, x) {
     # repeat down a column, and the regex (and, for numbers, the text
     # conversion) is the dominant cost of this check.
     matched <- if (base_type == "string") {
-      dta_map_unique(string_text()[present], function(u) grepl(pattern, u, perl = TRUE))
+      dta_map_unique(string_text()[present], function(u) dta_spec_pattern_match(u, pattern))
     } else {
       dta_map_unique(
         x[present],
-        function(u) grepl(pattern, dta_numeric_text(u), perl = TRUE)
+        function(u) dta_spec_pattern_match(dta_numeric_text(u), pattern)
       )
     }
-    bad <- present[!matched]
+    bad <- present[matched %in% FALSE]
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
       bad, column_name, "pattern",
       paste0("must match pattern \"", pattern, "\""),
       pattern,
       as_text(bad)
+    )
+    undecided <- present[is.na(matched)]
+    parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
+      undecided, column_name, "pattern",
+      paste0(
+        "could not be matched against pattern \"", pattern,
+        "\" within the matching limits, so it was not checked"
+      ),
+      pattern,
+      as_text(undecided)
     )
   }
 

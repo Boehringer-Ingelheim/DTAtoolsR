@@ -680,6 +680,26 @@ dta_table_id_to_names <- function(x, tables = NULL) {
   cli::cli_abort("'tables' must be NULL, numeric, or character.")
 }
 
+# The one table or target validation_errors() answers about: the first of
+# several would be read as the answer for all of them.
+dta_one_table <- function(names) {
+  if (length(names) != 1L) {
+    cli::cli_abort(
+      "{.arg table} must select one table, not {length(names)}.",
+      class = "dta_one_table_required"
+    )
+  }
+  names[[1L]]
+}
+
+# `source = "memory"` is a promise not to read the artifact.
+dta_abort_not_in_memory <- function(name) {
+  cli::cli_abort(
+    "No validation result for '{name}' is held in memory. Run check(), or read the artifact with source = \"artifact\".",
+    class = "dta_validation_not_in_memory"
+  )
+}
+
 #' @keywords internal
 dta_default_validation_artifact_dir <- function(x) {
   safe_name <- gsub("[^A-Za-z0-9_-]", "_", x@id)

@@ -224,7 +224,7 @@ test_that("OQ-VAL-008 | a value not matching the declared pattern is reported | 
   ds <- vs_check(frame, specs, dir)
 
   qa_step(
-    "the pattern is matched case-sensitively, as PCRE",
+    "the pattern is matched case-sensitively",
     vs_expect("columnspec", 2L, "CODE", "pattern"),
     vs_found(ds)
   )
@@ -1011,5 +1011,39 @@ test_that("OQ-VAL-053 | outside a matrix a matrix-only label appears only when a
   qa_step(
     "and no other matrix-only label",
     character(0), setdiff(as.character(broken$check), c("presence", "extra", "format", "length", "values", "pattern", "range"))
+  )
+})
+
+test_that("OQ-VAL-060 | a value the pattern matcher cannot decide is reported, not passed | REQ-VAL-009", {
+  # Forty capitals and a "!" against a pattern that backtracks over them: no
+  # engine settles this within the limit, and the value does not fit either way.
+  held <- DTADataSetTabular(
+    id = "qual",
+    specs = vs_specs(list(
+      DTAColumnSpec(id = "CODE", type = "SAS Char", pattern = "^([A-Z]+ ?)+$")
+    )),
+    tables = list(t = data.frame(CODE = paste0(strrep("A", 40), "!"), stringsAsFactors = FALSE))
+  )
+  held <- suppressWarnings(check(held, persist = FALSE, quiet = TRUE))
+  qa_step(
+    "the one value is reported under the keyword pattern",
+    vs_expect("columnspec", 1L, "CODE", "pattern"),
+    vs_found(held)
+  )
+  qa_check("and the table is not valid", isFALSE(validation_status(held)$ok))
+})
+
+test_that("OQ-VAL-061 | ICU reads a word character as any letter, in a column pattern | REQ-VAL-009", {
+  held <- DTADataSetTabular(
+    id = "qual",
+    specs = vs_specs(list(DTAColumnSpec(id = "CODE", type = "SAS Char", pattern = "^\\w+$"))),
+    tables = list(t = data.frame(CODE = c("äbc", "a b"), stringsAsFactors = FALSE))
+  )
+  held <- check(held, persist = FALSE, quiet = TRUE)
+  # "a b" holds a space, which is no word character: one row of two.
+  qa_step(
+    "only the value with a space is reported",
+    vs_expect("columnspec", 2L, "CODE", "pattern"),
+    vs_found(held)
   )
 })
