@@ -274,3 +274,20 @@ test_that("OQ-TMPL-153 | the options dialog gives every slot the terms its contr
     NULL, untouched$values
   )
 })
+
+test_that("OQ-TMPL-185 | a vocabulary term with an unknown key and an integer code that is not whole are refused | REQ-TMPL-084 | tags: white-box", {
+  qapp_skip_unless_app_installed()
+  vocab <- function(type, terms) {
+    f <- file.path(qa_tempdir(), "v.dta-vocabulary.yaml")
+    writeLines(c("kind: dta_vocabulary", "id: v", "version: \"1.0\"", paste0("type: ", type), "terms:", terms), f)
+    qapp_fn("read_vocabulary")(f)
+  }
+  res <- vocab("text", "  - codes: SCR")
+  qa_step("a misspelt key is refused", FALSE, res$ok)
+  qa_check("and named", grepl("unknown key 'codes'", res$error, fixed = TRUE))
+
+  read <- vocab("integer", c("  - code: 1", "  - code: '1.5'"))
+  refused <- tryCatch(qapp_fn("vocabulary_values")(read$value), error = identity)
+  qa_check("an integer code 1.5 is refused", inherits(refused, "error"))
+  qa_check("and named", grepl("1.5", conditionMessage(refused), fixed = TRUE))
+})

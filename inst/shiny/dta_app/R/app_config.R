@@ -267,7 +267,10 @@ dta_app_config_defaults <- function() {
     if (file.size(r$value) > 1024^2) {
       return(.cfg_bad("must be at most 1 MB."))
     }
-    bytes <- readBin(r$value, "raw", n = file.size(r$value))
+    bytes <- tryCatch(readBin(r$value, "raw", n = file.size(r$value)), error = function(e) NULL)
+    if (is.null(bytes)) {
+      return(.cfg_bad("could not be read."))
+    }
     b64 <- gsub("[\r\n]", "", jsonlite::base64_enc(bytes))
     .cfg_ok(paste0("data:", mimes[[ext]], ";base64,", b64))
   }
@@ -618,7 +621,15 @@ dta_app_config_discover_word_templates <- function(roots, listed_paths = charact
   found <- dta_app_config_find(roots)
   cfg <- dta_app_config_defaults()
   if (!is.na(found$path)) {
-    parsed <- tryCatch(parse_dta_app_config(found$path), error = function(e) NULL)
+    parsed <- tryCatch(parse_dta_app_config(found$path), error = function(e) {
+      # Never fail to start, but never fall back to the defaults in silence:
+      # they may switch on what the file switched off.
+      cli::cli_warn(c(
+        "{.path {found$path}} could not be read; the default app configuration is used.",
+        "x" = "{conditionMessage(e)}"
+      ))
+      NULL
+    })
     if (!is.null(parsed)) {
       cfg <- parsed$config
       cfg$source <- found$path

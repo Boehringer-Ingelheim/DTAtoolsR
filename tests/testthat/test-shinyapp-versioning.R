@@ -160,10 +160,10 @@ test_that("dta_version_change_summary() prefixes metadata keys but leaves datase
   expect_no_match(result, "metadata.clinical_data.columns.AGE.type", fixed = TRUE)
 })
 
-test_that("dta_version_change_summary() strips newlines and pipes from every value", {
-  # R/exportDocuments.R writes `changes` straight into a `|`-delimited
-  # Markdown table row (see test-exportDocuments.R for the end-to-end guard);
-  # a raw newline or `|` reaching that table would break its structure.
+test_that("dta_version_change_summary() strips newlines from every value and keeps pipes", {
+  # `changes` goes into a `|`-delimited Markdown table row; .md_table()
+  # escapes `|` there, so the history keeps the value as it is (a pattern
+  # such as ^(Y|N)$ must not be recorded as ^(Y N)$).
   summary_fn <- app_fn("dta_version_change_summary")
 
   diff <- list(
@@ -180,10 +180,16 @@ test_that("dta_version_change_summary() strips newlines and pipes from every val
   result <- summary_fn(diff)
 
   expect_false(grepl("\n", result, fixed = TRUE))
-  expect_false(grepl("|", result, fixed = TRUE))
-  # The content survives -- flattened, not dropped.
+  # The content survives -- line breaks flattened, nothing dropped.
   expect_match(result, "Line one Line two", fixed = TRUE)
-  expect_match(result, "A B", fixed = TRUE)
+  expect_match(result, "('A | B' -> 'A and B')", fixed = TRUE)
+})
+
+test_that("a regex pattern is recorded in the version history as it was written", {
+  expect_identical(
+    app_fn("dta_version_change_line")("clinical.columns.FLAG.pattern", "changed", "^(Y|N)$", "^(Y|N|U)$"),
+    "changed clinical.columns.FLAG.pattern ('^(Y|N)$' -> '^(Y|N|U)$')"
+  )
 })
 
 test_that("dta_version_change_summary() truncates at max_items and reports the omitted count", {
@@ -311,16 +317,14 @@ test_that("dta_new_document_seed() names what a new document was created from, f
 })
 
 test_that("dta_new_document_seed() sanitises the title before interpolating it", {
-  # R/exportDocuments.R writes `changes` straight into a `|`-delimited
-  # Markdown table row; an untouched title containing either character would
-  # break the table -- see the WHY comment on dta_version_sanitise().
+  # A line break would break the Markdown table row; a `|` is escaped by the
+  # table writer and stays.
   seed <- app_fn("dta_new_document_seed")
 
   result <- seed("Bad | Title\nSecond line", "1.0")
 
-  expect_false(grepl("|", result, fixed = TRUE))
   expect_false(grepl("\n", result, fixed = TRUE))
-  expect_match(result, "Bad Title Second line", fixed = TRUE)
+  expect_match(result, "Bad | Title Second line", fixed = TRUE)
 })
 
 test_that("dta_restart_version_history() replaces the history with one entry naming the OLD title and version", {
@@ -1076,4 +1080,19 @@ test_that("a metadata form reporting what the document holds leaves unapplied Ra
     expect_identical(as.character(DTAtools::metadata(rv$dta)@title), "Changed on purpose")
     expect_false(identical(rv$yaml_text, "typed but not applied"))
   })
+})
+
+test_that("dta_version_finalise() reports a summary it could not write", {
+  finalise <- app_fn("dta_version_finalise")
+  dta <- app_fixture_dta()
+  said <- character(0)
+  tell <- function(error) said <<- c(said, error)
+
+  # A baseline that does not parse, then a document that cannot be compared.
+  expect_identical(finalise(dta, 1, "a: [", on_fail = tell), dta)
+  expect_length(said, 1)
+  baseline <- app_fn("dta_to_yaml_text")(dta)$value
+  expect_identical(finalise(list(), 1, baseline, on_fail = tell), list())
+  expect_length(said, 2)
+  expect_true(all(nzchar(said)))
 })

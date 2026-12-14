@@ -281,7 +281,7 @@ test_that("malformed and duplicate terms are dropped in one counted warning each
       "terms:",
       "  - code: SCR",
       "  - label: no code at all",
-      "  - notacode: nope"
+      "  - description: nope"
     )
   )
   expect_warning(
@@ -1637,4 +1637,40 @@ test_that("a slot that requires a term refuses to create the document while it i
   accepted <- create_with_slot(dir, list(visit_choice = "EOT"))
   expect_true(isTRUE(accepted$ok), info = accepted$error)
   expect_identical(accepted$value@datasets[[1]]@specs@columns[[1]]@values, "EOT")
+})
+
+
+test_that("an integer vocabulary refuses a code that is not a whole number", {
+  read_vocabulary <- app_fn("read_vocabulary")
+  vocabulary_values <- app_fn("vocabulary_values")
+  dir <- withr::local_tempdir()
+
+  vocab <- read_vocabulary(write_vocabulary_fixture(
+    dir,
+    id = "grade", type_line = "type: integer",
+    term_lines = c("terms:", "  - code: 1", "  - code: '1.5'", "  - code: 2")
+  ))$value
+
+  expect_vocab_error_contains(vocabulary_values(vocab), "1.5")
+})
+
+test_that("a term with a misspelt or unknown key is refused, not read by partial name", {
+  read_vocabulary <- app_fn("read_vocabulary")
+  dir <- withr::local_tempdir()
+
+  for (key in c("codes", "code_value")) {
+    res <- read_vocabulary(write_vocabulary_fixture(
+      dir,
+      id = "typo", term_lines = c("terms:", paste0("  - ", key, ": SCR"))
+    ))
+    expect_false(res$ok, info = key)
+    expect_match(res$error, paste0("unknown key '", key, "'"), fixed = TRUE, info = key)
+  }
+
+  res <- read_vocabulary(write_vocabulary_fixture(
+    dir,
+    id = "typo", term_lines = c("terms:", "  - code: SCR", "    labels: Screening")
+  ))
+  expect_false(res$ok)
+  expect_match(res$error, "unknown key 'labels'", fixed = TRUE)
 })

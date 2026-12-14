@@ -11,6 +11,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Container filename globs support validated `<<...>>` date/time masks and
   study/date template variables, including in generated container references.
 
+### Changed
+
+- The app sends the token of a git template source over plain `http://` only to
+  a loopback host (`localhost`, `127.x.x.x`, `[::1]`). Any other `http://`
+  source is read without it and a warning says so; use `https://`.
+- Controlled vocabularies are read strictly: a term with a key other than
+  `code`, `label` and `description`, or an integer code that is not a whole
+  number, is refused instead of being read as something else.
+- The overwrite and remove-entry questions can only be answered with their
+  buttons, not closed with Escape or a click beside them.
+
+### Fixed
+
+- The Delivery view no longer reads "Packaging conforms" while a dataset that
+  belongs in a container has too few files; it stays reachable after a delivery
+  into a document without containers, and its table keeps the names the
+  delivery was made with.
+- The app says when an entry was not kept: an emptied Title or Version, a
+  document that could not be written as YAML, a version or history pasted into
+  "Apply changes", a version summary that could not be written, and a YAML
+  that was not embedded in a Word export.
+- Editors refuse a number of files that is not whole and a change to a rule
+  that no longer exists, and the specification size limit counts matrix row
+  labels.
+- A `\|` in the version history stays as written.
+- Template files that are left out of the library are listed in the template
+  picker, and messages about templates no longer show server paths.
+- A closed column, rule, file or details editor no longer flashes its old table
+  in the next one, and closing the template picker is noticed again.
+- Staged copies of uploads are deleted when an upload is refused, replaced,
+  removed or discarded.
+- An unreadable `dta-app.yaml` or logo file is reported and the defaults used.
+
 ## [0.31.0] - 2026-12-05
 
 ### Added

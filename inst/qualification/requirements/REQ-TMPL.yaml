@@ -1977,3 +1977,38 @@ requirements:
       .dta_template_check_creation);
       R/DTAFile-class.R (dta_container_ref_problem, dta_container_value_problem);
       R/datePatternTokens.R
+
+  - id: REQ-TMPL-082
+    text: >
+      The token of a git template source shall be sent over https and, over
+      plain http, only to a loopback host (localhost, 127.0.0.0/8 or [::1]);
+      for any other http address the source shall be read without the token and
+      a warning of class dta_template_token_over_http shall be signalled.
+    risk: high
+    category: security
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/template_sources.R (dta_template_git_env); vignettes/private-templates.Rmd
+
+  - id: REQ-TMPL-083
+    text: >
+      Building the template library index shall report every file it leaves out
+      -- one that cannot be read, one whose kind contradicts its name, and a
+      second file of one kind, id and version in a library other than the
+      packaged one -- in one warning of class dta_template_skipped and in the
+      template picker, naming the library and the path below it and no other
+      part of the server's path.
+    risk: medium
+    category: functional
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/template_index.R (build_template_index); R/ui_components.R (template_source_diagnostics_ui)
+
+  - id: REQ-TMPL-084
+    text: >
+      Reading a controlled vocabulary in the application shall refuse a term
+      with a key other than code, label and description, and taking the values
+      of a vocabulary of type integer shall refuse a code that is not a whole
+      number; neither shall be read as something else.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/vocabulary.R (.normalise_vocabulary_terms, .coerce_vocabulary_codes)

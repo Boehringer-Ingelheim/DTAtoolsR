@@ -1177,3 +1177,19 @@ test_that("a misplaced file is reported under a repository folder with a non-ASC
   expect_true("supplier_acme" %in% idx$id)
   expect_false("stray_party" %in% idx$id)
 })
+
+test_that("a template that cannot be read is named without its server path", {
+  root <- withr::local_tempdir()
+  setup_fixture(root)
+  idx <- index_over(root)
+  parent <- idx$path[idx$id == "base_ct"]
+  writeLines("kind: [", parent)
+
+  for (ref in c("base_ct", "child_ct")) {
+    res <- app_fn("load_template_definition")(ref, index = idx)
+    expect_false(res$ok)
+    expect_match(res$error, basename(parent), fixed = TRUE)
+    # The folder above the library: the library's own name is its source name.
+    expect_false(grepl(basename(dirname(root)), res$error, fixed = TRUE), info = res$error)
+  }
+})

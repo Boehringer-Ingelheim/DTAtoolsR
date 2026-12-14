@@ -112,11 +112,11 @@ dta_vocabulary_types <- function() {
   }
 
   txt <- as.character(codes)
-  out <- suppressWarnings(
-    if (identical(type, "integer")) as.integer(txt) else as.numeric(txt)
-  )
+  out <- suppressWarnings(as.numeric(txt))
 
   bad <- is.na(out) & !is.na(txt)
+  # as.integer("1.5") is 1, so a fraction has to be refused before the cast.
+  if (identical(type, "integer")) bad <- bad | (!is.na(out) & out != round(out))
   if (any(bad)) {
     cli::cli_abort(c(
       "Vocabulary {.val {vocab_id}} declares {.code type: {type}} but has non-{type} code{?s}.",
@@ -124,7 +124,7 @@ dta_vocabulary_types <- function() {
       "i" = "Either quote them and use {.code type: text}, or correct the codes."
     ))
   }
-  out
+  if (identical(type, "integer")) as.integer(out) else out
 }
 
 # Turn a raw parsed `terms:`/`add_terms:` sequence into a list of
@@ -159,7 +159,17 @@ dta_vocabulary_types <- function() {
       next
     }
 
-    code <- t$code
+    # A misspelt key (`codes:`, `labels:`) is an error, as in `columns:`.
+    unknown <- setdiff(names(t), c("code", "label", "description"))
+    if (length(unknown) > 0) {
+      stop(sprintf(
+        "Vocabulary '%s': a '%s' entry has unknown key%s %s; only 'code', 'label' and 'description' are allowed.",
+        vocab_id, what, if (length(unknown) > 1) "s" else "", paste(sprintf("'%s'", unknown), collapse = ", ")
+      ))
+    }
+
+    # `[[`, not `$`: these are raw YAML mappings and `$` matches by prefix.
+    code <- t[["code"]]
     if (is.null(code) || length(code) != 1 || is.na(code) || !nzchar(as.character(code))) {
       malformed <- malformed + 1L
       next
@@ -170,8 +180,8 @@ dta_vocabulary_types <- function() {
       # NULL, not "", so vocabulary_values(field = "label") can fall back to
       # the code for a term that never had a label -- an empty string would
       # silently become an empty permitted value instead.
-      label = if (is.null(t$label)) NULL else as.character(t$label),
-      description = if (is.null(t$description)) NULL else as.character(t$description)
+      label = if (is.null(t[["label"]])) NULL else as.character(t[["label"]]),
+      description = if (is.null(t[["description"]])) NULL else as.character(t[["description"]])
     )
   }
 

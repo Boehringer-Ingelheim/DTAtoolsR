@@ -334,7 +334,9 @@ template_picker_scripts <- function() {
     # The picker's outputs go blank while its modal is closed (tmpl_picker_open,
     # app.R); this is what tells the server the modal closed -- for Cancel,
     # Escape and the backdrop as much as for "Use this template".
-    "    document.addEventListener('hidden.bs.modal', function(ev){",
+    # A jQuery handler, not addEventListener: Shiny takes the dialog off the
+    # page before Bootstrap sends the native event, which then never gets here.
+    "    $(document).on('hidden.bs.modal', function(ev){",
     "      if (!ev.target || !ev.target.querySelector) return;",
     "      if (!ev.target.querySelector('#template_picker_ui')) return;",
     "      if (window.Shiny && Shiny.setInputValue) {",

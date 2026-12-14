@@ -348,9 +348,10 @@ get_template_path <- function(template_name, cfg = dta_app_config_defaults()) {
 }
 
 # Embed YAML block at the end of markdown text, wrapped in HTML comment
-embed_yaml_markdown <- function(markdown_text, dta) {
+embed_yaml_markdown <- function(markdown_text, dta, on_fail = NULL) {
   res <- dta_to_yaml_text(dta)
   if (!res$ok) {
+    if (!is.null(on_fail)) on_fail(res$error)
     return(markdown_text) # Return unchanged if YAML extraction fails
   }
   # An HTML comment ends at the first "-->" (or "--!>"); a value containing

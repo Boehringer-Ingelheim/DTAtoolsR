@@ -613,7 +613,7 @@ test_that("OQ-CONT-056 | a loose file on a dataset's zone is the individual chec
   })
 })
 
-test_that("OQ-CONT-057 | the Delivery zone is offered only to a document that names containers, loads the whole delivery and opens a Delivery view that names every file | REQ-CONT-030", {
+test_that("OQ-CONT-057 | the Delivery zone is offered only to a document that names containers, loads the whole delivery and opens a Delivery view that names every file | REQ-CONT-030 REQ-CONT-035", {
   app <- qapp_skip_unless_app_installed()
   qapp_clean_session_files()
   ap_notes()
@@ -667,7 +667,10 @@ test_that("OQ-CONT-057 | the Delivery zone is offered only to a document that na
     qa_check("the view is headed Delivery", grepl("<h4>Delivery</h4>", view, fixed = TRUE))
     qa_check("it names the loaded files", grepl("ae.csv", view, fixed = TRUE) && grepl("dm.csv", view, fixed = TRUE))
     qa_check("and the archive they came inside", grepl("Inside sdtm_csv.zip", view, fixed = TRUE))
-    qa_check("the packaging conforms: nothing arrived outside its container", grepl("Packaging conforms", view, fixed = TRUE))
+    qa_check(
+      "nothing arrived outside its container, and vs.csv is outstanding: Not everything delivered",
+      grepl("Not everything delivered", view, fixed = TRUE) && !grepl("Packaging conforms", view, fixed = TRUE)
+    )
     qa_check("the missing file is named", grepl("Not in the delivery: vs.csv.", view, fixed = TRUE))
     qa_check(
       "a file of the archive that no entry takes is named, with the reason",
@@ -1426,6 +1429,48 @@ test_that("OQ-CONT-069 | the container editor uses date-mask matching and explai
         ap_text(output$ctr_match),
         fixed = TRUE
       )
+    )
+  })
+})
+
+test_that("OQ-CONT-070 | the Delivery view conforms only when every due dataset arrived, stays reachable after a delivery, and keeps the names that delivery was made with | REQ-CONT-035", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  ap_notes()
+  ap_tabs()
+  zip1 <- cont_fx("sdtm_csv.zip")
+
+  # vs must arrive inside sdtm_csv.zip, which does not hold vs.csv.
+  spec <- ap_doc(
+    ae = "{filename: ae.csv, type: csv, container: sdtm_csv.zip}",
+    extra = ap_ds("vs", "{filename: vs.csv, type: csv, container: sdtm_csv.zip}", AP_VS_COLS)
+  )
+  ap_serve(app, {
+    session$setInputs(dta_file = cont_fi(spec, "spec.yaml"))
+    session$setInputs(delivery_files = cont_fi(zip1, "sdtm_csv.zip"))
+    view <- ap_text(output$dataset_detail)
+    qa_check("with vs outstanding the view does not read Packaging conforms", !grepl("Packaging conforms", view, fixed = TRUE))
+    qa_check("it reads Not everything delivered", grepl("Not everything delivered", view, fixed = TRUE))
+  })
+
+  # A document without containers, in view mode: an archive dropped on a slot.
+  plain <- ap_spec()
+  ap_serve(app, {
+    session$setInputs(dta_file = cont_fi(plain, "spec.yaml"))
+    qa_step("before a delivery the sidebar has no Delivery block", FALSE, output$delivery_block)
+    session$setInputs(up_1_1 = cont_fi(zip1, "sdtm_csv.zip"))
+    qa_step("after it the block is there", TRUE, output$delivery_block)
+
+    qapp_unlock_editing(session)
+    rv$active <- "ae"
+    session$setInputs(edit_meta = 1)
+    session$setInputs(meta_id = "adverse", meta_name = "", meta_description = "", meta_save = 1)
+    rv$main_view <- "delivery"
+    session$flushReact()
+    view <- ap_flat(ap_text(output$dataset_detail))
+    qa_check(
+      "the table still names the dataset the file was delivered into",
+      grepl("<td>ae.csv</td> <td>sdtm_csv.zip</td> <td>ae</td> <td>ae.csv</td>", gsub(">\\s*<", "> <", view), fixed = TRUE)
     )
   })
 })

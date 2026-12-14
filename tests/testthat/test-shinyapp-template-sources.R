@@ -742,3 +742,29 @@ test_that("parse_template_sources() rejects a git locator or ref that git would 
   # A hyphen anywhere else is ordinary.
   expect_identical(fn("git:https://host/my-repo.git#release-1")[[1]]$ref, "release-1")
 })
+
+
+test_that("a token is not sent over plain http to a host that is not this machine", {
+  fn <- app_fn("dta_template_git_env")
+
+  for (locator in c(
+    "http://git.example.com/lib.git", "http://me@192.168.1.10:8080/lib.git",
+    "HTTP://127.example.com/lib.git", "http://localhost.example.com/lib.git"
+  )) {
+    expect_warning(
+      vars <- fn(token = "mytoken", mode = "bearer", locator = locator),
+      class = "dta_template_token_over_http"
+    )
+    expect_false("GIT_CONFIG_COUNT" %in% names(vars), info = locator)
+    expect_false(any(grepl("mytoken", vars, fixed = TRUE)), info = locator)
+  }
+
+  for (locator in c(
+    "http://localhost/lib.git", "http://LocalHost:3000/lib.git",
+    "http://127.0.0.1:8080/lib.git", "http://127.8.8.8/lib.git", "http://[::1]:8080/lib.git",
+    "https://git.example.com/lib.git"
+  )) {
+    expect_no_warning(vars <- fn(token = "mytoken", mode = "bearer", locator = locator))
+    expect_identical(unname(vars[["GIT_CONFIG_VALUE_0"]]), "Authorization: Bearer mytoken", info = locator)
+  }
+})

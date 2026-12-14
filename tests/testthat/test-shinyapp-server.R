@@ -2299,3 +2299,112 @@ test_that("the handler form offers SAS datasets and saves one without reader set
     expect_equal(hs[[2]]@filename, "ae.sas7bdat")
   })
 })
+
+
+# The notices shown while `env` lives.
+n4_notes <- function(env = parent.frame()) {
+  env$shown <- character(0)
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ...) {
+      env$shown <- c(env$shown, paste(as.character(ui), collapse = " "))
+      invisible(NULL)
+    },
+    .package = "shiny", .env = env
+  )
+}
+
+test_that("an emptied Title or Version says that it was not saved", {
+  clean_session_file()
+  n4_notes()
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(app_fixture_path("clinical_dta.yaml"), "clinical_dta.yaml"))
+    unlock_editing(session)
+    title <- DTAtools::metadata(rv$dta)@title
+    session$setInputs(md_title = title, md_version = "9.9")
+    session$elapse(800)
+    shown <<- character(0)
+
+    session$setInputs(md_title = "   ")
+    session$elapse(800)
+    expect_match(shown, "Title is required", fixed = TRUE, all = FALSE)
+    expect_identical(DTAtools::metadata(rv$dta)@title, title)
+
+    session$setInputs(md_version = "")
+    session$elapse(800)
+    expect_match(shown, "Version is required", fixed = TRUE, all = FALSE)
+    expect_identical(DTAtools::metadata(rv$dta)@version, "9.9")
+  })
+})
+
+test_that("an edit whose document cannot be written as YAML is reported", {
+  clean_session_file()
+  n4_notes()
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(app_fixture_path("clinical_dta.yaml"), "clinical_dta.yaml"))
+    unlock_editing(session)
+    before <- rv$yaml_text
+    # with_*, not local_*: a local_* inside testServer() is never undone.
+    testthat::with_mocked_bindings(
+      {
+        session$setInputs(md_title = "A new title")
+        session$elapse(800)
+      },
+      as.yaml = function(...) stop("cannot serialise"),
+      .package = "yaml"
+    )
+
+    expect_identical(rv$yaml_text, before)
+    expect_match(shown, "Raw YAML is out of date: .*cannot serialise", all = FALSE)
+  })
+})
+
+test_that("Apply changes says that a pasted version change was not applied", {
+  clean_session_file()
+  n4_notes()
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(app_fixture_path("clinical_dta.yaml"), "clinical_dta.yaml"))
+    unlock_editing(session, version = "9.9")
+
+    # The same text again: nothing to report.
+    session$setInputs(raw_yaml_editor = rv$yaml_text, apply_yaml = 1)
+    expect_false(any(grepl("not applied", shown, fixed = TRUE)))
+
+    pasted <- sub("(?m)^(\\s*version:).*$", "\\1 '1.1'", rv$yaml_text, perl = TRUE)
+    expect_false(identical(pasted, rv$yaml_text))
+    session$setInputs(raw_yaml_editor = pasted, apply_yaml = 2)
+
+    expect_identical(DTAtools::metadata(rv$dta)@version, "9.9")
+    expect_match(shown, "version.*not applied", all = FALSE)
+    expect_match(rv$yaml_msg$note, "not applied", fixed = TRUE)
+  })
+})
+
+test_that("a closed spec editor renders nothing, so it cannot reappear in the next one", {
+  clean_session_file()
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(app_fixture_path("clinical_dta.yaml"), "clinical_dta.yaml"))
+    unlock_editing(session)
+    report <- function(event, id) {
+      session$setInputs(dta_modal_state = list(event = event, kind = "spec_editor", id = id, at = stats::runif(1)))
+    }
+
+    session$setInputs(edit_cols = 1)
+    columns <- rv$editor_open
+    expect_match(ui_text(output$col_modal_body), "col_add", fixed = TRUE)
+    session$setInputs(edit_rules = 1)
+    rules <- rv$editor_open
+    expect_false(identical(rules, columns))
+
+    # The report of the dialog that was replaced arrives late.
+    report("hidden", columns)
+    expect_match(ui_text(output$rule_modal_body), "rule_add", fixed = TRUE)
+
+    report("hidden", rules)
+    expect_error(output$rule_modal_body, class = "shiny.silent.error")
+    expect_error(output$rule_tbl, class = "shiny.silent.error")
+  })
+})

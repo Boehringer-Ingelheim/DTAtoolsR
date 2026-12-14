@@ -880,3 +880,42 @@ test_that("the same kind+id+version in two correctly laid-out roots keeps the ea
   )))
   expect_identical(sum(grepl("Duplicate", attr(idx, "warnings"), fixed = TRUE)), 4L)
 })
+
+
+test_that("a skipped template file is logged and listed, without server paths", {
+  local_clean_template_env()
+  app_fn("dta_template_index_invalidate")()
+
+  root <- withr::local_tempdir()
+  other <- withr::local_tempdir()
+  # Kind, id and no version: cannot be indexed.
+  dir.create(file.path(root, "templates"))
+  writeLines(
+    c("kind: dta_creation_template", "id: half"),
+    file.path(root, "templates", "half.dta-template.yaml")
+  )
+  write_template_fixture(root, "dup.dta-template.yaml", "dta_creation_template", "dup", "1.0", "First")
+  write_template_fixture(other, "dup.dta-template.yaml", "dta_creation_template", "dup", "1.0", "Second")
+  # Overriding a packaged template is what a private library is for.
+  write_template_fixture(root, "own.dta-template.yaml", "dta_creation_template", "biomarker_gf", "1.0", "Own")
+  withr::local_envvar(
+    DTATOOLS_TEMPLATE_SOURCES = paste0("acme=dir:", root, ";beta=dir:", other),
+    DTATOOLS_TEMPLATE_INCLUDE_BUILTIN = "true"
+  )
+
+  res <- collect_warnings(app_fn("build_template_index")())
+  skipped <- attr(res$value, "skipped")
+
+  expect_length(skipped, 2)
+  expect_match(skipped, "^acme: templates/half[.]dta-template[.]yaml: .*version", all = FALSE)
+  expect_match(skipped, "^beta: templates/dup[.]dta-template[.]yaml: .*acme", all = FALSE)
+  expect_false(any(grepl(basename(root), skipped, fixed = TRUE)))
+
+  logged <- Filter(function(w) inherits(w, "dta_template_skipped"), res$warnings)
+  expect_length(logged, 1)
+  expect_match(conditionMessage(logged[[1]]), "half.dta-template.yaml", fixed = TRUE)
+
+  ui <- render_html(app_fn("template_source_diagnostics_ui")(list(), skipped = skipped))
+  expect_match(ui, "Some template files were skipped", fixed = TRUE)
+  expect_match(ui, "templates/half.dta-template.yaml", fixed = TRUE)
+})

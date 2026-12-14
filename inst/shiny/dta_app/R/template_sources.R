@@ -341,6 +341,18 @@ dta_template_git_env <- function(token,
   if (length(origin) != 3L) {
     return(hardening)
   }
+  # Plain http sends the header unencrypted: allowed to a loopback host only.
+  host <- tolower(sub(":[0-9]*$", "", origin[[3]]))
+  if (tolower(origin[[2]]) == "http" && !grepl("^(localhost|127(\\.[0-9]{1,3}){3}|\\[::1\\])$", host)) {
+    cli::cli_warn(
+      c(
+        "The git token is not sent to {.val {paste0('http://', origin[[3]])}}.",
+        "i" = "Plain http would send it unencrypted; use an {.code https://} address."
+      ),
+      class = "dta_template_token_over_http"
+    )
+    return(hardening)
+  }
 
   header_value <- if (identical(tolower(mode), "bearer")) {
     paste0("Authorization: Bearer ", token)
