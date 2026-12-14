@@ -100,9 +100,9 @@ DTADataSet <- S7::new_class(
     if (!all(sapply(self@files, inherits, "DTAtools::DTAFile"))) {
       cli_abort("All elements in 'files' must be of class 'DTAFile'")
     }
-    if (!self@type %in% `__DTAtools_supported_dataset_types__`) {
+    if (length(self@type) != 1L || !self@type %in% `__DTAtools_supported_dataset_types__`) {
       cli_abort(
-        "Property 'type' is '{self@type})', must be one of: {str_flatten_comma(`__DTAtools_supported_dataset_types__`)}"
+        "Property 'type' is '{self@type}', must be one of: {str_flatten_comma(`__DTAtools_supported_dataset_types__`)}"
       )
     }
   }

@@ -158,7 +158,7 @@ DTAFile <- S7::new_class(
         "The 'filename' property must be a non-empty character vector."
       )
     }
-    if (!is.logical(self@pattern) || length(self@pattern) != 1) {
+    if (!is.logical(self@pattern) || length(self@pattern) != 1 || is.na(self@pattern)) {
       cli::cli_abort("The 'pattern' property must be a single logical value.")
     }
     # Only the `<<yyyyMMdd>>` date mask is checked, not whether the rest of

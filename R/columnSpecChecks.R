@@ -212,11 +212,23 @@ dta_check_column_spec <- function(column_name, col_spec, x) {
   }
 
   # enum / const --------------------------------------------------------------
+  # A number meeting text is compared as its plain decimal text, on either side:
+  # `%in%` alone would spell 100000 as "1e+05" (see dta_numeric_text()).
+  as_compared <- function(allowed) {
+    if (is.numeric(allowed) && (is.character(x) || is.factor(x))) {
+      list(x = x, allowed = dta_numeric_text(allowed))
+    } else if (is.character(allowed) && is.numeric(x)) {
+      list(x = dta_numeric_text(x), allowed = allowed)
+    } else {
+      list(x = x, allowed = allowed)
+    }
+  }
   if (!is.null(col_spec$enum)) {
     allowed_values <- col_spec$enum
     # `%in%` matches NA against NA, which is what the generated schema relies on
     # when it appends NA to a nullable column's permitted values.
-    bad <- which(!(x %in% allowed_values))
+    compared <- as_compared(allowed_values)
+    bad <- which(!(compared$x %in% compared$allowed))
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
       bad, column_name, "enum",
       "must be equal to one of the allowed values",
@@ -225,7 +237,8 @@ dta_check_column_spec <- function(column_name, col_spec, x) {
     )
   } else if (!is.null(col_spec$const)) {
     const_value <- col_spec$const
-    bad <- which(!(x %in% const_value))
+    compared <- as_compared(const_value)
+    bad <- which(!(compared$x %in% compared$allowed))
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
       bad, column_name, "const",
       "must be equal to constant",
@@ -1161,11 +1174,10 @@ dta_columnspec_check_kinds <- function() {
 #' for a check that could not run is the same hollow certificate `check()`
 #' refuses to issue for a spec that declares no columns at all.
 #'
-#' Declaration, not evaluation: `maxLength` and `pattern` are evaluated only
-#' against string columns (see `dta_check_column_spec()`), so a column that
-#' declares a length but holds numbers is counted here and skipped there. Such a
-#' column always fails the `type` check as well, so the mismatch is still
-#' reported -- on the axis that can name it.
+#' `maxLength` is evaluated only against text (see `dta_check_column_spec()`),
+#' so a column whose declared type holds no text -- a `SAS Num` with a `length`
+#' -- is not counted: its numbers are never measured, and a column that was not
+#' looked at must not be reported as passing.
 #' @param schemas Compiled schemas, from `dta_compile_columnspec_schemas()`.
 #' @return A named list, one character vector of column names per keyword.
 #' @keywords internal
@@ -1212,7 +1224,9 @@ dta_columnspec_declared_columns <- function(schemas) {
   out$additionalProperties <- unique(column_names[named])
   out$type <- declares(function(s) !is.null(s$type))
   out$format <- declares(function(s) !is.null(s$format))
-  out$maxLength <- declares(function(s) !is.null(s$maxLength) && !anyNA(s$maxLength))
+  out$maxLength <- declares(function(s) {
+    !is.null(s$maxLength) && !anyNA(s$maxLength) && (is.null(s$type) || "string" %in% s$type)
+  })
   out$enum <- declares(function(s) !is.null(s$enum))
   # The `else if` in `dta_check_column_spec()`: `enum` wins when a schema
   # somehow carries both, so `const` is only in force where `enum` is absent.

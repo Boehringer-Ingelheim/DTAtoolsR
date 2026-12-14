@@ -44,6 +44,18 @@ class_character_or_numeric_or_null_or_list <- S7::class_character |
   if (is.null(x)) {
     return(list(prefix = NULL, rest = NULL))
   }
+  # One value. A YAML list was read as its first member, so `type: [SAS Char,
+  # SAS Num]` checked a text column; an empty one ended in base R's subscript
+  # error.
+  if (!is.atomic(x) || length(x) != 1L || is.na(x)) {
+    cli::cli_abort(
+      c(
+        "A column's 'type' and 'format' are one piece of text each, such as {.val SAS Char}.",
+        "x" = "It was given {if (length(x) == 1L) 'a missing value' else paste(length(x), 'values')}."
+      ),
+      class = "dta_spec_invalid_type_text"
+    )
+  }
   parts <- stringr::str_split(x, "\\s+", n = 2)[[1]]
   prefix <- parts[1]
   rest <- if (length(parts) > 1) parts[2] else NULL
@@ -468,6 +480,13 @@ dta_resolve_stream_mode <- function(
     "DTAtools.stream_threshold",
     `__DTAtools_stream_threshold_default__`
   )
+  # "1e9" compared as text and NA answered NA, so neither decided anything.
+  if (!is.numeric(threshold) || length(threshold) != 1L || is.na(threshold) || threshold < 0) {
+    cli_abort(
+      "Option {.code DTAtools.stream_threshold} must be a single number of bytes, not {.val {threshold}}.",
+      class = "dta_stream_threshold_invalid"
+    )
+  }
 
   size <- file.size(file)
   if (is.na(size)) {
@@ -766,8 +785,7 @@ DTADataSetFactory <- function(
   # are for R callers only; a specification cannot set them.
   unknown <- setdiff(dta_written_names(sys.call(), parent.frame()), c("", dta_dataset_keys(), "paths", "tables"))
   if (length(unknown) > 0L) dta_abort_unknown_dataset_keys(unknown, type = if (!missing(type)) type)
-  # check that type is not NULL and
-  if (!type %in% `__DTAtools_supported_dataset_types__`) {
+  if (!is.character(type) || length(type) != 1L || !type %in% `__DTAtools_supported_dataset_types__`) {
     cli_abort(
       "'type' prefix '{type}'must be one of the supported: {str_flatten_comma(`__DTAtools_supported_dataset_types__`)}"
     )

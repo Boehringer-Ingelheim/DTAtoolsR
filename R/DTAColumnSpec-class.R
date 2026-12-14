@@ -24,11 +24,20 @@
 # suite cannot catch it; only R CMD check or a real install would.
 #' @keywords internal
 dta_normalise_spec_values <- function(values) {
-  if (is.null(values) || !is.list(values)) {
-    result <- values
-  } else if (length(values) == 0) {
+  # Nothing declared, however it is written: `values: []` in YAML and
+  # `character(0)` in R both mean there is no list of permitted values. An empty
+  # vector used to survive and break the schema.
+  if (length(values) == 0L) {
     return(NULL)
+  }
+  if (!is.list(values)) {
+    result <- values
   } else {
+    # A number in a list that also holds text is written in plain notation: c()
+    # would turn 100000 into "1e+05", which no data value is spelt as.
+    if (any(vapply(values, is.character, logical(1)))) {
+      values <- lapply(values, function(v) if (is.numeric(v)) dta_numeric_text(v) else v)
+    }
     flattened <- do.call(c, values)
     result <- if (is.list(flattened)) {
       unlist(values, recursive = TRUE, use.names = FALSE)
@@ -230,6 +239,18 @@ DTAColumnSpec <- S7::new_class(
         "{self@id}: 'pattern' is not supported for an R logical column.",
         class = "dta_spec_logical_pattern"
       )
+    }
+
+    # One piece of text or nothing. A pattern of `NA` was accepted and then
+    # never applied; a vector ended in base R's "condition has length > 1".
+    for (field in c("label", "description", "pattern", "colclass")) {
+      value <- S7::prop(self, field)
+      if (!is.null(value) && (length(value) != 1L || is.na(value))) {
+        cli_abort(
+          "{self@id}: '{field}' must be one piece of text.",
+          class = "dta_spec_invalid_text"
+        )
+      }
     }
 
     # `self@id` (and, below, `ex`/`self@pattern`) are INTERPOLATED as
@@ -735,13 +756,9 @@ method(as_json_schema, DTAColumnSpec) <- function(x) {
         "integer" = as.integer(values_flat),
         "number" = as.numeric(values_flat),
         "boolean" = as.logical(values_flat),
-        "string" = {
-          if (is.list(values_raw)) {
-            unlist(lapply(values_raw, as.character), recursive = TRUE, use.names = FALSE)
-          } else {
-            as.character(values_flat)
-          }
-        },
+        # A declared number is spelt in plain notation, as data spells it:
+        # as.character() writes 100000 as "1e+05".
+        "string" = if (is.numeric(values_flat)) dta_numeric_text(values_flat) else as.character(values_flat),
         values_flat
       )
     }
@@ -749,6 +766,8 @@ method(as_json_schema, DTAColumnSpec) <- function(x) {
     if (!is.null(x@nullable)) {
       if (x@nullable) {
         if ("string" %in% schema$type) {
+          # Before the text "" joins them: c() would spell 100000 as "1e+05".
+          if (is.numeric(values)) values <- dta_numeric_text(values)
           if ("" %in% values) {
             values <- c(values, NA)
           } else {
