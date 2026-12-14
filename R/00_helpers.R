@@ -1156,7 +1156,11 @@ dta_str_detect <- function(string, pattern, expand_date_tokens = TRUE, on_limit 
   if (isTRUE(expand_date_tokens)) {
     pattern <- dta_expand_date_pattern_tokens(pattern)
   }
-  rx <- stringr::regex(pattern, time_limit = dta_regex_time_limit, stack_limit = dta_regex_stack_limit)
+  # unix_lines: only "\n" ends a line, or "$" would match before a trailing "\r".
+  rx <- stringr::regex(
+    pattern,
+    time_limit = dta_regex_time_limit, stack_limit = dta_regex_stack_limit, unix_lines = TRUE
+  )
   # ICU names its limit errors by code, which is not translated.
   is_limit <- function(e) grepl("U_REGEX_(TIME_OUT|STACK_OVERFLOW)", conditionMessage(e))
   tryCatch(

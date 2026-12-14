@@ -669,12 +669,12 @@ dta_lint_path <- function(path) {
   for (i in seq_along(history)) {
     entry <- if (is.list(history)) history[[i]]
     number <- if (is.list(entry)) entry[["version"]]
-    if (!is.null(number) && !is.character(number)) {
+    if (length(unlist(number)) > 0L && !is.character(number)) {
       out <- rbind(out, dta_lint_row(
         "", "metadata", paste0("version_history[[", i, "]]$version"), "warning", "version_unquoted",
         sprintf(
           "The version of history entry %d is not quoted, so YAML read it as the number %s; quote it (e.g. \"1.10\").",
-          i, format(number[[1]])
+          i, format(unlist(number)[[1]])
         )
       ))
     }

@@ -178,9 +178,11 @@ dta_check_column_spec <- function(column_name, col_spec, x) {
   }
 
   # maxLength -----------------------------------------------------------------
-  # Applies to strings only, and counts characters rather than bytes.
+  # Applies to strings in a column declared to hold them, the columns the report
+  # counts it for, and counts characters rather than bytes.
   max_length <- col_spec$maxLength
-  if (!is.null(max_length) && !is.na(max_length) && base_type == "string") {
+  if (!is.null(max_length) && !is.na(max_length) && base_type == "string" &&
+    (is.null(allowed) || "string" %in% allowed)) {
     txt <- string_text()
 
     # The limit is in characters, but counting characters is UTF-8-aware and

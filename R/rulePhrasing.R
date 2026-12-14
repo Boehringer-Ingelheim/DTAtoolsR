@@ -675,7 +675,12 @@
       " is given ", .rule_and(vapply(bad, function(b) .rule_value(b$value), character(1))),
       ", which ", if (length(bad) == 1L) "is not a number" else "are not numbers",
       ": the validation does not evaluate the rule",
-      if (dated) paste0(", unless ", col, " holds dates."), if (!dated) "."
+      if (dated) {
+        timed <- any(vapply(bad, function(b) nchar(b$value) > 10L, logical(1)))
+        paste0(", unless ", col, " holds dates", if (timed) " with a time", ".")
+      } else {
+        "."
+      }
     )
     if (dated) list(defect = sentence) else list(problem = sentence)
   }

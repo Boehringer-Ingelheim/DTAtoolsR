@@ -609,3 +609,63 @@ test_that("a number in a list of mixed bounds keeps all its digits", {
     c(FALSE, TRUE)
   )
 })
+
+test_that("a trailing line break other than a newline does not satisfy an anchored pattern", {
+  # ICU lets `$` match before "\r" and U+2028 unless told that only "\n" ends a line.
+  specs <- DTAColumnSpecCollection(columns = list(
+    DTAColumnSpec(id = "V", type = "SAS Char", pattern = "^[A-Z]+$")
+  ))
+  ds <- DTADataSetTabular(
+    id = "q", specs = specs,
+    tables = list(t = data.frame(V = c("ABC\r", "ABC\u2028", "ABC"), stringsAsFactors = FALSE))
+  )
+  errors <- validation_errors(check(ds, persist = FALSE, quiet = TRUE), table = "t")
+  expect_equal(errors$columnspec_errors$full_error$row, c(1, 2))
+  rule <- DTARuleColCondition(
+    id = "r", condition = list(A = list(equals = "x")), then = list(B = list(pattern = "^[A-Z]+$"))
+  )
+  expect_false(rule_check_col_condition(rule, data.frame(A = "x", B = "ABC\r"))$valid)
+})
+
+test_that("lint takes an empty history version without stopping", {
+  out <- lint_yaml(c(
+    "metadata:",
+    "  title: t",
+    "  version_history:",
+    "    - {version: [], date: \"2026-01-01\", changes: x}",
+    "datasets: []"
+  ))
+  expect_false("version_unquoted" %in% out$code)
+})
+
+test_that("a date-time bound keeps its fractional seconds", {
+  stamp <- as.POSIXct("2025-01-01 10:00:00.25", tz = "UTC", format = "%Y-%m-%d %H:%M:%OS")
+  x <- c(stamp - 0.1, stamp + 0.1)
+  expect_identical(
+    dta_condition_mask("T", "greater", "2025-01-01T10:00:00.25", x),
+    c(FALSE, TRUE)
+  )
+})
+
+test_that("the description of a date-time bound asks for a column with a time", {
+  rule <- DTARuleColCondition(
+    id = "r", condition = list(A = list(equals = "x")),
+    then = list(B = list(greater = "2025-01-31 12:00"))
+  )
+  text <- paste(unlist(.rule_describe(rule)), collapse = " ")
+  expect_true(grepl("unless B holds dates with a time.", text, fixed = TRUE))
+})
+
+test_that("a column counted for no length check reports no length error", {
+  # A declared number column that holds text fails its type; the length check
+  # counts only columns that hold text, so it must not report one here.
+  specs <- DTAColumnSpecCollection(columns = list(
+    DTAColumnSpec(id = "N", type = "SAS Num", length = 2)
+  ))
+  ds <- DTADataSetTabular(
+    id = "q", specs = specs,
+    tables = list(t = data.frame(N = "abcdef", stringsAsFactors = FALSE))
+  )
+  errors <- validation_errors(check(ds, persist = FALSE, quiet = TRUE), table = "t")
+  expect_identical(errors$columnspec_errors$full_error$keyword, "type")
+})

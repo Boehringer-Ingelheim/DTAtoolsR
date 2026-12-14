@@ -278,7 +278,7 @@ dta_numeric_operands <- function(x, value, converted = NULL) {
 # as.Date() would read "01/02/2025" as a day in the year 1.
 dta_date_bound <- function(x, value) {
   day <- inherits(x, "Date")
-  iso <- paste0("^\\d{4}-\\d{2}-\\d{2}", if (!day) "([ T]\\d{2}:\\d{2}(:\\d{2})?)?", "$")
+  iso <- paste0("^\\d{4}-\\d{2}-\\d{2}", if (!day) "([ T]\\d{2}:\\d{2}(:\\d{2}([.]\\d+)?)?)?", "$")
   parsed <- NA
   if (all(grepl(iso, value))) {
     parsed <- if (day) {
@@ -288,7 +288,7 @@ dta_date_bound <- function(x, value) {
       tz <- attr(x, "tzone")[1L]
       as.POSIXct(
         paste0(stamp, substring(" 00:00:00", nchar(stamp) - 9L)),
-        format = "%Y-%m-%d %H:%M:%S", tz = if (is.null(tz)) "" else tz
+        format = "%Y-%m-%d %H:%M:%OS", tz = if (is.null(tz)) "" else tz
       )
     }
   }

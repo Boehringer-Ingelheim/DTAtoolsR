@@ -18,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   reported as not checked (column) or leaves its rule unevaluated; it never
   passes. `\d`, `\w`, `\s` and `[[:alpha:]]` now take any Unicode digit,
   letter or space, where they took ASCII only; write `[0-9]` for ASCII digits.
+  `[[:punct:]]` no longer takes symbols such as `+ < = > ^ | ~ $`. A literal
+  `{`, `}`, or `[` inside a class must be escaped, `{,3}` is written `{0,3}`
+  and `(?P<x>...)` is `(?<x>...)`; a specification that writes them the old way
+  is refused.
 - **Values that used to be accepted, or to crash later, are refused where they
   are written**, with classed conditions: a column label, description, pattern
   or colclass that is not one string; a structure length that is no whole
@@ -29,7 +33,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   regular expression.
 - **A numeric rule operator with a bound it cannot read leaves the rule
   unevaluated.** Before, such a bound failed every row in a `then` and none in
-  a `condition`, which let the rule pass without testing anything. The rule
+  a `condition`, which let the rule pass without testing anything. A date bound
+  is written `2025-01-31`, on a date-time column also with a time; a form such
+  as `2025/01/31` or with a trailing `Z` is no longer read. The rule
   description in exported documents and its reading guide say so, and say how
   a number is compared with text.
 - `validation_errors()` takes exactly one table, and `source = "memory"` never
