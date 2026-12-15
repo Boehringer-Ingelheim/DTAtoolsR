@@ -1420,7 +1420,8 @@ test_that("OQ-APP-093 | an entry that was not saved or not applied is reported |
         session$setInputs(md_title = "A new title")
         session$elapse(800)
       },
-      as.yaml = function(...) stop("cannot serialise"), .package = "yaml"
+      as.yaml = function(...) stop("cannot serialise"),
+      .package = "yaml"
     )
     qa_step("the Raw YAML text is left as it was", before, rv$yaml_text)
     qa_check("and is said to be out of date", said("Raw YAML is out of date"))
@@ -1458,6 +1459,22 @@ test_that("OQ-APP-095 | the staged copy of an upload is deleted when it is refus
     d[grepl("^dta_upload_", basename(d)) & !grepl("^dta_upload_delivery_", basename(d))]
   }
   before <- staged()
+
+  spec <- file.path(qa_tempdir(), "spec.yaml")
+  writeLines(c(
+    "metadata:", "  title: Refused upload", "  version: \"1\"", "datasets:", "  - id: dm",
+    "    type: tabular", "    files: {filename: dm.sas7bdat, type: sas7bdat}",
+    "    columns:", "      - {id: USUBJID, type: SAS Char}"
+  ), spec)
+  junk <- file.path(qa_tempdir(), "dm.sas7bdat")
+  writeLines("not a SAS dataset", junk)
+  shiny::testServer(app, {
+    session$setInputs(dta_file = qapp_upload_value(spec, "spec.yaml"))
+    session$setInputs(up_1_1 = qapp_upload_value(junk, "dm.sas7bdat"))
+    qa_step("an upload that cannot be read binds nothing", 0L, length(rv$uploads))
+    qa_step("and leaves no staged copy", 0L, length(setdiff(staged(), before)))
+  })
+  qapp_clean_session_files()
 
   shiny::testServer(app, {
     session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
@@ -1515,4 +1532,18 @@ test_that("OQ-APP-096 | a closed editor renders nothing and the two questions ca
     )
   })
   qapp_clean_session_files()
+})
+
+test_that("OQ-APP-097 | a date bound of a rule must be an ISO date, with an optional time | REQ-APP-078 | tags: white-box", {
+  qapp_skip_unless_app_installed()
+  parse <- qapp_fn("parse_form_value")
+  read <- function(text) tryCatch(parse("greater_equal", text, "temporal"), error = identity)
+
+  qa_step("an ISO date is kept", "2025-01-31", read("2025-01-31"))
+  qa_step("with a time", "2025-01-31 08:30", read("2025-01-31 08:30"))
+  qa_step("a leap day is a date", "2024-02-29", read("2024-02-29"))
+  for (bad in c("2025-02-30", "yesterday", "01/02/2025", "2025-01-31 24:00")) {
+    qa_check(paste("refused:", bad), inherits(read(bad), "dta_form_value_error"))
+  }
+  qa_check("and the message names the bound", grepl("yesterday", conditionMessage(read("yesterday")), fixed = TRUE))
 })

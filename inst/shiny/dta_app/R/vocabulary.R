@@ -116,7 +116,7 @@ dta_vocabulary_types <- function() {
 
   bad <- is.na(out) & !is.na(txt)
   # as.integer("1.5") is 1, so a fraction has to be refused before the cast.
-  if (identical(type, "integer")) bad <- bad | (!is.na(out) & out != round(out))
+  if (identical(type, "integer")) bad <- bad | (!is.na(out) & (out != round(out) | abs(out) > .Machine$integer.max))
   if (any(bad)) {
     cli::cli_abort(c(
       "Vocabulary {.val {vocab_id}} declares {.code type: {type}} but has non-{type} code{?s}.",

@@ -2408,3 +2408,49 @@ test_that("a closed spec editor renders nothing, so it cannot reappear in the ne
     expect_error(output$rule_tbl, class = "shiny.silent.error")
   })
 })
+
+test_that("a document that never had a title gets no notice about an empty Title", {
+  clean_session_file()
+  shown <- character(0)
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ...) {
+      shown <<- c(shown, paste(as.character(ui), collapse = " "))
+      invisible(NULL)
+    },
+    .package = "shiny"
+  )
+
+  # A standalone dataset carries no title and no version.
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(app_fixture_path("gf_dataset.yaml"), "gf_dataset.yaml"))
+    enter_edit_mode(session)
+    expect_null(DTAtools::metadata(rv$dta)@title)
+    expect_null(DTAtools::metadata(rv$dta)@version)
+    session$setInputs(md_title = " ", md_version = " ")
+    session$elapse(800)
+    session$setInputs(md_title = "", md_version = "")
+    session$elapse(800)
+    expect_false(any(grepl("is required", shown, fixed = TRUE)))
+  })
+})
+
+test_that("Apply changes says so when the paste adds a version to a document that has none", {
+  clean_session_file()
+  shown <- character(0)
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ...) {
+      shown <<- c(shown, paste(as.character(ui), collapse = " "))
+      invisible(NULL)
+    },
+    .package = "shiny"
+  )
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(app_fixture_path("gf_dataset.yaml"), "gf_dataset.yaml"))
+    enter_edit_mode(session)
+    pasted <- paste0("metadata:\n  title: Pasted\n  version: '1.0'\n", rv$yaml_text)
+    session$setInputs(raw_yaml_editor = pasted, apply_yaml = 1)
+    expect_null(DTAtools::metadata(rv$dta)@version)
+    expect_match(shown, "The pasted version '1.0' was not applied; the document has no version.", fixed = TRUE, all = FALSE)
+  })
+})

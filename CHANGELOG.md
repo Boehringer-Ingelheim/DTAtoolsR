@@ -35,6 +35,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Editors refuse a number of files that is not whole and a change to a rule
   that no longer exists, and the specification size limit counts matrix row
   labels.
+- The rule editor refuses a date bound that is not an ISO date (`2025-01-31`,
+  with a time on a date-time column) instead of saving a rule that is never
+  evaluated.
 - A `\|` in the version history stays as written.
 - Template files that are left out of the library are listed in the template
   picker, and messages about templates no longer show server paths.

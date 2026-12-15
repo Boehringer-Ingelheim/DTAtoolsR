@@ -526,3 +526,24 @@ test_that("an open range side shows as an empty box", {
   expect_identical(text(5L), "5")
   expect_identical(text(0.5), "0.5")
 })
+
+test_that("a date bound must be an ISO date, with an optional time, as the engine reads it", {
+  parse <- app_fn("parse_form_value")
+  between <- app_fn("parse_form_between")
+
+  for (op in c("greater", "less", "greater_equal", "less_equal")) {
+    expect_identical(parse(op, " 2025-01-31 ", "temporal"), "2025-01-31", info = op)
+    expect_identical(parse(op, "2025-01-31T08:30:15.5", "temporal"), "2025-01-31T08:30:15.5", info = op)
+    expect_identical(parse(op, "2024-02-29 23:59", "temporal"), "2024-02-29 23:59", info = op)
+    # a date that is not one, text that is no date, a day written another way,
+    # an hour that does not exist
+    for (bad in c("2025-02-30", "2023-02-29", "yesterday", "01/02/2025", "2025-1-5", "2025-01-31 24:00", "2025-01-31 08:60")) {
+      expect_error(parse(op, bad, "temporal"), "is not an ISO date", class = "dta_form_value_error", info = paste(op, bad))
+    }
+  }
+
+  expect_identical(between("2024-01-01, 2024-12-31 12:00", "temporal"), list(min = "2024-01-01", max = "2024-12-31 12:00"))
+  expect_error(between("2024-01-01, tomorrow", "temporal"), "is not an ISO date", class = "dta_form_value_error")
+  # other families keep reading numbers
+  expect_identical(parse("greater", "5", "number"), 5)
+})

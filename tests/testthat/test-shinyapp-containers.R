@@ -1991,7 +1991,7 @@ test_that("Packaging conforms only when every dataset that needs a container has
     rv$main_view <- "delivery"
     session$setInputs(up_2_1 = ct_fi(dm, "dm.csv"))
     view <- ui_text(output$dataset_detail)
-    expect_match(view, "sdtm_csv.zip: not delivered yet|not delivered yet")
+    expect_match(view, "not delivered yet")
     expect_false(grepl("Packaging conforms", view, fixed = TRUE))
     expect_match(view, "Not everything delivered", fixed = TRUE)
   })
@@ -2023,10 +2023,13 @@ test_that("the routing table of a past delivery keeps the names it was made with
   shiny::testServer(app_server_dir(), {
     session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
     unlock_editing(session)
-    session$setInputs(delivery_files = ct_fi(zip1, "sdtm_csv.zip"))
     rv$active <- "ae"
     session$setInputs(edit_meta = 1)
-    session$setInputs(meta_id = "adverse", meta_name = "", meta_description = "", meta_save = 1)
+    session$setInputs(meta_id = "ae", meta_name = "Events then", meta_description = "", meta_save = 1)
+    session$setInputs(delivery_files = ct_fi(zip1, "sdtm_csv.zip"))
+    rv$active <- "ae"
+    session$setInputs(edit_meta = 2)
+    session$setInputs(meta_id = "adverse", meta_name = "Events now", meta_description = "", meta_save = 2)
     expect_true("adverse" %in% names(rv$structure))
 
     rv$main_view <- "delivery"
@@ -2035,7 +2038,7 @@ test_that("the routing table of a past delivery keeps the names it was made with
     rows <- regmatches(view, gregexpr("<tr[^>]*>.*?</tr>", view))[[1]]
     row <- grep("<td>ae.csv</td>\\s*<td>sdtm_csv.zip</td>", rows, value = TRUE)
     # File, Inside, Dataset, Matched: what was delivered into what, then.
-    expect_match(row, "<td>ae.csv</td>\\s*<td>sdtm_csv.zip</td>\\s*<td>ae</td>\\s*<td>ae.csv</td>")
+    expect_match(row, "<td>ae.csv</td>\\s*<td>sdtm_csv.zip</td>\\s*<td>Events then</td>\\s*<td>ae.csv</td>")
   })
 })
 

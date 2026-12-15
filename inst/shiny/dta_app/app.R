@@ -9106,14 +9106,23 @@ server <- function(input, output, session) {
   version_d <- debounce(reactive(input$md_version), 700)
   header_d <- debounce(reactive(input$md_header), 700)
   errh_d <- debounce(reactive(input$md_error_handling), 700)
-  # title and version are REQUIRED (non-nullable); block saves of empty/blank values
+  # title and version are required: an empty or blank value is not saved. Said
+  # only when there is a value that stays; a document loaded without one shows
+  # an empty box nobody cleared.
+  md_holds <- function(field) {
+    v <- tryCatch(
+      as.character(S7::prop(DTAtools::metadata(rv$dta), field)),
+      error = function(e) character(0)
+    )
+    length(v) == 1 && !is.na(v) && nzchar(trimws(v))
+  }
   observeEvent(title_d(),
     {
       v <- title_d()
       is_blank <- is.null(v) || length(v) == 0 || !nzchar(trimws(as.character(v)[1]))
       if (!is_blank) {
         save_md("title", v)
-      } else if (!is.null(rv$dta)) {
+      } else if (md_holds("title")) {
         showNotification("Title is required; the empty field was not saved.", type = "warning")
       }
     },
@@ -9125,7 +9134,7 @@ server <- function(input, output, session) {
       is_blank <- is.null(v) || length(v) == 0 || !nzchar(trimws(as.character(v)[1]))
       if (!is_blank) {
         save_md("version", v)
-      } else if (!is.null(rv$dta)) {
+      } else if (md_holds("version")) {
         showNotification("Version is required; the empty field was not saved.", type = "warning")
       }
     },
@@ -9959,10 +9968,13 @@ server <- function(input, output, session) {
         if (!isTRUE(res$wrapped_dataset)) {
           pasted <- as.list(new_md)
           kept <- as.list(keep_md)
-          if (!identical(pasted$version, kept$version)) {
-            notes <- sprintf(
-              "The pasted version '%s' was not applied; the version stays '%s'.",
-              pasted$version, kept$version
+          one <- function(v) if (length(v)) as.character(v)[[1]] else NA_character_
+          pv <- one(pasted$version)
+          kv <- one(kept$version)
+          if (!identical(pv, kv)) {
+            notes <- paste0(
+              if (is.na(pv)) "Removing the version was not applied; " else sprintf("The pasted version '%s' was not applied; ", pv),
+              if (is.na(kv)) "the document has no version." else sprintf("the version stays '%s'.", kv)
             )
           }
           if (!identical(pasted$version_history, kept$version_history)) {

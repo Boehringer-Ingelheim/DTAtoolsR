@@ -1109,6 +1109,13 @@ test_that("dta_set_handler refuses a file count that is not a whole number", {
   expect_false(high$ok)
   expect_match(high$error, "The maximum number of files must be a whole number", fixed = TRUE)
 
+  # Whole, but not a count an integer holds.
+  for (n in list(3e9, Inf)) {
+    huge <- call(count_mode = "range", min_number_of_files = 1, max_number_of_files = n)
+    expect_false(huge$ok)
+    expect_match(huge$error, "The maximum number of files must be a whole number", fixed = TRUE)
+  }
+
   # "3" and 3.0 are whole numbers and stay accepted.
   expect_true(call(number_of_files = "3")$ok)
 })

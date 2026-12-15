@@ -1311,3 +1311,18 @@ requirements:
     notes: >
       A closed editor that kept its outputs put the last dataset's table, with
       working delete buttons, back into the next editor for a moment.
+
+  - id: REQ-APP-078
+    text: >
+      The rule editor shall refuse, with a message that names the bound, a
+      comparison or between bound on a date or date-time column that is not an
+      ISO date such as 2025-01-31 (with a time of 00:00 to 23:59:59 after it,
+      separated by a space or T) or is not a date of the calendar, and shall
+      keep the text of one that is.
+    risk: medium
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/rule_conditions.R (form_read_bound)
+    notes: >
+      The engine reads such a bound as an ISO date and does not evaluate a rule
+      whose bound is anything else, so the editor saved a rule that never ran.

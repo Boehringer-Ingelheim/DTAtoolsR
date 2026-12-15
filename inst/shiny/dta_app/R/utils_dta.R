@@ -4928,7 +4928,7 @@ dta_set_handler <- function(dta, dataset, index = NULL, filename, type = "csv",
     exact <- identical(count_mode, "exact")
     as_count <- function(x, what) {
       v <- suppressWarnings(as.numeric(x))[1]
-      if (is.na(v) || v < 0 || v != round(v)) stop(sprintf("%s must be a whole number of 0 or more.", what))
+      if (is.na(v) || v < 0 || v != round(v) || v > .Machine$integer.max) stop(sprintf("%s must be a whole number of 0 or more.", what))
       as.integer(v)
     }
 

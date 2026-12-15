@@ -1652,6 +1652,14 @@ test_that("an integer vocabulary refuses a code that is not a whole number", {
   ))$value
 
   expect_vocab_error_contains(vocabulary_values(vocab), "1.5")
+
+  # Whole, but beyond what an integer holds: the cast would make it NA.
+  large <- read_vocabulary(write_vocabulary_fixture(
+    dir,
+    id = "large", type_line = "type: integer",
+    term_lines = c("terms:", "  - code: '3000000000'")
+  ))$value
+  expect_vocab_error_contains(vocabulary_values(large), "3000000000")
 })
 
 test_that("a term with a misspelt or unknown key is refused, not read by partial name", {
