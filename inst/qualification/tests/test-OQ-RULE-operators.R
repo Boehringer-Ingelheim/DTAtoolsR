@@ -493,6 +493,35 @@ test_that("OQ-RULE-064 | a bound that cannot be compared is not evaluated, and a
   )
 })
 
+test_that("OQ-RULE-067 | equals and in read their value as a date, and a skipped local time is refused | REQ-RULE-041", {
+  day <- data.frame(A = as.Date("2025-02-01"), B = "y", stringsAsFactors = FALSE)
+  qa_step(
+    "a day-month-year value of equals on a date column is refused",
+    "not evaluated", ro_class_of(rule_check_col_condition(ro_if_a(list(equals = "01/02/2025")), day))
+  )
+  qa_step(
+    "one day-month-year member of an in list is refused",
+    "not evaluated",
+    ro_class_of(rule_check_col_condition(ro_if_a(list(`in` = list("2025-02-01", "01/02/2025"))), day))
+  )
+  # The row is noon UTC, so equals with noon puts it in scope, and its "n"
+  # violates THEN B = "y" whatever the time zone of the run.
+  noon <- data.frame(A = as.POSIXct("2025-01-31 12:00:00", tz = "UTC"), B = "n", stringsAsFactors = FALSE)
+  qa_check(
+    "a time in equals is read in the column's zone",
+    withr::with_timezone(
+      "Europe/Berlin",
+      isFALSE(rule_check_col_condition(ro_if_a(list(equals = "2025-01-31 12:00")), noon)$valid)
+    )
+  )
+  # German clocks jump from two to three o'clock on 30 March 2025.
+  spring <- data.frame(A = as.POSIXct("2025-03-30 04:00:00", tz = "Europe/Berlin"), B = "n", stringsAsFactors = FALSE)
+  qa_step(
+    "a time the clocks skip is refused",
+    "not evaluated", ro_class_of(rule_check_col_condition(ro_if_a(list(less = "2025-03-30 02:30")), spring))
+  )
+})
+
 test_that("OQ-RULE-065 | a number meets a text column as its plain decimal text | REQ-RULE-042", {
   # R writes the double 100000 as 1e+05; the cell holds 100000.
   frame <- data.frame(A = "100000", B = "n", stringsAsFactors = FALSE)

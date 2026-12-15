@@ -34,8 +34,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **A numeric rule operator with a bound it cannot read leaves the rule
   unevaluated.** Before, such a bound failed every row in a `then` and none in
   a `condition`, which let the rule pass without testing anything. A date bound
-  is written `2025-01-31`, on a date-time column also with a time; a form such
-  as `2025/01/31` or with a trailing `Z` is no longer read. The rule
+  is written `2025-01-31`, on a date-time column also with a time (a date alone
+  is midnight); a form such as `2025/01/31` or with a trailing `Z`, and a time
+  that the clocks of the column's time zone skip, are not read. The values of
+  `equals`, `not_equals`, `in` and `not_in` are read the same way on a date or
+  date-time column. A column read from a text file such as CSV holds its dates
+  as text, even when declared as a date: there a numeric operator with a date
+  bound leaves the rule unevaluated unless the file has no rows. The rule
   description in exported documents and its reading guide say so, and say how
   a number is compared with text.
 - `validation_errors()` takes exactly one table, and `source = "memory"` never
@@ -47,8 +52,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - A rule passed on data that violates it when a number was compared with a text
   column (`100000.0` did not equal the cell `100000`), when a numeric operator
   had a text bound, and when a date bound was written day first
-  (`01/02/2025` was read as a day in the year 1). A date bound on a date-time
-  column is read in the column's time zone.
+  (`01/02/2025` was read as a day in the year 1, by `equals` as by
+  `greater`). A date bound on a date-time column is read in the column's time
+  zone, by `equals` and `in` too.
 - A version history date that cannot be read as written, and a transmission
   date that names no day (`2026-02-30`), are reported as metadata import issues
   instead of passing.

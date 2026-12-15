@@ -1030,6 +1030,13 @@ test_that("OQ-VAL-060 | a value the pattern matcher cannot decide is reported, n
     vs_expect("columnspec", 1L, "CODE", "pattern"),
     vs_found(held)
   )
+  # The value misses the pattern anyway, so only the message tells a value that
+  # was judged from one that the matcher gave up on.
+  messages_held <- validation_errors(held, table = "t")$columnspec_errors$full_error$message
+  qa_check(
+    "it is reported as not checked",
+    any(grepl("was not checked", messages_held, fixed = TRUE))
+  )
   qa_check("and the table is not valid", isFALSE(validation_status(held)$ok))
 })
 

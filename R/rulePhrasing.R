@@ -538,10 +538,12 @@
 }
 
 # Whether a text bound reads as a date the way the evaluator takes it on a date
-# or date-time column (dta_date_bound()).
+# or date-time column (dta_date_bound()). Asked in UTC, where every time of day
+# exists: the text of a document must not depend on the machine's time zone.
 .rule_reads_as_date <- function(x) {
+  utc <- structure(0, class = c("POSIXct", "POSIXt"), tzone = "UTC")
   tryCatch(
-    !is.null(dta_date_bound(Sys.time(), as.character(x))),
+    !is.null(dta_date_bound(utc, as.character(x))),
     dta_rule_not_applicable = function(cnd) FALSE
   )
 }
@@ -677,7 +679,10 @@
       ": the validation does not evaluate the rule",
       if (dated) {
         timed <- any(vapply(bad, function(b) nchar(b$value) > 10L, logical(1)))
-        paste0(", unless ", col, " holds dates", if (timed) " with a time", ".")
+        paste0(
+          ", unless ", col, " holds dates", if (timed) " with a time",
+          " (a column read from a text file such as CSV holds its dates as text)."
+        )
       } else {
         "."
       }
@@ -1638,15 +1643,21 @@
       "out by the software, sometimes in a short scientific form such as 1e+05."
     ),
     paste0(
-      "In a column of dates, the tests that read numbers compare dates instead:",
-      " a bound written as a number counts the days since 1 January 1970 (in a",
-      " column of dates with a time, the seconds since the start of 1 January",
-      " 1970 in UTC), and a bound written as text must be a date written like",
-      " 2024-01-31 (in a column of dates with a time, also with the hour and",
-      " minute after the date, read in the time zone of the column, or of the",
-      " computer that runs the validation when the column has none). With any",
-      " other text, even text that reads as a number, such as ",
-      .RULE_LQ, "5", .RULE_RQ, ", the validation does not evaluate the rule."
+      "In a column that holds dates, the tests that read numbers, and the tests",
+      " that compare with a value or a list of values, compare dates instead: a",
+      " bound or value written as a number counts the days since 1 January 1970",
+      " (in a column of dates with a time, the seconds since the start of 1",
+      " January 1970 in UTC), and one written as text must be a date written",
+      " like 2024-01-31. In a column of dates with a time, the hour and minute",
+      " may follow the date, a date without them means midnight at its start,",
+      " and both are read in the time zone of the column, or of the computer",
+      " that runs the validation when the column has none. With any other text,",
+      " even text that reads as a number, such as ", .RULE_LQ, "5", .RULE_RQ,
+      ", and with a time that the clocks of that time zone skip, the validation",
+      " does not evaluate the rule. A column read from a text file such as CSV",
+      " holds its dates as text, even when it is declared as a date: there,",
+      " values and lists are compared as text, and a test that reads numbers",
+      " with a date as its bound is not evaluated, unless the file has no rows."
     ),
     paste(
       "A value is missing when the cell holds no value; for tests that read",

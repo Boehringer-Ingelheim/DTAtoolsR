@@ -1417,7 +1417,8 @@ dta_lint_files_list <- function(files, dataset, container_ids = NULL) {
       # time a file name is matched against it -- and the conflict scan below.
       out <- rbind(out, dta_lint_pattern_rows(dataset, id, names_i))
     }
-    if (nrow(out) == found) {
+    # An error above already says what is wrong with the entry; a warning does not.
+    if (!any(out$severity[seq_len(nrow(out)) > found] == "error")) {
       out <- rbind(out, dta_lint_unbuildable_file(entry, dataset, id))
     }
   }

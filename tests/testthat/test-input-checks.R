@@ -653,7 +653,7 @@ test_that("the description of a date-time bound asks for a column with a time", 
     then = list(B = list(greater = "2025-01-31 12:00"))
   )
   text <- paste(unlist(.rule_describe(rule)), collapse = " ")
-  expect_true(grepl("unless B holds dates with a time.", text, fixed = TRUE))
+  expect_true(grepl("unless B holds dates with a time (a column read from a text file such as CSV holds its dates as text).", text, fixed = TRUE))
 })
 
 test_that("a column counted for no length check reports no length error", {
@@ -662,10 +662,212 @@ test_that("a column counted for no length check reports no length error", {
   specs <- DTAColumnSpecCollection(columns = list(
     DTAColumnSpec(id = "N", type = "SAS Num", length = 2)
   ))
-  ds <- DTADataSetTabular(
-    id = "q", specs = specs,
-    tables = list(t = data.frame(N = "abcdef", stringsAsFactors = FALSE))
+  # A raw data frame: a dataset would read the text as a missing number first.
+  details <- suppressWarnings(validate_table_detailed(
+    specs, data.frame(N = "abcdef", stringsAsFactors = FALSE),
+    verbose = FALSE
+  ))
+  expect_identical(details$columnspec_errors$full_error$keyword, "type")
+})
+
+# Date bounds. Every rule here is asked twice: on the whole table, and on the
+# same table scanned one row at a time.
+rule_both_ways <- function(rule, df) {
+  eager <- tryCatch(
+    rule_check_col_condition(rule, df),
+    dta_rule_not_applicable = function(cnd) {
+      list(valid = FALSE, message = paste("could not be evaluated:", conditionMessage(cnd)))
+    }
   )
-  errors <- validation_errors(check(ds, persist = FALSE, quiet = TRUE), table = "t")
-  expect_identical(errors$columnspec_errors$full_error$keyword, "type")
+  state <- dta_rule_stream_init(rule)
+  for (i in seq_len(nrow(df))) {
+    state <- dta_rule_stream_update(state, rule, df[i, , drop = FALSE])
+  }
+  list(eager = eager, streamed = dta_rule_stream_finalise(state, rule))
+}
+when_a <- function(test) {
+  DTARuleColCondition(id = "r", condition = list(A = test), then = list(B = list(equals = "n")))
+}
+
+test_that("equals, not_equals, in and not_in refuse a date bound that is no ISO date", {
+  df <- data.frame(A = as.Date(c("2025-02-01", "2025-02-02")), B = "y")
+  tests <- list(
+    list(equals = "01/02/2025"),
+    list(not_equals = "01/02/2025"),
+    list(`in` = list("2025-02-01", "01/02/2025")),
+    list(not_in = list("2025-02-01", "01/02/2025"))
+  )
+  for (test in tests) {
+    for (got in rule_both_ways(when_a(test), df)) {
+      expect_false(got$valid, info = names(test))
+      expect_match(got$message, "could not be evaluated", info = names(test))
+    }
+  }
+})
+
+test_that("equals, not_equals, in and not_in read a date-time bound in the column's time zone", {
+  withr::local_timezone("Europe/Berlin")
+  utc <- as.POSIXct(c("2025-01-31 12:00:00", "2025-01-31 13:00:00"), tz = "UTC")
+  mask <- function(op, value) dta_condition_mask("A", op, value, utc)
+  expect_identical(mask("equals", "2025-01-31 12:00"), c(TRUE, FALSE))
+  expect_identical(mask("not_equals", "2025-01-31 12:00"), c(FALSE, TRUE))
+  expect_identical(mask("in", list("2025-01-31 12:00", "2025-01-31 14:00")), c(TRUE, FALSE))
+  expect_identical(mask("not_in", list("2025-01-31 12:00", "2025-01-31 14:00")), c(FALSE, TRUE))
+  # A list is read member by member: 1738328400 is 13:00 UTC on that day.
+  expect_identical(mask("in", list(1738328400, "2025-01-31 12:00")), c(TRUE, TRUE))
+
+  for (got in rule_both_ways(when_a(list(equals = "2025-01-31 12:00")), data.frame(A = utc, B = "y"))) {
+    expect_false(got$valid)
+    expect_match(got$message, "1 row")
+  }
+})
+
+test_that("a missing member of a date list matches a missing date, as on other columns", {
+  day <- as.Date(c("2025-02-01", NA, "2025-02-03"))
+  expect_identical(dta_condition_mask("A", "in", list("2025-02-01", NULL), day), c(TRUE, TRUE, FALSE))
+  expect_identical(dta_condition_mask("A", "in", list("2025-02-01", NA), day), c(TRUE, FALSE, FALSE))
+  expect_identical(dta_condition_mask("A", "equals", as.Date("2025-02-03"), day), c(FALSE, NA, TRUE))
+})
+
+date_text_status <- function(lines, stream) {
+  csv <- tempfile(fileext = ".csv")
+  writeLines(lines, csv)
+  on.exit(unlink(csv))
+  rule <- DTARuleColCondition(
+    id = "r", condition = list(B = list(equals = "y")), then = list(A = list(greater = "2025-01-31"))
+  )
+  specs <- DTAColumnSpecCollection(columns = list(
+    DTAColumnSpec(id = "A", type = "SAS Date"), DTAColumnSpec(id = "B", type = "SAS Char")
+  ), rules = list(rule))
+  ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = basename(csv))))
+  ds <- suppressWarnings(load_file(ds, csv, stream = stream))
+  validation_status(suppressWarnings(check(ds, quiet = TRUE, persist = FALSE)))
+}
+
+test_that("a date bound on a column read as text names that as the cause", {
+  df <- data.frame(A = c("2025-02-01", "2025-02-02"), B = "y")
+  rule <- DTARuleColCondition(
+    id = "r", condition = list(B = list(equals = "y")), then = list(A = list(greater = "2025-01-31"))
+  )
+  for (got in rule_both_ways(rule, df)) {
+    expect_false(got$valid)
+    expect_match(got$message, "is\\s+a\\s+date,\\s+but\\s+the\\s+column\\s+holds\\s+text,\\s+not\\s+dates")
+    expect_no_match(got$message, "is\\s+not\\s+a\\s+number")
+  }
+  for (stream in c("never", "always")) {
+    status <- date_text_status(c("A,B", "2025-02-01,y"), stream)
+    expect_identical(status$n_rule_errors, 1L, info = stream)
+  }
+})
+
+test_that("a date bound on a file without rows stops nothing", {
+  for (stream in c("never", "always")) {
+    status <- date_text_status("A,B", stream)
+    expect_identical(status$n_rule_errors, 0L, info = stream)
+  }
+  # A bound that is no date either is wrong whatever the column holds.
+  expect_error(
+    dta_condition_mask("A", "greater", "soon", character(0)),
+    class = "dta_rule_not_applicable"
+  )
+})
+
+test_that("a local time that the clocks skip is named as such", {
+  berlin <- as.POSIXct(c("2025-03-30 01:59:00", "2025-03-30 03:01:00"), tz = "Europe/Berlin")
+  utc <- as.POSIXct(c("2025-03-30 01:59:00", "2025-03-30 03:01:00"), tz = "UTC")
+  expect_identical(dta_condition_mask("A", "less", "2025-03-30 02:30", utc), c(TRUE, FALSE))
+  expect_error(
+    dta_condition_mask("A", "less", "2025-03-30 02:30", berlin),
+    regexp = "does\\s+not\\s+exist\\s+in\\s+the\\s+time\\s+zone",
+    class = "dta_rule_not_applicable"
+  )
+  expect_error(
+    dta_condition_mask("A", "less", "2025-02-30 02:30", berlin),
+    regexp = "is\\s+not\\s+an\\s+ISO\\s+date",
+    class = "dta_rule_not_applicable"
+  )
+  for (got in rule_both_ways(when_a(list(less = "2025-03-30 02:30")), data.frame(A = berlin, B = "y"))) {
+    expect_false(got$valid)
+    expect_match(got$message, "does\\s+not\\s+exist\\s+in\\s+the\\s+time\\s+zone")
+  }
+})
+
+test_that("a rule reads the same in exported documents whatever the machine's time zone", {
+  rule <- when_a(list(less = "2025-03-30 02:30"))
+  described <- function(zone) withr::with_timezone(zone, unlist(.rule_describe(rule)))
+  expect_identical(described("Europe/Berlin"), described("UTC"))
+  expect_no_match(paste(described("Europe/Berlin"), collapse = " "), "This rule cannot be evaluated", fixed = TRUE)
+})
+
+test_that("the rule text and the reading guide do not promise dates for data read as text", {
+  text <- paste(unlist(.rule_describe(DTARuleColCondition(
+    id = "r", condition = list(B = list(equals = "y")), then = list(A = list(greater = "2025-01-31"))
+  ))), collapse = " ")
+  expect_match(text, "a column read from a text file such as CSV holds its dates as text", fixed = TRUE)
+  guide <- paste(.rule_reading_guide(), collapse = " ")
+  expect_match(guide, "a date without them means midnight at its start", fixed = TRUE)
+  expect_match(guide, "read from a text file such as CSV holds its dates as text, even when it is declared as a date", fixed = TRUE)
+  expect_no_match(guide, "[0-9]{1,2}:[0-9]{2}")
+})
+
+test_that("a reviewer whose name is not text is listed as text", {
+  md <- DTAMetaData(title = "t", version = "1", receiver = list(contacts = list(
+    list(name = 123, reviewer = TRUE),
+    list(name = TRUE, reviewer = TRUE),
+    list(name = "Ann", reviewer = TRUE),
+    list(name = "Bob", reviewer = FALSE)
+  )))
+  expect_identical(get_receiver_reviewers(md), c("123", "TRUE", "Ann"))
+})
+
+test_that("a file entry that cannot be built gets its error beside a mere warning", {
+  # No check of an entry reports a warning today; one that did must not stand
+  # in for the error. An entry with a type and no file name cannot be built.
+  testthat::local_mocked_bindings(
+    dta_lint_duplicate_rows = function(given, dataset, object, id) {
+      dta_lint_row(dataset, object, id, "warning", "some_warning", "only a warning")
+    }
+  )
+  found <- dta_lint_files_list(list(list(type = "csv")), "d")
+  expect_identical(found$code, c("some_warning", "file_entry_invalid"))
+  expect_identical(found$severity, c("warning", "error"))
+})
+
+test_that("a member of a date list may itself hold several dates", {
+  day <- as.Date(c("2025-02-01", "2025-02-02", "2025-02-03"))
+  held <- list(as.Date(c("2025-02-01", "2025-02-03")))
+  expect_identical(dta_condition_mask("A", "in", held, day), c(TRUE, FALSE, TRUE))
+  nested <- list(list("2025-02-01", "2025-02-02"), "2025-02-03")
+  expect_identical(dta_condition_mask("A", "not_in", nested, day), c(FALSE, FALSE, FALSE))
+})
+
+test_that("a date bound on text is refused whichever batch holds the first value", {
+  # A scan stopped after its first batch must give the whole table's answer.
+  df <- data.frame(A = c(NA_character_, "2025-02-01"), B = "y")
+  rule <- DTARuleColCondition(
+    id = "r", condition = list(B = list(equals = "y")), then = list(A = list(greater = "2025-01-31"))
+  )
+  state <- dta_rule_stream_update(dta_rule_stream_init(rule), rule, df[1, , drop = FALSE])
+  expect_match(
+    dta_rule_stream_finalise(state, rule)$message,
+    "is\\s+a\\s+date,\\s+but\\s+the\\s+column\\s+holds"
+  )
+})
+
+test_that("a bare date is the start of its day, also where the clocks jump at midnight", {
+  # Chilean clocks jump from midnight to one o'clock on 7 September 2025.
+  chile <- as.POSIXct(c("2025-09-06 12:00:00", "2025-09-07 12:00:00"), tz = "America/Santiago")
+  expect_identical(dta_condition_mask("A", "greater_equal", "2025-09-07", chile), c(FALSE, TRUE))
+  expect_error(
+    dta_condition_mask("A", "greater_equal", "2025-09-07 00:30", chile),
+    regexp = "does\\s+not\\s+exist\\s+in\\s+the\\s+time\\s+zone",
+    class = "dta_rule_not_applicable"
+  )
+})
+
+test_that("a reviewer whose name is missing stays missing", {
+  md <- DTAMetaData(title = "t", version = "1", receiver = list(contacts = list(
+    list(name = NA_character_, reviewer = TRUE), list(name = "Ann", reviewer = TRUE)
+  )))
+  expect_identical(get_receiver_reviewers(md), c(NA_character_, "Ann"))
 })

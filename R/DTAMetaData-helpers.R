@@ -369,7 +369,11 @@ get_receiver_reviewers <- function(x, name_only = TRUE) {
   if (!name_only) {
     return(reviewers)
   }
-  vapply(reviewers, function(c) c$name %||% NA_character_, character(1))
+  vapply(reviewers, function(c) {
+    # A name written as a number, or as a YAML `yes`, is read as text.
+    name <- as.character(unlist(c$name))
+    if (all(is.na(name))) NA_character_ else paste(name, collapse = ", ")
+  }, character(1))
 }
 
 

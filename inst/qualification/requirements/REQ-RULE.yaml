@@ -526,7 +526,9 @@ requirements:
       A text bound of a numeric operator that is no number, and on a date or
       date-time column no ISO date, shall leave the rule not evaluated, never
       passed. A date bound on a date-time column shall be read in the time zone
-      of the column.
+      of the column, and a time that does not exist in that zone shall leave
+      the rule not evaluated. On a date or date-time column, the values of
+      equals, not_equals, in and not_in shall be read as such bounds.
     risk: high
     category: functional
     covers: [rule_check_col_condition]

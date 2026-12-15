@@ -573,6 +573,16 @@ test_that("OQ-SPEC-074 | a column specification refuses a value of the wrong typ
     "a fractional length", "dta_spec_invalid_length",
     refusal(DTAColumnSpec(id = "A", type = "SAS Char", length = 1.5))
   )
+  qa_check(
+    "a backend that is not supported",
+    tryCatch(
+      {
+        DTAColumnSpecStructure(type = "Char", backend = "SPSS")
+        FALSE
+      },
+      error = function(e) grepl("'backend' must be one of", conditionMessage(e), fixed = TRUE)
+    )
+  )
   qa_step(
     "one label, one pattern and a whole length are taken", "accepted",
     refusal(DTAColumnSpec(id = "A", type = "SAS Char", length = 2, label = "a", pattern = "^a+$"))

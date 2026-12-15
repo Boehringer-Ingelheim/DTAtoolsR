@@ -548,12 +548,13 @@ test_that("OQ-META-025 | a corrected metadata date is no longer an import error 
 test_that("OQ-META-026 | a version history date that cannot be read is an import issue, the record kept | REQ-META-026", {
   record <- function(date) list(version = "1", date = date, changes = "x")
   md <- DTAMetaData(title = "t", version_history = list(
-    record("2026-12-31 (pending approval)"), record("17.12.2024"), record("2026-01-31")
+    record("2026-12-31 (pending approval)"), record("17.12.2024"), record("2026-01-31"),
+    record(20241217)
   ))
   issues <- metadata_import_errors(md)
   qa_step(
-    "the first two records are reported, the third is a date",
-    c("version_history[[1]]$date", "version_history[[2]]$date"), issues$column
+    "the two texts and the number are reported, the third record is a date",
+    c("version_history[[1]]$date", "version_history[[2]]$date", "version_history[[4]]$date"), issues$column
   )
   qa_step("the words are still in the record", "2026-12-31 (pending approval)", md@version_history[[1]]$date)
 })

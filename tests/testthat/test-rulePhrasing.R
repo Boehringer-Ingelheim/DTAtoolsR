@@ -582,7 +582,8 @@ test_that("a missing entry in an in-list depends on the column, and says so", {
   txt <- data.frame(A = "a", K = c("1", NA, "NA", "3"))
   expect_identical(dta_condition_violated(mixed, txt), c(FALSE, TRUE, FALSE, TRUE))
   dates <- data.frame(A = "a", K = as.Date(c("2020-01-01", NA)))
-  expect_identical(dta_condition_violated(mixed, dates), c(TRUE, TRUE))
+  # On a column of dates a text in the list has to be a date; "2" is none.
+  expect_error(dta_condition_violated(mixed, dates), class = "dta_rule_not_applicable")
 
   # A list whose other entries do not all read as numbers never matches a
   # missing value, on any column: a text, a logical value.
@@ -594,11 +595,16 @@ test_that("a missing entry in an in-list depends on the column, and says so", {
       .rule_text(never),
       fixed = TRUE
     ), info = deparse(lst))
-    for (df in list(num, int, txt, data.frame(A = "a", K = c(TRUE, NA)), dates)) {
+    for (df in list(num, int, txt, data.frame(A = "a", K = c(TRUE, NA)))) {
       expect_true(dta_condition_violated(never, df)[[2]], info = deparse(lst))
     }
     # ... and on text it matches the text "NA".
     expect_false(dta_condition_violated(never, txt)[[3]], info = deparse(lst))
+    if (any(vapply(lst, is.character, logical(1)))) {
+      expect_error(dta_condition_violated(never, dates), class = "dta_rule_not_applicable")
+    } else {
+      expect_true(dta_condition_violated(never, dates)[[2]], info = deparse(lst))
+    }
   }
 
   # not_in: the two outcomes swapped, on the THEN and on the IF.
@@ -1057,12 +1063,13 @@ test_that("dates: number bounds count days or seconds, text bounds must be dates
   expect_identical(dta_condition_violated(then_min(1), secs), c(TRUE, FALSE))
   guide <- paste(.rule_reading_guide(), collapse = " ")
   expect_true(grepl(paste0(
-    "a bound written as a number counts the days since 1 January 1970 (in a column of dates ",
-    "with a time, the seconds since the start of 1 January 1970 in UTC), and a bound written as text ",
-    "must be a date written like 2024-01-31 (in a column of dates with a time, also with the hour and ",
-    "minute after the date, read in the time zone of the column, or of the computer that runs the ",
-    "validation when the column has none). With any other text, even text that reads as a number, ",
-    "such as ", q("5"), ", the validation does not evaluate the rule."
+    "a bound or value written as a number counts the days since 1 January 1970 (in a column of dates ",
+    "with a time, the seconds since the start of 1 January 1970 in UTC), and one written as text ",
+    "must be a date written like 2024-01-31. In a column of dates with a time, the hour and minute ",
+    "may follow the date, a date without them means midnight at its start, and both are read in the ",
+    "time zone of the column, or of the computer that runs the validation when the column has none. ",
+    "With any other text, even text that reads as a number, such as ", q("5"), ", and with a time ",
+    "that the clocks of that time zone skip, the validation does not evaluate the rule."
   ), guide, fixed = TRUE))
   # a text that reads as a number reads "at least 5", and stops on dates.
   expect_identical(first_line(then_min("5")), "When V is empty, K must be at least 5.")
@@ -1072,7 +1079,7 @@ test_that("dates: number bounds count days or seconds, text bounds must be dates
   date_bound <- then_min("1970-01-02")
   expect_true(grepl(paste0(
     "Problem: The test ", sq("min"), " on column K is given ", q("1970-01-02"),
-    ", which is not a number: the validation does not evaluate the rule, unless K holds dates."
+    ", which is not a number: the validation does not evaluate the rule, unless K holds dates (a column read from a text file such as CSV holds its dates as text)."
   ), .rule_text(date_bound), fixed = TRUE))
   expect_identical(dta_condition_violated(date_bound, days), c(TRUE, FALSE))
   expect_error(
@@ -1718,7 +1725,7 @@ test_that("the reading guide states the evaluation conventions once", {
   expect_true(grepl("A missing value and an empty text never match a pattern", text, fixed = TRUE))
   expect_false(grepl("a number may read as 1e+05", text, fixed = TRUE))
   expect_true(grepl("case-sensitive unless the pattern itself says otherwise", text, fixed = TRUE))
-  expect_true(grepl("a bound written as a number counts the days since 1 January 1970", text, fixed = TRUE))
+  expect_true(grepl("a bound or value written as a number counts the days since 1 January 1970", text, fixed = TRUE))
   expect_true(grepl("Numbers are compared exactly; 0 and minus 0 count as the same.", text, fixed = TRUE))
   expect_false(grepl("`", text, fixed = TRUE))
 })
