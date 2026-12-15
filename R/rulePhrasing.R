@@ -1642,8 +1642,8 @@
       " a bound written as a number counts the days since 1 January 1970 (in a",
       " column of dates with a time, the seconds since the start of 1 January",
       " 1970 in UTC), and a bound written as text must be a date written like",
-      " 2024-01-31 (in a column of dates with a time, also with a time, such as",
-      " 2024-01-31 12:00, read in the time zone of the column, or of the",
+      " 2024-01-31 (in a column of dates with a time, also with the hour and",
+      " minute after the date, read in the time zone of the column, or of the",
       " computer that runs the validation when the column has none). With any",
       " other text, even text that reads as a number, such as ",
       .RULE_LQ, "5", .RULE_RQ, ", the validation does not evaluate the rule."
