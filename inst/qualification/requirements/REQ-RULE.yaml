@@ -70,11 +70,11 @@ requirements:
 
   - id: REQ-RULE-007
     text: >
-      The pattern operator shall match an ICU regular expression, the dialect of
-      a file-name pattern, within a time and a stack limit, and shall treat a
-      missing value and an empty string as not matching. A value the matcher
-      cannot decide within the limits shall leave the rule not evaluated, never
-      passed.
+      The pattern operator shall match a Perl-compatible regular expression
+      (PCRE), with a match and a heap limit of the package's own, and shall treat
+      a missing value and an empty string as not matching. A value that reaches
+      a limit or is not valid UTF-8 shall leave the rule not evaluated, never
+      passed. An expression that sets a limit of its own shall be refused.
     risk: high
     category: functional
     covers: [rule_check_col_condition]
@@ -557,3 +557,23 @@ requirements:
     notes: >
       A condition with no test held on every row. A message of two strings or a
       number linted clean and then stopped check().
+
+  - id: REQ-RULE-044
+    text: >
+      On a SAS Date or SAS DateTime column that declares no format, a value of
+      equals, not_equals, in or not_in shall be compared with a column read from
+      a text file as text, matching only a cell written exactly like it. When
+      the column declares no values and no pattern either, a text value that is
+      not an ISO date (on a date-time column also with a time) shall be
+      reported as the warning rule_condition_value_unfit, in a condition and in
+      a then, and shall not keep the specification from loading.
+    risk: high
+    category: functional
+    covers: [import_specs_from_yaml, lint_dta, validate_file_stream]
+    source: R/lintDTA.R (dta_operands_not_iso)
+    notes: >
+      Nothing says how the cells of such a column are written. A day-first value
+      matches day-first data and nothing in ISO data, where a rule can then pass
+      without testing anything, hence the warning. On a date-time
+      column 2025-01-31 does not match the cell 2025-01-31 00:00:00, and a value
+      with a space does not match a cell with a T.

@@ -261,7 +261,7 @@ Sechs unabhängige Leser, jeder ohne früheres Urteil und mit dem Auftrag zu wid
 | E2 | `c4-tmpl-export-41` | `kind_unknown`/`id_missing`/`version_missing` als Fehler, wenn die Datei eine Template-Endung hat? Ändert REQ-TMPL-004 und Tests. | ja | N3 |
 | E3 | `c1-spec-43` | Ist ein unmögliches Datum allein (`2026-02-30`) freier Text? | nein, Importhinweis | N2 |
 | E4 | `c1-spec-39`, `t-core-2-23` | Welche Nullable-Wörter akzeptiert der Word-Import? | feste Ja- und Nein-Liste, alles andere bricht ab | N3 |
-| E5 | `c1-spec-59` | Eigene Match-Limits für Spalten-`pattern`? | ja, denselben begrenzten Matcher wie für Dateinamen | N2 |
+| E5 | `c1-spec-59` | Eigene Match-Limits für Spalten-`pattern`? | ja, eigenes Match-Limit, aber auf PCRE (`(*LIMIT_MATCH=100000)(*LIMIT_HEAP=100000)`). Dateinamen bleiben auf ICU. Nicht derselbe Matcher: ICU als Pattern-Matcher ergab falsche Passes | N2 |
 | E6 | `c1-spec-50` (`t-core-1-11`, `t-core-2-32` widerlegt) | Leerzeichen in Regel-IDs weiter zu Unterstrichen? | behalten (dokumentiert und gepinnt), nur die Hilfe ergänzen | W13 |
 | E7 | `s2-shiny-r-53` | Token über `http://` an nicht lokale Quellen? | nur Loopback; ändert die Vignette | N4 |
 | E8 | `s2-shiny-r-30` | `\|` in der Versionshistorie erhalten? Ändert zwei Tests. | ja | N4 |

@@ -144,10 +144,9 @@ dta_column_id_problem <- function(id) {
 #' @param format Character or NULL. The format of the column.
 #' @param length Numeric or NULL. The max character length.
 #' @param nullable Logical or NULL. Whether the column can be null.
-#' @param pattern Character or NULL. The pattern of the column: an ICU
-#'   regular expression, the dialect of a file-name pattern, matched within a
-#'   time and a stack limit (a value not decided within them is reported as not
-#'   checked). It may contain a date mask such as
+#' @param pattern Character or NULL. The pattern of the column: a
+#'   Perl-compatible regular expression, matched with a match limit (a value that
+#'   reaches it is reported as not checked). It may contain a date mask such as
 #'   \code{<<yyyy-MM-dd>>}, matching only an in-range date or time written
 #'   that way (see the \code{pattern} argument of \code{\link{DTAFile}} for the
 #'   tokens); a malformed mask is refused here.
@@ -291,6 +290,12 @@ DTAColumnSpec <- S7::new_class(
         cli_abort("{self@id}: {problem}", class = "dta_date_pattern_invalid")
       }
       expanded_pattern <- dta_expand_date_pattern_tokens(self@pattern)
+      if (!is.na(self@pattern) && dta_pattern_sets_limit(expanded_pattern)) {
+        cli_abort(
+          "{self@id}: 'pattern' '{self@pattern}' sets a matching limit of its own, which is not allowed.",
+          class = "dta_spec_invalid_pattern"
+        )
+      }
       if (!is.na(self@pattern) && !dta_pattern_compiles(expanded_pattern)) {
         cli_abort(
           "{self@id}: 'pattern' '{self@pattern}' is not a valid regular expression.",
@@ -298,10 +303,22 @@ DTAColumnSpec <- S7::new_class(
         )
       }
 
-      if (!is.null(self@examples)) {
+      if (!is.null(self@examples) && !is.na(self@pattern)) {
         for (ex in self@examples) {
           ex_text <- if (is.numeric(ex)) dta_numeric_text(ex) else as.character(ex)
-          if (!is.na(ex_text) && dta_spec_pattern_match(ex_text, expanded_pattern) %in% FALSE) {
+          if (is.na(ex_text)) {
+            next
+          }
+          matched <- dta_spec_pattern_match(ex_text, expanded_pattern)
+          if (is.na(matched)) {
+            # cli stops on text that is not valid UTF-8.
+            shown <- iconv(enc2utf8(ex_text), "UTF-8", "UTF-8", sub = "byte")
+            cli_abort(
+              "{self@id}: example '{shown}' could not be checked against the pattern '{self@pattern}': the match limit was reached, or the value is not valid UTF-8.",
+              class = "dta_spec_example_not_checked"
+            )
+          }
+          if (!matched) {
             cli_abort(
               "{self@id}: example '{ex}' must conform to the pattern '{self@pattern}' provided."
             )

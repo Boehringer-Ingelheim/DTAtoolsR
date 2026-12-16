@@ -239,17 +239,13 @@ pattern_rule <- DTARuleColCondition(
 )
 
 test_that("a column value the matcher could not decide is reported, never passed", {
-  testthat::local_mocked_bindings(dta_regex_time_limit = 10L, dta_regex_max_trips = 2L)
-  # The third value satisfies the pattern but is never tried once two values
-  # have tripped the limit: not tried is not passed.
+  testthat::local_mocked_bindings(dta_regex_max_trips = 2L)
+  # The third value satisfies the pattern, but it comes after the second value
+  # that reached the match limit: not checked is not passed.
   values <- c(hostile_value, paste0(hostile_value, "?"), "ABC")
-  details <- NULL
-  expect_warning(
-    details <- validate_table_detailed(
-      pattern_specs(), data.frame(V = values, FLAG = "ok"),
-      verbose = FALSE
-    ),
-    class = "dta_regex_limit"
+  details <- validate_table_detailed(
+    pattern_specs(), data.frame(V = values, FLAG = "ok"),
+    verbose = FALSE
   )
   expect_false(details$ok)
   errors <- details$columnspec_errors$full_error
@@ -259,7 +255,6 @@ test_that("a column value the matcher could not decide is reported, never passed
 })
 
 test_that("a rule whose pattern cannot be decided is not evaluated, never passed", {
-  testthat::local_mocked_bindings(dta_regex_time_limit = 10L)
   specs <- DTAColumnSpecCollection(columns = list(
     DTAColumnSpec(id = "V", type = "SAS Char"),
     DTAColumnSpec(id = "FLAG", type = "SAS Char")
@@ -275,7 +270,6 @@ test_that("a rule whose pattern cannot be decided is not evaluated, never passed
 })
 
 test_that("a streamed scan does not pass a value the matcher could not decide", {
-  testthat::local_mocked_bindings(dta_regex_time_limit = 10L)
   csv <- tempfile(fileext = ".csv")
   writeLines(c("V,FLAG", paste0(hostile_value, ",bad")), csv)
   on.exit(unlink(csv))
@@ -293,21 +287,22 @@ test_that("a streamed scan does not pass a value the matcher could not decide", 
 })
 
 test_that("column and rule patterns are read in one dialect", {
-  # The dialect of file-name patterns, where a word character is any letter.
+  # PCRE, where a word character is an ASCII letter, a digit or "_".
   word <- "^\\w+$"
-  expect_true(column_passes(DTAColumnSpec(id = "A", type = "SAS Char", pattern = word), "\u00e4bc"))
+  expect_false(column_passes(DTAColumnSpec(id = "A", type = "SAS Char", pattern = word), "\u00e4bc"))
   rule <- DTARuleColCondition(
     id = "r", condition = list(A = list(pattern = word)), then = list(B = list(equals = "ok"))
   )
-  expect_false(rule_check_col_condition(rule, data.frame(A = "\u00e4bc", B = "bad"))$valid)
+  expect_true(rule_check_col_condition(rule, data.frame(A = "\u00e4bc", B = "bad"))$valid)
+  expect_false(rule_check_col_condition(rule, data.frame(A = "abc", B = "bad"))$valid)
   # A pattern that dialect cannot compile is refused where it is written.
   expect_error(
-    DTAColumnSpec(id = "A", pattern = "[[]"),
+    DTAColumnSpec(id = "A", pattern = "a**"),
     class = "dta_spec_invalid_pattern"
   )
   expect_error(
     DTARuleColCondition(
-      id = "r", condition = list(A = list(pattern = "[[]")), then = list(B = list(equals = "ok"))
+      id = "r", condition = list(A = list(pattern = "a**")), then = list(B = list(equals = "ok"))
     ),
     class = "dta_spec_invalid_pattern"
   )
@@ -611,7 +606,7 @@ test_that("a number in a list of mixed bounds keeps all its digits", {
 })
 
 test_that("a trailing line break other than a newline does not satisfy an anchored pattern", {
-  # ICU lets `$` match before "\r" and U+2028 unless told that only "\n" ends a line.
+  # "$" matches at the end of a value and before a final newline, nowhere else.
   specs <- DTAColumnSpecCollection(columns = list(
     DTAColumnSpec(id = "V", type = "SAS Char", pattern = "^[A-Z]+$")
   ))
@@ -870,4 +865,16 @@ test_that("a reviewer whose name is missing stays missing", {
     list(name = NA_character_, reviewer = TRUE), list(name = "Ann", reviewer = TRUE)
   )))
   expect_identical(get_receiver_reviewers(md), c(NA_character_, "Ann"))
+})
+
+test_that("a date bound that is not ISO is named without the bounds that are", {
+  cases <- list(
+    list(as.Date("2025-01-31"), list("2024-06-15", "31.01.2025"), "31.01.2025"),
+    list(as.POSIXct("2025-01-31", tz = "UTC"), list("2024-06-15 08:00", "2025-13-45"), "2025-13-45")
+  )
+  for (case in cases) {
+    err <- expect_error(dta_numeric_operands(case[[1]], case[[2]]), class = "dta_rule_not_applicable")
+    expect_match(conditionMessage(err), case[[3]], fixed = TRUE)
+    expect_false(grepl("2024-06-15", conditionMessage(err), fixed = TRUE))
+  }
 })

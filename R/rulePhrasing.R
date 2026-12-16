@@ -1666,7 +1666,7 @@
       "line breaks; a non-breaking space is not empty."
     ),
     paste(
-      "A pattern is a regular expression (ICU), checked against the",
+      "A pattern is a Perl-compatible regular expression, checked against the",
       "value as text: a number is written in plain digits, without an exponent",
       "(100000, not 1e+05; a fraction to at most 15 significant digits), and a",
       "true or false value reads as TRUE or FALSE.",

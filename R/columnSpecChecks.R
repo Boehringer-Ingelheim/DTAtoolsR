@@ -105,9 +105,11 @@ dta_columnspec_error_rows <- function(rows, column, keyword, message, columnspec
 #' @param column_name Character. Name of the column.
 #' @param col_spec List. The column's schema, from `as_json_schema()`.
 #' @param x The column's values.
+#' @param pattern_state The column's values that reached the match limit so far,
+#'   from `dta_pattern_state()`. The batches of one scan share it.
 #' @return A data frame of violations, or `NULL` when there are none.
 #' @keywords internal
-dta_check_column_spec <- function(column_name, col_spec, x) {
+dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_pattern_state()) {
   n <- length(x)
   has_na <- anyNA(x)
   base_type <- dta_base_json_type(x)
@@ -252,9 +254,9 @@ dta_check_column_spec <- function(column_name, col_spec, x) {
   # pattern -------------------------------------------------------------------
   # Applies to strings, and to numbers through their plain decimal text (see
   # dta_numeric_text()); booleans are skipped. The generated schema's patterns
-  # were previously evaluated as ECMAScript regex; ICU is used here, with the
-  # time and stack limits file-name patterns have (dta_str_detect()). A value
-  # the matcher cannot decide within them is reported as not checked.
+  # were previously evaluated as ECMAScript regex; PCRE is used here, with a
+  # match limit (dta_spec_pattern_match()). A value the matcher cannot decide is
+  # reported as not checked.
   # A missing value is skipped (nullability decides it), but an empty string is
   # a value like any other and is matched: this asks whether a value may stand
   # in the column. The rule operator `pattern` asks which rows it selects, and
@@ -268,14 +270,12 @@ dta_check_column_spec <- function(column_name, col_spec, x) {
     # Evaluated once per DISTINCT value and mapped back: identifiers and codes
     # repeat down a column, and the regex (and, for numbers, the text
     # conversion) is the dominant cost of this check.
-    matched <- if (base_type == "string") {
-      dta_map_unique(string_text()[present], function(u) dta_spec_pattern_match(u, pattern))
+    text <- if (base_type == "string") {
+      string_text()[present]
     } else {
-      dta_map_unique(
-        x[present],
-        function(u) dta_spec_pattern_match(dta_numeric_text(u), pattern)
-      )
+      dta_map_unique(x[present], dta_numeric_text)
     }
+    matched <- dta_spec_pattern_match(text, pattern, pattern_state)
     bad <- present[matched %in% FALSE]
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
       bad, column_name, "pattern",
@@ -288,7 +288,7 @@ dta_check_column_spec <- function(column_name, col_spec, x) {
       undecided, column_name, "pattern",
       paste0(
         "could not be matched against pattern \"", pattern,
-        "\" within the matching limits, so it was not checked"
+        "\", so it was not checked: the match limit was reached, or the value is not valid UTF-8"
       ),
       pattern,
       as_text(undecided)
@@ -673,6 +673,10 @@ dta_compile_columnspec_schemas <- function(specs) {
       }
     )
     entry <- list(name = column_name, schema = schema)
+    if (!is.null(schema$pattern)) {
+      # One for the whole scan: the values a batch gave up on count in the next.
+      entry$pattern_state <- dta_pattern_state()
+    }
     if (!is.null(cause)) {
       entry$error <- cause
     }
@@ -844,7 +848,10 @@ dta_columnspec_errors <- function(specs, table, schemas = NULL, summarise = TRUE
       next
     }
 
-    errs <- dta_check_column_spec(column_name, col_spec, table[[column_name]])
+    errs <- dta_check_column_spec(
+      column_name, col_spec, table[[column_name]],
+      schemas[[i]]$pattern_state %||% dta_pattern_state()
+    )
     if (!is.null(errs)) {
       # Preserve the spec's column order within a row.
       errs$.col_order <- i

@@ -1,4 +1,4 @@
-# A pattern or glob a specification supplies is matched by ICU, which has no
+# A file-name pattern or glob a specification supplies is matched by ICU, which has no
 # time or stack limit unless asked for. The limits are on in dta_str_detect();
 # these tests use tiny inputs and a mocked-down limit, never a real
 # catastrophic run: `^(a+)+$` against n 'a's and a '!' takes ~2^n steps, so

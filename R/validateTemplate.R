@@ -2204,7 +2204,9 @@
 #' beside a column `X`, where `<field>` is a column field such as `values`) and,
 #' in the cases that are not errors, `rule_condition_numeric_on_text` (the column
 #' is a date, which a file read holds as text) and `rule_condition_value_unfit`
-#' (a number is written where the column holds text), plus `kind_unknown`, `id_missing`, `version_missing`,
+#' (a number is written where the column holds text, or a date that is not ISO
+#' meets a `SAS Date` or `SAS DateTime` column that declares no format, values or
+#' pattern), plus `kind_unknown`, `id_missing`, `version_missing`,
 #' `version_unparseable`, `target_invalid`, `target_ignored` (an option's
 #' `target:` is not written because its `effects:` writes metadata, which takes
 #' its place, without writing that field in every branch), `party_slot_invalid`,

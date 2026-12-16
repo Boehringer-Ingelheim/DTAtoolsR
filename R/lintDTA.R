@@ -121,17 +121,38 @@ dta_logical_operand <- function(vals) {
   dta_as_logical_token(unlist(vals, use.names = FALSE))
 }
 
+# The text operands on a SAS Date or DateTime column with no format that are no
+# ISO date (on a DateTime also with a time), which is worth a warning: such a
+# column is compared as text when read from a file. A column with a format,
+# values or a pattern says itself what its text looks like.
+dta_operands_not_iso <- function(spec, vals) {
+  s <- spec@structure
+  if (is.null(s) || !identical(s@backend, "SAS") || !isTRUE(s@type %in% c("Date", "DateTime")) ||
+    .structure_value_is_set(s@format) || !is.null(spec@values) || !is.null(spec@pattern)) {
+    return(character(0))
+  }
+  text <- unlist(vals, use.names = FALSE)
+  if (!is.character(text)) {
+    return(character(0))
+  }
+  text <- text[!is.na(text) & nzchar(text)]
+  shape <- if (identical(s@type, "Date")) "^\\d{4}-\\d{2}-\\d{2}$" else dta_iso_bound_regex
+  text[!grepl(shape, text) | is.na(as.Date(substr(text, 1L, 10L), format = "%Y-%m-%d"))]
+}
+
 # Does any of `vals` break the column's own type, length, format or pattern?
 # Reuses the evaluator behind the DTAColumnSpec validator by probing a copy of
-# the spec whose `values` are the operands.
+# the spec whose `values` are the operands. `not_checked` holds the values the
+# pattern matcher could not decide, which is not the same as breaking it.
 dta_operand_problems <- function(spec, vals) {
   # A logical column is not probed: what its operands may be (true, false or a
   # logical token) is judged where the rule is read, and a logical column takes
   # no pattern.
   if (identical(dta_column_family(spec), "logical")) {
-    return(character(0))
+    return(list(problems = character(0), not_checked = character(0)))
   }
   problems <- character(0)
+  not_checked <- character(0)
   if (!is.null(spec@structure)) {
     probe <- spec
     S7::prop(probe, "values", check = FALSE) <- if (is.numeric(vals)) vals else as.character(vals)
@@ -144,14 +165,15 @@ dta_operand_problems <- function(spec, vals) {
   pattern <- dta_expand_date_pattern_tokens(spec@pattern)
   if (!is.null(pattern) && !is.na(pattern)) {
     txt <- dta_operand_text(vals)
-    # An operand the matcher cannot decide is no finding; the matcher warns.
-    bad <- !is.na(txt)
-    bad[bad] <- dta_spec_pattern_match(txt[bad], pattern) %in% FALSE
-    if (any(bad)) {
-      problems <- c(problems, sprintf("'%s' does not match the pattern", txt[bad]))
+    txt <- txt[!is.na(txt)]
+    hit <- dta_spec_pattern_match(txt, pattern)
+    bad <- txt[hit %in% FALSE]
+    if (length(bad) > 0L) {
+      problems <- c(problems, sprintf("'%s' does not match the pattern", bad))
     }
+    not_checked <- iconv(enc2utf8(txt[is.na(hit)]), "UTF-8", "UTF-8", sub = "byte")
   }
-  problems
+  list(problems = problems, not_checked = not_checked)
 }
 
 #' @title Cross-Object Findings of a Column and Rule Set
@@ -433,6 +455,20 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
               next
             }
           }
+          # Only a warning: nothing says how the cells of such a column are
+          # written, and day-first data is matched by a day-first value. Against
+          # ISO data the same value equals nothing, so `equals` never selects a
+          # row and `not_equals` never fails one.
+          not_iso <- if (is.null(by_id[[col_name]])) character(0) else dta_operands_not_iso(by_id[[col_name]], vals)
+          if (length(not_iso) > 0L) {
+            fb$add(
+              "rule", rid, "warning", "rule_condition_value_unfit",
+              sprintf(
+                "%s uses %s, but the column is %s and declares no format, so a value read from a file is compared as text and matches only a cell written exactly like it. Check that the data writes its dates this way.",
+                where, paste(sprintf("'%s'", not_iso), collapse = ", "), label_of(col_name)
+              )
+            )
+          }
           # A negated comparison against a value outside the codelist is always
           # true: pointless but harmless, so it is not reported.
           positive <- op %in% c("equals", "equal", "in")
@@ -467,7 +503,17 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
             if (is.null(probe_cache[[key]])) {
               probe_cache[[key]] <- list(dta_operand_problems(spec, vals))
             }
-            problems <- probe_cache[[key]][[1]]
+            problems <- probe_cache[[key]][[1]]$problems
+            not_checked <- probe_cache[[key]][[1]]$not_checked
+            if (length(not_checked) > 0L) {
+              fb$add(
+                "rule", rid, "error", "rule_condition_value_unfit",
+                sprintf(
+                  "%s uses %s, which could not be checked against the column's pattern: the match limit was reached, or the value is not valid UTF-8.",
+                  where, paste(sprintf("'%s'", not_checked), collapse = ", ")
+                )
+              )
+            }
             # A number against a text column: YAML has already dropped any
             # leading zero or trailing zero (`01` is 1, `1.10` is 1.1), so the
             # value no longer matches the text the data holds.
@@ -552,7 +598,11 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
 #' Warnings: `rules_without_columns`, `rule_not_checkable`,
 #' `rule_condition_numeric_on_text` when the column is not text (`SAS Char`,
 #' `R character`) but is read as text (a date), `rule_condition_value_unfit`
-#' when a number is written where the column holds text,
+#' when a number is written where the column holds text, or when a value of
+#' `equals`, `not_equals`, `in` or `not_in` on a `SAS Date` or `SAS DateTime`
+#' column that declares no format, values or pattern is not an ISO date (a value
+#' read from a file is compared as text and matches only a cell written exactly
+#' like it),
 #' `format_narrower_than_length`, `column_id_shadows_field` (a column `X.<field>`
 #' beside a column `X`, where `<field>` is a column field such as `values`: a
 #' template path `columns.X.<field>` is read as that field of `X`, so a seal or
