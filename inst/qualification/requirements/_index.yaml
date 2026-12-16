@@ -35,7 +35,7 @@ areas:
     min_tests: 63
   - area: CONT
     title: Container deliveries (zip archives, SAS transport libraries)
-    min_tests: 67
+    min_tests: 68
   - area: MATRIX
     title: Matrix datasets (type matrix)
     min_tests: 58
@@ -47,7 +47,7 @@ areas:
     min_tests: 28
   - area: TMPL
     title: Templates, inheritance and controlled vocabulary
-    min_tests: 181
+    min_tests: 185
   - area: EXPORT
     title: Document and data export
     min_tests: 82
@@ -56,7 +56,7 @@ areas:
     min_tests: 18
   - area: APP
     title: The interactive application
-    min_tests: 86
+    min_tests: 91
   - area: ROBUST
     title: Error handling, integrity and isolation
     min_tests: 19

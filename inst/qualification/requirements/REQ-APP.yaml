@@ -1260,3 +1260,70 @@ requirements:
     category: integrity
     covers: [run_dta_app]
     source: inst/shiny/dta_app/app.R (save_md, save_tr, save_study, save_affiliation); R/utils_dta.R (dta_form_unchanged)
+
+  - id: REQ-APP-074
+    text: >
+      The interactive application shall say when what the user entered was not
+      kept: an emptied Title or Version of the metadata form shall leave the
+      value and show a notice that names the field; a document that cannot be
+      written as YAML after an edit shall leave the text of the Raw YAML editor
+      and say that it is out of date; and Apply changes on a text whose version
+      differs from the document's shall keep the document's version and say
+      that the pasted one was not applied.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (md_title and md_version observers, yaml_or_notify, apply_yaml)
+
+  - id: REQ-APP-075
+    text: >
+      The application's editors shall refuse, and leave the document unchanged,
+      a number of files that is not a whole number and a rule number that no
+      rule has; and the limit on the size of a specification the application
+      checks shall count the row labels of a matrix dataset with its columns
+      and rules.
+    risk: medium
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/utils_dta.R (dta_set_handler, dta_set_rule, dta_check_spec_cardinality)
+
+  - id: REQ-APP-076
+    text: >
+      The interactive application shall delete the copy it staged of an
+      uploaded file when the upload is refused, when the file is replaced,
+      removed or discarded, and when the session ends, except for the files of
+      a file dataset.
+    risk: medium
+    category: security
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (handle_upload, session$onSessionEnded); R/utils_dta.R (dta_staged_dirs)
+
+  - id: REQ-APP-077
+    text: >
+      The column, rule, file and details editors shall render nothing once their
+      dialog has left the screen, and the dialogs that ask to overwrite a loaded
+      file or to remove a file entry with loaded data shall be closed only by
+      one of their buttons, not by Escape or a click beside them.
+    risk: medium
+    category: functional
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (show_editor_modal, the overwrite and remove-entry dialogs)
+    notes: >
+      A closed editor that kept its outputs put the last dataset's table, with
+      working delete buttons, back into the next editor for a moment.
+
+  - id: REQ-APP-078
+    text: >
+      The rule editor shall refuse, with a message that names the bound, a
+      comparison or between bound on a date or date-time column that is not an
+      ISO date such as 2025-01-31 (with a time of 00:00 to 23:59:59 after it,
+      separated by a space or T) or is not a date of the calendar, and shall
+      keep the text of one that is. A bound on a time column shall not be held
+      to this.
+    risk: medium
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/rule_conditions.R (form_read_bound)
+    notes: >
+      The engine reads such a bound as an ISO date and does not evaluate a rule
+      whose bound is anything else, so the editor saved a rule that never ran.

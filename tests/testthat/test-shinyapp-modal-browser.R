@@ -46,7 +46,8 @@ skip_if(
 # A page that fails to start is a FAILURE here, not a skip: AppDriver skips by
 # itself when there is no browser to drive, and anything else that stops the
 # page from coming up is exactly what this file is for.
-modal_page <- function(snippets, env = parent.frame()) {
+modal_page <- function(snippets, env = parent.frame(),
+                       body = "paste('dialog', input$open)") {
   dir <- withr::local_tempdir(.local_envir = env)
   saveRDS(snippets, file.path(dir, "snippets.rds"))
   writeLines(c(
@@ -60,7 +61,7 @@ modal_page <- function(snippets, env = parent.frame()) {
     "  server = function(input, output, session) {",
     "    shiny::observeEvent(input$open, {",
     "      shiny::showModal(shiny::modalDialog(",
-    "        paste('dialog', input$open),",
+    paste0("        ", body, ","),
     "        footer = shiny::modalButton('Cancel')",
     "      ))",
     "    })",
@@ -187,4 +188,18 @@ test_that("with the snippets the page scrolls again once the dialog has gone", {
 
   cancel_dialog(app)
   expect_identical(page_overflow(app), "visible")
+})
+
+test_that("closing the template picker is reported to the server", {
+  script <- as.character(app_fn("template_picker_scripts")()$children[[1]])
+  app <- modal_page(list(script),
+    body = "shiny::div(id = 'template_picker_ui', paste('dialog', input$open))"
+  )
+
+  request_dialog(app, 1)
+  wait_for_dialog(app, 1)
+  cancel_dialog(app)
+  app$wait_for_idle()
+
+  expect_false(is.null(app$get_values()$input$template_picker_closed))
 })

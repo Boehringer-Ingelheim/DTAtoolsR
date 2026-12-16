@@ -81,17 +81,16 @@ dta_version_is_ignored_key <- function(keys) {
 
 # Make a value safe to put in a Markdown table cell.
 #
-# The Markdown builder in R/exportDocuments.R writes a version_history entry's
-# `changes` into its "Version History" table, a `|`-delimited row, via
-# .md_table() (R/exportMarkdown.R). .md_table() escapes `|` and turns line
-# breaks into <br> itself; replacing both here as well keeps the value a single
-# plain line in every other place it is shown (Word table, app widgets).
+# The history records values as they are: a `|` in a pattern stays a `|`,
+# because .md_table() (R/exportMarkdown.R) escapes it in the "Version History"
+# table. Line breaks are collapsed, so a value stays a single plain line in
+# every place it is shown (Markdown, Word table, app widgets).
 dta_version_sanitise <- function(x) {
   x <- as.character(x)[1]
   if (is.null(x) || length(x) == 0 || is.na(x)) {
     return("")
   }
-  x <- gsub("[\r\n|]", " ", x)
+  x <- gsub("[\r\n]", " ", x)
   x <- gsub("\\s+", " ", x)
   trimws(x)
 }
@@ -435,7 +434,12 @@ dta_restart_version_history <- function(dta, version = "0.1", date = Sys.Date(),
 # diff against, an unparseable baseline, a diff that throws. None of those may
 # ever be the reason a version bump -- or an export -- fails. A document left
 # with a placeholder `changes` string is bad, but a blocked export is worse.
-dta_version_finalise <- function(dta, index, baseline_yaml, note = "") {
+# The last two are failures rather than nothing to do, so `on_fail` is told why.
+dta_version_finalise <- function(dta, index, baseline_yaml, note = "", on_fail = NULL) {
+  give_up <- function(why) {
+    if (!is.null(on_fail)) on_fail(why)
+    dta
+  }
   # length() before nzchar(), not the other way round: nzchar(character(0)) is
   # logical(0), and `FALSE || logical(0)` is NA rather than FALSE, so a
   # zero-length baseline reached `if (NA)` and aborted -- turning the one
@@ -447,7 +451,7 @@ dta_version_finalise <- function(dta, index, baseline_yaml, note = "") {
 
   parsed <- dta_read_yaml_text(baseline_yaml)
   if (!isTRUE(parsed$ok)) {
-    return(dta)
+    return(give_up(parsed$error))
   }
 
   built <- dta_try({
@@ -459,5 +463,5 @@ dta_version_finalise <- function(dta, index, baseline_yaml, note = "") {
     upd$value
   })
 
-  if (isTRUE(built$ok)) built$value else dta
+  if (isTRUE(built$ok)) built$value else give_up(built$error)
 }

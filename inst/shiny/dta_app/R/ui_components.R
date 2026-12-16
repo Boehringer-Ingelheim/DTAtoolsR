@@ -732,13 +732,32 @@ template_layout_warnings <- function(x) {
   as.character(x %||% character(0))
 }
 
-template_source_diagnostics_ui <- function(sources, layout_warnings = character(0)) {
+#
+# `skipped` is the index's "skipped" attribute: the files left out, one line each.
+template_source_diagnostics_ui <- function(sources, layout_warnings = character(0),
+                                           skipped = character(0)) {
   failed <- Filter(function(s) !isTRUE(s$ok), sources %||% list())
   layout <- template_layout_warnings(layout_warnings)
-  if (length(failed) == 0 && length(layout) == 0) {
+  skipped <- as.character(skipped %||% character(0))
+  if (length(failed) == 0 && length(layout) == 0 && length(skipped) == 0) {
     return(NULL)
   }
-  shown <- utils::head(layout, 10L)
+  # Ten lines of a list, then the count of the rest.
+  listed <- function(title, lines) {
+    if (length(lines) == 0) {
+      return(NULL)
+    }
+    shown <- utils::head(lines, 10L)
+    tagList(
+      div(class = "msg-hint", style = "color:#b91c1c;", tags$strong(title)),
+      tags$ul(
+        lapply(shown, tags$li),
+        if (length(lines) > length(shown)) {
+          tags$li(sprintf("\u2026 and %d more", length(lines) - length(shown)))
+        }
+      )
+    )
+  }
   tagList(
     if (length(failed) > 0) {
       tagList(
@@ -755,20 +774,8 @@ template_source_diagnostics_ui <- function(sources, layout_warnings = character(
         }))
       )
     },
-    if (length(layout) > 0) {
-      tagList(
-        div(
-          class = "msg-hint", style = "color:#b91c1c;",
-          tags$strong("Some template files are in the wrong folder:")
-        ),
-        tags$ul(
-          lapply(shown, tags$li),
-          if (length(layout) > length(shown)) {
-            tags$li(sprintf("… and %d more", length(layout) - length(shown)))
-          }
-        )
-      )
-    }
+    listed("Some template files are in the wrong folder:", layout),
+    listed("Some template files were skipped:", skipped)
   )
 }
 

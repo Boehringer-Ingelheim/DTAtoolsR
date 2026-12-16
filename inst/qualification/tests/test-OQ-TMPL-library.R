@@ -257,3 +257,84 @@ test_that("OQ-TMPL-098 | files in the wrong folder are not indexed and are repor
   )
   qa_step("and nothing is indexed from it", 0L, nrow(deep$index))
 })
+
+test_that("OQ-TMPL-183 | the token of a git source goes over plain http only to a loopback host | REQ-TMPL-082 | tags: white-box", {
+  qapp_skip_unless_app_installed()
+  env_for <- function(locator) qapp_fn("dta_template_git_env")(token = "secret-token", mode = "bearer", locator = locator)
+  sent <- function(x) any(grepl("secret-token", x, fixed = TRUE))
+
+  qa_check("https gets the token", sent(env_for("https://git.example.com/a.git")))
+  qa_check("so does http to localhost", sent(env_for("http://localhost/a.git")))
+  qa_check("and to 127.0.0.1 with a port", sent(env_for("http://127.0.0.1:8080/a.git")))
+  qa_check("and to [::1]", sent(env_for("http://[::1]/a.git")))
+  for (locator in c("http://git.example.com/a.git", "http://127.0.0.1.example.com/a.git")) {
+    warned <- NULL
+    vars <- withCallingHandlers(env_for(locator), warning = function(w) {
+      warned <<- w
+      invokeRestart("muffleWarning")
+    })
+    qa_check(paste("no token to", locator), !sent(vars))
+    qa_check(paste("and a warning for", locator), inherits(warned, "dta_template_token_over_http"))
+  }
+})
+
+test_that("OQ-TMPL-184 | a file left out of the template index is reported without the server's path | REQ-TMPL-083 | tags: white-box", {
+  qapp_skip_unless_app_installed()
+  lib <- qapp_with_library()
+  templates <- file.path(lib, "templates")
+  dir.create(templates, recursive = TRUE, showWarnings = FALSE)
+  writeLines(c("kind: dta_creation_template", "id: half"), file.path(templates, "half.dta-template.yaml"))
+  qapp_fn("dta_template_index_invalidate")()
+
+  warned <- list()
+  idx <- withCallingHandlers(qapp_fn("build_template_index")(), warning = function(w) {
+    warned[[length(warned) + 1L]] <<- w
+    invokeRestart("muffleWarning")
+  })
+  skipped <- attr(idx, "skipped")
+  qa_step("one file is reported as left out", 1L, length(skipped))
+  qa_check("by its path below the library", grepl("templates/half.dta-template.yaml", skipped[[1]], fixed = TRUE))
+  qa_check("and without the server's path", !grepl(basename(lib), skipped[[1]], fixed = TRUE))
+  qa_step(
+    "in one warning of its class", 1L,
+    sum(vapply(warned, inherits, logical(1), what = "dta_template_skipped"))
+  )
+  ui <- paste(as.character(qapp_fn("template_source_diagnostics_ui")(list(), skipped = skipped)), collapse = "")
+  qa_check("and in the picker", grepl("templates/half.dta-template.yaml", ui, fixed = TRUE))
+})
+
+test_that("OQ-TMPL-186 | a git call with the token follows no redirect, and a failed git source names no cache path | REQ-TMPL-085 | tags: white-box", {
+  qapp_skip_unless_app_installed()
+
+  said <- qapp_fn("dta_template_git_error")
+  root <- "/srv/cache/git/0123abcd"
+  plain <- said(c(paste0("Cloning into '", root, "'..."), paste0("fatal: cannot write '", root, "/.git'")), root, "")
+  qa_check("the cache directory is not named", !grepl(root, plain, fixed = TRUE))
+  redirect <- said("fatal: unable to access 'https://git.example.com/a/': The requested URL returned error: 301", root, "secret-token")
+  qa_check("a redirect is named as the reason", grepl("does not follow redirects", redirect, fixed = TRUE))
+  missing <- qapp_fn("resolve_template_source")(
+    list(name = "acme", scheme = "dir", locator = "/srv/secret/libs/acme", ref = NA_character_)
+  )
+  qa_check("a missing dir source is not named by its path", !grepl("srv/secret", missing$error, fixed = TRUE))
+
+  # git itself says what it would do, with a configuration that allows redirects
+  # for the server and for the repository.
+  skip_if_not(nzchar(Sys.which("git")), "git is not available")
+  run <- qapp_fn("dta_template_git_run")
+  locator <- "https://git.example.com/a.git"
+  config <- tempfile(fileext = ".gitconfig")
+  writeLines(c(
+    "[http \"https://git.example.com/\"]", "\tfollowRedirects = true",
+    "[http \"https://git.example.com/a.git\"]", "\tfollowRedirects = true"
+  ), config)
+  old <- Sys.getenv("GIT_CONFIG_GLOBAL", unset = NA)
+  Sys.setenv(GIT_CONFIG_GLOBAL = config)
+  on.exit(if (is.na(old)) Sys.unsetenv("GIT_CONFIG_GLOBAL") else Sys.setenv(GIT_CONFIG_GLOBAL = old), add = TRUE)
+  effective <- function(token) {
+    run(c("config", "--get-urlmatch", "http.followRedirects", paste0(locator, "/")),
+      token = token, locator = locator
+    )$output
+  }
+  qa_check("without a token that configuration applies", identical(effective(""), "true"))
+  qa_check("with a token redirects are off all the same", identical(effective("secret-token"), "false"))
+})

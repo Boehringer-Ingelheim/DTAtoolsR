@@ -13,6 +13,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- The app sends the token of a git template source over plain `http://` only to
+  a loopback host (`localhost`, `127.x.x.x`, `[::1]`). Any other `http://`
+  source is read without it and a warning says so; use `https://`.
+- A git template source with a token no longer follows redirects; a source that
+  is redirected says so.
+- Controlled vocabularies are read strictly: a term with a key other than
+  `code`, `label` and `description`, or an integer code that is not a whole
+  number, is refused instead of being read as something else.
+- The overwrite and remove-entry questions can only be answered with their
+  buttons, not closed with Escape or a click beside them.
 - **Column and rule `pattern` are matched with a match limit.** They are
   Perl-compatible regular expressions, as before. A value that reaches the
   limit, or that is not valid UTF-8, is reported as not checked (column) or
@@ -82,6 +92,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   with an unknown date survives `as.list()`. The print methods return their
   object. `get_receiver_reviewers()` returns a character vector when nobody is
   a reviewer.
+- The Delivery view no longer reads "Packaging conforms" while a file entry of
+  any dataset, also of one that belongs in no container, has too few or too many
+  files, each entry counted on its own, and the sidebar shows no tick for a
+  container with such an entry. The view stays reachable after a delivery into a document without containers, and its
+  table keeps the names the delivery was made with.
+- The app says when an entry was not kept: an emptied Title or Version, a
+  document that could not be written as YAML, a version or history pasted into
+  "Apply changes", a version summary that could not be written, and a YAML
+  that was not embedded in a Word export.
+- Editors refuse a number of files that is not whole and a change to a rule
+  that no longer exists, and the specification size limit counts matrix row
+  labels.
+- The rule editor refuses a bound on a date or date-time column that is not
+  written as an ISO date (`2025-01-31`, optionally followed by a time) instead
+  of saving a rule that is never evaluated.
+- A `|` in the version history is no longer replaced.
+- Template files that are left out of the library are listed in the template
+  picker, and messages about templates no longer show server paths.
+- A closed column, rule, file or details editor no longer flashes its old table
+  in the next one, and closing the template picker is noticed again.
+- Staged copies of uploads are deleted when an upload is refused, replaced,
+  removed or discarded.
+- An unreadable `dta-app.yaml` or logo file is reported and the defaults used.
 
 ## [0.31.0] - 2026-12-05
 
