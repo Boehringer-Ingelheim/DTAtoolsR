@@ -379,8 +379,9 @@ test_that("a sidebar drop binds every dataset, records the delivery and opens th
     expect_match(view, "<h4>Delivery</h4>", fixed = TRUE)
     expect_match(view, "ae.csv", fixed = TRUE)
     expect_match(view, "Inside sdtm_csv.zip", fixed = TRUE)
-    # No container in the spec: the packaging conforms, and something is bound.
-    expect_match(view, "Packaging conforms", fixed = TRUE)
+    # Nothing arrived outside its container, but vs.csv is still outstanding.
+    expect_match(view, "Not everything delivered", fixed = TRUE)
+    expect_false(grepl("Packaging conforms", view, fixed = TRUE))
     expect_false(grepl("Nothing delivered yet", view, fixed = TRUE))
     expect_match(view, "Not in the delivery: vs.csv.", fixed = TRUE)
     # Files the specification has no entry for are named, with the reason.
@@ -1036,6 +1037,9 @@ test_that("a container is added with an invisible id, assigned, renamed and the 
     session$setInputs(ctr_add = 1)
     html <- ui_text(output$ctr_modal_body)
     expect_match(html, 'id="ctr_filename"', fixed = TRUE)
+    expect_match(html, "* = any text", fixed = TRUE)
+    expect_match(html, "? = one character", fixed = TRUE)
+    expect_match(html, "yyyyMMddHHmm", fixed = TRUE)
     expect_match(html, "Files added later are included automatically.", fixed = TRUE)
     expect_match(html, "All other files must arrive inside it too", fixed = TRUE)
 
@@ -1300,6 +1304,9 @@ test_that("the Files editor offers the containers and the empty choice, and crea
     expect_match(html, '"allowEmptyOption":true', fixed = TRUE)
     expect_match(html, '"create":true', fixed = TRUE)
     expect_match(html, "Containers are listed under Metadata \u25B8 Containers.", fixed = TRUE)
+    expect_match(html, "* = any text", fixed = TRUE)
+    expect_match(html, "? = one character", fixed = TRUE)
+    expect_match(html, "yyyyMMddHHmm", fixed = TRUE)
 
     # A new archive name typed into the select becomes an explicit container.
     mg_file_form(session, "ae.csv")
@@ -1527,20 +1534,25 @@ test_that("the Metadata tab lists the containers, offers the manager only in edi
 test_that("the manager's body is empty once it is closed, and the form's match line reads the last delivery", {
   clean_session_file()
   spec <- ct_spec()
-  zip1 <- cont_fx("sdtm_csv.zip")
+  zip1 <- cont_zip(
+    list(ae.csv = CONT_AE_CSV, dm.csv = CONT_DM_CSV),
+    name = "s1234_5678_202511281200_alm_pgx.zip"
+  )
+  zip2 <- cont_zip(
+    list(ae.csv = CONT_AE_CSV, dm.csv = CONT_DM_CSV),
+    name = "s1234_5678_202513991200_alm_pgx.zip"
+  )
   ct_notes()
 
   shiny::testServer(app_server_dir(), {
     session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
-    session$setInputs(delivery_files = ct_fi(zip1, "sdtm_csv.zip"))
+    session$setInputs(delivery_files = ct_fi(zip1, "s1234_5678_202511281200_alm_pgx.zip"))
     unlock_editing(session)
     expect_identical(ui_text(output$ctr_modal_body), "")
     session$setInputs(open_containers = 1)
     session$setInputs(ctr_add = 1)
-    session$setInputs(ctr_filename = "sdtm_*.zip")
-    expect_match(ui_text(output$ctr_match), "Matches sdtm_csv.zip from the last delivery.", fixed = TRUE)
-    session$setInputs(ctr_filename = "other_*.zip")
-    expect_match(ui_text(output$ctr_match), "Matches none of the last delivery's archives (sdtm_csv.zip).", fixed = TRUE)
+    session$setInputs(ctr_filename = "s1234_5678_<<yyyyMMddHHmm>>_???_pgx.zip")
+    expect_match(ui_text(output$ctr_match), "Matches s1234_5678_202511281200_alm_pgx.zip from the last delivery.", fixed = TRUE)
 
     # The browser reports the dialog hidden: the body empties, so a reopened
     # dialog never shows the cached form.
@@ -1548,6 +1560,26 @@ test_that("the manager's body is empty once it is closed, and the form's match l
     expect_false(rv$ctr_open)
     expect_identical(ui_text(output$ctr_modal_body), "")
     expect_identical(ui_text(output$ctr_match), "")
+  })
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
+    session$setInputs(delivery_files = ct_fi(zip2, "s1234_5678_202513991200_alm_pgx.zip"))
+    unlock_editing(session)
+    session$setInputs(open_containers = 1)
+    session$setInputs(ctr_add = 1)
+    session$setInputs(ctr_filename = "s1234_5678_<<yyyyMMddHHmm>>_???_pgx.zip")
+    expect_match(
+      ui_text(output$ctr_match),
+      "Matches none of the last delivery's archives (s1234_5678_202513991200_alm_pgx.zip).",
+      fixed = TRUE
+    )
+    session$setInputs(ctr_filename = "other_*.zip")
+    expect_match(
+      ui_text(output$ctr_match),
+      "Matches none of the last delivery's archives (s1234_5678_202513991200_alm_pgx.zip).",
+      fixed = TRUE
+    )
   })
 })
 
@@ -1924,3 +1956,283 @@ test_that("the Assign tab filters, sizes and labels its rows, and Set the shown 
     expect_identical(sent, character(0))
   })
 }))
+
+
+# The staged copies of loose uploads ("dta_upload_<random>"), delivery
+# directories left out.
+ct_staged <- function() {
+  d <- list.dirs(tempdir(), recursive = FALSE)
+  d[grepl("^dta_upload_", basename(d)) & !grepl("^dta_upload_delivery_", basename(d))]
+}
+
+test_that("after an archive dropped on a slot the Delivery block is on screen", {
+  clean_session_file()
+  spec <- ct_spec()
+  zip1 <- cont_fx("sdtm_csv.zip")
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
+    expect_false(isTRUE(output$delivery_block))
+    session$setInputs(up_1_1 = ct_fi(zip1, "sdtm_csv.zip"))
+    expect_false(is.null(rv$last_delivery))
+    # No containers and view mode: the routing table must still be reachable.
+    expect_true(isTRUE(output$delivery_block))
+  })
+})
+
+test_that("Packaging conforms only when every dataset that needs a container has arrived", {
+  clean_session_file()
+  spec <- ct_spec(ae = "{filename: ae.csv, type: csv, container: sdtm_csv.zip}")
+  dm <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("USUBJID,AGE", "S1,40"), dm)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
+    rv$main_view <- "delivery"
+    session$setInputs(up_2_1 = ct_fi(dm, "dm.csv"))
+    view <- ui_text(output$dataset_detail)
+    expect_match(view, "not delivered yet")
+    expect_false(grepl("Packaging conforms", view, fixed = TRUE))
+    expect_match(view, "Not everything delivered", fixed = TRUE)
+  })
+})
+
+test_that("a dataset whose files are all optional does not hold the verdict back", {
+  clean_session_file()
+  spec <- ct_spec(
+    ae = "{filename: ae.csv, type: csv, container: sdtm_csv.zip}",
+    extra = ct_ds(
+      "opt", "{filename: \"^opt.*[.]csv$\", type: csv, pattern: true, min_number_of_files: 0, max_number_of_files: 2, container: sdtm_csv.zip}",
+      ct_dm_cols
+    )
+  )
+  zip1 <- cont_fx("sdtm_csv.zip")
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
+    session$setInputs(delivery_files = ct_fi(zip1, "sdtm_csv.zip"))
+    expect_match(ui_text(output$dataset_detail), "Packaging conforms", fixed = TRUE)
+  })
+})
+
+test_that("the routing table of a past delivery keeps the names it was made with", {
+  clean_session_file()
+  spec <- ct_spec()
+  zip1 <- cont_fx("sdtm_csv.zip")
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
+    unlock_editing(session)
+    rv$active <- "ae"
+    session$setInputs(edit_meta = 1)
+    session$setInputs(meta_id = "ae", meta_name = "Events then", meta_description = "", meta_save = 1)
+    session$setInputs(delivery_files = ct_fi(zip1, "sdtm_csv.zip"))
+    rv$active <- "ae"
+    session$setInputs(edit_meta = 2)
+    session$setInputs(meta_id = "adverse", meta_name = "Events now", meta_description = "", meta_save = 2)
+    expect_true("adverse" %in% names(rv$structure))
+
+    rv$main_view <- "delivery"
+    session$flushReact()
+    view <- ui_text(output$dataset_detail)
+    rows <- regmatches(view, gregexpr("<tr[^>]*>.*?</tr>", view))[[1]]
+    row <- grep("<td>ae.csv</td>\\s*<td>sdtm_csv.zip</td>", rows, value = TRUE)
+    # File, Inside, Dataset, Matched: what was delivered into what, then.
+    expect_match(row, "<td>ae.csv</td>\\s*<td>sdtm_csv.zip</td>\\s*<td>Events then</td>\\s*<td>ae.csv</td>")
+  })
+})
+
+test_that("a staged upload that is refused, replaced or removed is deleted", {
+  clean_session_file()
+  spec <- ct_spec(
+    ae = "{filename: ae.csv, type: csv}",
+    dm = "{filename: dm.sas7bdat, type: sas7bdat}"
+  )
+  csv <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("USUBJID,AETERM", "S1,Headache"), csv)
+  junk <- withr::local_tempfile(fileext = ".sas7bdat")
+  writeLines("not a SAS dataset", junk)
+  ct_notes()
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
+    before <- ct_staged()
+
+    session$setInputs(up_2_1 = ct_fi(junk, "dm.sas7bdat"))
+    expect_identical(setdiff(ct_staged(), before), character(0))
+
+    session$setInputs(up_1_1 = ct_fi(csv, "ae.csv"))
+    first <- setdiff(ct_staged(), before)
+    expect_length(first, 1)
+
+    session$setInputs(up_1_1 = ct_fi(csv, "ae.csv"))
+    session$setInputs(confirm_overwrite = 1)
+    second <- setdiff(ct_staged(), before)
+    expect_length(second, 1)
+    expect_false(identical(second, first))
+
+    rec <- rv$uploads[["ae||1"]][[1]]
+    session$setInputs(discard_all = 1)
+    session$setInputs(confirm_discard_all = 1)
+    expect_identical(setdiff(ct_staged(), before), character(0))
+  })
+})
+
+test_that("at session end the staged copy of a table goes, a file dataset keeps its file", {
+  clean_session_file()
+  spec <- ct_spec(extra = c(
+    "  - id: report", "    type: file", "    files: {filename: report.pdf, type: any}"
+  ))
+  csv <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("USUBJID,AETERM", "S1,Headache"), csv)
+  pdf <- withr::local_tempfile(fileext = ".pdf")
+  writeLines("%PDF-1.4", pdf)
+  before <- ct_staged()
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
+    session$setInputs(up_1_1 = ct_fi(csv, "ae.csv"))
+    session$setInputs(up_3_1 = ct_fi(pdf, "report.pdf"))
+    expect_length(setdiff(ct_staged(), before), 2)
+    session$close()
+  })
+  left <- setdiff(ct_staged(), before)
+  expect_length(left, 1)
+  expect_identical(list.files(left), "report.pdf")
+})
+
+test_that("the overwrite and remove-entry dialogs cannot be dismissed past their Cancel", {
+  clean_session_file()
+  spec <- ct_spec()
+  csv <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("USUBJID,AETERM", "S1,Headache"), csv)
+  ct_modals()
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
+    unlock_editing(session)
+    session$setInputs(up_1_1 = ct_fi(csv, "ae.csv"))
+    session$setInputs(up_1_1 = ct_fi(csv, "ae.csv"))
+    overwrite <- modals[length(modals)]
+    expect_match(overwrite, "Overwrite existing file", fixed = TRUE)
+    expect_match(overwrite, "data-bs-keyboard=\"false\"", fixed = TRUE)
+    session$setInputs(cancel_overwrite = 1)
+
+    rv$active <- "ae"
+    session$setInputs(edit_files = 1)
+    session$setInputs(file_del_click = 1)
+    remove <- modals[length(modals)]
+    expect_match(remove, "cancel_remove_handler", fixed = TRUE)
+    expect_match(remove, "data-bs-keyboard=\"false\"", fixed = TRUE)
+  })
+})
+
+two_entry_spec <- function(first, second) {
+  f <- withr::local_tempfile(fileext = ".yaml", .local_envir = parent.frame())
+  writeLines(c(
+    ct_header, "containers:", "  - id: pk", "    filename: pkg.zip",
+    "datasets:", "  - id: ae", "    type: tabular", "    files:",
+    paste0("      - ", c(first, second)), "    columns:", ct_ae_cols,
+    ct_ds("dm", "{filename: dm.csv, type: csv, container: pk}", ct_dm_cols)
+  ), f)
+  f
+}
+
+deliver_pkg <- function(spec, ae_files) {
+  ae <- "USUBJID,AETERM,AESEQ\nS1,H,1\n"
+  deliver_zip(spec, c(
+    stats::setNames(rep(list(ae), length(ae_files)), ae_files),
+    list("dm.csv" = "USUBJID,AGE\nS1,4\n")
+  ))
+}
+
+deliver_zip <- function(spec, entries) {
+  zip <- cont_zip(entries, name = "pkg.zip")
+  seen <- NULL
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
+    session$setInputs(delivery_files = ct_fi(zip, "pkg.zip"))
+    rv$main_view <- "delivery"
+    session$flushReact()
+    seen <<- list(view = ui_text(output$dataset_detail), panel = ui_text(output$delivery_panel))
+  })
+  seen
+}
+
+test_that("one entry's surplus does not stand in for another entry's missing file", {
+  clean_session_file()
+  spec <- two_entry_spec(
+    "{filename: \"^aex[0-9][.]csv$\", type: csv, pattern: true, min_number_of_files: 1, max_number_of_files: 3, container: pk}",
+    "{filename: aesupp.csv, type: csv, container: pk}"
+  )
+
+  # Two files of the pattern entry, none for aesupp.csv: the sum of the minimums
+  # is reached, the second entry is not.
+  short <- deliver_pkg(spec, c("aex1.csv", "aex2.csv"))
+  expect_match(short$view, "Not everything delivered", fixed = TRUE)
+  expect_false(grepl("Packaging conforms", short$view, fixed = TRUE))
+  expect_match(short$panel, "pkg.zip: not everything delivered", fixed = TRUE)
+  expect_false(grepl("dp-ok", short$panel, fixed = TRUE))
+
+  clean_session_file()
+  full <- deliver_pkg(spec, c("aex1.csv", "aesupp.csv"))
+  expect_match(full$view, "Packaging conforms", fixed = TRUE)
+  expect_match(full$panel, "dp-ok", fixed = TRUE)
+})
+
+test_that("files two entries both take are judged on the dataset's total", {
+  clean_session_file()
+  dv_file_counts <- NULL
+  shiny::testServer(
+    app_server_dir(),
+    dv_file_counts <<- get("dv_file_counts", envir = environment(yaml_or_notify))
+  )
+  spec <- withr::local_tempfile(fileext = ".yaml")
+  entry <- "      - {filename: '%s', type: csv, pattern: true, min_number_of_files: 1, max_number_of_files: 1}"
+  writeLines(c(
+    "metadata:", "  title: Two", "  version: '1'", "datasets:", "  - id: ae", "    type: tabular", "    files:",
+    sprintf(entry, c("^ae", "^aex")), "    columns:", "      - {id: a, type: SAS Num}"
+  ), spec)
+  ds <- DTAtools::datasets(DTAtools::read_dta_from_yaml(spec), "ae")
+  bound <- function(files, entries) {
+    S7::set_props(ds,
+      tables = stats::setNames(rep(list(arrow::arrow_table(a = 1)), length(files)), files),
+      provenance = stats::setNames(Map(function(f, k) list(file = f, handler = k), files, entries), files)
+    )
+  }
+
+  expect_identical(dv_file_counts(ds), "short")
+  expect_identical(dv_file_counts(bound(c("ae1.csv", "aex1.csv"), c(1L, 2L))), "ok")
+  # aex1 and aex2 belong to neither entry, so three files meet a total of two.
+  expect_identical(dv_file_counts(bound(c("ae1.csv", "aex1.csv", "aex2.csv"), c(1L, 2L, 2L))), "over")
+  # Enough files in total, but nothing the second entry would take at all.
+  expect_identical(dv_file_counts(bound(c("ae1.csv", "ae2.csv"), c(1L, 1L))), "short")
+})
+
+test_that("two literal entries that name the same file are delivered by that one file", {
+  clean_session_file()
+  spec <- withr::local_tempfile(fileext = ".yaml")
+  entry <- "      - {filename: x.pdf, type: any, container: pk}"
+  writeLines(c(
+    ct_header, "containers:", "  - id: pk", "    filename: pkg.zip",
+    "datasets:", "  - id: rep", "    type: file", "    files:", entry, entry
+  ), spec)
+  seen <- deliver_zip(spec, list("x.pdf" = "%PDF x"))
+  expect_match(seen$view, "Packaging conforms", fixed = TRUE)
+  expect_match(seen$panel, "dp-ok", fixed = TRUE)
+})
+
+test_that("a required dataset that belongs in no container is waited for too", {
+  clean_session_file()
+  spec <- withr::local_tempfile(fileext = ".yaml")
+  writeLines(c(
+    ct_header, "containers:", "  - id: pk", "    filename: pkg.zip", "datasets:",
+    ct_ds("ae", "{filename: ae.csv, type: csv, container: pk}", ct_ae_cols),
+    ct_ds("dm", "{filename: dm.csv, type: csv}", ct_dm_cols)
+  ), spec)
+  seen <- deliver_zip(spec, list("ae.csv" = "USUBJID,AETERM,AESEQ\nS1,H,1\n"))
+  expect_match(seen$view, "Not everything delivered", fixed = TRUE)
+  expect_false(grepl("Packaging conforms", seen$view, fixed = TRUE))
+  # The container itself holds all it should.
+  expect_match(seen$panel, "dp-ok", fixed = TRUE)
+})

@@ -547,6 +547,17 @@ test_that("file_container_invalid flags a container that is not a .zip or .xpt",
   )
 })
 
+test_that("malformed file container masks keep the file_container_invalid code", {
+  p <- withr::local_tempfile(fileext = ".yaml")
+  for (mask in c("<<YYYYMMDD>>", "<<yyyyMMdd", "<<>>")) {
+    value <- paste0("s_", mask, ".zip")
+    writeLines(container_yaml_lines(paste0("container: '", value, "'")), p)
+    out <- lint_dta(p)
+    expect_identical(out$code, "file_container_invalid", info = value)
+    expect_identical(out$severity, "error", info = value)
+  }
+})
+
 test_that("valid containers lint clean", {
   out <- lint_dta(list(datasets = list(list(
     id = "ae", type = "tabular",
@@ -808,6 +819,22 @@ test_that("container_invalid is an error on a container row", {
   }
 })
 
+test_that("malformed explicit container masks keep the container_invalid code", {
+  p <- withr::local_tempfile(fileext = ".yaml")
+  for (mask in c("<<YYYYMMDD>>", "<<yyyyMMdd", "<<>>")) {
+    value <- paste0("s_", mask, ".zip")
+    writeLines(c(
+      "metadata:", "  title: T", "  version: '1'",
+      "containers:", "  - id: a", paste0("    filename: '", value, "'"),
+      "datasets: []"
+    ), p)
+    out <- lint_dta(p)
+    hit <- out[out$code == "container_invalid", , drop = FALSE]
+    expect_identical(nrow(hit), 1L, info = value)
+    expect_identical(hit$severity, "error", info = value)
+  }
+})
+
 test_that("container_duplicate covers ids, file names and several defaults", {
   dup_id <- lint_doc(list(
     list(id = "a", filename = "a.zip"), list(id = "a", filename = "b.zip")
@@ -973,6 +1000,20 @@ test_that("file_name_conflict is a warning with the section 4.14 sentence", {
   obj <- lint_dta(dta)
   expect_identical(obj$code, "file_name_conflict")
   expect_identical(obj$message, out$message)
+})
+
+test_that("conflict lint handles literal delimiters inside a container mask", {
+  out <- lint_doc(
+    containers = list(
+      list(id = "literal", filename = "s_<<yyyy<<MM>>.zip"),
+      list(id = "wildcard", filename = "s_*.zip")
+    ),
+    files = list(
+      list(type = "csv", filename = "^same[.]csv$", pattern = TRUE, container = "literal"),
+      list(type = "csv", filename = "^same[.]csv$", pattern = TRUE, container = "wildcard")
+    )
+  )
+  expect_identical(out$code, "file_name_conflict")
 })
 
 test_that("conflicts are not looked for while the document has lint errors", {
@@ -1436,4 +1477,106 @@ test_that("the pattern operator on an R logical column is refused at every entry
   ok <- withr::local_tempdir()
   write_tpl(ok, "NAME")
   expect_false("rule_condition_operator_invalid" %in% validate_template(ok)$code)
+})
+
+# ---- a date operand on a SAS date column that declares no format ------------------
+
+test_that("a date that is not ISO on a SAS date column with no format is a lint warning", {
+  findings <- function(type, clause, test, ...) {
+    other <- list(A = list(equals = "p"))
+    rule <- DTARuleColCondition(
+      id = "r",
+      condition = if (clause == "condition") list(X = test) else other,
+      then = if (clause == "condition") other else list(X = test)
+    )
+    lint_dta(DTAColumnSpecCollection(
+      columns = list(DTAColumnSpec(id = "A", type = "SAS Char"), DTAColumnSpec(id = "X", type = type, ...)),
+      rules = list(rule)
+    ))
+  }
+  for (type in c("SAS Date", "SAS DateTime")) {
+    for (clause in c("condition", "then")) {
+      for (op in c("equals", "not_equals", "in", "not_in")) {
+        info <- paste(type, clause, op)
+        found <- findings(type, clause, stats::setNames(list("31.01.2025"), op))
+        expect_identical(found$severity, "warning", info = info)
+        expect_identical(found$code, "rule_condition_value_unfit", info = info)
+        expect_match(found$message, "declares no format, so a value read from a file is compared as text", fixed = TRUE, info = info)
+        expect_false(grepl("2025-01-31", found$message, fixed = TRUE), info = info)
+      }
+    }
+    expect_identical(nrow(findings(type, "then", list(not_equals = "2025-01-31"))), 0L)
+  }
+  expect_identical(nrow(findings("SAS DateTime", "then", list(equals = "2025-01-31T14:30:00"))), 0L)
+  mixed <- findings("SAS Date", "then", list("in" = list("2024-06-15", "2025-02-30")))
+  expect_match(mixed$message, "'2025-02-30'", fixed = TRUE)
+  expect_false(grepl("2024-06-15", mixed$message, fixed = TRUE))
+  # A format, or a pattern, says how the dates are written.
+  expect_identical(
+    nrow(findings("SAS Date", "condition", list(equals = "31JAN2025"), format = "SAS DATE9.")), 0L
+  )
+  expect_identical(
+    nrow(findings("SAS Date", "then", list(not_equals = "31.01.2025"), pattern = "^\\d{2}[.]\\d{2}[.]\\d{4}$")), 0L
+  )
+  # The warning replaces none of the column's own checks.
+  expect_error(
+    findings("SAS Date", "then", list(equals = "31.01.2025"), length = 8),
+    "must NOT have more than 8 characters",
+    fixed = TRUE
+  )
+})
+
+test_that("a day-first rule on a SAS date column with no format loads and is applied to the text", {
+  dir <- withr::local_tempdir()
+  yaml_path <- file.path(dir, "spec.yaml")
+  writeLines(c(
+    "columns:",
+    "  - id: A",
+    "    type: SAS Date",
+    "  - id: B",
+    "    type: SAS Char",
+    "rules:",
+    "  - id: day_first",
+    "    type: col_condition",
+    "    condition:",
+    "      A: {equals: '31.01.2025'}",
+    "    then:",
+    "      B: {equals: 'n'}"
+  ), yaml_path)
+  expect_warning(
+    specs <- import_specs_from_yaml(yaml_path),
+    "rule_condition_value_unfit",
+    class = "dta_lint_warning"
+  )
+  cells <- c("31.01.2025" = FALSE, "2025-01-31" = TRUE)
+  for (cell in names(cells)) {
+    eager <- validate_table_detailed(specs, data.frame(A = cell, B = "y"), verbose = FALSE)
+    expect_identical(eager$rules_valid, cells[[cell]], info = cell)
+    csv <- file.path(dir, "d.csv")
+    writeLines(c("A,B", paste0(cell, ",y")), csv)
+    streamed <- validate_file_stream(specs, csv, verbose = FALSE)
+    expect_identical(streamed$rules_valid, cells[[cell]], info = cell)
+  }
+})
+
+test_that("a rule value the column's pattern cannot be matched against is refused as not checked", {
+  build <- function(value) {
+    DTAColumnSpecCollection(
+      columns = list(
+        DTAColumnSpec(id = "A", type = "SAS Char"),
+        DTAColumnSpec(id = "V", type = "SAS Char", pattern = "^([A-Z]+ ?)+$")
+      ),
+      rules = list(DTARuleColCondition(
+        id = "r", condition = list(A = list(equals = "p")), then = list(V = list(equals = value))
+      ))
+    )
+  }
+  invalid <- paste0("A", rawToChar(as.raw(0xff)))
+  Encoding(invalid) <- "UTF-8"
+  for (value in c(paste0(strrep("A", 40), "!"), invalid)) {
+    err <- expect_error(build(value), "could not be checked against the column's pattern", fixed = TRUE)
+    expect_false(grepl("can never hold", conditionMessage(err), fixed = TRUE))
+  }
+  expect_error(build("abc"), "can never hold: 'abc' does not match the pattern", fixed = TRUE)
+  expect_length(build("ABC")@rules, 1)
 })

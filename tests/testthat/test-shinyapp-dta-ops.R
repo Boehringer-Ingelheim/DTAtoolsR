@@ -1076,3 +1076,55 @@ test_that("dta_set_transmission_field drops the field when the value is blank", 
   expect_true(res$ok)
   expect_null(tr_fn(res$value)$frequency)
 })
+
+
+test_that("dta_set_rule refuses an index no rule has, instead of adding one", {
+  dta <- app_fixture_dta()
+
+  res <- app_fn("dta_set_rule")(dta, "clinical_data",
+    index = 99, id = "stale_edit", type = "col_unique", columns = "STUDYID"
+  )
+
+  expect_false(res$ok)
+  expect_match(res$error, "Rule not found.", fixed = TRUE)
+})
+
+test_that("dta_set_handler refuses a file count that is not a whole number", {
+  fn <- app_fn("dta_set_handler")
+  call <- function(...) {
+    fn(app_fixture_dta(), "clinical_data",
+      index = 1, filename = "clinical_data.*.csv$", type = "csv", pattern = TRUE, ...
+    )
+  }
+
+  exact <- call(number_of_files = 2.5)
+  expect_false(exact$ok)
+  expect_match(exact$error, "The number of files must be a whole number of 0 or more.", fixed = TRUE)
+
+  low <- call(count_mode = "range", min_number_of_files = "1.9", max_number_of_files = 3)
+  expect_false(low$ok)
+  expect_match(low$error, "The minimum number of files must be a whole number", fixed = TRUE)
+
+  high <- call(count_mode = "range", min_number_of_files = 1, max_number_of_files = 2.9)
+  expect_false(high$ok)
+  expect_match(high$error, "The maximum number of files must be a whole number", fixed = TRUE)
+
+  # Whole, but not a count an integer holds.
+  for (n in list(3e9, Inf)) {
+    huge <- call(count_mode = "range", min_number_of_files = 1, max_number_of_files = n)
+    expect_false(huge$ok)
+    expect_match(huge$error, "The maximum number of files must be a whole number", fixed = TRUE)
+  }
+
+  # "3" and 3.0 are whole numbers and stay accepted.
+  expect_true(call(number_of_files = "3")$ok)
+})
+
+test_that("the row labels of a matrix dataset count towards the specification cap", {
+  fn <- app_fn("dta_check_spec_cardinality")
+  labels <- lapply(seq_len(5), function(i) list(id = paste0("g", i)))
+  doc <- list(datasets = list(list(id = "m", type = "matrix", row_labels = labels)))
+
+  expect_true(fn(doc, max_objects = 5))
+  expect_error(fn(doc, max_objects = 4), "too many to check")
+})

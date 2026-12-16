@@ -644,3 +644,110 @@ test_that("OQ-CONT-049 | lint reports a file-name conflict as a warning and vali
   # so what it can say about packaging is file names; the conflict above is the
   # only packaging rule a template library is held to.
 })
+
+test_that("OQ-CONT-066 | container globs match valid date masks, reject malformed masks, and keep conflicts whole-name and case-sensitive | REQ-CONT-006 REQ-CONT-019 REQ-CONT-026 | tags: white-box", {
+  container_regex <- getFromNamespace("dta_container_regex", "DTAtools")
+  examples_for <- getFromNamespace("dta_pattern_examples", "DTAtools")
+  overlaps <- getFromNamespace("dta_globs_overlap", "DTAtools")
+  globs <- c(
+    "s_<<yyyyMMddHHmm>>.zip",
+    "s_<<yyyyMMdd>>.zip",
+    "s_<<dd-MMM-yyyy>>.zip",
+    "s_<<yyyy.MM.dd>>.zip"
+  )
+  valid_names <- c(
+    "s_202511281200.zip",
+    "s_20251128.zip",
+    "s_28-Nov-2025.zip",
+    "s_2025.11.28.zip"
+  )
+  invalid_names <- c(
+    "s_202513991200.zip",
+    "s_20251399.zip",
+    "s_32-Nov-2025.zip",
+    "s_2025x11.28.zip"
+  )
+  rx <- vapply(globs, container_regex, "")
+  qa_step(
+    "valid timestamps, dates, month names and literal dots match; invalid ranges, case and punctuation do not",
+    list(valid = rep(TRUE, 4), invalid = rep(FALSE, 4)),
+    list(
+      valid = unname(mapply(function(pattern, name) grepl(pattern, name, perl = TRUE), rx, valid_names)),
+      invalid = unname(mapply(function(pattern, name) grepl(pattern, name, perl = TRUE), rx, invalid_names))
+    )
+  )
+
+  timestamp <- "s1234_5678_<<yyyyMMddHHmm>>_*_pgx.zip"
+  any_timestamp <- "s1234_5678_*_pgx.zip"
+  specific_timestamp <- "s1234_5678_<<yyyyMMddHHmm>>_alm_pgx.zip"
+  date_only <- "s1234_5678_<<yyyyMMdd>>_bi_pn.zip"
+  date_and_time <- "s1234_5678_<<yyyyMMddHHmm>>_bi_pn.zip"
+  different_suffix <- "s1234_5678_<<yyyyMMddHHmm>>_cgh_pgx.zip"
+  qa_step(
+    "a broad wildcard overlaps the timestamp glob, but different suffixes and date widths do not",
+    c(TRUE, FALSE, FALSE),
+    c(
+      overlaps(timestamp, any_timestamp),
+      overlaps(specific_timestamp, different_suffix),
+      overlaps(date_only, date_and_time)
+    )
+  )
+  timestamp_examples <- examples_for(container_regex(timestamp))
+  date_examples <- examples_for(container_regex(date_only))
+  time_examples <- examples_for(container_regex(date_and_time))
+  qa_step(
+    "generated examples are non-empty, match their own glob, and stay outside non-overlapping globs",
+    c(TRUE, TRUE, TRUE, TRUE, TRUE, TRUE),
+    c(
+      length(timestamp_examples) > 0L,
+      all(grepl(container_regex(timestamp), timestamp_examples, perl = TRUE)),
+      length(date_examples) > 0L,
+      all(grepl(container_regex(date_only), date_examples, perl = TRUE)) &&
+        !any(grepl(container_regex(date_and_time), date_examples, perl = TRUE)),
+      length(time_examples) > 0L,
+      all(grepl(container_regex(date_and_time), time_examples, perl = TRUE)) &&
+        !any(grepl(container_regex(date_only), time_examples, perl = TRUE))
+    )
+  )
+
+  malformed <- c("s_<<YYYYMMDD>>.zip", "s_<<yyyyMMdd.zip", "s_<<>>.zip")
+  explicit_constructor <- vapply(malformed, function(name) {
+    cont_is(cont_catch(DTAtools::DTAContainer("date", name)), "dta_container_invalid")
+  }, logical(1))
+  implied_constructor <- vapply(malformed, function(name) {
+    cont_is(cont_catch(DTAtools::DTAFileCSV("ae.csv", container = name)), "dta_container_invalid")
+  }, logical(1))
+  explicit_assignment <- vapply(malformed, function(name) {
+    cont_is(cont_catch({
+      value <- DTAtools::DTAContainer("date", "s_<<yyyyMMdd>>.zip")
+      value@filename <- name
+    }), "dta_container_invalid")
+  }, logical(1))
+  implied_assignment <- vapply(malformed, function(name) {
+    cont_is(cont_catch({
+      value <- DTAtools::DTAFileCSV("ae.csv", container = "s_<<yyyyMMdd>>.zip")
+      value@container <- name
+    }), "dta_container_invalid")
+  }, logical(1))
+  qa_step(
+    "explicit and implied constructors and property assignments refuse wrong-case, unclosed and empty masks",
+    rep(TRUE, 12),
+    unname(c(explicit_constructor, implied_constructor, explicit_assignment, implied_assignment))
+  )
+
+  explicit_lint <- md_lint_doc(
+    containers = list(list(id = "date", filename = malformed[[1]])),
+    files = list(list(type = "csv", filename = "ae.csv", container = "date"))
+  )
+  implied_lint <- md_lint_doc(files = list(list(type = "csv", filename = "ae.csv", container = malformed[[1]])))
+  explicit_rows <- explicit_lint[explicit_lint$code == "container_invalid", , drop = FALSE]
+  implied_rows <- implied_lint[implied_lint$code == "file_container_invalid", , drop = FALSE]
+  qa_step(
+    "lint keeps its existing explicit and implied invalid-container codes",
+    list(explicit = c(rows = 1L, severity = "error"), implied = c(rows = 1L, severity = "error")),
+    list(
+      explicit = c(rows = nrow(explicit_rows), severity = explicit_rows$severity),
+      implied = c(rows = nrow(implied_rows), severity = implied_rows$severity)
+    )
+  )
+})

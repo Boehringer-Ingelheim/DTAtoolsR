@@ -428,6 +428,11 @@ date/time mask written between `<<` and `>>` stands for the matching digits or n
   (`YYYY`, `DD`, `SS`, `hh`) or a month where minutes were meant (`<<yyyyMMddHHMM>>`, and the reverse, `<<yyyymmdd>>`).
 - The specification keeps the mask as written; it is expanded only where the pattern is matched. Outside `<<...>>` the pattern is an
   ordinary regular expression, and a `pattern_description` is plain text in which a mask is not expanded.
+- Container file names use the same date/time mask grammar, but are globs rather than regular expressions. For example,
+  `s${study.id_underscore}_<<yyyyMMddHHmm>>_???_pgx.zip` checks the timestamp and matches any three characters at `???`. Outside a mask,
+  `*` and `?` remain glob wildcards and regex punctuation is literal; punctuation inside a mask is literal too, so
+  `s${study.id_underscore}_<<yyyy.MM.dd>>.zip` matches the dots as written. Invalid or unclosed masks are rejected when the container is
+  validated.
 
 ### `options:`
 
@@ -836,6 +841,8 @@ out and the file is accepted loose or inside any container. In a template, name 
 `containers:` section, so an id would not resolve, and the file name declares the container for the documents created from it. `*` matches any run of
 characters and `?` one character (`sdtm_*.zip`), and letter case must match. Quote a value that starts with `*` or contains ` #`. `container: none` exempts
 an entry. A file that arrives outside its container is still loaded and validated, and `check()` reports the packaging separately.
+Container globs may include study/date variables and date masks; for example, `container: 's${study.id_underscore}_<<yyyyMMddHHmm>>_???_pgx.zip'`
+uses the resolved study id as glob text and validates the 12-digit timestamp in the archive name.
 
 Pattern entries of different datasets must not be able to take the same file name (`^lb.*[.]csv$` next to `^lb_supp.*[.]csv$`): `validate_template()`
 fails a template whose datasets overlap that way (`file_name_conflict`), and the `lint_dta()` of a document created from it warns.

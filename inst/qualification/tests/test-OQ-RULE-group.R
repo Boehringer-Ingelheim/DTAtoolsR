@@ -426,3 +426,33 @@ test_that("OQ-RULE-063 | a constraint list assigned after construction is held t
     inherits(build(list(type = "forbids", left = "failed", right = "reported")), "dta_group_constraint_unsupported_type")
   )
 })
+
+test_that("OQ-RULE-066 | an empty condition and a constraint id or message that is no text are refused | REQ-RULE-043", {
+  build <- function(conditions = list(c1 = list(A = list(equals = "x"))), ...) {
+    DTARuleGroupCondition(
+      id = "g", group_by = "G", conditions = conditions,
+      constraints = list(list(type = "requires", `if` = "c1", then = "c1", ...))
+    )
+  }
+  refusal <- function(expr) {
+    tryCatch(
+      {
+        expr
+        "accepted"
+      },
+      error = function(e) class(e)[[1L]]
+    )
+  }
+  qa_step("a condition that tests nothing", "dta_group_condition_empty", refusal(build(list(c1 = list()))))
+  rule <- build()
+  qa_step(
+    "the same condition assigned afterwards", "dta_group_condition_empty",
+    refusal(rule@conditions <- list(c1 = list()))
+  )
+  qa_step("a numeric constraint id", "dta_group_constraint_missing_id", refusal(build(id = 7)))
+  qa_step(
+    "a message of two strings", "dta_group_constraint_invalid_message",
+    refusal(build(message = c("a", "b")))
+  )
+  qa_step("one string is a message", "accepted", refusal(build(message = "both or neither")))
+})

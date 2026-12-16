@@ -613,7 +613,7 @@ test_that("OQ-CONT-056 | a loose file on a dataset's zone is the individual chec
   })
 })
 
-test_that("OQ-CONT-057 | the Delivery zone is offered only to a document that names containers, loads the whole delivery and opens a Delivery view that names every file | REQ-CONT-030", {
+test_that("OQ-CONT-057 | the Delivery zone is offered only to a document that names containers, loads the whole delivery and opens a Delivery view that names every file | REQ-CONT-030 REQ-CONT-035", {
   app <- qapp_skip_unless_app_installed()
   qapp_clean_session_files()
   ap_notes()
@@ -667,7 +667,10 @@ test_that("OQ-CONT-057 | the Delivery zone is offered only to a document that na
     qa_check("the view is headed Delivery", grepl("<h4>Delivery</h4>", view, fixed = TRUE))
     qa_check("it names the loaded files", grepl("ae.csv", view, fixed = TRUE) && grepl("dm.csv", view, fixed = TRUE))
     qa_check("and the archive they came inside", grepl("Inside sdtm_csv.zip", view, fixed = TRUE))
-    qa_check("the packaging conforms: nothing arrived outside its container", grepl("Packaging conforms", view, fixed = TRUE))
+    qa_check(
+      "nothing arrived outside its container, and vs.csv is outstanding: Not everything delivered",
+      grepl("Not everything delivered", view, fixed = TRUE) && !grepl("Packaging conforms", view, fixed = TRUE)
+    )
     qa_check("the missing file is named", grepl("Not in the delivery: vs.csv.", view, fixed = TRUE))
     qa_check(
       "a file of the archive that no entry takes is named, with the reason",
@@ -1368,5 +1371,163 @@ test_that("OQ-CONT-065 | a packaging check that cannot be carried out reads as n
     view <- ap_text(output$dataset_detail)
     qa_check("the Delivery view reads Packaging not checkable", grepl("Packaging not checkable", view, fixed = TRUE))
     qa_check("and never Packaging conforms", !grepl("Packaging conforms", view, fixed = TRUE))
+  })
+})
+
+test_that("OQ-CONT-069 | the container editor uses date-mask matching and explains glob wildcards and timestamp masks | REQ-CONT-006 REQ-CONT-031", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  ap_notes()
+  glob <- "s1234_5678_<<yyyyMMddHHmm>>_???_pgx.zip"
+  valid_name <- "s1234_5678_202511281200_alm_pgx.zip"
+  invalid_name <- "s1234_5678_202513991200_alm_pgx.zip"
+  hit <- qapp_fn("dv_glob_hits")
+  qa_step(
+    "the app helper accepts a valid timestamp and rejects month 13 and day 99",
+    c(TRUE, FALSE),
+    unname(hit(glob, c(valid_name, invalid_name)))
+  )
+
+  spec <- ap_doc(
+    containers = c("containers:", "  - id: pgx", paste0("    filename: '", glob, "'")),
+    ae = "{filename: ae.csv, type: csv, container: pgx}",
+    dm = "{filename: dm.csv, type: csv, container: pgx}"
+  )
+  good <- cont_zip(list(ae.csv = CONT_AE_CSV, dm.csv = CONT_DM_CSV), name = valid_name)
+  bad <- cont_zip(list(ae.csv = CONT_AE_CSV, dm.csv = CONT_DM_CSV), name = invalid_name)
+
+  ap_serve(app, {
+    session$setInputs(dta_file = cont_fi(spec, "spec.yaml"))
+    session$setInputs(delivery_files = cont_fi(good, valid_name))
+    qapp_unlock_editing(session)
+    session$setInputs(open_containers = 1)
+    session$setInputs(ctr_add = 1)
+    help <- ap_text(output$ctr_modal_body)
+    qa_check("the help says * matches any text", grepl("* = any text", help, fixed = TRUE))
+    qa_check("the help says ? matches one character", grepl("? = one character", help, fixed = TRUE))
+    qa_check("the help names the timestamp mask", grepl("yyyyMMddHHmm", help, fixed = TRUE))
+    session$setInputs(ctr_filename = glob)
+    qa_check(
+      "the editor match line accepts the valid archive",
+      grepl(paste0("Matches ", valid_name, " from the last delivery."), ap_text(output$ctr_match), fixed = TRUE)
+    )
+  })
+
+  # A separate document avoids the app's replacement confirmation for a second
+  # delivery of the same dataset files.
+  ap_serve(app, {
+    session$setInputs(dta_file = cont_fi(spec, "spec.yaml"))
+    session$setInputs(delivery_files = cont_fi(bad, invalid_name))
+    qapp_unlock_editing(session)
+    session$setInputs(open_containers = 1)
+    session$setInputs(ctr_add = 1)
+    session$setInputs(ctr_filename = glob)
+    qa_check(
+      "the editor match line rejects the invalid archive date",
+      grepl(
+        paste0("Matches none of the last delivery's archives (", invalid_name, ")."),
+        ap_text(output$ctr_match),
+        fixed = TRUE
+      )
+    )
+  })
+})
+
+test_that("OQ-CONT-070 | the Delivery view conforms only when every due dataset arrived, stays reachable after a delivery, and keeps the names that delivery was made with | REQ-CONT-035", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  ap_notes()
+  ap_tabs()
+  zip1 <- cont_fx("sdtm_csv.zip")
+
+  # vs must arrive inside sdtm_csv.zip, which does not hold vs.csv.
+  spec <- ap_doc(
+    ae = "{filename: ae.csv, type: csv, container: sdtm_csv.zip}",
+    extra = ap_ds("vs", "{filename: vs.csv, type: csv, container: sdtm_csv.zip}", AP_VS_COLS)
+  )
+  ap_serve(app, {
+    session$setInputs(dta_file = cont_fi(spec, "spec.yaml"))
+    session$setInputs(delivery_files = cont_fi(zip1, "sdtm_csv.zip"))
+    view <- ap_text(output$dataset_detail)
+    qa_check("with vs outstanding the view does not read Packaging conforms", !grepl("Packaging conforms", view, fixed = TRUE))
+    qa_check("it reads Not everything delivered", grepl("Not everything delivered", view, fixed = TRUE))
+  })
+
+  # Two entries of ae in one container: two files of the first do not make up
+  # for the second, which got none.
+  qapp_clean_session_files()
+  two <- ap_doc(
+    ae = paste0(
+      "[{filename: \"^aex[0-9][.]csv$\", type: csv, pattern: true, min_number_of_files: 1, ",
+      "max_number_of_files: 3, container: pkg.zip}, ",
+      "{filename: aesupp.csv, type: csv, container: pkg.zip}]"
+    ),
+    dm = "{filename: dm.csv, type: csv, container: pkg.zip}"
+  )
+  ae_rows <- "USUBJID,AETERM,AESEQ\nS1,Headache,1\n"
+  pkg <- cont_zip(
+    list("aex1.csv" = ae_rows, "aex2.csv" = ae_rows, "dm.csv" = "USUBJID,AGE\nS1,4\n"),
+    name = "pkg.zip"
+  )
+  ap_serve(app, {
+    session$setInputs(dta_file = cont_fi(two, "spec.yaml"))
+    session$setInputs(delivery_files = cont_fi(pkg, "pkg.zip"))
+    view <- ap_text(output$dataset_detail)
+    qa_check("with one entry empty the view does not read Packaging conforms", !grepl("Packaging conforms", view, fixed = TRUE))
+    qa_check("but Not everything delivered", grepl("Not everything delivered", view, fixed = TRUE))
+    qa_check("and the sidebar shows no tick", !grepl("dp-ok", ap_text(output$delivery_panel), fixed = TRUE))
+  })
+  qapp_clean_session_files()
+
+  # dm belongs in no container and has not arrived.
+  loose <- ap_doc(
+    ae = "{filename: ae.csv, type: csv, container: pkg.zip}",
+    dm = "{filename: dm.csv, type: csv}"
+  )
+  only_ae <- cont_zip(list("ae.csv" = ae_rows), name = "pkg.zip")
+  ap_serve(app, {
+    session$setInputs(dta_file = cont_fi(loose, "spec.yaml"))
+    session$setInputs(delivery_files = cont_fi(only_ae, "pkg.zip"))
+    view <- ap_text(output$dataset_detail)
+    qa_check("with a dataset outside every container outstanding the view reads Not everything delivered", grepl("Not everything delivered", view, fixed = TRUE))
+  })
+  qapp_clean_session_files()
+
+  # Two literal entries of a file dataset that name the same file.
+  same <- tempfile(fileext = ".yaml")
+  entry <- "      - {filename: x.pdf, type: any, container: pkg.zip}"
+  writeLines(c(
+    "metadata:", "  title: T", "  version: \"1\"",
+    "containers:", "  - id: pk", "    filename: pkg.zip",
+    "datasets:", "  - id: rep", "    type: file", "    files:", entry, entry
+  ), same)
+  one_pdf <- cont_zip(list("x.pdf" = "%PDF x"), name = "pkg.zip")
+  ap_serve(app, {
+    session$setInputs(dta_file = cont_fi(same, "spec.yaml"))
+    session$setInputs(delivery_files = cont_fi(one_pdf, "pkg.zip"))
+    view <- ap_text(output$dataset_detail)
+    qa_check("one file meets both entries that name it", grepl("Packaging conforms", view, fixed = TRUE))
+  })
+  qapp_clean_session_files()
+
+  # A document without containers, in view mode: an archive dropped on a slot.
+  plain <- ap_spec()
+  ap_serve(app, {
+    session$setInputs(dta_file = cont_fi(plain, "spec.yaml"))
+    qa_step("before a delivery the sidebar has no Delivery block", FALSE, output$delivery_block)
+    session$setInputs(up_1_1 = cont_fi(zip1, "sdtm_csv.zip"))
+    qa_step("after it the block is there", TRUE, output$delivery_block)
+
+    qapp_unlock_editing(session)
+    rv$active <- "ae"
+    session$setInputs(edit_meta = 1)
+    session$setInputs(meta_id = "adverse", meta_name = "", meta_description = "", meta_save = 1)
+    rv$main_view <- "delivery"
+    session$flushReact()
+    view <- ap_flat(ap_text(output$dataset_detail))
+    qa_check(
+      "the table still names the dataset the file was delivered into",
+      grepl("<td>ae.csv</td> <td>sdtm_csv.zip</td> <td>ae</td> <td>ae.csv</td>", gsub(">\\s*<", "> <", view), fixed = TRUE)
+    )
   })
 })

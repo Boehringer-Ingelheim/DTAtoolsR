@@ -2669,13 +2669,13 @@ test_that("a pattern never matches an empty string or a missing value, whatever 
 
   # `^$` can only ever match the empty string, which a pattern must not select.
   expect_identical(selected("^$"), c(FALSE, FALSE, FALSE, FALSE, FALSE))
-  # `.*` matches every string, the empty one included as far as PCRE goes;
+  # `.*` matches every string, the empty one included as far as the engine goes;
   # only the empty string and the missing value are held back.
   expect_identical(selected(".*"), c(FALSE, FALSE, TRUE, TRUE, TRUE))
   # Case-sensitive: "x" is lower case and "AB1" has a digit.
   expect_identical(selected("^[A-Z]*$"), c(FALSE, FALSE, FALSE, FALSE, TRUE))
   expect_identical(selected("^[A-Z]+[0-9]$"), c(FALSE, FALSE, FALSE, TRUE, FALSE))
-  # An optional group that PCRE satisfies with nothing at all.
+  # An optional group that the engine satisfies with nothing at all.
   expect_identical(selected("^(AB1)?$"), c(FALSE, FALSE, FALSE, TRUE, FALSE))
 })
 

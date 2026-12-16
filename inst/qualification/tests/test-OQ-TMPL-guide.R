@@ -417,3 +417,36 @@ test_that("OQ-TMPL-169 | a required party slot no profile can fill is still repo
   qa_check("and names the slot as required", grepl("is required", gsub("\\s+", " ", run$text), fixed = TRUE))
   qa_check("and has no dataset chapter for it", !grepl("ZZCOL", run$text, fixed = TRUE))
 })
+
+test_that("OQ-TMPL-182 | the guide explains a study token in a date-masked container answer without exposing the raw token | REQ-TMPL-058", {
+  lib <- guide_scratch_library(list(
+    "mask_ct.dta-template.yaml" = c(
+      "kind: dta_creation_template", "id: mask_ct", "version: '1.0'", "label: Masked container",
+      "base:", "  metadata:", "    title: Masked container", "    study: {id: 1199-187-a}",
+      "datasets:", "  - id: ds1", "    name: Study data", "    type: tabular",
+      "    files: {filename: data.tsv, type: tsv}",
+      "    columns:", "      - {id: A, type: SAS Char}",
+      "options:", "  - id: archive", "    label: Archive pattern", "    type: text",
+      "    default: 's${study.id_underscore}_<<yyyyMMddHHmm>>_???_pgx.zip'",
+      "    target: datasets.ds1.files.container"
+    )
+  ))
+  out <- tempfile("guides", tmpdir = qa_tempdir())
+  warnings <- character(0)
+  suppressMessages(withCallingHandlers(
+    write_template_guide(lib, out, templates = "mask_ct", quiet = TRUE),
+    warning = function(w) {
+      warnings <<- c(warnings, class(w))
+      invokeRestart("muffleWarning")
+    }
+  ))
+  text <- qa_docx_text(list.files(out, full.names = TRUE)[[1]])
+  qa_check("the guide renders without a template-problem warning", !("dta_template_guide_problems" %in% warnings))
+  qa_check(
+    "the guide explains the underscore form of the study id",
+    grepl("the study ID you enter, hyphens written as underscores", text, fixed = TRUE)
+  )
+  qa_check("the authored date mask remains readable", grepl("<<yyyyMMddHHmm>>", text, fixed = TRUE))
+  qa_check("the glob question marks remain visible", grepl("_???_pgx.zip", text, fixed = TRUE))
+  qa_check("the raw study token is not shown", !grepl("${study.id_underscore}", text, fixed = TRUE))
+})

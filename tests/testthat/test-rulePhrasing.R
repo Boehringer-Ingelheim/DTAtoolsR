@@ -582,7 +582,8 @@ test_that("a missing entry in an in-list depends on the column, and says so", {
   txt <- data.frame(A = "a", K = c("1", NA, "NA", "3"))
   expect_identical(dta_condition_violated(mixed, txt), c(FALSE, TRUE, FALSE, TRUE))
   dates <- data.frame(A = "a", K = as.Date(c("2020-01-01", NA)))
-  expect_identical(dta_condition_violated(mixed, dates), c(TRUE, TRUE))
+  # On a column of dates a text in the list has to be a date; "2" is none.
+  expect_error(dta_condition_violated(mixed, dates), class = "dta_rule_not_applicable")
 
   # A list whose other entries do not all read as numbers never matches a
   # missing value, on any column: a text, a logical value.
@@ -594,11 +595,16 @@ test_that("a missing entry in an in-list depends on the column, and says so", {
       .rule_text(never),
       fixed = TRUE
     ), info = deparse(lst))
-    for (df in list(num, int, txt, data.frame(A = "a", K = c(TRUE, NA)), dates)) {
+    for (df in list(num, int, txt, data.frame(A = "a", K = c(TRUE, NA)))) {
       expect_true(dta_condition_violated(never, df)[[2]], info = deparse(lst))
     }
     # ... and on text it matches the text "NA".
     expect_false(dta_condition_violated(never, txt)[[3]], info = deparse(lst))
+    if (any(vapply(lst, is.character, logical(1)))) {
+      expect_error(dta_condition_violated(never, dates), class = "dta_rule_not_applicable")
+    } else {
+      expect_true(dta_condition_violated(never, dates)[[2]], info = deparse(lst))
+    }
   }
 
   # not_in: the two outcomes swapped, on the THEN and on the IF.
@@ -1026,33 +1032,23 @@ test_that("a text bound of a numeric test reads as the number it is, or as a pro
   expect_identical(dta_condition_violated(as_text, df), dta_condition_violated(as_num, df))
 
   bad_then <- cond_rule(list(V = list(empty = TRUE)), list(K = list(min = "abc")))
-  expect_identical(.rule_text(bad_then), paste(
-    paste0("When V is empty, K must be at least ", q("abc"), "."),
-    paste0(
-      "Problem: The test ", sq("min"), " on column K is given ", q("abc"),
-      ", which is not a number: no value passes this test, and if K holds dates, ",
-      "the validation stops with an error."
-    ),
-    "Missing values:",
-    paste0(bul, "If V is missing, the condition counts as met."),
-    paste0(bul, "If K is missing in a row that meets the condition, the rule is violated."),
-    "Non-numeric values: A value in K that is not a number, in a row that meets the condition, violates the rule.",
-    sep = "\n"
-  ))
-  expect_false(grepl("cannot be evaluated", .rule_text(bad_then), fixed = TRUE))
+  expect_true(grepl(paste0(
+    "Problem: This rule cannot be evaluated. The test ", sq("min"), " on column K is given ", q("abc"),
+    ", which is not a number: the validation does not evaluate the rule."
+  ), .rule_text(bad_then), fixed = TRUE))
+  # A column that cannot be evaluated gets no note.
+  expect_false(grepl("If K is missing", .rule_text(bad_then), fixed = TRUE))
   expect_false(.rule_describe(bad_then)$valid)
-  # THEN: every row is violated, numbers included.
-  expect_true(all(dta_condition_violated(bad_then, df)))
-  expect_true(all(dta_condition_violated(bad_then, data.frame(K = c(1, 1e9), V = NA_character_))))
-  # IF: no number meets it; only a value that is not a number keeps its row.
+  # THEN and IF alike: no row is judged.
+  expect_error(dta_condition_violated(bad_then, df), class = "dta_rule_not_applicable")
   bad_if <- cond_rule(list(K = list(min = "abc")), list(V = list(empty = FALSE)))
-  expect_identical(dta_condition_violated(bad_if, df), c(FALSE, FALSE, FALSE, FALSE, TRUE))
+  expect_error(dta_condition_violated(bad_if, df), class = "dta_rule_not_applicable")
 
   two <- cond_rule(list(V = list(empty = TRUE)), list(L = list(range = list("x", 10))))
   expect_true(grepl(paste0(
     "The test ", sq("range"), " on column L is given ", q("x"), ", which is not a number"
   ), .rule_text(two), fixed = TRUE))
-  expect_true(all(suppressWarnings(dta_condition_violated(two, data.frame(L = c(1, 5), V = NA_character_)))))
+  expect_error(dta_condition_violated(two, data.frame(L = c(1, 5), V = NA_character_)), class = "dta_rule_not_applicable")
 })
 
 # Regression (review round 2, K1): on dates a number bound counts days (seconds
@@ -1067,44 +1063,50 @@ test_that("dates: number bounds count days or seconds, text bounds must be dates
   expect_identical(dta_condition_violated(then_min(1), secs), c(TRUE, FALSE))
   guide <- paste(.rule_reading_guide(), collapse = " ")
   expect_true(grepl(paste0(
-    "a bound written as a number counts the days since 1 January 1970 (in a column of dates ",
-    "with a time, the seconds since the start of 1 January 1970 in UTC), and a bound written as text ",
-    "is read as a date written like 2024-01-31 (in a column of dates with a time, as midnight ",
-    "in the time zone of the computer that runs the validation); any other text stops the ",
-    "validation with an error, even text that reads as a number, such as ", q("5"), "."
+    "a bound or value written as a number counts the days since 1 January 1970 (in a column of dates ",
+    "with a time, the seconds since the start of 1 January 1970 in UTC), and one written as text ",
+    "must be a date written like 2024-01-31. In a column of dates with a time, the hour and minute ",
+    "may follow the date, a date without them means midnight at its start, and both are read in the ",
+    "time zone of the column, or of the computer that runs the validation when the column has none. ",
+    "With any other text, even text that reads as a number, such as ", q("5"), ", and with a time ",
+    "that the clocks of that time zone skip, the validation does not evaluate the rule."
   ), guide, fixed = TRUE))
   # a text that reads as a number reads "at least 5", and stops on dates.
   expect_identical(first_line(then_min("5")), "When V is empty, K must be at least 5.")
-  expect_error(dta_condition_violated(then_min("5"), days), class = "simpleError")
-  expect_error(dta_condition_violated(then_min("5"), secs), class = "simpleError")
+  expect_error(dta_condition_violated(then_min("5"), days), class = "dta_rule_not_applicable")
+  expect_error(dta_condition_violated(then_min("5"), secs), class = "dta_rule_not_applicable")
   # a date: works on dates, no number passes it.
   date_bound <- then_min("1970-01-02")
   expect_true(grepl(paste0(
     "Problem: The test ", sq("min"), " on column K is given ", q("1970-01-02"),
-    ", which is not a number: no value passes this test, unless K holds dates."
+    ", which is not a number: the validation does not evaluate the rule, unless K holds dates (a column read from a text file such as CSV holds its dates as text)."
   ), .rule_text(date_bound), fixed = TRUE))
   expect_identical(dta_condition_violated(date_bound, days), c(TRUE, FALSE))
-  expect_identical(dta_condition_violated(date_bound, data.frame(K = c(1, 1e9), V = NA)), c(TRUE, TRUE))
-  # other text: stops on dates and date-times.
-  expect_error(dta_condition_violated(then_min("abc"), days), class = "simpleError")
-  expect_error(dta_condition_violated(then_min("abc"), secs), class = "simpleError")
+  expect_error(
+    dta_condition_violated(date_bound, data.frame(K = c(1, 1e9), V = NA)),
+    class = "dta_rule_not_applicable"
+  )
+  # other text: not evaluated on dates and date-times.
+  expect_error(dta_condition_violated(then_min("abc"), days), class = "dta_rule_not_applicable")
+  expect_error(dta_condition_violated(then_min("abc"), secs), class = "dta_rule_not_applicable")
   # a date and a text that is no date: the text decides.
   mixed <- cond_rule(list(V = list(empty = TRUE)), list(K = list(range = c("1970-01-01", "abc"))))
   expect_true(grepl(paste0(
-    "Problem: The test ", sq("range"), " on column K is given ", q("1970-01-01"), " and ", q("abc"),
-    ", which are not numbers: no value passes this test, and if K holds dates, the validation ",
-    "stops with an error."
+    "Problem: This rule cannot be evaluated. The test ", sq("range"), " on column K is given ", q("1970-01-01"), " and ", q("abc"),
+    ", which are not numbers: the validation does not evaluate the rule."
   ), .rule_text(mixed), fixed = TRUE))
-  expect_error(dta_condition_violated(mixed, days), class = "simpleError")
-  # bounds given as a list of mixed types: a date column reads them as
-  # numbers, so a text bound lets no date pass either (no error).
+  expect_error(dta_condition_violated(mixed, days), class = "dta_rule_not_applicable")
+  # bounds given as a list of mixed types: never evaluated, dates or not.
   listed <- cond_rule(list(V = list(empty = TRUE)), list(K = list(range = list(0, "1970-01-02"))))
   expect_true(grepl(paste0(
-    "Problem: The test ", sq("range"), " on column K is given ", q("1970-01-02"),
-    ", which is not a number: no value passes this test, in a column of dates as well."
+    "Problem: This rule cannot be evaluated. The test ", sq("range"), " on column K is given ", q("1970-01-02"),
+    ", which is not a number: the validation does not evaluate the rule."
   ), .rule_text(listed), fixed = TRUE))
-  expect_true(all(suppressWarnings(dta_condition_violated(listed, days))))
-  expect_true(all(suppressWarnings(dta_condition_violated(listed, data.frame(K = c(0, 1), V = NA)))))
+  expect_error(dta_condition_violated(listed, days), class = "dta_rule_not_applicable")
+  expect_error(
+    dta_condition_violated(listed, data.frame(K = c(0, 1), V = NA)),
+    class = "dta_rule_not_applicable"
+  )
 })
 
 # Regression (review finding W5): a message that is not a single text is
@@ -1112,11 +1114,15 @@ test_that("dates: number bounds count days or seconds, text bounds must be dates
 # (validation stops when the requirement fails) is stated.
 test_that("a requirement message that is not a single text is shown in full", {
   make <- function(message) {
-    DTARuleGroupCondition(
+    rule <- DTARuleGroupCondition(
       id = "g", group_by = "S",
       conditions = list(c1 = list(A = list(greater = 1)), c2 = list(A = list(less = 0))),
-      constraints = list(list(id = "k", type = "requires", `if` = "c1", then = "c2", message = message))
+      constraints = list(list(id = "k", type = "requires", `if` = "c1", then = "c2", message = "m"))
     )
+    constraints <- rule@constraints
+    constraints[[1L]]$message <- message
+    S7::prop(rule, "constraints", check = FALSE) <- constraints
+    rule
   }
   problem <- paste0(
     "Problem: Requirement k has a message that is not a single text: when a group fails ",
@@ -1179,10 +1185,10 @@ test_that("the evaluator behaves as the reading guide and the unique rule say", 
   cv <- function(condition, df) {
     dta_condition_violated(cond_rule(condition, list(V = list(empty = FALSE))), df)
   }
-  # W3: a number compared as text is written in R's short form.
+  # W3: a number compared with text is written in plain digits.
   txt <- data.frame(K = c("100000", "1e+05", "0.0001", "1e-04"), V = NA_character_, stringsAsFactors = FALSE)
-  expect_identical(cv(list(K = list(equals = 0.0001)), txt), c(FALSE, FALSE, FALSE, TRUE))
-  expect_identical(cv(list(K = list(equals = 100000)), txt), c(FALSE, TRUE, FALSE, FALSE))
+  expect_identical(cv(list(K = list(equals = 0.0001)), txt), c(FALSE, FALSE, TRUE, FALSE))
+  expect_identical(cv(list(K = list(equals = 100000)), txt), c(TRUE, FALSE, FALSE, FALSE))
   expect_identical(cv(list(K = list(equals = 100000L)), txt), c(TRUE, FALSE, FALSE, FALSE))
   # K2: on a column of numbers, a listed text that reads as a number compares as a number ...
   num <- data.frame(K = c(1e5, 2), V = NA_character_)
@@ -1203,7 +1209,7 @@ test_that("the evaluator behaves as the reading guide and the unique rule say", 
   dates <- data.frame(K = as.Date(c("1970-01-11", "1970-01-09")), V = NA)
   expect_identical(cv(list(K = list(min = 10)), dates), c(TRUE, FALSE))
   expect_identical(cv(list(K = list(min = "1970-01-10")), dates), c(TRUE, FALSE))
-  expect_error(cv(list(K = list(min = "abc")), dates), class = "simpleError")
+  expect_error(cv(list(K = list(min = "abc")), dates), class = "dta_rule_not_applicable")
   # K1: a point is the decimal separator; comma and thousands separators are not numbers.
   s <- dta_as_numeric_strict(c("1234.5", "1,5", "1 000", " 5 ", "1e3", "0x10"))
   expect_identical(s$values, c(1234.5, NA, NA, 5, 1000, 16))
@@ -1244,6 +1250,8 @@ rand_ops <- function() {
   kind <- sample(c("equals", "not_equals", "in", "not_in", "greater", "less", "min", "max", "range", "pattern", "empty"), 1)
   num <- rand_number()
   txt <- rand_text()
+  # A pattern has to compile, or the rule is refused.
+  if (kind == "pattern" && txt == "*bold*") txt <- "[*]bold[*]"
   use_num <- runif(1) < 0.5
   value <- if (use_num) as.numeric(num) else txt
   shown <- if (use_num) num else mini_text(txt)
@@ -1697,7 +1705,7 @@ test_that("the reading guide states the evaluation conventions once", {
   text <- paste(guide, collapse = " ")
   expect_true(grepl("for every file", text, fixed = TRUE))
   expect_true(grepl("compared exactly", text, fixed = TRUE))
-  expect_true(grepl("Perl-compatible", text, fixed = TRUE))
+  expect_true(grepl("A pattern is a Perl-compatible regular expression", text, fixed = TRUE))
   expect_true(grepl("case-sensitive", text, fixed = TRUE))
   expect_true(grepl(paste(
     "If a column that a rule needs is not present in a file, the rule cannot be evaluated",
@@ -1708,7 +1716,7 @@ test_that("the reading guide states the evaluation conventions once", {
   expect_true(grepl("a non-breaking space is not empty", text, fixed = TRUE))
   expect_true(grepl("with a point as the decimal separator", text, fixed = TRUE))
   expect_true(grepl("decimal comma or a thousands separator", text, fixed = TRUE))
-  expect_true(grepl("0.0001 becomes 1e-04 and 100000 can become 1e+05", text, fixed = TRUE))
+  expect_true(grepl("A number in a rule that is compared with text is written in plain digits", text, fixed = TRUE))
   expect_true(grepl("Equal to, not equal to, one of and not one of compare numbers as numbers", text, fixed = TRUE))
   expect_true(grepl("checked against the value as text", text, fixed = TRUE))
   # What a pattern does with a number and with an empty or missing value is
@@ -1717,7 +1725,7 @@ test_that("the reading guide states the evaluation conventions once", {
   expect_true(grepl("A missing value and an empty text never match a pattern", text, fixed = TRUE))
   expect_false(grepl("a number may read as 1e+05", text, fixed = TRUE))
   expect_true(grepl("case-sensitive unless the pattern itself says otherwise", text, fixed = TRUE))
-  expect_true(grepl("a bound written as a number counts the days since 1 January 1970", text, fixed = TRUE))
+  expect_true(grepl("a bound or value written as a number counts the days since 1 January 1970", text, fixed = TRUE))
   expect_true(grepl("Numbers are compared exactly; 0 and minus 0 count as the same.", text, fixed = TRUE))
   expect_false(grepl("`", text, fixed = TRUE))
 })

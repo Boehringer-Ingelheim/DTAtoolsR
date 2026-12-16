@@ -9,7 +9,7 @@
 # written for one version of the software say nothing certain about another.
 
 suite_revision: 1
-package_version: 0.31.0
+package_version: 0.32.0
 
 areas:
   - area: CORE
@@ -20,22 +20,22 @@ areas:
     min_tests: 23
   - area: SPEC
     title: Specifications, YAML and factories
-    min_tests: 51
+    min_tests: 52
   - area: TYPE
     title: Declared types and typing at read
     min_tests: 47
   - area: VAL
     title: Validation engine and result accessors
-    min_tests: 54
+    min_tests: 59
   - area: RULE
     title: Cross-column and grouped rules
-    min_tests: 55
+    min_tests: 62
   - area: FILE
     title: File handlers and readers
     min_tests: 63
   - area: CONT
     title: Container deliveries (zip archives, SAS transport libraries)
-    min_tests: 63
+    min_tests: 68
   - area: MATRIX
     title: Matrix datasets (type matrix)
     min_tests: 58
@@ -44,10 +44,10 @@ areas:
     min_tests: 35
   - area: META
     title: Transfer metadata
-    min_tests: 24
+    min_tests: 28
   - area: TMPL
     title: Templates, inheritance and controlled vocabulary
-    min_tests: 178
+    min_tests: 185
   - area: EXPORT
     title: Document and data export
     min_tests: 82
@@ -56,7 +56,7 @@ areas:
     min_tests: 18
   - area: APP
     title: The interactive application
-    min_tests: 86
+    min_tests: 91
   - area: ROBUST
     title: Error handling, integrity and isolation
     min_tests: 19

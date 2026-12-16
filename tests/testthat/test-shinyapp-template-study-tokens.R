@@ -7,7 +7,7 @@
 # One dataset template using every token context: a pattern filename (regex),
 # its pattern_description (text), column values (text), a column pattern and
 # its example (regex / text), and a rule's equals (text) and pattern (regex).
-write_token_dataset_template <- function(root) {
+write_token_dataset_template <- function(root, container = NULL) {
   writeLines(
     c(
       "kind: dta_dataset_template",
@@ -19,6 +19,7 @@ write_token_dataset_template <- function(root) {
       "  type: tabular",
       "  name: Token data",
       "  files:",
+      if (!is.null(container)) paste0("    container: '", container, "'"),
       "    filename: ^s${study.id}_[0-9]{12}\\.csv$",
       "    pattern: true",
       "    pattern_description: s${study.id}_YYYYMMDDHHMM.csv",
@@ -90,9 +91,9 @@ token_index <- function(root, .local_envir = parent.frame()) {
   app_fn("build_template_index")()
 }
 
-token_fixture <- function(.local_envir = parent.frame()) {
+token_fixture <- function(.local_envir = parent.frame(), container = NULL) {
   root <- withr::local_tempdir(.local_envir = .local_envir)
-  write_token_dataset_template(root)
+  write_token_dataset_template(root, container)
   write_token_creation_template(root)
   list(root = root, index = token_index(root, .local_envir = .local_envir))
 }
@@ -132,6 +133,61 @@ test_that("a dataset's study tokens become the study identity the document was c
   cols <- ds@specs@columns
   expect_identical(unlist(cols[["STUDYID"]]@values), "1001_0190")
   expect_identical(unlist(cols[["PROTID"]]@values), "BI 1001-0190")
+})
+
+test_that("all study and today tokens resolve in a dataset template container", {
+  today <- format(Sys.Date(), "%Y-%m-%d")
+  container <- paste0(
+    "${study.id}_${study.id_underscore}_${study.protocol_id}_",
+    "${study.protocol_id_underscore}_${today}_<<yyyyMMddHHmm>>.zip"
+  )
+  fx <- token_fixture(container = container)
+
+  res <- create_token_dta(fx, list(study_id = "1001-0190", protocol_id = "BI-1001-0190"))
+  expect_true(res$ok, info = res$error)
+  resolved <- token_dataset(res$value)@files[[1]]@container
+  expect_identical(
+    resolved,
+    paste0("1001-0190_1001_0190_BI-1001-0190_BI_1001_0190_", today, "_<<yyyyMMddHHmm>>.zip")
+  )
+  expect_true(DTAtools:::dta_glob_matches(
+    resolved,
+    paste0("1001-0190_1001_0190_BI-1001-0190_BI_1001_0190_", today, "_202511281200.zip")
+  ))
+})
+
+test_that("a dataset template patch resolves all tokens in files.container", {
+  today <- format(Sys.Date(), "%Y-%m-%d")
+  fx <- token_fixture()
+  loaded <- app_fn("load_template_definition")("tok_ct@1.0", index = fx$index)
+  def <- loaded$value$def
+  def$datasets[[1]]$patch <- list(set = list(
+    files.container = paste0(
+      "${study.id}_${study.id_underscore}_${study.protocol_id}_",
+      "${study.protocol_id_underscore}_${today}_<<yyyyMMddHHmm>>.zip"
+    )
+  ))
+  res <- app_fn("create_dta_from_template")(
+    def, loaded$value$path,
+    selections = list(study_id = "1001-0190", protocol_id = "BI-1001-0190"),
+    index = fx$index
+  )
+  expect_true(res$ok, info = res$error)
+  expect_identical(
+    token_dataset(res$value)@files[[1]]@container,
+    paste0("1001-0190_1001_0190_BI-1001-0190_BI_1001_0190_", today, "_<<yyyyMMddHHmm>>.zip")
+  )
+})
+
+test_that("wildcards in a resolved study ID remain container glob operators", {
+  fx <- token_fixture(container = "${study.id}_<<yyyyMMddHHmm>>.zip")
+  res <- create_token_dta(fx, list(study_id = "s123*?", protocol_id = "P-1"))
+  expect_true(res$ok, info = res$error)
+
+  container <- token_dataset(res$value)@files[[1]]@container
+  expect_identical(container, "s123*?_<<yyyyMMddHHmm>>.zip")
+  expect_true(DTAtools:::dta_glob_matches(container, "s123anythingX_202511281200.zip"))
+  expect_false(DTAtools:::dta_glob_matches(container, "s123_202511281200.zip"))
 })
 
 test_that("a study id with regex metacharacters is matched literally where it sits in a pattern", {

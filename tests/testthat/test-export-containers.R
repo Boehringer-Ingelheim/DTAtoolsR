@@ -184,6 +184,46 @@ test_that("markdown of a 0.27.0-style document (implied containers only) has the
   expect_true(paste0("| ", esc(glob), " |  | ae.xpt (ae); dm.xpt (dm) |") %in% lines)
 })
 
+test_that("masked container filenames stay authored in Word and Markdown exports", {
+  esc <- function(x) gsub("([_*])", "\\\\\\1", x)
+  glob <- "s1234_5678_<<yyyyMMddHHmm>>_*_pgx.zip"
+  dta <- DTA(
+    datasets = list(.ec_ds("ae", "ae.xpt", container = "pgx")),
+    metadata = .ec_meta(),
+    containers = list(DTAContainer("pgx", glob))
+  )
+
+  lines <- .ec_md(dta)
+  expected <- paste0(
+    "| ", esc("s1234_5678_"), "&lt;&lt;yyyyMMddHHmm&gt;&gt;",
+    esc("_*_pgx.zip"), " |  | ae.xpt (ae) |"
+  )
+  expect_true(expected %in% lines)
+  container_lines <- lines[grepl("s1234", lines, fixed = TRUE)]
+  expect_false(any(grepl("20[0-9]", container_lines, fixed = TRUE)))
+
+  cells <- .ec_docx(dta)
+  container_cells <- cells$text[cells$content_type == "table cell"]
+  expect_true(glob %in% container_cells)
+  expect_false(any(grepl("(?:", container_cells, fixed = TRUE)))
+})
+
+test_that("the {CONTAINERS_TABLE} block displays the authored masked filename", {
+  glob <- "s1234_5678_<<yyyyMMddHHmm>>_*_pgx.zip"
+  dta <- DTA(
+    datasets = list(.ec_ds("ae", "ae.xpt", container = "pgx")),
+    metadata = .ec_meta(),
+    containers = list(DTAContainer("pgx", glob))
+  )
+  template <- .make_template("{CONTAINERS_TABLE}")
+  out <- withr::local_tempfile(fileext = ".docx")
+  export_with_template(dta, template, out, quiet = TRUE)
+  s <- officer::docx_summary(officer::read_docx(out))
+  unlink(template, force = TRUE)
+
+  expect_true(glob %in% s$text[s$content_type == "table cell"])
+})
+
 test_that("a none entry reads '' (no Delivered In column) when no container is in effect", {
   files <- list(DTAFileXPT("x.xpt", container = "none"))
   dta <- DTA(

@@ -349,6 +349,37 @@ test_that("a wildcard container matches dated archive names", {
   expect_identical(loaded$conformant, c(FALSE, FALSE))
 })
 
+test_that("date masks gate explicit and implied archive delivery", {
+  glob <- "s1234_5678_<<yyyyMMddHHmm>>_???_pgx.zip"
+  valid <- cont_zip(
+    list(ae.csv = CONT_AE_CSV),
+    name = "s1234_5678_202511281200_alm_pgx.zip"
+  )
+  invalid <- cont_zip(
+    list(ae.csv = CONT_AE_CSV),
+    name = "s1234_5678_202513991200_alm_pgx.zip"
+  )
+
+  for (explicit in c(TRUE, FALSE)) {
+    reference <- if (explicit) "pgx" else glob
+    datasets <- list(tab_ds("ae", list(DTAFileCSV("ae.csv", container = reference))))
+    dta <- if (explicit) {
+      DTA(datasets = datasets, containers = list(DTAContainer("pgx", glob)))
+    } else {
+      DTA(datasets = datasets)
+    }
+
+    valid_rows <- rows_of(plan_of(ld(dta, valid)), "loaded")
+    expect_identical(nrow(valid_rows), 1L)
+    expect_identical(valid_rows$conformant, TRUE)
+
+    invalid_rows <- rows_of(plan_of(ld(dta, invalid)), "loaded")
+    expect_identical(nrow(invalid_rows), 1L)
+    expect_identical(invalid_rows$conformant, FALSE)
+    expect_true(grepl(glob, invalid_rows$reason, fixed = TRUE))
+  }
+})
+
 # 21.
 test_that("the summary names what a declared container lacked", {
   one <- cont_zip(list(ae.csv = CONT_AE_CSV), name = "sdtm_csv.zip")

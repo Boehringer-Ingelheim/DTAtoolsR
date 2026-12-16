@@ -353,7 +353,11 @@ test_that("the outputs that must keep rendering while hidden opt out of suspendW
   modal <- c(
     "template_picker_ui", "template_picker_list", "template_picker_detail",
     "amb_error", "ctr_modal_body", "ctr_modal_footer", "ctr_msg", "ctr_match",
-    "ctr_default_warning", "mx_modal_body"
+    "ctr_default_warning", "mx_modal_body",
+    # The column, rule, file and details editors: closed, they must render
+    # nothing, or the next one opens on the last dataset's table.
+    "file_modal_body", "file_tbl", "col_modal_body", "col_tbl",
+    "rule_modal_body", "rule_tbl", "meta_modal_body"
   )
 
   # A recorder the app never reached would make every expectation below fail

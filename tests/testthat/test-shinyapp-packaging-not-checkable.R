@@ -359,7 +359,7 @@ test_that("a container line says its packaging could not be checked, after outsi
     base <- list(
       row = list(filename = "delivery.zip", n_files = 2L),
       n_outside = 0L, n_not_checkable = 0L, n_unverified = 0L, n_unrecorded = 0L,
-      inside = character(0)
+      inside = character(0), counts = "ok"
     )
     modifyList(base, list(...))
   }
@@ -386,6 +386,15 @@ test_that("a container line says its packaging could not be checked, after outsi
       "delivery.zip: 1 file checked on its own"
     )
     expect_identical(dv_container_line(st(inside = "delivery.zip"))$cls, "dp-ok")
+    # No tick while a file entry is short of its files, or holds one too many.
+    expect_identical(
+      dv_container_line(st(inside = "delivery.zip", counts = "short"))[c("cls", "text")],
+      list(cls = "dp-warn", text = "delivery.zip: not everything delivered")
+    )
+    expect_identical(
+      dv_container_line(st(inside = "delivery.zip", counts = "over"))[c("cls", "text")],
+      list(cls = "dp-warn", text = "delivery.zip: more files than agreed")
+    )
   })
 })
 

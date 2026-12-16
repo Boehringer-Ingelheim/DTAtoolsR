@@ -222,7 +222,14 @@ dta_column_families <- function(dta, dataset) {
   ds <- dta_get_dataset(dta, dataset)
   cols <- tryCatch(ds@specs@columns, error = function(e) NULL) %||% list()
   fam <- vapply(cols, function(c) {
-    tryCatch(dta_pkg_type_family(c@structure), error = function(e) NA_character_)
+    tryCatch(
+      {
+        family <- dta_pkg_type_family(c@structure)
+        # "time" apart from the other temporal types: its bounds are not dates.
+        if (identical(family, "temporal") && as.character(c@structure@type)[1] %in% c("Time", "hms")) "time" else family
+      },
+      error = function(e) NA_character_
+    )
   }, character(1))
   stats::setNames(fam, names(cols))
 }
@@ -267,7 +274,7 @@ dta_check_yaml_size <- function(x, max_leaves = 1e6) {
 # build and lint, and the app lints a loaded document several times on the one
 # synchronous worker, so ~1e5 objects (a few MB of YAML, well inside the leaf
 # limit) would hold every other session for many minutes. Counts the
-# `columns:`/`rules:` entries of every dataset (or of a bare dataset YAML) and
+# `columns:`/`row_labels:`/`rules:` entries of every dataset (or of a bare dataset YAML) and
 # refuses past `max_objects`, so a bomb costs one pass over the dataset list.
 dta_max_spec_objects <- function() {
   n <- suppressWarnings(as.numeric(getOption("dta_app.max_spec_objects", 10000)))
@@ -283,7 +290,8 @@ dta_check_spec_cardinality <- function(x, max_objects = dta_max_spec_objects()) 
       return(0)
     }
     n <- 0
-    for (k in c("columns", "rules", "files")) {
+    # `row_labels:` is where a matrix dataset keeps its column specifications.
+    for (k in c("columns", "row_labels", "rules", "files")) {
       # `files:` is one mapping or a list of entries; only the list is a count.
       if (is.list(ds[[k]]) && (k != "files" || is.null(names(ds[[k]])))) n <- n + length(ds[[k]])
     }
@@ -304,7 +312,7 @@ dta_check_spec_cardinality <- function(x, max_objects = dta_max_spec_objects()) 
       stop(
         "The specification declares more than ",
         format(max_objects, scientific = FALSE, big.mark = ""),
-        " columns and rules in total, which is too many to check in a shared ",
+        " columns, row labels and rules in total, which is too many to check in a shared ",
         "session. Split it into several documents.",
         call. = FALSE
       )
@@ -4688,7 +4696,11 @@ dta_set_rule <- function(dta, dataset, index = NULL, id, type, description = NUL
     ds <- DTAtools::datasets(dta, dataset)
     specs <- ds@specs
     rl <- specs@rules %||% list()
-    if (is.null(index) || index < 1 || index > length(rl)) {
+    # An index no rule has is a stale edit, not a request to add one.
+    if (!is.null(index) && (index < 1 || index > length(rl))) {
+      stop("Rule not found.")
+    }
+    if (is.null(index)) {
       rl[[length(rl) + 1L]] <- rule
     } else {
       rl[[index]] <- rule
@@ -4922,9 +4934,9 @@ dta_set_handler <- function(dta, dataset, index = NULL, filename, type = "csv",
     pattern <- isTRUE(pattern)
     exact <- identical(count_mode, "exact")
     as_count <- function(x, what) {
-      v <- suppressWarnings(as.integer(x))[1]
-      if (is.na(v) || v < 0) stop(sprintf("%s must be a whole number of 0 or more.", what))
-      v
+      v <- suppressWarnings(as.numeric(x))[1]
+      if (is.na(v) || v < 0 || v != round(v) || v > .Machine$integer.max) stop(sprintf("%s must be a whole number of 0 or more.", what))
+      as.integer(v)
     }
 
     if (exact) {
@@ -5850,6 +5862,20 @@ dta_delivery_cleanup <- function(dirs, uploads, token = shiny::getDefaultReactiv
     if (!length(list.files(d, recursive = TRUE, all.files = TRUE))) unlink(d, recursive = TRUE)
   }
   invisible()
+}
+
+# The staging directories ("dta_upload_<random>" directly below `base`) of the
+# loose uploads the records name as their `path`. As in dta_delivery_roots(), a
+# record naming anything else (a forged session file) yields nothing.
+dta_staged_dirs <- function(uploads, base = tempdir()) {
+  paths <- unlist(lapply(unlist(uploads, recursive = FALSE), `[[`, "path"), use.names = FALSE)
+  paths <- as.character(paths)
+  paths <- paths[!is.na(paths) & nzchar(paths)]
+  norm <- function(p) normalizePath(p, winslash = "/", mustWork = FALSE)
+  dirs <- unique(dirname(norm(paths)))
+  staged <- startsWith(basename(dirs), "dta_upload_") &
+    !startsWith(basename(dirs), "dta_upload_delivery_")
+  dirs[staged & dirname(dirs) == norm(base)]
 }
 
 # The delivery directories ("dta_upload_delivery_*" directly below `base`) that

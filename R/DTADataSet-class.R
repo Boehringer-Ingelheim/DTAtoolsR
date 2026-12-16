@@ -100,9 +100,9 @@ DTADataSet <- S7::new_class(
     if (!all(sapply(self@files, inherits, "DTAtools::DTAFile"))) {
       cli_abort("All elements in 'files' must be of class 'DTAFile'")
     }
-    if (!self@type %in% `__DTAtools_supported_dataset_types__`) {
+    if (length(self@type) != 1L || !self@type %in% `__DTAtools_supported_dataset_types__`) {
       cli_abort(
-        "Property 'type' is '{self@type})', must be one of: {str_flatten_comma(`__DTAtools_supported_dataset_types__`)}"
+        "Property 'type' is '{self@type}', must be one of: {str_flatten_comma(`__DTAtools_supported_dataset_types__`)}"
       )
     }
   }
@@ -678,6 +678,26 @@ dta_table_id_to_names <- function(x, tables = NULL) {
   }
 
   cli::cli_abort("'tables' must be NULL, numeric, or character.")
+}
+
+# The one table or target validation_errors() answers about: the first of
+# several would be read as the answer for all of them.
+dta_one_table <- function(names) {
+  if (length(names) != 1L) {
+    cli::cli_abort(
+      "{.arg table} must select one table, not {length(names)}.",
+      class = "dta_one_table_required"
+    )
+  }
+  names[[1L]]
+}
+
+# `source = "memory"` is a promise not to read the artifact.
+dta_abort_not_in_memory <- function(name) {
+  cli::cli_abort(
+    "No validation result for '{name}' is held in memory. Run check(), or read the artifact with source = \"artifact\".",
+    class = "dta_validation_not_in_memory"
+  )
 }
 
 #' @keywords internal

@@ -239,23 +239,145 @@ dta_numeric_cache_get <- function(df, column, numeric_cache = NULL) {
 #' @param value The bound supplied in the specification.
 #' @param converted The result of `dta_as_numeric_strict(x)`, when already
 #'   available, so `x` is not converted twice for the same comparison.
-#' @return A list with the numeric `x` and `value`.
+#' @return A list with the numeric `x` and `value`. A text bound that is no
+#'   number (on a date or date-time column: no ISO date) raises
+#'   `dta_rule_not_applicable`: compared as it is, it would pass or fail every
+#'   row without a word.
 #' @keywords internal
 dta_numeric_operands <- function(x, value, converted = NULL) {
-  # Dates and date-times carry their own comparison semantics -- a character
-  # bound is parsed as a date -- so they are compared exactly as before.
+  text <- any(vapply(as.list(value), function(v) is.character(v) || is.factor(v), logical(1)))
+  # Dates and date-times carry their own comparison semantics.
   if (inherits(x, "Date") || inherits(x, "POSIXt")) {
+    if (is.list(value)) {
+      value <- do.call(c, unname(value))
+    }
+    if (text) {
+      value <- dta_date_bound(x, as.character(value))
+    }
     return(list(x = x, value = value))
   }
 
-  bound <- if (is.character(value) || is.factor(value)) {
-    suppressWarnings(as.numeric(as.character(value)))
-  } else {
-    value
+  bound <- value
+  if (text || is.list(value)) {
+    # A list is read member by member, so a number in it keeps all its digits.
+    bound <- suppressWarnings(as.numeric(if (is.factor(value)) as.character(value) else value))
+    unread <- is.na(bound) & !is.na(value)
+    if (any(unread)) {
+      given <- as.character(value)[unread]
+      if (!all(grepl(dta_iso_bound_regex, given))) {
+        cli::cli_abort(
+          "The bound {.val {given}} is not a number.",
+          class = "dta_rule_not_applicable"
+        )
+      }
+      # A date for a column that holds none. A table without rows has nothing
+      # to compare, and a header-only file is not a failed rule. Asked of the
+      # rows, not of their values, so that every batch of a scan answers alike.
+      if (length(x) > 0L) {
+        cli::cli_abort(
+          if (is.numeric(x)) {
+            "The bound {.val {given}} is a date, but the column holds numbers, not dates."
+          } else {
+            "The bound {.val {given}} is a date, but the column holds text, not dates. A column read from a text file such as CSV holds its dates as text, even when it is declared as a date."
+          },
+          class = "dta_rule_not_applicable"
+        )
+      }
+      return(list(x = rep(NA_real_, length(x)), value = bound))
+    }
   }
 
   values <- if (!is.null(converted)) converted$values else dta_as_numeric_strict(x)$values
   list(x = values, value = bound)
+}
+
+# How a date is written in a rule: an ISO date, with or without a time.
+dta_iso_bound_regex <- "^\\d{4}-\\d{2}-\\d{2}([ T]\\d{2}:\\d{2}(:\\d{2}([.]\\d+)?)?)?$"
+
+# The text bound of a comparison on a date or date-time column: an ISO date, on
+# a date-time column also with a time, read in the column's own time zone.
+# as.Date() would read "01/02/2025" as a day in the year 1.
+dta_date_bound <- function(x, value) {
+  day <- inherits(x, "Date")
+  shaped <- grepl(if (day) "^\\d{4}-\\d{2}-\\d{2}$" else dta_iso_bound_regex, value)
+  read <- function(text, tz) {
+    stamp <- sub("T", " ", text, fixed = TRUE)
+    as.POSIXct(
+      paste0(stamp, substring(" 00:00:00", nchar(stamp) - 9L)),
+      format = "%Y-%m-%d %H:%M:%OS", tz = tz
+    )
+  }
+  # In UTC every time of day exists, so what cannot be read there is no date.
+  in_utc <- function(text) if (day) as.Date(text, format = "%Y-%m-%d") else read(text, "UTC")
+  unread <- !shaped
+  if (any(shaped)) {
+    unread[shaped] <- is.na(in_utc(value[shaped]))
+  }
+  if (any(unread)) {
+    cli::cli_abort(
+      "The bound {.val {value[unread]}} is not an ISO date such as {.val 2025-01-31}.",
+      class = "dta_rule_not_applicable"
+    )
+  }
+  utc <- in_utc(value)
+  if (day) {
+    return(utc)
+  }
+  tz <- attr(x, "tzone")[1L]
+  if (is.null(tz)) {
+    tz <- ""
+  }
+  parsed <- read(value, tz)
+  # Where the clocks jump at midnight, the day starts an hour later.
+  bare <- nchar(value) == 10L
+  late <- bare & is.na(parsed)
+  if (any(late)) {
+    parsed[late] <- as.POSIXct(paste(value[late], "01:00:00"), format = "%Y-%m-%d %H:%M:%S", tz = tz)
+  }
+  # A skipped time is NA on one system and moved forward on another.
+  wall <- function(time, zone) format(time, "%Y-%m-%d %H:%M", tz = zone)
+  skipped <- is.na(parsed) | (!bare & wall(parsed, tz) != wall(utc, "UTC"))
+  if (any(skipped)) {
+    zone <- if (nzchar(tz)) tz else Sys.timezone()
+    cli::cli_abort(
+      "The bound {.val {value[skipped]}} is a time that does not exist in the time zone {.val {zone}}, where the clocks are moved forward over it.",
+      class = "dta_rule_not_applicable"
+    )
+  }
+  parsed
+}
+
+# The operand of equals, not_equals, in and not_in on a date or date-time
+# column, read member by member as the bound of a comparison is. A number
+# counts days or seconds.
+dta_date_equality_bound <- function(x, value) {
+  if (inherits(value, "Date") || inherits(value, "POSIXt")) {
+    return(value)
+  }
+  members <- as.list(value)
+  if (is.list(value)) {
+    # A member may be a vector or a nested sequence: its entries are members.
+    members <- unlist(lapply(value, as.list), recursive = FALSE)
+    # A missing entry of a list that is not text is the text "NA": no date.
+    members <- Filter(function(m) is.character(m) || !is.na(m), members)
+  }
+  day <- inherits(x, "Date")
+  read <- vapply(members, function(m) {
+    if (is.na(m)) {
+      NA_real_
+    } else if (is.character(m) || is.factor(m)) {
+      as.numeric(dta_date_bound(x, as.character(m)))
+    } else if (inherits(m, "Date") || inherits(m, "POSIXt")) {
+      as.numeric(if (day) as.Date(m) else as.POSIXct(m))
+    } else {
+      as.numeric(m)
+    }
+  }, numeric(1))
+  if (day) {
+    structure(read, class = "Date")
+  } else {
+    .POSIXct(read, tz = attr(x, "tzone")[1L])
+  }
 }
 
 #' @title Operand of an Equality or Set Operator Against a Logical Column
@@ -348,14 +470,26 @@ dta_logical_bound <- function(value) {
 #'   `not_in`.
 #' @return `value` as numeric when `x` is numeric and every element of
 #'   `value` parses as a number; `value` as logical (or canonical text, see
-#'   [dta_logical_bound()]) when `x` is logical; `value` unchanged otherwise.
+#'   [dta_logical_bound()]) when `x` is logical; a number written as its plain
+#'   decimal text when `x` is text; `value` read as dates when `x` holds dates
+#'   or date-times; `value` unchanged otherwise.
 #' @keywords internal
 dta_equality_bound <- function(x, value) {
+  if (inherits(x, "Date") || inherits(x, "POSIXt")) {
+    return(dta_date_equality_bound(x, value))
+  }
+
   if (is.logical(x)) {
     return(dta_logical_bound(value))
   }
 
   if (!is.numeric(x)) {
+    # A number meets text as `pattern` matches it: R's own coercion writes the
+    # double 100000 as "1e+05", which no cell holds.
+    if (is.character(x) || is.factor(x)) {
+      as_written <- function(v) if (is.numeric(v)) dta_numeric_text(v) else v
+      return(if (is.list(value)) lapply(value, as_written) else as_written(value))
+    }
     return(value)
   }
 
@@ -774,7 +908,10 @@ dta_check_condition_arity <- function(conditions, arg = "condition") {
       }
 
       # A malformed `<<yyyyMMdd>>` date mask is refused when the rule is built,
-      # not first when check() evaluates it.
+      # not first when check() evaluates it. A factor is matched as its text.
+      if (identical(operator, "pattern") && is.factor(flat)) {
+        flat <- as.character(flat)
+      }
       if (identical(operator, "pattern") && is.character(flat)) {
         mask_problem <- dta_date_pattern_problem(flat)
         if (!is.null(mask_problem)) {
@@ -785,6 +922,22 @@ dta_check_condition_arity <- function(conditions, arg = "condition") {
             ),
             class = "dta_date_pattern_invalid"
           )
+        }
+        if (length(flat) == 1L && !is.na(flat)) {
+          expanded <- dta_expand_date_pattern_tokens(flat)
+          # A pattern with a character beyond Latin-1 compiles in UTF-8 only,
+          # which is how it is matched against values that are not ASCII.
+          problem <- if (dta_pattern_sets_limit(expanded)) {
+            "sets a matching limit of its own, which is not allowed."
+          } else if (!dta_pattern_compiles(expanded) && !dta_pattern_compiles(paste0("(*UTF)", expanded))) {
+            "is not a valid regular expression."
+          }
+          if (!is.null(problem)) {
+            cli::cli_abort(
+              "{.arg {arg}}: operator {.field pattern} on column {.field {column_name}} {problem}",
+              class = "dta_spec_invalid_pattern"
+            )
+          }
         }
       }
     }
@@ -897,12 +1050,25 @@ dta_condition_mask <- function(column_name, operator, value, x, converted = NULL
 #' @param x The column vector taken from the table.
 #' @param pattern The regular expression, a single string, in which a `<<...>>`
 #'   date mask is expanded first.
-#' @return A logical vector, one element per element of `x`, never `NA`.
+#' @return A logical vector, one element per element of `x`, never `NA`. A value
+#'   the matcher cannot decide raises `dta_rule_not_applicable`: the rule
+#'   then counts as not evaluated, never as passed.
 #' @keywords internal
 dta_pattern_mask <- function(x, pattern) {
   text <- if (is.numeric(x)) dta_numeric_text(x) else as.character(x)
   # is.na(x), not is.na(text): the text of a NaN is "NaN", which `.*` would match.
-  grepl(dta_expand_date_pattern_tokens(pattern), text, perl = TRUE) & !is.na(x) & nzchar(text)
+  asked <- which(!is.na(x) & nzchar(text))
+  expanded <- dta_expand_date_pattern_tokens(pattern)
+  hit <- logical(length(text))
+  hit[asked] <- dta_spec_pattern_match(text[asked], expanded)
+  # A missing pattern answers NA, as grepl() does; a rule cannot hold one.
+  if (anyNA(hit) && !is.na(pattern)) {
+    cli::cli_abort(
+      "Pattern {.val {pattern}} could not be matched against every value: the match limit was reached, or a value is not valid UTF-8.",
+      class = "dta_rule_not_applicable"
+    )
+  }
+  hit
 }
 
 #' @title Supported condition operators

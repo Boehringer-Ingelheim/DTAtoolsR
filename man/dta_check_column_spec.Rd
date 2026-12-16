@@ -4,7 +4,12 @@
 \alias{dta_check_column_spec}
 \title{Column Spec Violations for One Column}
 \usage{
-dta_check_column_spec(column_name, col_spec, x)
+dta_check_column_spec(
+  column_name,
+  col_spec,
+  x,
+  pattern_state = dta_pattern_state()
+)
 }
 \arguments{
 \item{column_name}{Character. Name of the column.}
@@ -12,6 +17,9 @@ dta_check_column_spec(column_name, col_spec, x)
 \item{col_spec}{List. The column's schema, from \code{as_json_schema()}.}
 
 \item{x}{The column's values.}
+
+\item{pattern_state}{The column's values that reached the match limit so far,
+from \code{dta_pattern_state()}. The batches of one scan share it.}
 }
 \value{
 A data frame of violations, or \code{NULL} when there are none.

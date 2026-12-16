@@ -147,6 +147,7 @@ DTAMetaData <- S7::new_class(
       transmission <- processed$transmission
       import_issues <- c(import_issues, processed$issues)
     }
+    import_issues <- c(import_issues, .dta_history_date_issues(version_history))
 
     new_object(
       S7_object(),
@@ -198,10 +199,21 @@ DTAMetaData <- S7::new_class(
       .dta_metadata_validate_transmission_text(self@transmission)
     )
 
-    if (!is.null(self@version) && self@version == "") {
+    # One string each; their classes admit NA and vectors.
+    for (field in c("title", "version", "header", "error_handling")) {
+      value <- S7::prop(self, field)
+      if (!is.null(value) && !.dta_metadata_is_text(value)) {
+        errors <- c(errors, paste0("'", field, "' must be a single non-NA character string."))
+      }
+    }
+    # NA stays: it is how a date that could not be read is held.
+    if (!is.null(self@date) && length(self@date) != 1L) {
+      errors <- c(errors, "'date' must be a single date.")
+    }
+    if (isTRUE(self@version == "")) {
       errors <- c(errors, "'version' cannot be an empty string.")
     }
-    if (!is.null(self@title) && self@title == "") {
+    if (isTRUE(self@title == "")) {
       errors <- c(errors, "'title' cannot be an empty string.")
     }
 
@@ -378,6 +390,11 @@ DTAMetaData <- S7::new_class(
         issues = list(.metadata_import_issue(field, value, "not_convertible"))
       ))
     }
+    # A bare date that is none ("2026-02-30") is a typing error, not a phrase:
+    # it is kept as written and reported.
+    if (grepl("^\\s*\\d{4}-\\d{2}-\\d{2}\\s*$", value)) {
+      return(list(value = value, issues = list(.metadata_import_issue(field, value, "not_convertible"))))
+    }
     # A phrase with no parseable date prefix ("after approval", "2 weeks after
     # approval", "final transfer by 2026-12-31"). Documented, legitimate input
     # for a free-text field: keep it verbatim and do NOT report an import issue.
@@ -391,6 +408,27 @@ DTAMetaData <- S7::new_class(
   }
 
   list(value = split$date, issues = issues)
+}
+
+
+# The import issues of the dates in the version history. The records are kept as
+# written; only a date that cannot be read as it stands is reported.
+.dta_history_date_issues <- function(version_history) {
+  issues <- list()
+  for (i in seq_along(version_history)) {
+    record <- version_history[[i]]
+    value <- if (is.list(record)) record[["date"]]
+    if (is.null(value) || inherits(value, "Date")) {
+      next
+    }
+    field <- paste0("version_history[[", i, "]]$date")
+    issues <- c(issues, if (is.character(value) && length(value) == 1L && !is.na(value)) {
+      .parse_metadata_date(value, field, require_date = TRUE)$issues
+    } else {
+      list(.metadata_import_issue(field, toString(unlist(value)), "not_convertible"))
+    })
+  }
+  issues
 }
 
 

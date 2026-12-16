@@ -5,7 +5,7 @@
 # A library shaped like a real one: an abstract base asks `data_format` and
 # writes it to the packaging text; the concrete child adds, per choice, what
 # the dataset's file entry becomes.
-write_effects_library <- function(root, sas_type = "sas7bdat", extra_effects = character(0)) {
+write_effects_library <- function(root, sas_type = "sas7bdat", extra_effects = character(0), container_effect = "s*_pgx.zip") {
   dir <- file.path(root, "templates")
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
   writeLines(c(
@@ -64,7 +64,7 @@ write_effects_library <- function(root, sas_type = "sas7bdat", extra_effects = c
     "              datasets.gf_records.files.type: xpt",
     "              datasets.gf_records.files.filename: '^pgx\\.xpt$'",
     "        Zipped text:",
-    "          - {path: datasets.gf_records.files.container, value: 's*_pgx.zip'}",
+    paste0("          - {path: datasets.gf_records.files.container, value: '", container_effect, "'}"),
     extra_effects
   ), file.path(dir, "gf.dta-template.yaml"))
   invisible(root)
@@ -139,6 +139,29 @@ test_that("each listed format builds its handler and writes the packaging text",
   expect_identical(gf_entry(zip)@container, "s*_pgx.zip")
   expect_length(zip$value@containers, 0)
   expect_identical(metadata(zip$value)@transmission$packaging, "Zipped text")
+})
+
+test_that("all study and today tokens resolve in a container option effect", {
+  today <- format(Sys.Date(), "%Y-%m-%d")
+  root <- withr::local_tempdir()
+  container_effect <- paste0(
+    "${study.id}_${study.id_underscore}_${study.protocol_id}_",
+    "${study.protocol_id_underscore}_${today}_<<yyyyMMddHHmm>>.zip"
+  )
+  index <- effects_index(write_effects_library(root, container_effect = container_effect))
+  loaded <- app_fn("load_template_definition")("gf@1.0", index = index)
+  def <- loaded$value$def
+  def$base$metadata$study <- list(id = "1001-0190", protocol_id = "BI-1001-0190")
+  built <- app_fn("create_dta_from_template")(
+    def, loaded$value$path,
+    selections = list(trial_platform = "brave", data_format = "Zipped text"),
+    index = index
+  )
+  expect_true(built$ok, info = built$error)
+  expect_identical(
+    gf_entry(built)@container,
+    paste0("1001-0190_1001_0190_BI-1001-0190_BI_1001_0190_", today, "_<<yyyyMMddHHmm>>.zip")
+  )
 })
 
 test_that("the default, custom text and blank leave the handler alone", {

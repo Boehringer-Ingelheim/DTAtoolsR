@@ -105,7 +105,7 @@ These keys and no others:
 | `notification` | how the receiver is told a delivery arrived |
 | `test_upload` | `true`/`false` — a test transfer precedes production |
 | `blinded_transfer` | `true`/`false` |
-| `date_first_transfer`, `date_last_transfer` | ISO date **or** a free phrase (`"2 weeks after approval"`). Never a date followed by words (`"2026-12-31 at the earliest"`) — that is flagged as an error; write a pure phrase or a pure date. |
+| `date_first_transfer`, `date_last_transfer` | ISO date **or** a free phrase (`"2 weeks after approval"`). Never a date followed by words (`"2026-12-31 at the earliest"`) — that is flagged as an error; write a pure phrase or a pure date. A bare date that names no day (`2026-02-30`) is flagged too. |
 | `extent`, `scope`, `packaging`, `security`, `checksum`, `test_requirements`, `blinding_requirements` | single strings (blank `""` allowed only as a draft placeholder) |
 
 ### `sections` (agreement prose)
@@ -417,7 +417,7 @@ column and an undeclared extra column are both errors. Declare every column.
 | `length` | Max length in characters (applies to text values; of the R types only `R character` takes it). Together with a declared `format`, this is what enforces width. |
 | `nullable` | `true` / `false`. **Always set it explicitly** — if omitted, missing values fail. |
 | `values` | Closed list of permitted values (controlled terminology). |
-| `pattern` | Regex every non-missing value must match (Perl syntax). **Unanchored by default — always wrap in `^…$`.** |
+| `pattern` | Regex every non-missing value must match (Perl syntax). **Unanchored by default — always wrap in `^…$`.** A value that reaches the match limit, or that is not valid UTF-8, is reported as not checked. |
 | `examples` | Example values; must match `pattern` if one is given. |
 | `colclass` | Optional category: `patient_info`, `measurement_patient`, `measurement`, `visit_related`, `date_related`, `study_info`, `wide_format`, `long_format`, `wide_and_long_format`. |
 
@@ -686,9 +686,9 @@ Operators (several on one column are ANDed):
 
 | Operator | Value | Meaning |
 | --- | --- | --- |
-| `equals` (alias `equal`) / `not_equals` (alias `not_equal`) | scalar | equality (numeric compare if both sides are numbers) |
+| `equals` (alias `equal`) / `not_equals` (alias `not_equal`) | scalar | equality (numeric compare if both sides are numbers; a number meets a text column as its plain decimal text) |
 | `in` / `not_in` | list | set membership |
-| `greater`, `less`, `greater_equal`, `less_equal` | number | numeric comparison |
+| `greater`, `less`, `greater_equal`, `less_equal` | number, or an ISO date on a date column | numeric or date comparison; any other bound leaves the rule unevaluated |
 | `min` + `max` | numbers | one inclusive band (either alone also works) |
 | `range` | `[lo, hi]` | inclusive band |
 | `pattern` | regex | value matches (anchor it); a missing value and an empty string never match |
@@ -710,6 +710,25 @@ declared as an integer or as a number. A column's own
 `pattern` (in `columns:`) is a different check, whether a value may stand in the
 column, and judges an empty string like any other text; a file never delivers
 one, because an empty field is read as missing.
+
+**The dialect.** Both `pattern`s are Perl-compatible regular expressions (PCRE);
+a file-name pattern (`pattern: true`) is an ICU one. PCRE gives up after a number
+of steps from one starting point in the value, which stops a backtracking pattern
+such as `^([A-Z]+ ?)+$`; an unanchored pattern can still be slow on long values,
+and a very long value can reach the limit with a harmless pattern. A value that
+reaches the limit, or that is not valid UTF-8, is reported as not checked (column) or leaves the
+rule unevaluated, never passed. After five values of a column have reached the
+limit, the rest of the column is not checked. A pattern cannot set a limit of its
+own: `(*LIMIT_` is refused.
+
+A `SAS Date` or `SAS DateTime` column that declares no `format` holds text when
+it is read from a file such as CSV, and the values of `equals`, `not_equals`,
+`in` and `not_in` are compared with it as text: they match only a cell written
+exactly like them. `31.01.2025` matches day-first data and nothing in ISO data,
+and on a date-time column `2025-01-31` does not match the cell
+`2025-01-31 00:00:00`, nor `2025-01-31 10:00:00` the cell `2025-01-31T10:00:00`.
+A value that is not an ISO date gets the lint warning
+`rule_condition_value_unfit` (not on a column with `values` or a `pattern`).
 
 On an `R logical` column, `equals`, `equal`, `not_equals`, `not_equal`, `in` and
 `not_in` take `true` or `false`, or one of `TRUE`, `T`, `true`, `True`, `FALSE`,
@@ -767,7 +786,7 @@ Define named row conditions, then constrain how they co-occur inside each group.
 - `requires`: if (`if` holds per `if_scope`) then (`then` must hold per `then_scope`).
 - `mutually_exclusive`: `left` and `right` must not both hold (per their scopes).
 - Scopes: `any` (≥ 1 row in the group) or `all` (every row). Default `any`.
-- Constraint `id`s unique within the rule; names in `if/then/left/right` must be defined under `conditions`.
+- Constraint `id`s are unique text within the rule, a `message` is one string, and names in `if/then/left/right` must be defined under `conditions`. Every condition tests at least one column.
 - A constraint takes exactly the keys shown for its type, plus `id`, `type` and `message`. Any other key is an error that names it: a misspelt scope (`then_scop`) or the scope of the other type (`if_scope` on a `mutually_exclusive` constraint) is never read as the default `any`.
 
 ### Writing meaningful rules

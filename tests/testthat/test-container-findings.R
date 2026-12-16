@@ -54,6 +54,23 @@ test_that("a file inside another container is outside and names the chain", {
   )
 })
 
+test_that("an invalid date mask leaves the archive outside an explicit container", {
+  glob <- "s1234_5678_<<yyyyMMddHHmm>>_???_pgx.zip"
+  dta <- DTA(
+    datasets = list(tab_ds("ae", list(DTAFileCSV("ae.csv", container = "pgx")))),
+    containers = list(DTAContainer("pgx", glob))
+  )
+  invalid <- cont_zip(
+    list(ae.csv = CONT_AE_CSV),
+    name = "s1234_5678_202513991200_alm_pgx.zip"
+  )
+
+  f <- container_findings(ld(dta, invalid))
+  expect_identical(f$status, "outside")
+  expect_identical(f$container, glob)
+  expect_true(grepl(glob, f$message, fixed = TRUE))
+})
+
 test_that("a container that differs only in letter case says so", {
   z <- cont_zip(list(ae.csv = CONT_AE_CSV), name = "DELIVERY.ZIP")
   f <- container_findings(ld(cf_dta(), z))

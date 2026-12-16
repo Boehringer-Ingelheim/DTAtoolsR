@@ -44,6 +44,18 @@ class_character_or_numeric_or_null_or_list <- S7::class_character |
   if (is.null(x)) {
     return(list(prefix = NULL, rest = NULL))
   }
+  # One value. A YAML list was read as its first member, so `type: [SAS Char,
+  # SAS Num]` checked a text column; an empty one ended in base R's subscript
+  # error.
+  if (!is.atomic(x) || length(x) != 1L || is.na(x)) {
+    cli::cli_abort(
+      c(
+        "A column's 'type' and 'format' are one piece of text each, such as {.val SAS Char}.",
+        "x" = "It was given {if (length(x) == 1L) 'a missing value' else paste(length(x), 'values')}."
+      ),
+      class = "dta_spec_invalid_type_text"
+    )
+  }
   parts <- stringr::str_split(x, "\\s+", n = 2)[[1]]
   prefix <- parts[1]
   rest <- if (length(parts) > 1) parts[2] else NULL
@@ -468,6 +480,13 @@ dta_resolve_stream_mode <- function(
     "DTAtools.stream_threshold",
     `__DTAtools_stream_threshold_default__`
   )
+  # "1e9" compared as text and NA answered NA, so neither decided anything.
+  if (!is.numeric(threshold) || length(threshold) != 1L || is.na(threshold) || threshold < 0) {
+    cli_abort(
+      "Option {.code DTAtools.stream_threshold} must be a single number of bytes, not {.val {threshold}}.",
+      class = "dta_stream_threshold_invalid"
+    )
+  }
 
   size <- file.size(file)
   if (is.na(size)) {
@@ -766,8 +785,7 @@ DTADataSetFactory <- function(
   # are for R callers only; a specification cannot set them.
   unknown <- setdiff(dta_written_names(sys.call(), parent.frame()), c("", dta_dataset_keys(), "paths", "tables"))
   if (length(unknown) > 0L) dta_abort_unknown_dataset_keys(unknown, type = if (!missing(type)) type)
-  # check that type is not NULL and
-  if (!type %in% `__DTAtools_supported_dataset_types__`) {
+  if (!is.character(type) || length(type) != 1L || !type %in% `__DTAtools_supported_dataset_types__`) {
     cli_abort(
       "'type' prefix '{type}'must be one of the supported: {str_flatten_comma(`__DTAtools_supported_dataset_types__`)}"
     )
@@ -1119,15 +1137,21 @@ dta_regex_stack_limit <- 1e6
 # names is cut off after this many trips; the names not yet tried stay FALSE.
 dta_regex_max_trips <- 5L
 
-dta_str_detect <- function(string, pattern) {
+dta_str_detect <- function(string, pattern, expand_date_tokens = TRUE) {
   if (length(pattern) != 1L) {
     # stringr recycles a single string over several patterns; keep that.
     n <- if (length(string) == 0L || length(pattern) == 0L) 0L else max(length(string), length(pattern))
     string <- rep_len(string, n)
     pattern <- rep_len(pattern, n)
-    return(vapply(seq_len(n), function(i) dta_str_detect(string[i], pattern[i]), logical(1)))
+    return(vapply(
+      seq_len(n),
+      function(i) dta_str_detect(string[i], pattern[i], expand_date_tokens = expand_date_tokens),
+      logical(1)
+    ))
   }
-  pattern <- dta_expand_date_pattern_tokens(pattern)
+  if (isTRUE(expand_date_tokens)) {
+    pattern <- dta_expand_date_pattern_tokens(pattern)
+  }
   rx <- stringr::regex(pattern, time_limit = dta_regex_time_limit, stack_limit = dta_regex_stack_limit)
   # ICU names its limit errors by code, which is not translated.
   is_limit <- function(e) grepl("U_REGEX_(TIME_OUT|STACK_OVERFLOW)", conditionMessage(e))
@@ -1161,6 +1185,124 @@ dta_str_detect <- function(string, pattern) {
       out
     }
   )
+}
+
+# ---- the `pattern` of a column or of a rule -----------------------------------
+
+# Matched by PCRE, with a match and a heap limit of the package's own in front of
+# the pattern. PCRE answers FALSE and warns for a value it gave up on, and for
+# text that is not valid UTF-8, so a value that warns is NA: not checked, never a
+# miss. The warning's text is translated, so any warning counts, and a chunk that
+# warned is run again in halves to find the values.
+dta_pcre_limits <- "(*LIMIT_MATCH=1000000)(*LIMIT_HEAP=100000)"
+dta_regex_chunk <- 256L
+
+dta_pcre_grepl <- function(pattern, x) {
+  grepl(pattern, x, perl = TRUE)
+}
+
+# The values of one column that reached the limit so far. After
+# `dta_regex_max_trips` of them the rest of the column is not looked at, in this
+# batch or in a later one: each of them costs the whole limit.
+dta_pattern_state <- function() {
+  list2env(list(tripped = character(0)), parent = emptyenv())
+}
+
+# One logical per element of `text`, NA where it was not checked. `text` holds no
+# NA and `pattern` has its date masks expanded already.
+dta_spec_pattern_match <- function(text, pattern, state = dta_pattern_state()) {
+  # A missing pattern decides nothing; pasted onto the limits it would read "NA".
+  if (is.na(pattern) || length(state$tripped) >= dta_regex_max_trips) {
+    return(rep(NA, length(text)))
+  }
+  u <- unique(text)
+  hit <- rep(NA, length(u))
+  stopped <- NA_integer_
+
+  # R matches in UTF-8 as soon as one value is not ASCII, and bytewise as soon as
+  # one is marked as bytes. A chunk holds only some of the values, so it is told
+  # the first and never mixes in the second. A pattern with a character beyond
+  # Latin-1 compiles in UTF-8 only, whatever the values are.
+  bytes <- Encoding(u) == "bytes"
+  utf8 <- any(grepl("[^\\x01-\\x7f]", u[!bytes], perl = TRUE, useBytes = TRUE)) ||
+    (!dta_pattern_compiles(pattern) && dta_pattern_compiles(paste0("(*UTF)", pattern)))
+  rx_text <- paste0(dta_pcre_limits, if (utf8) "(*UTF)", pattern)
+  rx_bytes <- paste0(dta_pcre_limits, pattern)
+
+  # NULL when the values warned and there is more than one place to look.
+  run <- function(i) {
+    warned <- list()
+    rx <- if (bytes[i[1L]]) rx_bytes else rx_text
+    res <- tryCatch(
+      withCallingHandlers(dta_pcre_grepl(rx, u[i]), warning = function(w) {
+        warned[[length(warned) + 1L]] <<- w
+        invokeRestart("muffleWarning")
+      }),
+      error = function(e) e
+    )
+    if (inherits(res, "error")) {
+      # An invalid pattern: what grepl() said about it is for the caller.
+      for (w in warned) warning(w)
+      stop(res)
+    }
+    list(hit = res, warned = length(warned) > 0L)
+  }
+
+  walk <- function(i) {
+    if (length(i) == 0L || !is.na(stopped)) {
+      return(invisible())
+    }
+    res <- run(i)
+    if (!res$warned) {
+      hit[i] <<- res$hit
+    } else if (length(i) > 1L) {
+      # A value given up on comes back FALSE, so a TRUE is settled.
+      hit[i[res$hit]] <<- TRUE
+      i <- i[!res$hit]
+      # Text that is not valid UTF-8 always warns, so it stays NA unasked:
+      # halving down to each such value would cost a call per value.
+      i <- i[validUTF8(enc2utf8(u[i])) | Encoding(u[i]) == "bytes"]
+      half <- seq_len(length(i) %/% 2L)
+      walk(i[half])
+      walk(i[setdiff(seq_along(i), half)])
+    } else if (validUTF8(enc2utf8(u[i]))) {
+      # Invalid text costs nothing and is not counted against the column.
+      state$tripped <- c(state$tripped, u[i])
+      if (length(state$tripped) >= dta_regex_max_trips) stopped <<- i
+    }
+  }
+
+  todo <- which(!u %in% state$tripped)
+  turn <- cumsum(c(TRUE, diff(bytes[todo]) != 0L))[seq_along(todo)]
+  for (span in split(todo, turn)) {
+    for (chunk in split(span, (seq_along(span) - 1L) %/% dta_regex_chunk)) {
+      walk(chunk)
+    }
+  }
+
+  idx <- match(text, u)
+  out <- hit[idx]
+  if (!is.na(stopped)) {
+    out[seq_along(out) > match(stopped, idx)] <- NA
+  }
+  out
+}
+
+# Whether PCRE compiles `pattern`, asked where a pattern is written so an invalid
+# one is not first met by the check() that reaches it.
+dta_pattern_compiles <- function(pattern) {
+  tryCatch(
+    {
+      suppressWarnings(grepl(pattern, "", perl = TRUE))
+      TRUE
+    },
+    error = function(e) FALSE
+  )
+}
+
+# A limit a pattern sets for itself comes after ours and wins, so it is refused.
+dta_pattern_sets_limit <- function(pattern) {
+  grepl("(*LIMIT_", toupper(pattern), fixed = TRUE)
 }
 
 # ---- where the package's own temporary copies go -------------------------------

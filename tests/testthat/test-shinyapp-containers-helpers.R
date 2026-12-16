@@ -568,6 +568,21 @@ test_that("a container name takes an archive also with .gz on it, and nothing el
   expect_identical(f("a+b.zip", c("a+b.zip", "aab.zip")), c(TRUE, FALSE))
 })
 
+test_that("the Shiny matcher applies date masks to container globs", {
+  f <- app_fn("dv_glob_hits")
+  expect_identical(
+    f(
+      "s1234_5678_<<yyyyMMddHHmm>>_???_pgx.zip",
+      c(
+        "s1234_5678_202511281200_alm_pgx.zip",
+        "s1234_5678_202513991200_alm_pgx.zip",
+        "s1234_5678_202511281200_al_pgx.zip"
+      )
+    ),
+    c(TRUE, FALSE, FALSE)
+  )
+})
+
 test_that("NA in an assignment keeps the stored reference; only \"\" clears it", {
   dta <- ch_dta(refs = list(ae = "keep.zip", dm = "adam", vs = "none"), containers = list(ch_ctr("adam", "adam.zip")))
   a <- data.frame(dataset = c("ae", "dm", "vs"), handler = 1L, value = c(NA, "", NA), stringsAsFactors = FALSE)

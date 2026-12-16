@@ -56,11 +56,13 @@ container id defined in the document's \code{containers} (\code{"sdtm"}),
 the name of a \code{.zip} archive or \code{.xpt} SAS transport file
 (\code{"sdtm_*.zip"}; \code{*} matches any text and \code{?} one
 character, the name is matched as a whole, independently of
-\code{pattern}), or \code{"none"} (no container needed, even when the
-document has a default container). \code{NULL} (the default) means the
-document's default container if it has one, otherwise the file may
-arrive loose or inside any container. An id resolves only inside a
-\code{\link{DTA}}.}
+\code{pattern}). A container filename glob may also contain a date mask
+such as \code{<<yyyyMMddHHmm>>}, which checks in-range date/time
+components and remains stored as authored. \code{"none"} means no
+container is needed, even when the document has a default container.
+\code{NULL} (the default) means the document's default container if it
+has one, otherwise the file may arrive loose or inside any container. An
+id resolves only inside a \code{\link{DTA}}.}
 }
 \value{
 An object of class \code{DTAFile} containing file parsing

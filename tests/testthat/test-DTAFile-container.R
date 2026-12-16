@@ -118,6 +118,53 @@ test_that("wildcards match whole names, every other character literally", {
   }
 })
 
+test_that("container masks match valid dates without changing glob semantics", {
+  m <- function(glob, name) grepl(dta_container_regex(glob), name, perl = TRUE)
+
+  expect_true(m("s_<<yyyyMMddHHmm>>.zip", "s_202511281234.zip"))
+  expect_false(m("s_<<yyyyMMddHHmm>>.zip", "s_202513281234.zip"))
+  expect_false(m("s_<<yyyyMMddHHmm>>.zip", "s_202511991234.zip"))
+  expect_true(m("s_<<yyyyMMdd>>.zip", "s_20251128.zip"))
+  expect_false(m("s_<<yyyyMMdd>>.zip", "s_20251399.zip"))
+  expect_true(m("s_<<dd-MMM-yyyy>>.zip", "s_28-Nov-2025.zip"))
+  expect_false(m("s_<<dd-MMM-yyyy>>.zip", "s_01-jan-2025.zip"))
+  expect_true(m("s_<<yyyy.MM.dd>>.zip", "s_2025.11.28.zip"))
+  expect_false(m("s_<<yyyy.MM.dd>>.zip", "s_2025x11x28.zip"))
+
+  expect_true(m("s.+[x]{1}_<<yyyy.MM.dd>>.zip", "s.+[x]{1}_2025.11.28.zip"))
+  expect_false(m("s.+[x]{1}_<<yyyy.MM.dd>>.zip", "sxxx1_2025.11.28.zip"))
+  expect_false(m("s_<<yyyyMMdd>>.zip", "old_s_20251128.zip"))
+  expect_false(m("s_<<yyyyMMdd>>.zip", "s_20251128.zip.bak"))
+  expect_true(m("s_<<yyyy*MMdd>>.zip", "s_2025*1128.zip"))
+  expect_false(m("s_<<yyyy*MMdd>>.zip", "s_2025X1128.zip"))
+
+  expect_null(dta_container_value_problem("s_<<yyyy*MMdd>>.zip"))
+  expect_match(
+    dta_container_value_problem("s_*_*_*_*.zip"),
+    "more than three",
+    fixed = TRUE
+  )
+  expect_identical(dta_container_kind("s_<<yyyyMMdd>>.zip"), "zip")
+  expect_identical(dta_container_kind("s_<<yyyyMMdd>>.xpt"), "xpt")
+})
+
+test_that("a malformed date mask in a file container is refused", {
+  for (mask in c("<<YYYYMMDD>>", "<<yyyyMMdd", "<<>>")) {
+    value <- paste0("s_", mask, ".zip")
+    expect_error(
+      DTAFileCSV("x.csv", container = value),
+      class = "dta_container_invalid",
+      info = value
+    )
+    handler <- DTAFileCSV("x.csv")
+    expect_error(
+      handler@container <- value,
+      class = "dta_container_invalid",
+      info = value
+    )
+  }
+})
+
 test_that("glob matching ignores pattern and a compression suffix", {
   expect_true(dta_glob_matches("sdtm_*.zip", "sdtm_20251101.zip"))
   expect_false(dta_glob_matches("sdtm_*.zip", "sdtm.zip"))

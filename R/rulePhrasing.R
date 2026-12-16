@@ -190,22 +190,17 @@
 # most", and both infinite "a number".
 # The numeric tests (greater, less, greater_equal, less_equal, min, max,
 # range) read a bound given as text as a number: min: "5" reads "at least 5"
-# (in a column of dates such a bound stops the validation with an error; the
-# reading guide says so). A text bound that does not read as a number is
-# shown as text ("at least "abc"") with a Problem; the comparison is then
-# undecided for every row that holds a number: the IF is never met by a
-# number, the THEN is violated by every row. In a column of dates, the bound
-# is read as a date (as.Date()), and text that is not a date stops the
-# validation with an error. So the Problem reads
+# (in a column of dates such a bound leaves the rule unevaluated; the reading
+# guide says so). A text bound that does not read as a number is shown as text
+# ("at least "abc"") with a Problem: the rule is not evaluated, unless the
+# column holds dates and the bound is one. So the Problem reads
 #   a date such as "2024-01-31": "The test 'min' on column C is given
-#     "2024-01-31", which is not a number: no value passes this test, unless
-#     C holds dates."
-#   any other text: "The test 'min' on column C is given "abc", which is not
-#     a number: no value passes this test, and if C holds dates, the
-#     validation stops with an error."
-#   bounds given as a list (a YAML sequence of mixed types, range: [0, x]):
-#     a date column reads them as numbers (days), so text never passes:
-#     "...: no value passes this test, in a column of dates as well."
+#     "2024-01-31", which is not a number: the validation does not evaluate the
+#     rule, unless C holds dates."
+#   any other text, or a list (a YAML sequence of mixed types, range: [0, x]),
+#     after the lead "This rule cannot be evaluated.": "The test 'min' on
+#     column C is given "abc", which is not a number: the validation does not
+#     evaluate the rule."
 #
 # in / not_in values:
 #   A plain vector lists every entry; a missing entry reads "missing":
@@ -542,12 +537,15 @@
   !any(is.na(parsed) & !is.na(values))
 }
 
-# Whether a text bound reads as a date the way a date column compares it
-# (as.Date() on the text, which a date-time column accepts as well); other
-# text makes that comparison stop with an error.
+# Whether a text bound reads as a date the way the evaluator takes it on a date
+# or date-time column (dta_date_bound()). Asked in UTC, where every time of day
+# exists: the text of a document must not depend on the machine's time zone.
 .rule_reads_as_date <- function(x) {
-  parsed <- tryCatch(as.Date(as.character(x)), error = function(e) NA)
-  length(parsed) == 1L && !is.na(parsed)
+  utc <- structure(0, class = c("POSIXct", "POSIXt"), tzone = "UTC")
+  tryCatch(
+    !is.null(dta_date_bound(utc, as.character(x))),
+    dta_rule_not_applicable = function(cnd) FALSE
+  )
 }
 
 # The values of an in/not_in test. A plain vector lists every entry, a
@@ -640,8 +638,8 @@
       problem = problem, defect = defect
     )
   }
-  be <- function(phrase, missing, numeric = FALSE, defect = NULL) {
-    pred(paste0("is ", phrase), paste0("must be ", phrase), missing, numeric, defect = defect)
+  be <- function(phrase, missing, numeric = FALSE, defect = NULL, problem = NULL) {
+    pred(paste0("is ", phrase), paste0("must be ", phrase), missing, numeric, problem, defect)
   }
   be_not <- function(phrase, missing) {
     pred(paste0("is not ", phrase), paste0("must not be ", phrase), missing)
@@ -665,30 +663,31 @@
     )
   }
 
-  # A numeric test whose bound is text that does not read as a number: the
-  # comparison is undecided for every row (see the comment block at the top).
+  # A numeric test whose bound is text that does not read as a number leaves
+  # the rule unevaluated (see the comment block at the top): a problem, or, for
+  # a date as text, a defect, because a column of dates can take it.
   bad_bound <- function(bounds) {
     bad <- Filter(function(b) isTRUE(b$bad), bounds)
     if (length(bad) == 0L) {
-      return(NULL)
+      return(list())
     }
-    paste0(
+    dated <- !is.list(value) && all(vapply(bad, function(b) .rule_reads_as_date(b$value), logical(1)))
+    sentence <- paste0(
       "The test ", .RULE_LSQ, operator, .RULE_RSQ, " on column ", col,
       " is given ", .rule_and(vapply(bad, function(b) .rule_value(b$value), character(1))),
       ", which ", if (length(bad) == 1L) "is not a number" else "are not numbers",
-      if (is.list(value)) {
-        # Given as a list (a YAML sequence of mixed types), a date column
-        # reads every bound as a number too, so text never passes there either.
-        ": no value passes this test, in a column of dates as well."
-      } else if (all(vapply(bad, function(b) .rule_reads_as_date(b$value), logical(1)))) {
-        paste0(": no value passes this test, unless ", col, " holds dates.")
-      } else {
+      ": the validation does not evaluate the rule",
+      if (dated) {
+        timed <- any(vapply(bad, function(b) nchar(b$value) > 10L, logical(1)))
         paste0(
-          ": no value passes this test, and if ", col,
-          " holds dates, the validation stops with an error."
+          ", unless ", col, " holds dates", if (timed) " with a time",
+          " (a column read from a text file such as CSV holds its dates as text)."
         )
+      } else {
+        "."
       }
     )
+    if (dated) list(defect = sentence) else list(problem = sentence)
   }
 
   single <- c(
@@ -701,7 +700,8 @@
 
   numeric_one <- function(phrase_of) {
     b <- .rule_numeric_bound(flat)
-    be(phrase_of(b$value), "undecided", TRUE, defect = bad_bound(list(b)))
+    found <- bad_bound(list(b))
+    be(phrase_of(b$value), "undecided", TRUE, defect = found$defect, problem = found$problem)
   }
 
   switch(operator,
@@ -742,9 +742,10 @@
         return(invalid("exactly two values that are not missing, the lower and upper bound"))
       }
       bounds <- lapply(.rule_bounds(value), .rule_numeric_bound)
+      found <- bad_bound(bounds)
       be(
         .rule_band(bounds[[1]]$value, bounds[[2]]$value), "undecided", TRUE,
-        defect = bad_bound(bounds)
+        defect = found$defect, problem = found$problem
       )
     },
     pattern = pred(
@@ -1634,20 +1635,29 @@
       "value as a number. Equal to, not equal to, one of and not one of compare",
       "numbers as numbers when the column holds numbers, as a column declared",
       "with a number type does, and every listed value reads as a number;",
-      "otherwise they compare text. A number that is compared as text is first",
-      "written out by the software, sometimes in a short scientific form:",
-      "0.0001 becomes 1e-04 and 100000 can become 1e+05, so it matches only",
-      "text written the same way."
+      "otherwise they compare text. A number in a rule that is compared with",
+      "text is written in plain digits, without an exponent (100000, not",
+      "1e+05; a fraction to at most 15 significant digits), so it matches only",
+      "text written that way. A number in a column of numbers that is compared",
+      "as text, because a listed value does not read as a number, is written",
+      "out by the software, sometimes in a short scientific form such as 1e+05."
     ),
     paste0(
-      "In a column of dates, the tests that read numbers compare dates instead:",
-      " a bound written as a number counts the days since 1 January 1970 (in a",
-      " column of dates with a time, the seconds since the start of 1 January",
-      " 1970 in UTC), and a bound written as text is read as a date written like",
-      " 2024-01-31 (in a column of dates with a time, as midnight in the time",
-      " zone of the computer that runs the validation); any other text stops the",
-      " validation with an error, even",
-      " text that reads as a number, such as ", .RULE_LQ, "5", .RULE_RQ, "."
+      "In a column that holds dates, the tests that read numbers, and the tests",
+      " that compare with a value or a list of values, compare dates instead: a",
+      " bound or value written as a number counts the days since 1 January 1970",
+      " (in a column of dates with a time, the seconds since the start of 1",
+      " January 1970 in UTC), and one written as text must be a date written",
+      " like 2024-01-31. In a column of dates with a time, the hour and minute",
+      " may follow the date, a date without them means midnight at its start,",
+      " and both are read in the time zone of the column, or of the computer",
+      " that runs the validation when the column has none. With any other text,",
+      " even text that reads as a number, such as ", .RULE_LQ, "5", .RULE_RQ,
+      ", and with a time that the clocks of that time zone skip, the validation",
+      " does not evaluate the rule. A column read from a text file such as CSV",
+      " holds its dates as text, even when it is declared as a date: there,",
+      " values and lists are compared as text, and a test that reads numbers",
+      " with a date as its bound is not evaluated, unless the file has no rows."
     ),
     paste(
       "A value is missing when the cell holds no value; for tests that read",

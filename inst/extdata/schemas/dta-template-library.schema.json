@@ -275,7 +275,8 @@
           "code": { "type": ["string", "number", "boolean"] },
           "label": { "type": "string" },
           "description": { "type": "string" }
-        }
+        },
+        "additionalProperties": false
       }
     },
 

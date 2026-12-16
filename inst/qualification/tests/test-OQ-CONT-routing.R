@@ -912,3 +912,52 @@ test_that("OQ-CONT-039 | an entry refers to a container by a valid id, a dotted 
     qa_step(sprintf("'%s' gives no file_container_invalid finding", ref), 0L, sum(out$code == "file_container_invalid"))
   }
 })
+
+test_that("OQ-CONT-067 | date-masked explicit and implied containers conform for valid archive dates and report invalid dates as outside | REQ-CONT-006 REQ-CONT-019", {
+  glob <- "s1234_5678_<<yyyyMMddHHmm>>_???_pgx.zip"
+  valid <- cont_zip(
+    list(ae.csv = CONT_AE_CSV, dm.csv = CONT_DM_CSV),
+    name = "s1234_5678_202511281200_alm_pgx.zip"
+  )
+  invalid <- cont_zip(
+    list(ae.csv = CONT_AE_CSV, dm.csv = CONT_DM_CSV),
+    name = "s1234_5678_202513991200_alm_pgx.zip"
+  )
+  explicit <- cont_doc(
+    cont_tab("ae", list(DTAtools::DTAFileCSV("ae.csv", container = "pgx")), cont_specs("ae")),
+    cont_tab("dm", list(DTAtools::DTAFileCSV("dm.csv", container = "pgx")), cont_specs("dm")),
+    cont_tab("vs", list(DTAtools::DTAFileCSV("vs.csv", container = "pgx")), cont_specs("vs")),
+    containers = list(DTAtools::DTAContainer("pgx", glob))
+  )
+  implied <- cont_dta("csv", container = glob)
+
+  cases <- list(explicit = explicit, implied = implied)
+  for (case_name in names(cases)) {
+    case <- cases[[case_name]]
+    assignments <- DTAtools::container_assignments(case)
+    if (length(case@containers)) {
+      qa_step("the explicit assignment keeps the authored mask on its container", glob, assignments$filename[[1]])
+    } else {
+      qa_step("the implied assignment keeps the authored mask as its container", glob, assignments$container[[1]])
+    }
+
+    good <- cont_run(case, valid, exdir = cont_exdir(paste0("OQ-CONT-067-", case_name, "-valid")))
+    loaded <- cont_rows(good$plan, "loaded")
+    loaded <- loaded[order(loaded$dataset), , drop = FALSE]
+    qa_step(
+      "the valid timestamp loads the matching entries inside the archive",
+      list(dataset = c("ae", "dm"), conformant = c(TRUE, TRUE)),
+      list(dataset = loaded$dataset, conformant = loaded$conformant)
+    )
+
+    bad <- cont_run(case, invalid, exdir = cont_exdir(paste0("OQ-CONT-067-", case_name, "-invalid")))
+    findings <- DTAtools::container_findings(bad$result)
+    outside <- findings[findings$status == "outside", , drop = FALSE]
+    outside <- outside[order(outside$dataset), , drop = FALSE]
+    qa_step(
+      "the invalid month and day leave both loaded files outside the required glob",
+      list(status = c("outside", "outside"), container = c(glob, glob)),
+      list(status = outside$status, container = outside$container)
+    )
+  }
+})

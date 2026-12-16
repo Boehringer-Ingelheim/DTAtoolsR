@@ -1470,7 +1470,17 @@ requirements:
       else is changed, so that the id 1199.187-a gives 1199.187_a; in a
       regular expression that value shall be escaped as above. The study
       identity stored in metadata.study shall keep the id as entered. Creating
-      the document shall fail,
+      a dataset whose files.container uses any of ${study.id},
+      ${study.id_underscore}, ${study.protocol_id},
+      ${study.protocol_id_underscore} or ${today} shall replace it with the
+      corresponding study value (hyphens changed to underscores only for the
+      _underscore forms) or the current ISO date. Unlike a regular expression,
+      the resolved value in files.container is glob text: any * or ? in the
+      resolved value remains a glob wildcard, and a date mask such as
+      <<yyyyMMddHHmm>> remains authored text and is interpreted by the
+      container matcher. This applies when the file entry comes from a
+      dataset template, an option effect, or a dataset patch.
+      Creating the document shall fail,
       naming the dataset or metadata field and the placeholder, when a
       placeholder is used and neither the metadata nor the creation call has a
       non-blank value for it. validate_template() shall build such a template
@@ -1951,3 +1961,68 @@ requirements:
       R/validateTemplate.R (.dta_template_classify_metadata_target,
       .dta_template_metadata_tail_known);
       inst/shiny/dta_app/R/party_profiles.R (read_party_profile)
+
+  - id: REQ-TMPL-081
+    text: >
+      validate_template() shall report a malformed date/time mask in a
+      standalone dataset template's files.container as file_container_invalid
+      at severity error. If a creation template's dry run builds a dataset
+      whose files.container contains a malformed mask, it shall report
+      instantiate_failed at severity error.
+    risk: medium
+    category: functional
+    covers: [validate_template]
+    source: >
+      R/validateTemplate.R (.dta_template_check_dataset_tpl,
+      .dta_template_check_creation);
+      R/DTAFile-class.R (dta_container_ref_problem, dta_container_value_problem);
+      R/datePatternTokens.R
+
+  - id: REQ-TMPL-082
+    text: >
+      The token of a git template source shall be sent over https and, over
+      plain http, only to a loopback host (localhost, 127.0.0.0/8 or [::1]);
+      for any other http address the source shall be read without the token and
+      a warning of class dta_template_token_over_http shall be signalled.
+    risk: high
+    category: security
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/template_sources.R (dta_template_git_env); vignettes/private-templates.Rmd
+
+  - id: REQ-TMPL-083
+    text: >
+      Building the template library index shall report every file it leaves out
+      -- one that cannot be read, one whose kind contradicts its name, and a
+      second file of one kind, id and version in a library other than the
+      packaged one -- in one warning of class dta_template_skipped and in the
+      template picker, naming the library and the path below it and no other
+      part of the server's path.
+    risk: medium
+    category: functional
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/template_index.R (build_template_index); R/ui_components.R (template_source_diagnostics_ui)
+
+  - id: REQ-TMPL-084
+    text: >
+      Reading a controlled vocabulary in the application shall refuse a term
+      with a key other than code, label and description, and, in a vocabulary
+      of type integer, a code that is not a whole number; neither shall be read
+      as something else.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/vocabulary.R (.normalise_vocabulary_terms, .coerce_vocabulary_codes)
+
+  - id: REQ-TMPL-085
+    text: >
+      A git call that carries the token of a template source shall not follow
+      HTTP redirects, also where the user's git configuration allows them for
+      the server or the repository, and a source whose server answers it with
+      a redirect shall be reported with a message that says so. The message of
+      a git source that failed shall not name the directory of the template
+      cache, and that of a dir source whose directory does not exist shall not
+      name that directory.
+    risk: high
+    category: security
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/template_sources.R (dta_template_git_run, dta_template_git_error)

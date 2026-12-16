@@ -13,7 +13,9 @@ dta_pattern_mask(x, pattern)
 date mask is expanded first.}
 }
 \value{
-A logical vector, one element per element of \code{x}, never \code{NA}.
+A logical vector, one element per element of \code{x}, never \code{NA}. A value
+the matcher cannot decide raises \code{dta_rule_not_applicable}: the rule
+then counts as not evaluated, never as passed.
 }
 \description{
 The row mask of the \code{pattern} operator: which values of \code{x} the regular

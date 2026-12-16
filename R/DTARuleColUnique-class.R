@@ -94,6 +94,7 @@ method(print, DTARuleColUnique) <- function(x, ...) {
   # pattern.
   cols <- cli::cli_vec(x@columns, list("vec-sep" = ", ", "vec-last" = ", "))
   cli_text("column(s): {.field {cols}}")
+  invisible(x)
 }
 
 #' @title Create an Example Column-Uniqueness Rule

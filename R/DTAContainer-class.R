@@ -16,9 +16,10 @@
 #'   as their \code{container}.
 #' @param filename Character. The name of the archive: a \code{.zip} or
 #'   \code{.xpt} file name. \code{*} matches any text and \code{?} one
-#'   character (\code{"STUDY_SDTM_*.zip"}); the name is matched as a whole and
-#'   letter case must match. A file name, not a path, with at most three
-#'   \code{*}.
+#'   character (\code{"STUDY_SDTM_*.zip"}); a date mask such as
+#'   \code{<<yyyyMMddHHmm>>} checks in-range date/time components. The name is
+#'   matched as a whole and letter case must match. A file name, not a path,
+#'   with at most three \code{*} outside masks.
 #' @param description Character or \code{NULL}. Free text shown in exported
 #'   documents.
 #' @param default Logical. If \code{TRUE}, every file entry that has no

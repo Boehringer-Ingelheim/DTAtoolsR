@@ -711,6 +711,76 @@ dv_anything_bound <- function(dta) {
   ))
 }
 
+# How the files bound in `ds` compare with what its file entries declare: "short"
+# when an entry has fewer files than it requires, "over" when one has more than
+# it allows, "ok" otherwise. Each entry is judged on its own, so one entry's
+# surplus cannot stand in for another's missing file. As in the package's count
+# check, a table's file that two entries of the same kind both take belongs to
+# neither, and then only the dataset's total can be compared. Literal entries of
+# a file dataset that share a name compete for one file: each is delivered once
+# a file has its name, and none of them is counted.
+dv_file_counts <- function(ds) {
+  hs <- dta_handlers(ds)
+  if (length(hs) == 0) {
+    return("ok")
+  }
+  pattern <- vapply(hs, handler_is_pattern, logical(1))
+  lo <- vapply(hs, handler_min, numeric(1))
+  hi <- vapply(hs, handler_max, numeric(1))
+  lo[is.na(lo)] <- ifelse(pattern[is.na(lo)], 0, 1)
+  hi[is.na(hi)] <- ifelse(pattern[is.na(hi)], Inf, 1)
+  takes <- function(h, f) isTRUE(any(DTAtools::matches_filename(h, f)))
+  items <- dv_bound_items(ds)
+  file_ds <- inherits(ds, "DTAtools::DTADataSetFile")
+  shared <- rep(FALSE, length(hs))
+  if (file_ds) {
+    shared <- !pattern & vapply(seq_along(hs), function(k) {
+      others <- hs[!pattern & seq_along(hs) != k]
+      any(hs[[k]]@filename %in% unlist(lapply(others, function(h) h@filename)))
+    }, logical(1))
+  }
+  prov <- dv_provenance(ds)
+  recorded <- if (file_ds) ds@file_handlers else lapply(items, function(it) prov[[it]]$handler)
+  files <- if (file_ds) {
+    basename(items)
+  } else {
+    vapply(items, function(it) as.character(prov[[it]]$file %||% NA)[1], character(1))
+  }
+  entry <- vapply(seq_along(items), function(i) {
+    k <- if (i <= length(recorded)) recorded[[i]]
+    if (!is.numeric(k) || length(k) != 1 || !k %in% seq_along(hs) ||
+      is.na(files[[i]]) || !takes(hs[[k]], files[[i]])) {
+      return(NA_integer_)
+    }
+    rivals <- hs[setdiff(which(pattern == pattern[[k]]), k)]
+    if (!file_ds && any(vapply(rivals, takes, logical(1), f = files[[i]]))) {
+      NA_integer_
+    } else {
+      as.integer(k)
+    }
+  }, integer(1))
+  if (anyNA(entry)) {
+    # An entry that none of the files could belong to is short whatever the total.
+    unmatched <- !anyNA(files) && any(lo > 0 & !vapply(hs, function(h) {
+      any(vapply(files, takes, logical(1), h = h))
+    }, logical(1)))
+    short <- unmatched || length(items) < sum(lo[!shared])
+    over <- !any(shared) && length(items) > sum(hi)
+  } else {
+    n <- tabulate(entry, length(hs))
+    named <- vapply(hs, function(h) any(vapply(files, takes, logical(1), h = h)), logical(1))
+    short <- any(n < lo & !(shared & named))
+    over <- any(n > hi & !shared)
+  }
+  if (short) "short" else if (over) "over" else "ok"
+}
+
+# The same over the datasets `ids`, worst first.
+dv_count_state <- function(dta, ids) {
+  seen <- vapply(ids, function(id) dv_file_counts(dta_get_dataset(dta, id)), character(1))
+  if (any(seen == "short")) "short" else if (any(seen == "over")) "over" else "ok"
+}
+
 # One entry per container in effect: its row (dta_container_rows()), the datasets
 # whose entries it holds, the findings against it and the archive names (the
 # first element of the chain) its files arrived inside.
@@ -740,6 +810,7 @@ dv_container_states <- function(dta, findings) {
     }
     list(
       row = r, datasets = ds_ids, findings = f, inside = inside,
+      counts = dv_count_state(dta, ds_ids),
       n_outside = sum(f$status == "outside"),
       # Counted over every finding, not the container's own: a check that could
       # not run says nothing about which container a file belongs to, and the
@@ -770,6 +841,12 @@ dv_container_line <- function(st) {
     list(
       glyph = "?", cls = "dp-warn",
       text = paste0(fn, ": ", files(st$n_unrecorded), ", origin not recorded")
+    )
+  } else if (length(st$inside) > 0 && !identical(st$counts, "ok")) {
+    # No tick while a file is outstanding, or there is one too many.
+    list(
+      glyph = "\u25D0", cls = "dp-warn",
+      text = paste0(fn, if (identical(st$counts, "short")) ": not everything delivered" else ": more files than agreed")
     )
   } else if (length(st$inside) > 0) {
     list(
@@ -892,29 +969,22 @@ dv_result_word <- function(status, reason) {
   )
 }
 
-# The table of the last delivery: problem rows first, an opened archive as a
-# group header over the files it held.
-dv_last_table <- function(plan, ca, dta = NULL) {
-  for (cn in c("container", "reason", "dataset", "conformant")) {
+# The plan with what its "Dataset" and "Matched" columns say, read from `dta`.
+# Done when the delivery is committed, so a later rename or change of the
+# specification does not rewrite what was delivered into what.
+dv_plan_names <- function(dta, plan) {
+  ca <- tryCatch(DTAtools::container_assignments(dta), error = function(e) NULL)
+  for (cn in c("dataset", "handler")) {
     if (!cn %in% names(plan)) plan[[cn]] <- NA
   }
-  if (!"handler" %in% names(plan)) plan$handler <- NA_integer_
-  keep <- plan$status != "opened" | !is.na(plan$reason)
-  plan <- plan[keep, , drop = FALSE]
-  if (nrow(plan) == 0) {
-    return(div(class = "msg-hint", "Nothing in the last delivery was listed."))
-  }
-  problem <- plan$status %in% c("refused", "ambiguous") |
-    (plan$status == "opened" & !is.na(plan$reason)) |
-    (plan$status == "loaded" & !is.na(plan$conformant) & !plan$conformant %in% TRUE)
-  matched <- vapply(seq_len(nrow(plan)), function(i) {
+  plan$matched <- vapply(seq_len(nrow(plan)), function(i) {
     if (!identical(plan$status[[i]], "loaded") || is.null(ca) || is.na(plan$dataset[[i]])) {
       return("\u2014")
     }
     e <- ca$expected[ca$dataset == plan$dataset[[i]] & ca$handler == plan$handler[[i]]]
     if (length(e)) e[[1]] else "\u2014"
   }, character(1))
-  dataset_txt <- vapply(seq_len(nrow(plan)), function(i) {
+  plan$dataset_label <- vapply(seq_len(nrow(plan)), function(i) {
     cand <- if ("candidates" %in% names(plan)) as.character(plan$candidates[[i]]) else character(0)
     if (identical(plan$status[[i]], "ambiguous") && length(cand)) {
       paste(vapply(cand, .ctr_ds_label, character(1), dta = dta), collapse = ", ")
@@ -924,13 +994,32 @@ dv_last_table <- function(plan, ca, dta = NULL) {
       .ctr_ds_label(plan$dataset[[i]], dta)
     }
   }, character(1))
+  plan
+}
+
+# The table of the last delivery: problem rows first, an opened archive as a
+# group header over the files it held.
+dv_last_table <- function(plan, dta = NULL) {
+  for (cn in c("container", "reason", "dataset", "conformant")) {
+    if (!cn %in% names(plan)) plan[[cn]] <- NA
+  }
+  # A plan restored from a session that did not record the names yet.
+  if (!"dataset_label" %in% names(plan)) plan <- dv_plan_names(dta, plan)
+  keep <- plan$status != "opened" | !is.na(plan$reason)
+  plan <- plan[keep, , drop = FALSE]
+  if (nrow(plan) == 0) {
+    return(div(class = "msg-hint", "Nothing in the last delivery was listed."))
+  }
+  problem <- plan$status %in% c("refused", "ambiguous") |
+    (plan$status == "opened" & !is.na(plan$reason)) |
+    (plan$status == "loaded" & !is.na(plan$conformant) & !plan$conformant %in% TRUE)
   row_ui <- function(i) {
     tags$tr(
       class = if (problem[[i]]) "dv-problem",
       tags$td(plan$name[[i]]),
       tags$td(if (is.na(plan$container[[i]])) "\u2014" else plan$container[[i]]),
-      tags$td(dataset_txt[[i]]),
-      tags$td(matched[[i]]),
+      tags$td(plan$dataset_label[[i]]),
+      tags$td(plan$matched[[i]]),
       tags$td(dv_result_word(plan$status[[i]], plan$reason[[i]])),
       # "loaded" already says the file was loaded: the note starts at the "but".
       tags$td(sub("^loaded, but ", "", dv_reason(plan$reason[[i]])))
@@ -996,6 +1085,8 @@ dv_members_table <- function(dta, st, ca) {
 dv_view_ui <- function(dta, last, findings, active = NULL) {
   ca <- tryCatch(DTAtools::container_assignments(dta), error = function(e) NULL)
   states <- dv_container_states(dta, findings)
+  # Over every dataset: one that belongs in no container can be outstanding too.
+  counts <- dv_count_state(dta, dta_dataset_names(dta))
   chip <- if (any(findings$status == "outside")) {
     list("status-fail", "Not conforming")
   } else if (any(findings$status == "not_checkable")) {
@@ -1006,6 +1097,10 @@ dv_view_ui <- function(dta, last, findings, active = NULL) {
     list("status-pending", "No packaging rules")
   } else if (!dv_anything_bound(dta)) {
     list("status-pending", "Nothing delivered yet")
+  } else if (identical(counts, "short")) {
+    list("status-pending", "Not everything delivered")
+  } else if (identical(counts, "over")) {
+    list("status-fail", "More files than agreed")
   } else {
     list("status-pass", "Packaging conforms")
   }
@@ -1047,7 +1142,7 @@ dv_view_ui <- function(dta, last, findings, active = NULL) {
             .ctr_count(sum(plan$status == "loaded"), "file", "files"), dv_n_unmatched(plan)
           )
         ),
-        dv_last_table(plan, ca, dta),
+        dv_last_table(plan, dta),
         if (length(last$missing) > 0) {
           tags$p(class = "msg-hint", paste0("Not in the delivery: ", paste(last$missing, collapse = ", "), "."))
         }
@@ -1277,6 +1372,7 @@ server <- function(input, output, session) {
     editing_contact = NULL, # list(side, index) while a contact edit modal is open
     editing_contact_nonce = NULL, # data-dta-modal-id of that open contact dialog
     editor_dataset = NULL, # dataset name the file/column/rule editor modal targets
+    editor_open = NULL, # data-dta-modal-id of the editor on screen, see show_editor_modal()
     file_view = "list", # file-handler editor view: "list" | "form"
     file_token = 0, # bump to re-render the file-handler editor body
     file_edit_index = NULL, # index of the handler being edited (NULL = adding new)
@@ -1511,7 +1607,7 @@ server <- function(input, output, session) {
     if (had_open_entry) {
       base <- dta_version_finalise(
         base, rv$version_entry_index, rv$version_baseline_yaml,
-        note = rv$version_note %||% ""
+        note = rv$version_note %||% "", on_fail = notify_no_summary
       )
     }
     res <- dta_append_version_entry(base, v, Sys.Date(), dta_version_placeholder())
@@ -1540,8 +1636,8 @@ server <- function(input, output, session) {
       # An existing baseline is otherwise kept: on the first bump of a loaded
       # document the summary is meant to reach back to the document as
       # loaded, which is exactly what apply_loaded() put there.
-      yres <- dta_to_yaml_text(rv$dta)
-      if (isTRUE(yres$ok)) rv$version_baseline_yaml <- yres$value
+      text <- yaml_or_notify(rv$dta, "The version change summary may be incomplete")
+      if (!is.null(text)) rv$version_baseline_yaml <- text
     }
     rv$new_version_msg <- NULL
     rv$md_token <- rv$md_token + 1
@@ -1664,8 +1760,7 @@ server <- function(input, output, session) {
     # it. Leaving this NULL would push the re-baseline forward to the moment
     # of the next bump, and everything the author changed between restarting
     # and bumping would drop out of that version's summary.
-    yres <- dta_to_yaml_text(res$value)
-    rv$version_baseline_yaml <- if (isTRUE(yres$ok)) yres$value else NULL
+    rv$version_baseline_yaml <- yaml_or_notify(res$value, "The next version will have no change summary")
     rv$version_note <- ""
     rv$editing <- TRUE
     rv$new_document_msg <- NULL
@@ -1782,6 +1877,9 @@ server <- function(input, output, session) {
     # only the extracted files a file dataset uses are kept for "Restore previous session".
     keep <- dta_file_dataset_uploads(isolate(rv$dta), isolate(rv$uploads))
     dta_delivery_cleanup(owned$upload, keep, session$token)
+    # The staged copies of loose uploads likewise.
+    gone <- setdiff(dta_staged_dirs(isolate(rv$uploads)), dta_staged_dirs(keep))
+    unlink(dta_not_owned_elsewhere(gone, session$token), recursive = TRUE)
     # A delivery still waiting in the Replace dialog: its staged copies go too
     # (its extraction is under a delivery directory no record names).
     pending <- isolate(rv$pending_upload)$delivery
@@ -1792,6 +1890,18 @@ server <- function(input, output, session) {
     if (!is.null(asking)) unlink(dirname(asking$copies), recursive = TRUE)
     if (exists(session$token, envir = .dta_live_session_paths, inherits = FALSE)) {
       rm(list = session$token, envir = .dta_live_session_paths)
+    }
+  })
+
+  # A staged copy of a loose upload lives as long as a record names it:
+  # overwriting, removing, discarding and Start over only drop the record.
+  watched_staged <- character(0)
+  observe({
+    now <- dta_staged_dirs(rv$uploads)
+    gone <- setdiff(watched_staged, now)
+    watched_staged <<- now
+    if (length(gone) > 0) {
+      unlink(dta_not_owned_elsewhere(gone, session$token), recursive = TRUE)
     }
   })
 
@@ -1950,8 +2060,7 @@ server <- function(input, output, session) {
     # A standalone dataset wrapped into a new empty DTA: show the full DTA YAML
     # (empty metadata + the dataset) in the Raw view so the state is coherent.
     if (isTRUE(wrapped_dataset)) {
-      ser <- dta_to_yaml_text(dta)
-      if (isTRUE(ser$ok)) yaml_text <- ser$value
+      yaml_text <- yaml_or_notify(dta, "Raw YAML could not be written") %||% yaml_text
     }
     rv$dta <- dta
     rv$yaml_text <- yaml_text
@@ -2486,8 +2595,7 @@ server <- function(input, output, session) {
       rv$create_new_msg <- list(ok = FALSE, error = created$error)
       return()
     }
-    yres <- dta_to_yaml_text(created$value)
-    yaml_text <- if (isTRUE(yres$ok)) yres$value else ""
+    yaml_text <- yaml_or_notify(created$value, "Raw YAML could not be written") %||% ""
     rv$create_new_msg <- NULL
     removeModal()
     # versioned = FALSE: this document is NEW, not loaded from an existing one,
@@ -2726,7 +2834,9 @@ server <- function(input, output, session) {
     sources <- attr(idx, "sources") %||% list()
     rows <- template_picker_rows()
 
-    diagnostics <- template_source_diagnostics_ui(sources, attr(idx, "layout_warnings"))
+    diagnostics <- template_source_diagnostics_ui(
+      sources, attr(idx, "layout_warnings"), attr(idx, "skipped")
+    )
 
     if (nrow(rows) == 0) {
       # Private-replaces-public (template_sources.R): with a private source
@@ -2982,8 +3092,7 @@ server <- function(input, output, session) {
       return() # LEAVE THE MODAL OPEN so the user does not lose their choices
     }
 
-    yres <- dta_to_yaml_text(created$value)
-    yaml_text <- if (isTRUE(yres$ok)) yres$value else ""
+    yaml_text <- yaml_or_notify(created$value, "Raw YAML could not be written") %||% ""
     removeModal()
     # versioned deliberately left at its default (FALSE): a template-created
     # document is NEW, not loaded from an existing one, so it is not gated
@@ -3459,7 +3568,7 @@ server <- function(input, output, session) {
             actionButton("cancel_overwrite", "Cancel"),
             actionButton("confirm_overwrite", "Overwrite", class = "btn btn-warning")
           ),
-          easyClose = TRUE
+          easyClose = FALSE
         ))
         return()
       }
@@ -3528,6 +3637,7 @@ server <- function(input, output, session) {
         display_name = nm
       )
       if (!res$ok) {
+        unlink(dirname(staged), recursive = TRUE)
         rejected <- c(rejected, sprintf("'%s' (%s)", nm, res$error))
         rej_recs[[length(rej_recs) + 1L]] <- list(file = nm, table = tbl, reason = res$error, slot = one_slot)
         next
@@ -3536,6 +3646,7 @@ server <- function(input, output, session) {
       # overwrite replaces in place (count unchanged) and is still valid.
       after <- dta_dataset_content_count(dta_get_dataset(res$value, dsname))
       if (after <= before && !was_existing) {
+        unlink(dirname(staged), recursive = TRUE)
         rejected <- c(rejected, sprintf("'%s' (could not be bound)", nm))
         rej_recs[[length(rej_recs) + 1L]] <- list(file = nm, table = tbl, reason = "could not be bound", slot = one_slot)
         next
@@ -3548,7 +3659,7 @@ server <- function(input, output, session) {
         overwritten <- c(overwritten, tbl)
       }
       loaded <- c(loaded, nm)
-      loaded_recs[[length(loaded_recs) + 1L]] <- list(file = nm, table = tbl)
+      loaded_recs[[length(loaded_recs) + 1L]] <- list(file = nm, table = tbl, path = staged)
       existing <- unique(c(existing, tbl))
     }
 
@@ -3861,6 +3972,7 @@ server <- function(input, output, session) {
   # touched, and tell the user once.
   commit_delivery <- function(d) {
     rv$dta <- d$value
+    d$plan <- dv_plan_names(d$value, d$plan)
     record_delivery_outcomes(d$plan)
     loaded <- d$plan[d$plan$status == "loaded", , drop = FALSE]
     up <- rv$uploads
@@ -3876,7 +3988,7 @@ server <- function(input, output, session) {
       up[[key]] <- c(up[[key]] %||% list(), list(list(
         file = loaded$name[i], table = tbl,
         container = if (from) loaded$container[i],
-        path = if (from) loaded$path[i]
+        path = loaded$path[i]
       )))
     }
     rv$uploads <- up
@@ -4313,7 +4425,7 @@ server <- function(input, output, session) {
         ),
         div(
           class = "msg-hint", style = "margin:-8px 0 10px;",
-          "A .zip archive or a .xpt SAS transport file. * stands for any text, e.g. STUDY_SDTM_*.zip (letter case must match)."
+          "A .zip archive or a .xpt SAS transport file. * = any text; ? = one character; <<yyyyMMddHHmm>> checks a timestamp. E.g. STUDY_SDTM_*.zip (letter case must match)."
         ),
         uiOutput("ctr_match"),
         textAreaInput("ctr_description", "Description",
@@ -4835,12 +4947,29 @@ server <- function(input, output, session) {
     run_check(rv$active)
   })
 
+  # The export and the version bump go on without the change summary.
+  notify_no_summary <- function(error) {
+    showNotification(paste("The version history summary could not be written:", error),
+      type = "warning", duration = 10
+    )
+  }
+
+  # The document as YAML, or NULL with a notice saying what that costs.
+  yaml_or_notify <- function(dta, consequence) {
+    res <- dta_to_yaml_text(dta)
+    if (isTRUE(res$ok)) {
+      return(res$value)
+    }
+    showNotification(paste0(consequence, ": ", res$error), type = "warning", duration = 10)
+    NULL
+  }
+
   # After a spec edit, refresh the in-memory YAML text + editor and persist.
   sync_yaml_text <- function() {
-    res <- dta_to_yaml_text(isolate(rv$dta))
-    if (isTRUE(res$ok)) {
-      rv$yaml_text <- res$value
-      set_yaml_editor(res$value)
+    text <- yaml_or_notify(isolate(rv$dta), "Raw YAML is out of date")
+    if (!is.null(text)) {
+      rv$yaml_text <- text
+      set_yaml_editor(text)
     }
     autosave()
   }
@@ -5060,8 +5189,30 @@ server <- function(input, output, session) {
     invisible(NULL)
   }
 
+  # The column, rule, file and details editors. rv$editor_open holds the
+  # data-dta-modal-id of the one on screen and is NULL when none is. Their
+  # outputs render nothing then: Shiny's client otherwise puts an editor's last
+  # body back the next time it binds -- another dataset's table, bins and all --
+  # until the new one arrives.
+  editor_modal_seq <- 0L
+  show_editor_modal <- function(dialog) {
+    editor_modal_seq <<- editor_modal_seq + 1L
+    rv$editor_open <- paste0("editor-", editor_modal_seq)
+    showModal(tagAppendAttributes(dialog,
+      `data-dta-modal` = "spec_editor",
+      `data-dta-modal-id` = rv$editor_open
+    ))
+  }
+  observeEvent(input$dta_modal_state, {
+    st <- input$dta_modal_state
+    closed <- identical(st$event, "hidden") &&
+      identical(as.character(st$id %||% ""), rv$editor_open)
+    replaced <- identical(st$event, "shown") && !identical(st$kind, "spec_editor")
+    if (closed || replaced) rv$editor_open <- NULL
+  })
+
   show_file_editor_modal <- function(ed) {
-    showModal(modalDialog(
+    show_editor_modal(modalDialog(
       title = paste("Edit files —", ds_title(ed)),
       size = "xl", easyClose = FALSE,
       uiOutput("file_modal_body"),
@@ -5195,6 +5346,7 @@ server <- function(input, output, session) {
   })
 
   output$file_modal_body <- renderUI({
+    req(rv$editor_open)
     rv$file_token
     ed <- isolate(rv$editor_dataset)
     req(ed)
@@ -5315,7 +5467,7 @@ server <- function(input, output, session) {
             options = list(create = TRUE, allowEmptyOption = TRUE, delimiter = "\u0001")
           ),
           div(class = "msg-hint", style = "margin:-8px 0 10px;", paste(
-            "Pick a container, or type a new archive name (e.g. sdtm_*.zip; * = any text, letter case must match) to add one.",
+            "Pick a container, or type a new archive name (e.g. sdtm_*.zip; * = any text, ? = one character, <<yyyyMMddHHmm>> checks a timestamp; letter case must match) to add one.",
             "Containers are listed under Metadata \u25B8 Containers."
           )),
           conditionalPanel(
@@ -5436,6 +5588,7 @@ server <- function(input, output, session) {
   })
 
   output$file_tbl <- DT::renderDataTable({
+    req(rv$editor_open)
     rv$file_token
     ed <- isolate(rv$editor_dataset)
     req(ed)
@@ -5541,7 +5694,7 @@ server <- function(input, output, session) {
         actionButton("cancel_remove_handler", "Cancel"),
         actionButton("confirm_remove_handler", "Remove", class = "btn btn-danger")
       ),
-      easyClose = TRUE
+      easyClose = FALSE
     ))
   })
 
@@ -5700,7 +5853,7 @@ server <- function(input, output, session) {
     rv$col_search <- ""
     rv$col_token <- rv$col_token + 1
     mx <- identical(rv$structure[[rv$active]]$type, "matrix")
-    showModal(modalDialog(
+    show_editor_modal(modalDialog(
       title = paste(if (mx) "Edit row labels" else "Edit columns", "\u2014", ds_title(rv$active)),
       size = "xl", easyClose = FALSE,
       uiOutput("col_modal_body"),
@@ -5709,6 +5862,7 @@ server <- function(input, output, session) {
   })
 
   output$col_modal_body <- renderUI({
+    req(rv$editor_open)
     rv$col_token
     ed <- isolate(rv$editor_dataset)
     req(ed)
@@ -5909,6 +6063,7 @@ server <- function(input, output, session) {
   })
 
   output$col_tbl <- DT::renderDataTable({
+    req(rv$editor_open)
     rv$col_token
     ed <- isolate(rv$editor_dataset)
     req(ed)
@@ -6890,7 +7045,7 @@ server <- function(input, output, session) {
     # A fresh editor starts unfiltered (see edit_cols).
     rv$rule_search <- ""
     rv$rule_token <- rv$rule_token + 1
-    showModal(modalDialog(
+    show_editor_modal(modalDialog(
       title = paste("Edit rules \u2014", ds_title(rv$active)),
       size = "xl", easyClose = FALSE,
       uiOutput("rule_modal_body"),
@@ -6899,6 +7054,7 @@ server <- function(input, output, session) {
   })
 
   output$rule_modal_body <- renderUI({
+    req(rv$editor_open)
     rv$rule_token
     ed <- isolate(rv$editor_dataset)
     req(ed)
@@ -7098,6 +7254,7 @@ server <- function(input, output, session) {
   })
 
   output$rule_tbl <- DT::renderDataTable({
+    req(rv$editor_open)
     rv$rule_token
     ed <- isolate(rv$editor_dataset)
     req(ed)
@@ -7581,7 +7738,7 @@ server <- function(input, output, session) {
   # declared type and actual behaviour disagree. It is shown as a chip on the
   # dataset page, which is where a fact about the dataset belongs.
   show_meta_editor_modal <- function(ed) {
-    showModal(modalDialog(
+    show_editor_modal(modalDialog(
       # "Edit details", not "Edit metadata": this is the modal the Details row
       # of ds_edit_menu() opens (ui_components.R), and its title should read
       # like the label the user just clicked, not the internal name the
@@ -7604,6 +7761,7 @@ server <- function(input, output, session) {
   })
 
   output$meta_modal_body <- renderUI({
+    req(rv$editor_open)
     rv$meta_token
     ed <- isolate(rv$editor_dataset)
     req(ed)
@@ -7734,6 +7892,14 @@ server <- function(input, output, session) {
     removeModal()
     showNotification("Metadata updated.", type = "message")
   })
+
+  # Not `id`: a variable left at this level shadows a test's own of that name.
+  for (editor_output in c(
+    "file_modal_body", "file_tbl", "col_modal_body", "col_tbl",
+    "rule_modal_body", "rule_tbl", "meta_modal_body"
+  )) {
+    outputOptions(output, editor_output, suspendWhenHidden = FALSE)
+  }
 
   # ========================= Edit matrix layout ===========================
   # A matrix dataset's `matrix:` block (header, rows, cells). Same single-view
@@ -9012,12 +9178,25 @@ server <- function(input, output, session) {
   version_d <- debounce(reactive(input$md_version), 700)
   header_d <- debounce(reactive(input$md_header), 700)
   errh_d <- debounce(reactive(input$md_error_handling), 700)
-  # title and version are REQUIRED (non-nullable); block saves of empty/blank values
+  # title and version are required: an empty or blank value is not saved. Said
+  # only when there is a value that stays; a document loaded without one shows
+  # an empty box nobody cleared.
+  md_holds <- function(field) {
+    v <- tryCatch(
+      as.character(S7::prop(DTAtools::metadata(rv$dta), field)),
+      error = function(e) character(0)
+    )
+    length(v) == 1 && !is.na(v) && nzchar(trimws(v))
+  }
   observeEvent(title_d(),
     {
       v <- title_d()
       is_blank <- is.null(v) || length(v) == 0 || !nzchar(trimws(as.character(v)[1]))
-      if (!is_blank) save_md("title", v)
+      if (!is_blank) {
+        save_md("title", v)
+      } else if (md_holds("title")) {
+        showNotification("Title is required; the empty field was not saved.", type = "warning")
+      }
     },
     ignoreInit = TRUE
   )
@@ -9025,7 +9204,11 @@ server <- function(input, output, session) {
     {
       v <- version_d()
       is_blank <- is.null(v) || length(v) == 0 || !nzchar(trimws(as.character(v)[1]))
-      if (!is_blank) save_md("version", v)
+      if (!is_blank) {
+        save_md("version", v)
+      } else if (md_holds("version")) {
+        showNotification("Version is required; the empty field was not saved.", type = "warning")
+      }
     },
     ignoreInit = TRUE
   )
@@ -9642,7 +9825,8 @@ server <- function(input, output, session) {
     if (isTRUE(m$ok)) {
       div(
         class = "yaml-valid ok", HTML("&#x2714;"),
-        " Valid — document applied."
+        " Valid — document applied.",
+        if (!is.null(m$note)) div(m$note)
       )
     } else {
       # With a findings table (a refused document) list every finding on its
@@ -9799,7 +9983,12 @@ server <- function(input, output, session) {
         new_dta, nm, old_ds,
         keep_validation = specs_same && handlers_same
       )
-      if (!isTRUE(tr$ok)) next
+      if (!isTRUE(tr$ok)) {
+        showNotification(sprintf("The loaded data of '%s' could not be kept: %s", nm, tr$error),
+          type = "warning", duration = 10
+        )
+        next
+      }
       new_dta <- tr$value
       if (!specs_same) recheck <- c(recheck, nm)
 
@@ -9820,7 +10009,17 @@ server <- function(input, output, session) {
         }
         for (rec in (old_uploads[[k]] %||% list())) {
           uv <- dta_unload_table(new_dta, nm, rec$table)
-          if (isTRUE(uv$ok)) new_dta <- uv$value
+          if (isTRUE(uv$ok)) {
+            new_dta <- uv$value
+          } else {
+            # Still bound, so the record stays, under a slot no entry has:
+            # without one the staged file would be deleted from under it.
+            kept_key <- paste0(nm, "||0")
+            new_uploads[[kept_key]] <- c(new_uploads[[kept_key]], list(rec))
+            showNotification(sprintf("'%s' could not be unloaded from '%s': %s", rec$table, nm, uv$error),
+              type = "warning", duration = 10
+            )
+          }
         }
       }
       new_status[[nm]] <- if (specs_same && handlers_same) {
@@ -9835,10 +10034,29 @@ server <- function(input, output, session) {
     # specification, not a replacement of the document's identity. Both properties
     # are carried over from the live document so a paste cannot silently roll the
     # version back or drop the history the author is currently writing into.
+    # A pasted change to either is therefore not applied, and said so.
+    notes <- character(0)
     if (!is.null(old_dta)) {
       keep_md <- tryCatch(DTAtools::metadata(old_dta), error = function(e) NULL)
       new_md <- tryCatch(DTAtools::metadata(new_dta), error = function(e) NULL)
       if (!is.null(keep_md) && !is.null(new_md)) {
+        # A wrapped dataset carries no metadata, so there is nothing to report.
+        if (!isTRUE(res$wrapped_dataset)) {
+          pasted <- as.list(new_md)
+          kept <- as.list(keep_md)
+          one <- function(v) if (length(v)) as.character(v)[[1]] else NA_character_
+          pv <- one(pasted$version)
+          kv <- one(kept$version)
+          if (!identical(pv, kv)) {
+            notes <- paste0(
+              if (is.na(pv)) "Removing the version was not applied; " else sprintf("The pasted version '%s' was not applied; ", pv),
+              if (is.na(kv)) "the document has no version." else sprintf("the version stays '%s'.", kv)
+            )
+          }
+          if (!identical(pasted$version_history, kept$version_history)) {
+            notes <- c(notes, "The pasted version history was not applied.")
+          }
+        }
         S7::prop(new_md, "version") <- S7::prop(keep_md, "version")
         S7::prop(new_md, "version_history") <- S7::prop(keep_md, "version_history")
         new_dta@metadata <- new_md
@@ -9878,7 +10096,9 @@ server <- function(input, output, session) {
     # rv$dta is already up to date. It also pushes the editor and autosaves,
     # replacing the plain autosave() this handler used to end on.
     sync_yaml_text()
-    rv$yaml_msg <- list(ok = TRUE, error = NULL)
+    note <- if (length(notes) > 0) paste(notes, collapse = " ")
+    rv$yaml_msg <- list(ok = TRUE, error = NULL, note = note)
+    if (!is.null(note)) showNotification(note, type = "warning", duration = 10)
     showNotification(
       if (isTRUE(res$wrapped_dataset)) {
         paste0("Dataset YAML wrapped into a new ", cfg$document$abbr, " (loaded files kept where a slot remains for them).")
@@ -9928,7 +10148,7 @@ server <- function(input, output, session) {
       dta,
       isolate(rv$version_entry_index),
       isolate(rv$version_baseline_yaml),
-      note = isolate(rv$version_note) %||% ""
+      note = isolate(rv$version_note) %||% "", on_fail = notify_no_summary
     )
   }
 
@@ -10137,7 +10357,11 @@ server <- function(input, output, session) {
           if (isTRUE(input$export_include_yaml_md) && !sel$as_pdf) {
             md_text <- readLines(output_file, warn = FALSE)
             md_text <- paste(md_text, collapse = "\n")
-            md_text <- embed_yaml_markdown(md_text, doc)
+            md_text <- embed_yaml_markdown(md_text, doc, on_fail = function(error) {
+              showNotification(paste("The YAML was not embedded in the export:", error),
+                type = "warning", duration = 10
+              )
+            })
             writeLines(enc2utf8(md_text), output_file, useBytes = TRUE)
           }
 
@@ -10264,9 +10488,9 @@ server <- function(input, output, session) {
 
             # Add YAML if requested
             if (isTRUE(input$export_include_yaml_word)) {
-              res_yaml <- dta_to_yaml_text(doc)
-              if (isTRUE(res_yaml$ok)) {
-                variables[["{YAML_EMBEDDED}"]] <- res_yaml$value
+              embedded <- yaml_or_notify(doc, "The YAML was not embedded in the export")
+              if (!is.null(embedded)) {
+                variables[["{YAML_EMBEDDED}"]] <- embedded
               }
             }
 
@@ -10310,8 +10534,7 @@ server <- function(input, output, session) {
             # section at the end of the document.
             yaml_text <- NULL
             if (isTRUE(input$export_include_yaml_word)) {
-              res_yaml <- dta_to_yaml_text(doc)
-              if (isTRUE(res_yaml$ok)) yaml_text <- res_yaml$value
+              yaml_text <- yaml_or_notify(doc, "The YAML was not embedded in the export")
             }
             do.call(DTAtools::write_dta, c(
               list(
@@ -10741,7 +10964,7 @@ server <- function(input, output, session) {
   #  * delivery_block: the Delivery section around it. It also holds the sidebar's
   #    way into the container manager, which a document without containers needs
   #    to get its first one -- so it shows in edit mode even when the drop area
-  #    does not, and shows nothing at all in view mode.
+  #    does not, and in view mode shows only once something has been delivered.
   delivery_has_dataset <- reactive({
     !is.null(rv$dta) && length(dta_dataset_names(rv$dta)) > 0
   })
@@ -10749,7 +10972,7 @@ server <- function(input, output, session) {
     delivery_has_dataset() && length(dta_container_rows(rv$dta)) > 0
   })
   delivery_block_on <- reactive({
-    delivery_has_dataset() && (delivery_zone_on() || editing())
+    delivery_has_dataset() && (delivery_zone_on() || editing() || !is.null(rv$last_delivery))
   })
   # A render function proper (not `output$x <- reactive()`): a test session reads
   # an output through its two-argument call, which a bare reactive does not take.
@@ -11210,7 +11433,7 @@ server <- function(input, output, session) {
     # The extracted files a restored file dataset re-reads belong to this
     # session again: the retention sweep spares what a live session owns, and
     # cleanup and the budget only look at owned directories.
-    roots <- dta_delivery_roots(rv$uploads)
+    roots <- c(dta_delivery_roots(rv$uploads), dta_staged_dirs(rv$uploads))
     if (length(roots) > 0) own("upload", roots)
     restored_names <- dta_dataset_names(restored)
     rv$status <- saved$status %||% stats::setNames(

@@ -166,7 +166,7 @@ test_that("OQ-RULE-010 | range selects the inclusive band between its two values
   qa_step("a band of one value selects that value", 1L, ro_selected("range", c(3, 3), values))
 })
 
-test_that("OQ-RULE-011 | pattern matches PCRE and rejects missing and empty | REQ-RULE-007", {
+test_that("OQ-RULE-011 | pattern matches a regular expression and rejects missing and empty | REQ-RULE-007", {
   values <- c("ABC123", "abc123", "", NA)
   qa_step(
     "the pattern selects only the row that matches, case-sensitively",
@@ -456,4 +456,180 @@ test_that("OQ-RULE-054 | the values a column holds decide how an operand is read
     2L,
     ro_rows(msgs$message[msgs$source == "rule"])
   )
+})
+
+# IF A <clause> THEN B is "y".
+ro_if_a <- function(clause) {
+  DTARuleColCondition(id = "r", condition = list(A = clause), then = list(B = list(equals = "y")))
+}
+
+ro_class_of <- function(expr) {
+  tryCatch(
+    {
+      expr
+      "evaluated"
+    },
+    error = function(e) if (inherits(e, "dta_rule_not_applicable")) "not evaluated" else class(e)[[1L]]
+  )
+}
+
+test_that("OQ-RULE-064 | a bound that cannot be compared is not evaluated, and a date bound uses the column's zone | REQ-RULE-041", {
+  day <- data.frame(A = as.Date("2025-03-01"), B = "n", stringsAsFactors = FALSE)
+  qa_step(
+    "a day-month-year bound on a date column is refused",
+    "not evaluated", ro_class_of(rule_check_col_condition(ro_if_a(list(greater = "01/02/2025")), day))
+  )
+  qa_step(
+    "a word as the bound of a number column is refused",
+    "not evaluated",
+    ro_class_of(rule_check_col_condition(ro_if_a(list(greater = "soon")), data.frame(A = 5, B = "n")))
+  )
+  # 23:30 on 31 December UTC is before 1 January in UTC, the column's zone, so
+  # the row is in scope and its "n" violates the rule wherever the run happens.
+  stamp <- data.frame(A = as.POSIXct("2024-12-31 23:30:00", tz = "UTC"), B = "n", stringsAsFactors = FALSE)
+  qa_check(
+    "the date bound is read in UTC",
+    isFALSE(rule_check_col_condition(ro_if_a(list(less = "2025-01-01")), stamp)$valid)
+  )
+})
+
+test_that("OQ-RULE-067 | equals and in read their value as a date, and a skipped local time is refused | REQ-RULE-041", {
+  day <- data.frame(A = as.Date("2025-02-01"), B = "y", stringsAsFactors = FALSE)
+  qa_step(
+    "a day-month-year value of equals on a date column is refused",
+    "not evaluated", ro_class_of(rule_check_col_condition(ro_if_a(list(equals = "01/02/2025")), day))
+  )
+  qa_step(
+    "one day-month-year member of an in list is refused",
+    "not evaluated",
+    ro_class_of(rule_check_col_condition(ro_if_a(list(`in` = list("2025-02-01", "01/02/2025"))), day))
+  )
+  # The row is noon UTC, so equals with noon puts it in scope, and its "n"
+  # violates THEN B = "y" whatever the time zone of the run.
+  noon <- data.frame(A = as.POSIXct("2025-01-31 12:00:00", tz = "UTC"), B = "n", stringsAsFactors = FALSE)
+  qa_check(
+    "a time in equals is read in the column's zone",
+    withr::with_timezone(
+      "Europe/Berlin",
+      isFALSE(rule_check_col_condition(ro_if_a(list(equals = "2025-01-31 12:00")), noon)$valid)
+    )
+  )
+  # German clocks jump from two to three o'clock on 30 March 2025.
+  spring <- data.frame(A = as.POSIXct("2025-03-30 04:00:00", tz = "Europe/Berlin"), B = "n", stringsAsFactors = FALSE)
+  qa_step(
+    "a time the clocks skip is refused",
+    "not evaluated", ro_class_of(rule_check_col_condition(ro_if_a(list(less = "2025-03-30 02:30")), spring))
+  )
+})
+
+test_that("OQ-RULE-065 | a number meets a text column as its plain decimal text | REQ-RULE-042", {
+  # R writes the double 100000 as 1e+05; the cell holds 100000.
+  frame <- data.frame(A = "100000", B = "n", stringsAsFactors = FALSE)
+  qa_check(
+    "equals selects the row, so the THEN is violated",
+    isFALSE(rule_check_col_condition(ro_if_a(list(equals = 100000)), frame)$valid)
+  )
+  qa_check(
+    "in selects it too",
+    isFALSE(rule_check_col_condition(ro_if_a(list(`in` = c(100000, 200000))), frame)$valid)
+  )
+  qa_check(
+    "not_in leaves it out of scope",
+    isTRUE(rule_check_col_condition(ro_if_a(list(not_in = 100000)), frame)$valid)
+  )
+})
+
+test_that("OQ-RULE-068 | a rule pattern cannot set a matching limit of its own | REQ-RULE-007", {
+  # PCRE takes the last limit a pattern names, so this one would replace ours.
+  build <- function(pattern) {
+    tryCatch(
+      DTARuleColCondition(
+        id = "r", condition = list(A = list(pattern = pattern)), then = list(B = list(equals = "y"))
+      ),
+      error = function(e) e
+    )
+  }
+  qa_check(
+    "it is refused as an invalid pattern",
+    inherits(build("(*LIMIT_MATCH=99999999)^[A-Z]+$"), "dta_spec_invalid_pattern")
+  )
+  qa_check(
+    "the same pattern without the limit is accepted",
+    !inherits(build("^[A-Z]+$"), "error")
+  )
+})
+
+test_that("OQ-RULE-069 | a SAS date column that declares no format is compared as text, and a value that is not ISO is warned about | REQ-RULE-044", {
+  path <- tempfile(fileext = ".yaml")
+  csv <- tempfile(fileext = ".csv")
+  on.exit(unlink(c(path, csv)), add = TRUE)
+  # The specification "if X equals <value> then B equals n", as loaded from YAML,
+  # and whether loading it warned about the value.
+  load_rule <- function(type, value) {
+    writeLines(c(
+      "columns:",
+      "  - id: X",
+      paste0("    type: ", type),
+      "  - id: B",
+      "    type: SAS Char",
+      "rules:",
+      "  - id: r",
+      "    type: col_condition",
+      "    condition:",
+      paste0("      X: {equals: '", value, "'}"),
+      "    then:",
+      "      B: {equals: 'n'}"
+    ), path)
+    warned <- FALSE
+    specs <- withCallingHandlers(
+      import_specs_from_yaml(path),
+      dta_lint_warning = function(w) {
+        warned <<- grepl("rule_condition_value_unfit", conditionMessage(w), fixed = TRUE)
+        invokeRestart("muffleWarning")
+      }
+    )
+    list(specs = specs, warned = warned)
+  }
+  # B is "y", so the rule fails exactly when its condition selects the row.
+  selects <- function(loaded, cell) {
+    writeLines(c("X,B", paste0(cell, ",y")), csv)
+    !validate_file_stream(loaded$specs, csv, verbose = FALSE)$rules_valid
+  }
+
+  day_first <- load_rule("SAS Date", "31.01.2025")
+  qa_check("a day-first value loads, with the warning", day_first$warned)
+  qa_check("it selects a cell written day first", selects(day_first, "31.01.2025"))
+  qa_check("and not the same day written as ISO", !selects(day_first, "2025-01-31"))
+  iso <- load_rule("SAS Date", "2025-01-31")
+  qa_check("an ISO value loads without it", !iso$warned)
+  qa_check("and selects the ISO cell", selects(iso, "2025-01-31"))
+
+  qa_check(
+    "on a date-time column a day-first value is warned about too",
+    load_rule("SAS DateTime", "31.01.2025 10:00")$warned
+  )
+  day <- load_rule("SAS DateTime", "2025-01-31")
+  qa_check("there a date alone does not select the cell at midnight", !selects(day, "2025-01-31 00:00:00"))
+  spaced <- load_rule("SAS DateTime", "2025-01-31 10:00:00")
+  qa_check("a value with a space selects the cell with a space", selects(spaced, "2025-01-31 10:00:00"))
+  qa_check("and not the cell with a T", !selects(spaced, "2025-01-31T10:00:00"))
+})
+
+test_that("OQ-RULE-070 | a pattern that cannot be matched against a value leaves its rule not evaluated | REQ-RULE-007", {
+  rule <- DTARuleColCondition(
+    id = "r", condition = list(A = list(pattern = "^([A-Z]+ ?)+$")), then = list(B = list(equals = "y"))
+  )
+  # B breaks the THEN, so a value read as not matching would leave its row out of
+  # scope and the rule would pass.
+  run <- function(value) {
+    frame <- data.frame(A = value, B = "n", stringsAsFactors = FALSE)
+    ro_class_of(suppressWarnings(rule_check_col_condition(rule, frame)))
+  }
+  qa_step(
+    "a value that reaches the match limit", "not evaluated", run(paste0(strrep("A", 40), "!"))
+  )
+  broken <- "A\xffB"
+  Encoding(broken) <- "UTF-8"
+  qa_step("a value that is not valid UTF-8", "not evaluated", run(broken))
+  qa_step("control: a value that plainly does not match is evaluated", "evaluated", run("abc"))
 })

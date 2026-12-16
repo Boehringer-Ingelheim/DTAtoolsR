@@ -152,6 +152,28 @@ Each has bitten someone; the reason is why it is not a style preference.
   DTAtools). Never report a change as finished on the strength of the YAML
   parsing, the app starting, or your reading of the merge rules.
 
+## Container file names and date masks
+
+In a template, `files.container` is a case-sensitive glob for the archive's
+whole file name, not a regular expression. `*` matches any text and `?` one
+character outside a date mask. It may also contain the supported date/time
+tokens between `<<` and `>>`; for example:
+
+```yaml
+files:
+  filename: ae.csv
+  type: csv
+  container: 's${study.id_underscore}_<<yyyyMMddHHmm>>_???_pgx.zip'
+```
+
+`${study.id_underscore}` resolves to the study id with hyphens changed to
+underscores, while `<<yyyyMMddHHmm>>` validates the timestamp and `???`
+matches three characters. Resolved study values remain glob text, so `*` or
+`?` in a value are still wildcards. Punctuation inside a date mask is literal;
+for example, `<<yyyy.MM.dd>>` requires dots. See the skeleton README's
+"Date masks in patterns" section for the token grammar and ranges. A malformed
+mask is rejected by `validate_template()` rather than treated as a literal.
+
 ## House style
 
 - Header first, in this order: `kind`, `id`, `label`, `version`, then

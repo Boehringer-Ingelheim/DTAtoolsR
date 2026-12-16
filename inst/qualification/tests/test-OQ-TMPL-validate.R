@@ -2037,3 +2037,67 @@ test_that("OQ-TMPL-179 | a target or a party profile naming a key the mappings n
   qa_check("naming the list", grepl("contacts", tmpl_message(mapping, "party_profile_invalid"), fixed = TRUE))
   qa_check("without a value", !any(grepl("SENTINEL_Q78", mapping$message, fixed = TRUE)))
 })
+
+test_that("OQ-TMPL-181 | template validation rejects malformed container masks and reports unresolved or unknown container tokens | REQ-TMPL-059 REQ-TMPL-081", {
+  base <- qa_tempdir()
+  standalone <- tempfile("bad_dataset_container", base)
+  tmpl_put(standalone, "templates/bad_dt.dta-dataset-template.yaml", c(
+    "kind: dta_dataset_template", "id: bad_dt", 'version: "1.0"',
+    "dataset:", "  id: ds1", "  type: tabular",
+    "  files: {filename: x.csv, type: csv, container: 's_<<YYYYMMDD>>.zip'}",
+    "  columns:", "    - {id: A, type: SAS Char}"
+  ))
+  standalone_result <- validate_template(standalone)
+  qa_step(
+    "a standalone malformed mask is a file_container_invalid error",
+    "error", tmpl_severity(standalone_result, "file_container_invalid")
+  )
+  qa_check(
+    "the standalone finding names the malformed mask",
+    grepl("YYYYMMDD", tmpl_message(standalone_result, "file_container_invalid"), fixed = TRUE)
+  )
+
+  creation <- tempfile("bad_creation_container", base)
+  tmpl_put(creation, "templates/bad_ct.dta-template.yaml", c(
+    "kind: dta_creation_template", "id: bad_ct", 'version: "1.0"',
+    "base:", "  metadata: {title: Bad container}",
+    "datasets:", "  - id: ds1", "    type: tabular",
+    "    files: {filename: x.csv, type: csv, container: 's_<<YYYYMMDD>>.zip'}",
+    "    columns:", "      - {id: A, type: SAS Char}"
+  ))
+  creation_result <- validate_template(creation)
+  qa_step(
+    "a malformed mask in the creation dry run is an instantiate_failed error",
+    "error", tmpl_severity(creation_result, "instantiate_failed")
+  )
+  qa_check(
+    "the creation finding names the malformed mask",
+    grepl("YYYYMMDD", tmpl_message(creation_result, "instantiate_failed"), fixed = TRUE)
+  )
+
+  tokens <- tempfile("container_tokens", base)
+  tmpl_put(tokens, "templates/container_tokens.dta-template.yaml", c(
+    "kind: dta_creation_template", "id: container_tokens", 'version: "1.0"',
+    "base:", "  metadata: {title: Container tokens}",
+    "datasets:", "  - id: ds1", "    type: tabular",
+    "    files: {filename: x.csv, type: csv}",
+    "    columns:", "      - {id: A, type: SAS Char}",
+    "options:", "  - id: container", "    type: text", "    default: set",
+    "    effects_all:",
+    "      - {path: datasets.ds1.files.container, value: '${study.id_underscore}_${study.unknown}_<<yyyyMMddHHmm>>.zip'}"
+  ))
+  token_result <- validate_template(tokens)
+  qa_step(
+    "a missing study source leaves a study_token_unanswered warning",
+    "warning", tmpl_severity(token_result, "study_token_unanswered")
+  )
+  qa_check(
+    "the warning names the container's study token",
+    grepl("${study.id_underscore}", tmpl_message(token_result, "study_token_unanswered"), fixed = TRUE)
+  )
+  qa_step("an unknown container token is a warning", "warning", tmpl_severity(token_result, "token_unknown"))
+  qa_check(
+    "the unknown-token warning preserves the token as authored",
+    grepl("${study.unknown}", tmpl_message(token_result, "token_unknown"), fixed = TRUE)
+  )
+})

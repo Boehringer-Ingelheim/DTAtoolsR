@@ -4,6 +4,118 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.32.0] - 2026-12-16
+
+### Added
+
+- Container filename globs support validated `<<...>>` date/time masks and
+  study/date template variables, including in generated container references.
+
+### Changed
+
+- The app sends the token of a git template source over plain `http://` only to
+  a loopback host (`localhost`, `127.x.x.x`, `[::1]`). Any other `http://`
+  source is read without it and a warning says so; use `https://`.
+- A git template source with a token no longer follows redirects; a source that
+  is redirected says so.
+- Controlled vocabularies are read strictly: a term with a key other than
+  `code`, `label` and `description`, or an integer code that is not a whole
+  number, is refused instead of being read as something else.
+- The overwrite and remove-entry questions can only be answered with their
+  buttons, not closed with Escape or a click beside them.
+- **Column and rule `pattern` are matched with a match limit.** They are
+  Perl-compatible regular expressions, as before. A value that reaches the
+  limit, or that is not valid UTF-8, is reported as not checked (column) or
+  leaves its rule unevaluated; it never passes. Before, a value on which PCRE
+  gave up counted as not matching, so a rule whose `condition` or group
+  condition tested it could pass. The limit is lower than PCRE's own, so a very
+  long value can reach it with a pattern that matched it before:
+  `^(A|C|G|T)+$` checks a sequence of SAS's 32,767 characters, but not one of
+  200,000 `T`. After five values of a column have reached the limit, the rest of
+  the column is reported as not checked. An example value that cannot be checked
+  refuses its column, and an `equals` or `in` value that cannot be checked
+  against its column's pattern refuses the specification. A pattern that sets a
+  matching limit of its own (`(*LIMIT_`) is refused.
+- **Values that used to be accepted, or to crash later, are refused where they
+  are written**, with classed conditions: a column label, description, pattern
+  or colclass that is not one string; a structure length that is no whole
+  number of at least 1; a fractional or missing dataset index; arguments given
+  to `DTA()` beside `metadata`; a metadata `title`, `version`, `header` or
+  `error_handling` that is not one string; a group condition that tests no
+  column; a constraint `id` or `message` that is no text; a condition assigned
+  to a rule that construction would refuse; a rule `pattern` that is no
+  regular expression.
+- **A numeric rule operator with a bound it cannot read leaves the rule
+  unevaluated.** Before, such a bound failed every row in a `then` and none in
+  a `condition`, which let the rule pass without testing anything. A date bound
+  is written `2025-01-31`, on a date-time column also with a time (a date alone
+  is midnight); a form such as `2025/01/31` or with a trailing `Z`, and a time
+  that the clocks of the column's time zone skip, are not read. The values of
+  `equals`, `not_equals`, `in` and `not_in` are read the same way on a column
+  that holds dates or date-times. A column read from a text file such as CSV
+  holds its dates as text, even when declared as a date: there a numeric
+  operator with a date bound leaves the rule unevaluated unless the file has no
+  rows, and `equals`, `not_equals`, `in` and `not_in` compare text, so
+  `2025-01-31` is not the cell `2025-01-31 00:00:00`. The rule
+  description in exported documents and its reading guide say so, and say how
+  a number is compared with text.
+- `validation_errors()` takes exactly one table, and `source = "memory"` never
+  reads the artifact. `messages()` and `inspect()` of a file dataset read the
+  `source` they are given.
+
+### Fixed
+
+- A rule passed on data that violates it when a number was compared with a text
+  column (`100000.0` did not equal the cell `100000`), when a numeric operator
+  had a text bound, and when a date bound was written day first
+  (`01/02/2025` was read as a day in the year 1, by `equals` as by
+  `greater`). A date bound on a date-time column is read in the column's time
+  zone, by `equals` and `in` too.
+- `lint_dta()` warns with `rule_condition_value_unfit` when `equals`, `in`,
+  `not_equals` or `not_in` holds a date written another way than ISO
+  (`31.01.2025`) on a `SAS Date` or `SAS DateTime` column that declares no
+  `format`, `values` or `pattern`. Such a value is compared as text: against ISO
+  data it matches nothing, and a rule can then pass without testing anything.
+- A version history date that cannot be read as written, and a transmission
+  date that names no day (`2026-02-30`), are reported as metadata import issues
+  instead of passing.
+- `lint_dta()` reports a file entry that cannot be built, an unquoted history
+  version, and reports a dataset `type` or row-label `id` that is not one value
+  instead of stopping on it.
+- Column checks: `enum` and `const` compare a number with text as the number's
+  plain decimal text (`values: 100000` allows the cell `100000`, `values: 0.1`
+  does not allow the cell `0.10`), `maxLength` counts only text columns, and a specification with an unknown
+  backend, a mixed value list or an empty `values` no longer crashes or is
+  silently misread.
+- A matrix `load_file()` looks at the file name and existence before reading
+  the header, and a header that cannot be read again says why. A history record
+  with an unknown date survives `as.list()`. The print methods return their
+  object. `get_receiver_reviewers()` returns a character vector when nobody is
+  a reviewer.
+- The Delivery view no longer reads "Packaging conforms" while a file entry of
+  any dataset, also of one that belongs in no container, has too few or too many
+  files, each entry counted on its own, and the sidebar shows no tick for a
+  container with such an entry. The view stays reachable after a delivery into a document without containers, and its
+  table keeps the names the delivery was made with.
+- The app says when an entry was not kept: an emptied Title or Version, a
+  document that could not be written as YAML, a version or history pasted into
+  "Apply changes", a version summary that could not be written, and a YAML
+  that was not embedded in a Word export.
+- Editors refuse a number of files that is not whole and a change to a rule
+  that no longer exists, and the specification size limit counts matrix row
+  labels.
+- The rule editor refuses a bound on a date or date-time column that is not
+  written as an ISO date (`2025-01-31`, optionally followed by a time) instead
+  of saving a rule that is never evaluated.
+- A `|` in the version history is no longer replaced.
+- Template files that are left out of the library are listed in the template
+  picker, and messages about templates no longer show server paths.
+- A closed column, rule, file or details editor no longer flashes its old table
+  in the next one, and closing the template picker is noticed again.
+- Staged copies of uploads are deleted when an upload is refused, replaced,
+  removed or discarded.
+- An unreadable `dta-app.yaml` or logo file is reported and the defaults used.
+
 ## [0.31.0] - 2026-12-05
 
 ### Added
@@ -6367,7 +6479,8 @@ All of the following belong to the manifest verification work above.
 
 - Initial internal release
 
-[Unreleased]: https://github.com/Boehringer-Ingelheim/DTAtoolsR/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/Boehringer-Ingelheim/DTAtoolsR/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/Boehringer-Ingelheim/DTAtoolsR/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/Boehringer-Ingelheim/DTAtoolsR/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/Boehringer-Ingelheim/DTAtoolsR/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/Boehringer-Ingelheim/DTAtoolsR/compare/v0.28.0...v0.29.0

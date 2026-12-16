@@ -1378,3 +1378,173 @@ test_that("OQ-APP-092 | a metadata field reporting the stored value leaves unapp
   })
   qapp_clean_session_files()
 })
+
+test_that("OQ-APP-093 | an entry that was not saved or not applied is reported | REQ-APP-074 | tags: white-box", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  shown <- character(0)
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ...) {
+      shown <<- c(shown, paste(as.character(ui), collapse = " "))
+      invisible(NULL)
+    },
+    .package = "shiny"
+  )
+  said <- function(text) any(grepl(text, shown, fixed = TRUE))
+
+  shiny::testServer(app, {
+    session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
+    qapp_unlock_editing(session)
+    title <- as.character(DTAtools::metadata(rv$dta)@title)
+    session$setInputs(md_title = title, md_version = "9.9")
+    session$elapse(800)
+
+    session$setInputs(md_title = "  ")
+    session$elapse(800)
+    qa_check("an emptied Title is reported", said("Title is required"))
+    qa_step("and keeps its value", title, as.character(DTAtools::metadata(rv$dta)@title))
+    session$setInputs(md_version = "")
+    session$elapse(800)
+    qa_check("an emptied Version is reported", said("Version is required"))
+    qa_step("and keeps its value", "9.9", as.character(DTAtools::metadata(rv$dta)@version))
+
+    pasted <- sub("(?m)^(\\s*version:).*$", "\\1 '1.1'", rv$yaml_text, perl = TRUE)
+    session$setInputs(raw_yaml_editor = pasted, apply_yaml = 1)
+    qa_step("Apply changes keeps the version", "9.9", as.character(DTAtools::metadata(rv$dta)@version))
+    qa_check("and says the pasted one was not applied", said("The pasted version '1.1' was not applied"))
+
+    before <- rv$yaml_text
+    # with_*, not local_*: a local_* inside testServer() is never undone.
+    testthat::with_mocked_bindings(
+      {
+        session$setInputs(md_title = "A new title")
+        session$elapse(800)
+      },
+      as.yaml = function(...) stop("cannot serialise"),
+      .package = "yaml"
+    )
+    qa_step("the Raw YAML text is left as it was", before, rv$yaml_text)
+    qa_check("and is said to be out of date", said("Raw YAML is out of date"))
+  })
+  qapp_clean_session_files()
+})
+
+test_that("OQ-APP-094 | a file count that is not whole and a rule number no rule has are refused, and row labels count towards the size limit | REQ-APP-075 | tags: white-box", {
+  qapp_skip_unless_app_installed()
+  dta <- DTAtools::read_dta_from_yaml(system.file("extdata", "clinical_dta.yaml", package = "DTAtools"))
+
+  res <- qapp_fn("dta_set_handler")(dta, "clinical_data",
+    index = 1, filename = "clinical_data.*.csv$", type = "csv", pattern = TRUE,
+    number_of_files = 2.5
+  )
+  qa_step("2.5 files are refused", FALSE, res$ok)
+  res <- qapp_fn("dta_set_rule")(dta, "clinical_data",
+    index = 99, id = "stale_edit", type = "col_unique", columns = "STUDYID"
+  )
+  qa_step("a change to rule 99 of a document without one is refused", FALSE, res$ok)
+
+  labels <- lapply(seq_len(5), function(i) list(id = paste0("g", i)))
+  doc <- list(datasets = list(list(id = "m", type = "matrix", row_labels = labels)))
+  cap <- qapp_fn("dta_check_spec_cardinality")
+  qa_check("five row labels are within a limit of five", isTRUE(cap(doc, max_objects = 5)))
+  qa_check("and over a limit of four", inherits(tryCatch(cap(doc, max_objects = 4), error = identity), "error"))
+})
+
+test_that("OQ-APP-095 | the staged copy of an upload is deleted when it is refused, replaced, discarded or left at session end | REQ-APP-076", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  # The app's own staging folders; the upload folders of this harness are not named so.
+  staged <- function() {
+    d <- list.dirs(tempdir(), recursive = FALSE)
+    d[grepl("^dta_upload_", basename(d)) & !grepl("^dta_upload_delivery_", basename(d))]
+  }
+  before <- staged()
+
+  spec <- file.path(qa_tempdir(), "spec.yaml")
+  writeLines(c(
+    "metadata:", "  title: Refused upload", "  version: \"1\"", "datasets:", "  - id: dm",
+    "    type: tabular", "    files: {filename: dm.sas7bdat, type: sas7bdat}",
+    "    columns:", "      - {id: USUBJID, type: SAS Char}"
+  ), spec)
+  junk <- file.path(qa_tempdir(), "dm.sas7bdat")
+  writeLines("not a SAS dataset", junk)
+  shiny::testServer(app, {
+    session$setInputs(dta_file = qapp_upload_value(spec, "spec.yaml"))
+    session$setInputs(up_1_1 = qapp_upload_value(junk, "dm.sas7bdat"))
+    qa_step("an upload that cannot be read binds nothing", 0L, length(rv$uploads))
+    qa_step("and leaves no staged copy", 0L, length(setdiff(staged(), before)))
+  })
+  qapp_clean_session_files()
+
+  shiny::testServer(app, {
+    session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
+    session$setInputs(up_1_1 = qapp_file_input("clinical_data.csv"))
+    first <- setdiff(staged(), before)
+    qa_step("a loaded file has one staged copy", 1L, length(first))
+    session$setInputs(up_1_1 = qapp_file_input("clinical_data.csv"))
+    session$setInputs(confirm_overwrite = 1)
+    second <- setdiff(staged(), before)
+    qa_check("after an overwrite only the new copy is left", length(second) == 1L && !identical(second, first))
+    session$setInputs(discard_all = 1)
+    session$setInputs(confirm_discard_all = 1)
+    qa_step("after Discard all none is left", 0L, length(setdiff(staged(), before)))
+    session$setInputs(up_1_1 = qapp_file_input("clinical_data.csv"))
+    session$close()
+  })
+  qa_step("nor after the session ends", 0L, length(setdiff(staged(), before)))
+  qapp_clean_session_files()
+})
+
+test_that("OQ-APP-096 | a closed editor renders nothing and the two questions cannot be dismissed | REQ-APP-077", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  modals <- character(0)
+  testthat::local_mocked_bindings(
+    showModal = function(ui, ...) {
+      modals <<- c(modals, paste(as.character(ui), collapse = ""))
+      invisible(NULL)
+    },
+    .package = "shiny"
+  )
+
+  shiny::testServer(app, {
+    session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
+    qapp_unlock_editing(session)
+    session$setInputs(edit_cols = 1)
+    qa_check("an open column editor shows its Add button", grepl("col_add", qapp_ui_text(output$col_modal_body), fixed = TRUE))
+    session$setInputs(dta_modal_state = list(event = "hidden", kind = "spec_editor", id = rv$editor_open, at = 1))
+    qa_check(
+      "once the dialog has gone it renders nothing",
+      inherits(tryCatch(output$col_modal_body, error = identity), "shiny.silent.error")
+    )
+
+    session$setInputs(up_1_1 = qapp_file_input("clinical_data.csv"))
+    session$setInputs(up_1_1 = qapp_file_input("clinical_data.csv"))
+    overwrite <- modals[length(modals)]
+    qa_check("the overwrite question ignores Escape", grepl("data-bs-keyboard=\"false\"", overwrite, fixed = TRUE))
+    session$setInputs(cancel_overwrite = 1)
+    session$setInputs(edit_files = 1)
+    session$setInputs(file_del_click = 1)
+    remove <- modals[length(modals)]
+    qa_check(
+      "and so does the question whether to remove a file entry",
+      grepl("cancel_remove_handler", remove, fixed = TRUE) && grepl("data-bs-keyboard=\"false\"", remove, fixed = TRUE)
+    )
+  })
+  qapp_clean_session_files()
+})
+
+test_that("OQ-APP-097 | a date bound of a rule must be an ISO date, with an optional time | REQ-APP-078 | tags: white-box", {
+  qapp_skip_unless_app_installed()
+  parse <- qapp_fn("parse_form_value")
+  read <- function(text) tryCatch(parse("greater_equal", text, "temporal"), error = identity)
+
+  qa_step("an ISO date is kept", "2025-01-31", read("2025-01-31"))
+  qa_step("with a time", "2025-01-31 08:30", read("2025-01-31 08:30"))
+  qa_step("a leap day is a date", "2024-02-29", read("2024-02-29"))
+  for (bad in c("2025-02-30", "yesterday", "01/02/2025", "2025-01-31 24:00")) {
+    qa_check(paste("refused:", bad), inherits(read(bad), "dta_form_value_error"))
+  }
+  qa_check("and the message names the bound", grepl("yesterday", conditionMessage(read("yesterday")), fixed = TRUE))
+  qa_step("a time column takes a time as its bound", "08:30:00", parse("greater_equal", "08:30:00", "time"))
+})

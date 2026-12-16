@@ -17,7 +17,8 @@
 #'   a reference that equals a container's file name is rewritten to its id.
 #'   At most one container may be the default.
 #' @param ... If metadata is not set, additional arguments are passed to
-#'   DTAMetaData(...).
+#'   DTAMetaData(...). With \code{metadata} given they would be read by nothing,
+#'   so any of them is refused (\code{dta_unused_arguments}).
 #' @return An object of class DTA.
 #'
 #' @examples
@@ -62,6 +63,17 @@ DTA <- S7::new_class(
 
     if (is.null(metadata)) {
       metadata <- DTAMetaData(...)
+    } else if (...length() > 0L) {
+      # They used to be dropped, so a misspelt `containers` was lost without a word.
+      given <- ...names() %||% rep("", ...length())
+      given[!nzchar(given)] <- "(unnamed)"
+      cli_abort(
+        c(
+          "Unused argument{?s}: {.val {given}}.",
+          "i" = "With {.arg metadata} given, only {.arg datasets} and {.arg containers} are read."
+        ),
+        class = "dta_unused_arguments"
+      )
     }
 
     if (is.null(containers)) {
@@ -315,9 +327,7 @@ method(datasets, DTA) <- function(x, name = NULL) {
   }
 
   if (is.numeric(name)) {
-    if (any(name < 1) || any(name > length(all_datasets))) {
-      cli_abort("Numeric 'name' index out of bounds.")
-    }
+    dta_dataset_index(name, length(all_datasets), "Numeric 'name' index out of bounds.")
     return(all_datasets[[name]])
   }
 
@@ -379,9 +389,7 @@ method(`[`, DTA) <- function(x, i) {
     cli_abort("'i' must be a character vector of names or a numeric index vector.")
   }
   if (is.numeric(i)) {
-    if (any(i < 1) || any(i > length(x@datasets))) {
-      cli_abort("Numeric index out of bounds.")
-    }
+    dta_dataset_index(i, length(x@datasets), "Numeric index out of bounds.")
     return(x@datasets[i])
   }
   missing_names <- setdiff(i, names(x@datasets))
@@ -1139,16 +1147,15 @@ method(check, DTA) <- function(
     names(x@datasets)
   } else {
     if (is.numeric(datasets)) {
-      if (any(datasets < 1) || any(datasets > length(x@datasets))) {
-        cli_abort("Dataset index out of bounds.")
-      }
-      names(x@datasets)[datasets]
+      dta_dataset_index(datasets, length(x@datasets), "Dataset index out of bounds.")
+      # A dataset named twice is validated once, not reported twice.
+      names(x@datasets)[unique(datasets)]
     } else if (is.character(datasets)) {
       missing <- setdiff(datasets, names(x@datasets))
       if (length(missing) > 0) {
         cli_abort("The following dataset{?s} not found: {.field {missing}}")
       }
-      datasets
+      unique(datasets)
     } else {
       cli_abort("'datasets' must be NULL, a character vector, or a numeric vector.")
     }
@@ -1749,4 +1756,20 @@ dta_containers_from_list <- function(x) {
     }
     do.call(DTAContainer, el)
   })
+}
+
+# A numeric dataset selector: whole, not missing, within 1..n. A fraction used to
+# be truncated by `[[` (`dta[1.5]` was dataset 1) and `NA` ended in base R's own
+# error, so every selector goes through here.
+dta_dataset_index <- function(i, n, out_of_bounds) {
+  if (anyNA(i) || any(i != round(i))) {
+    cli::cli_abort(
+      "A dataset index must be a whole number, not {.val {i}}.",
+      class = "dta_dataset_index"
+    )
+  }
+  if (any(i < 1) || any(i > n)) {
+    cli::cli_abort(out_of_bounds, class = "dta_dataset_index")
+  }
+  invisible(i)
 }
