@@ -70,11 +70,11 @@ requirements:
 
   - id: REQ-RULE-007
     text: >
-      The pattern operator shall match an ICU regular expression, the dialect of
-      a file-name pattern, within a time and a stack limit, and shall treat a
-      missing value and an empty string as not matching. A value the matcher
-      cannot decide within the limits shall leave the rule not evaluated, never
-      passed.
+      The pattern operator shall match a Perl-compatible regular expression
+      (PCRE), with a match and a heap limit of the package's own, and shall treat
+      a missing value and an empty string as not matching. A value that reaches
+      a limit or is not valid UTF-8 shall leave the rule not evaluated, never
+      passed. An expression that sets a limit of its own shall be refused.
     risk: high
     category: functional
     covers: [rule_check_col_condition]

@@ -26,10 +26,10 @@ areas:
     min_tests: 47
   - area: VAL
     title: Validation engine and result accessors
-    min_tests: 56
+    min_tests: 59
   - area: RULE
     title: Cross-column and grouped rules
-    min_tests: 59
+    min_tests: 60
   - area: FILE
     title: File handlers and readers
     min_tests: 63

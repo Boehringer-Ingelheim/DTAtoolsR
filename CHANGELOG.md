@@ -13,15 +13,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
-- **Column and rule `pattern` are matched by ICU, as file-name patterns are,
-  with the same time and stack limits.** A value the matcher cannot decide is
-  reported as not checked (column) or leaves its rule unevaluated; it never
-  passes. `\d`, `\w`, `\s` and `[[:alpha:]]` now take any Unicode digit,
-  letter or space, where they took ASCII only; write `[0-9]` for ASCII digits.
-  `[[:punct:]]` no longer takes symbols such as `+ < = > ^ | ~ $`. A literal
-  `{`, `}`, or `[` inside a class must be escaped, `{,3}` is written `{0,3}`
-  and `(?P<x>...)` is `(?<x>...)`; a specification that writes them the old way
-  is refused.
+- **Column and rule `pattern` are matched with a match limit.** They are
+  Perl-compatible regular expressions, as before. A value that reaches the
+  limit, or that is not valid UTF-8, is reported as not checked (column) or
+  leaves its rule unevaluated; it never passes. Before, a value on which PCRE
+  gave up counted as not matching, so a rule whose `condition` or group
+  condition tested it could pass. The limit is lower than PCRE's own: a long
+  value can reach it with a pattern that matched it before, such as
+  `^(A|C|G|T)+$` on 30,000 characters. After five values of a column have reached the limit, the rest of the
+  column is reported as not checked. A pattern that sets a matching limit of its
+  own (`(*LIMIT_`) is refused.
 - **Values that used to be accepted, or to crash later, are refused where they
   are written**, with classed conditions: a column label, description, pattern
   or colclass that is not one string; a structure length that is no whole

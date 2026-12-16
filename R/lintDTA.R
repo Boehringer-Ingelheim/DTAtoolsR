@@ -144,7 +144,7 @@ dta_operand_problems <- function(spec, vals) {
   pattern <- dta_expand_date_pattern_tokens(spec@pattern)
   if (!is.null(pattern) && !is.na(pattern)) {
     txt <- dta_operand_text(vals)
-    # An operand the matcher cannot decide is no finding; the matcher warns.
+    # An operand the matcher cannot decide is no finding.
     bad <- !is.na(txt)
     bad[bad] <- dta_spec_pattern_match(txt[bad], pattern) %in% FALSE
     if (any(bad)) {

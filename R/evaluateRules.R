@@ -915,11 +915,21 @@ dta_check_condition_arity <- function(conditions, arg = "condition") {
             class = "dta_date_pattern_invalid"
           )
         }
-        if (length(flat) == 1L && !is.na(flat) && !dta_pattern_compiles(dta_expand_date_pattern_tokens(flat))) {
-          cli::cli_abort(
-            "{.arg {arg}}: operator {.field pattern} on column {.field {column_name}} is not a valid regular expression.",
-            class = "dta_spec_invalid_pattern"
-          )
+        if (length(flat) == 1L && !is.na(flat)) {
+          expanded <- dta_expand_date_pattern_tokens(flat)
+          # A pattern with a character beyond Latin-1 compiles in UTF-8 only,
+          # which is how it is matched against values that are not ASCII.
+          problem <- if (dta_pattern_sets_limit(expanded)) {
+            "sets a matching limit of its own, which is not allowed."
+          } else if (!dta_pattern_compiles(expanded) && !dta_pattern_compiles(paste0("(*UTF)", expanded))) {
+            "is not a valid regular expression."
+          }
+          if (!is.null(problem)) {
+            cli::cli_abort(
+              "{.arg {arg}}: operator {.field pattern} on column {.field {column_name}} {problem}",
+              class = "dta_spec_invalid_pattern"
+            )
+          }
         }
       }
     }
@@ -1033,7 +1043,7 @@ dta_condition_mask <- function(column_name, operator, value, x, converted = NULL
 #' @param pattern The regular expression, a single string, in which a `<<...>>`
 #'   date mask is expanded first.
 #' @return A logical vector, one element per element of `x`, never `NA`. A value
-#'   the bounded matcher cannot decide raises `dta_rule_not_applicable`: the rule
+#'   the matcher cannot decide raises `dta_rule_not_applicable`: the rule
 #'   then counts as not evaluated, never as passed.
 #' @keywords internal
 dta_pattern_mask <- function(x, pattern) {
@@ -1042,10 +1052,11 @@ dta_pattern_mask <- function(x, pattern) {
   asked <- which(!is.na(x) & nzchar(text))
   expanded <- dta_expand_date_pattern_tokens(pattern)
   hit <- logical(length(text))
-  hit[asked] <- dta_map_unique(text[asked], function(u) dta_spec_pattern_match(u, expanded))
-  if (anyNA(hit)) {
+  hit[asked] <- dta_spec_pattern_match(text[asked], expanded)
+  # A missing pattern answers NA, as grepl() does; a rule cannot hold one.
+  if (anyNA(hit) && !is.na(pattern)) {
     cli::cli_abort(
-      "Pattern {.val {pattern}} could not be matched against every value within the matching limits.",
+      "Pattern {.val {pattern}} could not be matched against every value: the match limit was reached, or a value is not valid UTF-8.",
       class = "dta_rule_not_applicable"
     )
   }
@@ -1400,7 +1411,7 @@ evaluate_conditions <- function(conditions, df, numeric_cache = NULL) {
 #' - Set: `in`, `not_in`
 #' - Numeric comparisons: `greater`, `less`, `greater_equal`, `less_equal`,
 #'   `min`, `max`, `range`
-#' - Text: `pattern` (an ICU regular expression; row passes when the
+#' - Text: `pattern` (a Perl-compatible regular expression; row passes when the
 #'   value matches). A missing value (`NA`, `NaN`) and an empty string never
 #'   match, whatever the expression: `^$` and `.*` select neither, so a `then`
 #'   `pattern` counts them as violations and an `if` `pattern` leaves their rows

@@ -1040,17 +1040,65 @@ test_that("OQ-VAL-060 | a value the pattern matcher cannot decide is reported, n
   qa_check("and the table is not valid", isFALSE(validation_status(held)$ok))
 })
 
-test_that("OQ-VAL-061 | ICU reads a word character as any letter, in a column pattern | REQ-VAL-009", {
+test_that("OQ-VAL-061 | PCRE reads a word character as an ASCII letter, digit or underscore, in a column pattern | REQ-VAL-009", {
   held <- DTADataSetTabular(
     id = "qual",
     specs = vs_specs(list(DTAColumnSpec(id = "CODE", type = "SAS Char", pattern = "^\\w+$"))),
-    tables = list(t = data.frame(CODE = c("äbc", "a b"), stringsAsFactors = FALSE))
+    tables = list(t = data.frame(CODE = c("ab_1", "\u00e4bc"), stringsAsFactors = FALSE))
   )
   held <- check(held, persist = FALSE, quiet = TRUE)
-  # "a b" holds a space, which is no word character: one row of two.
+  # PCRE without (*UCP): \w is [A-Za-z0-9_], which a-umlaut is not.
   qa_step(
-    "only the value with a space is reported",
+    "only the value with a letter outside ASCII is reported",
     vs_expect("columnspec", 2L, "CODE", "pattern"),
     vs_found(held)
   )
+})
+
+test_that("OQ-VAL-062 | a column pattern cannot set a matching limit of its own | REQ-VAL-009", {
+  # PCRE takes the last limit a pattern names, so this one would replace ours.
+  own <- tryCatch(
+    DTAColumnSpec(id = "CODE", type = "SAS Char", pattern = "(*LIMIT_MATCH=99999999)^[A-Z]+$"),
+    error = function(e) e
+  )
+  qa_check("it is refused as an invalid pattern", inherits(own, "dta_spec_invalid_pattern"))
+  plain <- DTAColumnSpec(id = "CODE", type = "SAS Char", pattern = "^[A-Z]+$")
+  qa_check("the same pattern without the limit is accepted", identical(plain@pattern, "^[A-Z]+$"))
+})
+
+test_that("OQ-VAL-063 | after five values that reach the match limit the rest of a column is not checked | REQ-VAL-009", {
+  # Six values that backtrack beyond the limit, then one that fits the pattern.
+  # The fifth is the last one tried, so the sixth and the fitting value are
+  # reported with the five: seven rows, every one as not checked.
+  held <- DTADataSetTabular(
+    id = "qual",
+    specs = vs_specs(list(
+      DTAColumnSpec(id = "CODE", type = "SAS Char", pattern = "^([A-Z]+ ?)+$")
+    )),
+    tables = list(t = data.frame(
+      CODE = c(paste0(strrep("A", 40), "!", 1:6), "ABC"), stringsAsFactors = FALSE
+    ))
+  )
+  held <- check(held, persist = FALSE, quiet = TRUE)
+  found <- validation_errors(held, table = "t")$columnspec_errors$full_error
+  qa_step("all seven rows are reported", 1:7, as.integer(found$row))
+  qa_step(
+    "each as not checked", rep(TRUE, 7), grepl("was not checked", found$message, fixed = TRUE)
+  )
+  qa_check("and the table is not valid", isFALSE(validation_status(held)$ok))
+})
+
+test_that("OQ-VAL-064 | text that is not valid UTF-8 is reported as not checked by a column pattern | REQ-VAL-009", {
+  broken <- "A\xffB"
+  Encoding(broken) <- "UTF-8"
+  held <- DTADataSetTabular(
+    id = "qual",
+    specs = vs_specs(list(DTAColumnSpec(id = "CODE", type = "SAS Char", pattern = "^[A-Z]+$"))),
+    tables = list(t = data.frame(CODE = c("ABC", broken), stringsAsFactors = FALSE))
+  )
+  held <- check(held, persist = FALSE, quiet = TRUE)
+  found <- validation_errors(held, table = "t")$columnspec_errors$full_error
+  qa_step("only the second row is reported", 2L, as.integer(found$row))
+  qa_check("as not checked", all(grepl("was not checked", found$message, fixed = TRUE)))
+  qa_check("and the table is not valid", isFALSE(validation_status(held)$ok))
 })

@@ -417,7 +417,7 @@ column and an undeclared extra column are both errors. Declare every column.
 | `length` | Max length in characters (applies to text values; of the R types only `R character` takes it). Together with a declared `format`, this is what enforces width. |
 | `nullable` | `true` / `false`. **Always set it explicitly** — if omitted, missing values fail. |
 | `values` | Closed list of permitted values (controlled terminology). |
-| `pattern` | Regex every non-missing value must match (ICU syntax, as for file names). **Unanchored by default — always wrap in `^…$`.** A value the matcher cannot decide within its limits is reported as not checked. |
+| `pattern` | Regex every non-missing value must match (Perl syntax). **Unanchored by default — always wrap in `^…$`.** A value that reaches the match limit, or that is not valid UTF-8, is reported as not checked. |
 | `examples` | Example values; must match `pattern` if one is given. |
 | `colclass` | Optional category: `patient_info`, `measurement_patient`, `measurement`, `visit_related`, `date_related`, `study_info`, `wide_format`, `long_format`, `wide_and_long_format`. |
 
@@ -711,10 +711,15 @@ declared as an integer or as a number. A column's own
 column, and judges an empty string like any other text; a file never delivers
 one, because an empty field is read as missing.
 
-**The dialect.** Both `pattern`s are ICU regular expressions: `\d`, `\w`, `\s`
-and `[[:alpha:]]` take any Unicode digit, letter or space, so write `[0-9]` for
-ASCII digits. Matching is bounded. A value not decided within the limits is
-reported as not checked (column) or leaves the rule unevaluated, never passed.
+**The dialect.** Both `pattern`s are Perl-compatible regular expressions (PCRE);
+a file-name pattern (`pattern: true`) is an ICU one. PCRE gives up after a number
+of steps from one starting point in the value, which stops a backtracking pattern
+such as `^([A-Z]+ ?)+$`; an unanchored pattern can still be slow on long values,
+and a very long value can reach the limit with a harmless pattern. A value that
+reaches the limit, or that is not valid UTF-8, is reported as not checked (column) or leaves the
+rule unevaluated, never passed. After five values of a column have reached the
+limit, the rest of the column is not checked. A pattern cannot set a limit of its
+own: `(*LIMIT_` is refused.
 
 On an `R logical` column, `equals`, `equal`, `not_equals`, `not_equal`, `in` and
 `not_in` take `true` or `false`, or one of `TRUE`, `T`, `true`, `True`, `FALSE`,

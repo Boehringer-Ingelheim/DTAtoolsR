@@ -144,10 +144,9 @@ dta_column_id_problem <- function(id) {
 #' @param format Character or NULL. The format of the column.
 #' @param length Numeric or NULL. The max character length.
 #' @param nullable Logical or NULL. Whether the column can be null.
-#' @param pattern Character or NULL. The pattern of the column: an ICU
-#'   regular expression, the dialect of a file-name pattern, matched within a
-#'   time and a stack limit (a value not decided within them is reported as not
-#'   checked). It may contain a date mask such as
+#' @param pattern Character or NULL. The pattern of the column: a
+#'   Perl-compatible regular expression, matched with a match limit (a value that
+#'   reaches it is reported as not checked). It may contain a date mask such as
 #'   \code{<<yyyy-MM-dd>>}, matching only an in-range date or time written
 #'   that way (see the \code{pattern} argument of \code{\link{DTAFile}} for the
 #'   tokens); a malformed mask is refused here.
@@ -291,6 +290,12 @@ DTAColumnSpec <- S7::new_class(
         cli_abort("{self@id}: {problem}", class = "dta_date_pattern_invalid")
       }
       expanded_pattern <- dta_expand_date_pattern_tokens(self@pattern)
+      if (!is.na(self@pattern) && dta_pattern_sets_limit(expanded_pattern)) {
+        cli_abort(
+          "{self@id}: 'pattern' '{self@pattern}' sets a matching limit of its own, which is not allowed.",
+          class = "dta_spec_invalid_pattern"
+        )
+      }
       if (!is.na(self@pattern) && !dta_pattern_compiles(expanded_pattern)) {
         cli_abort(
           "{self@id}: 'pattern' '{self@pattern}' is not a valid regular expression.",

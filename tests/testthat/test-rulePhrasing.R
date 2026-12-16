@@ -1705,7 +1705,7 @@ test_that("the reading guide states the evaluation conventions once", {
   text <- paste(guide, collapse = " ")
   expect_true(grepl("for every file", text, fixed = TRUE))
   expect_true(grepl("compared exactly", text, fixed = TRUE))
-  expect_true(grepl("A pattern is a regular expression (ICU)", text, fixed = TRUE))
+  expect_true(grepl("A pattern is a Perl-compatible regular expression", text, fixed = TRUE))
   expect_true(grepl("case-sensitive", text, fixed = TRUE))
   expect_true(grepl(paste(
     "If a column that a rule needs is not present in a file, the rule cannot be evaluated",

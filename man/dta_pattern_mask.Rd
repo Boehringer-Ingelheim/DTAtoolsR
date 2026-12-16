@@ -14,7 +14,7 @@ date mask is expanded first.}
 }
 \value{
 A logical vector, one element per element of \code{x}, never \code{NA}. A value
-the bounded matcher cannot decide raises \code{dta_rule_not_applicable}: the rule
+the matcher cannot decide raises \code{dta_rule_not_applicable}: the rule
 then counts as not evaluated, never as passed.
 }
 \description{

@@ -538,3 +538,23 @@ test_that("OQ-RULE-065 | a number meets a text column as its plain decimal text 
     isTRUE(rule_check_col_condition(ro_if_a(list(not_in = 100000)), frame)$valid)
   )
 })
+
+test_that("OQ-RULE-068 | a rule pattern cannot set a matching limit of its own | REQ-RULE-007", {
+  # PCRE takes the last limit a pattern names, so this one would replace ours.
+  build <- function(pattern) {
+    tryCatch(
+      DTARuleColCondition(
+        id = "r", condition = list(A = list(pattern = pattern)), then = list(B = list(equals = "y"))
+      ),
+      error = function(e) e
+    )
+  }
+  qa_check(
+    "it is refused as an invalid pattern",
+    inherits(build("(*LIMIT_MATCH=99999999)^[A-Z]+$"), "dta_spec_invalid_pattern")
+  )
+  qa_check(
+    "the same pattern without the limit is accepted",
+    !inherits(build("^[A-Z]+$"), "error")
+  )
+})
