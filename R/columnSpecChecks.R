@@ -178,9 +178,11 @@ dta_check_column_spec <- function(column_name, col_spec, x) {
   }
 
   # maxLength -----------------------------------------------------------------
-  # Applies to strings only, and counts characters rather than bytes.
+  # Applies to strings in a column declared to hold them, the columns the report
+  # counts it for, and counts characters rather than bytes.
   max_length <- col_spec$maxLength
-  if (!is.null(max_length) && !is.na(max_length) && base_type == "string") {
+  if (!is.null(max_length) && !is.na(max_length) && base_type == "string" &&
+    (is.null(allowed) || "string" %in% allowed)) {
     txt <- string_text()
 
     # The limit is in characters, but counting characters is UTF-8-aware and
@@ -212,11 +214,23 @@ dta_check_column_spec <- function(column_name, col_spec, x) {
   }
 
   # enum / const --------------------------------------------------------------
+  # A number meeting text is compared as its plain decimal text, on either side:
+  # `%in%` alone would spell 100000 as "1e+05" (see dta_numeric_text()).
+  as_compared <- function(allowed) {
+    if (is.numeric(allowed) && (is.character(x) || is.factor(x))) {
+      list(x = x, allowed = dta_numeric_text(allowed))
+    } else if (is.character(allowed) && is.numeric(x)) {
+      list(x = dta_numeric_text(x), allowed = allowed)
+    } else {
+      list(x = x, allowed = allowed)
+    }
+  }
   if (!is.null(col_spec$enum)) {
     allowed_values <- col_spec$enum
     # `%in%` matches NA against NA, which is what the generated schema relies on
     # when it appends NA to a nullable column's permitted values.
-    bad <- which(!(x %in% allowed_values))
+    compared <- as_compared(allowed_values)
+    bad <- which(!(compared$x %in% compared$allowed))
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
       bad, column_name, "enum",
       "must be equal to one of the allowed values",
@@ -225,7 +239,8 @@ dta_check_column_spec <- function(column_name, col_spec, x) {
     )
   } else if (!is.null(col_spec$const)) {
     const_value <- col_spec$const
-    bad <- which(!(x %in% const_value))
+    compared <- as_compared(const_value)
+    bad <- which(!(compared$x %in% compared$allowed))
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
       bad, column_name, "const",
       "must be equal to constant",
@@ -237,8 +252,9 @@ dta_check_column_spec <- function(column_name, col_spec, x) {
   # pattern -------------------------------------------------------------------
   # Applies to strings, and to numbers through their plain decimal text (see
   # dta_numeric_text()); booleans are skipped. The generated schema's patterns
-  # were previously evaluated as ECMAScript regex; PCRE is used here, which
-  # agrees for the character-class and anchor constructs these specs use.
+  # were previously evaluated as ECMAScript regex; ICU is used here, with the
+  # time and stack limits file-name patterns have (dta_str_detect()). A value
+  # the matcher cannot decide within them is reported as not checked.
   # A missing value is skipped (nullability decides it), but an empty string is
   # a value like any other and is matched: this asks whether a value may stand
   # in the column. The rule operator `pattern` asks which rows it selects, and
@@ -253,19 +269,29 @@ dta_check_column_spec <- function(column_name, col_spec, x) {
     # repeat down a column, and the regex (and, for numbers, the text
     # conversion) is the dominant cost of this check.
     matched <- if (base_type == "string") {
-      dta_map_unique(string_text()[present], function(u) grepl(pattern, u, perl = TRUE))
+      dta_map_unique(string_text()[present], function(u) dta_spec_pattern_match(u, pattern))
     } else {
       dta_map_unique(
         x[present],
-        function(u) grepl(pattern, dta_numeric_text(u), perl = TRUE)
+        function(u) dta_spec_pattern_match(dta_numeric_text(u), pattern)
       )
     }
-    bad <- present[!matched]
+    bad <- present[matched %in% FALSE]
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
       bad, column_name, "pattern",
       paste0("must match pattern \"", pattern, "\""),
       pattern,
       as_text(bad)
+    )
+    undecided <- present[is.na(matched)]
+    parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
+      undecided, column_name, "pattern",
+      paste0(
+        "could not be matched against pattern \"", pattern,
+        "\" within the matching limits, so it was not checked"
+      ),
+      pattern,
+      as_text(undecided)
     )
   }
 
@@ -1161,11 +1187,10 @@ dta_columnspec_check_kinds <- function() {
 #' for a check that could not run is the same hollow certificate `check()`
 #' refuses to issue for a spec that declares no columns at all.
 #'
-#' Declaration, not evaluation: `maxLength` and `pattern` are evaluated only
-#' against string columns (see `dta_check_column_spec()`), so a column that
-#' declares a length but holds numbers is counted here and skipped there. Such a
-#' column always fails the `type` check as well, so the mismatch is still
-#' reported -- on the axis that can name it.
+#' `maxLength` is evaluated only against text (see `dta_check_column_spec()`),
+#' so a column whose declared type holds no text -- a `SAS Num` with a `length`
+#' -- is not counted: its numbers are never measured, and a column that was not
+#' looked at must not be reported as passing.
 #' @param schemas Compiled schemas, from `dta_compile_columnspec_schemas()`.
 #' @return A named list, one character vector of column names per keyword.
 #' @keywords internal
@@ -1212,7 +1237,9 @@ dta_columnspec_declared_columns <- function(schemas) {
   out$additionalProperties <- unique(column_names[named])
   out$type <- declares(function(s) !is.null(s$type))
   out$format <- declares(function(s) !is.null(s$format))
-  out$maxLength <- declares(function(s) !is.null(s$maxLength) && !anyNA(s$maxLength))
+  out$maxLength <- declares(function(s) {
+    !is.null(s$maxLength) && !anyNA(s$maxLength) && (is.null(s$type) || "string" %in% s$type)
+  })
   out$enum <- declares(function(s) !is.null(s$enum))
   # The `else if` in `dta_check_column_spec()`: `enum` wins when a schema
   # somehow carries both, so `const` is only in force where `enum` is absent.

@@ -213,6 +213,7 @@ method(print, DTAColumnSpecCollection) <- function(x, ...) {
   } else {
     cli::cli_alert("rules: {cli::symbol$cross}")
   }
+  invisible(x)
 }
 
 

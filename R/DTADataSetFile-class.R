@@ -1041,8 +1041,7 @@ S7::method(validation_errors, DTADataSetFile) <- function(
   source = c("auto", "memory", "artifact")
 ) {
   source <- match.arg(source)
-  table_name <- dta_file_id_to_names(names(x@validation_index), table)
-  table_name <- table_name[[1]]
+  table_name <- dta_one_table(dta_file_id_to_names(names(x@validation_index), table))
 
   if (source %in% c("auto", "memory")) {
     in_memory <- x@validation_store[[table_name]]
@@ -1051,6 +1050,9 @@ S7::method(validation_errors, DTADataSetFile) <- function(
         in_memory, sprintf("The validation result held for target '%s'", table_name)
       )))
     }
+  }
+  if (source == "memory") {
+    dta_abort_not_in_memory(table_name)
   }
 
   entry <- x@validation_index[[table_name]]
@@ -1110,11 +1112,7 @@ S7::method(messages, DTADataSetFile) <- function(
   }
 
   out <- lapply(target_tables, function(table_name) {
-    details <- x@validation_store[[table_name]]
-    if (is.null(details)) {
-      return(dta_empty_messages())
-    }
-
+    details <- validation_errors(x, table = table_name, source = source)
     rule_errors <- details$rule_errors
     if (is.null(rule_errors) || length(rule_errors) == 0) {
       return(dta_empty_messages())
@@ -1210,7 +1208,7 @@ S7::method(inspect, DTADataSetFile) <- function(
   records <- lapply(seq_len(nrow(msg_rows)), function(i) {
     msg_row <- msg_rows[i, , drop = FALSE]
     target_name <- as.character(msg_row$target)
-    details <- x@validation_store[[target_name]]
+    details <- validation_errors(x, table = target_name, source = source)
 
     out <- list(
       id = as.integer(msg_row$id),

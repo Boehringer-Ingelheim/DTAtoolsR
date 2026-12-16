@@ -216,7 +216,8 @@ method(as.list, DTAMetaData) <- function(x, ...) {
     header = x@header,
     version_history = lapply(x@version_history, function(record) {
       if (is.list(record) && !is.null(record$date)) {
-        record$date <- .date_to_iso(record$date)
+        # `record$date <- NULL` would drop the key the validator requires.
+        record["date"] <- list(.date_to_iso(record$date))
       }
       record
     }),
@@ -242,6 +243,8 @@ method(as.list, DTAMetaData) <- function(x, ...) {
   for (issue in x@import_issues) {
     if (!issue$reason %in% c("trailing_residue", "not_convertible")) next
     if (!isTRUE(.dta_metadata_issue_stands(x, issue))) next
+    # A history date is stored as it was written, so there is nothing to restore.
+    if (startsWith(issue$column, "version_history")) next
     if (identical(issue$column, "date")) {
       result$date <- issue$raw
     } else {
@@ -260,6 +263,13 @@ method(as.list, DTAMetaData) <- function(x, ...) {
 # Whether the date field an import issue is about still holds what the text
 # that raised it resolved to. NA for an issue about no known date field.
 .dta_metadata_issue_stands <- function(x, issue) {
+  if (startsWith(issue$column, "version_history")) {
+    # Any record, not the numbered one: a new entry shifts the positions.
+    return(any(vapply(x@version_history, function(record) {
+      date <- if (is.list(record)) record[["date"]]
+      !is.null(date) && !inherits(date, "Date") && identical(toString(unlist(date)), issue$raw)
+    }, logical(1))))
+  }
   current <- switch(issue$column,
     "date" = x@date,
     "transmission$date_first_transfer" = x@transmission$date_first_transfer,
@@ -267,7 +277,7 @@ method(as.list, DTAMetaData) <- function(x, ...) {
     return(NA)
   )
   if (identical(issue$reason, "not_convertible")) {
-    return(length(current) == 0 || is.na(current))
+    return(length(current) == 0 || is.na(current) || identical(current, issue$raw))
   }
   resolved <- .parse_metadata_date(issue$raw, issue$column, require_date = TRUE)$value
   inherits(current, "Date") && identical(current, resolved)
@@ -344,29 +354,26 @@ get_authorized_for_corrections <- function(x) {
 #'
 #' @export
 get_receiver_reviewers <- function(x, name_only = TRUE) {
-  tryCatch(
-    {
-      if (is.null(x@receiver) || length(x@receiver) == 0) {
-        return(NULL)
-      }
-
-      contacts <- x@receiver$contacts
-      if (is.null(contacts)) {
-        return(NULL)
-      }
-
-      reviewers <- Filter(function(c) isTRUE(c$reviewer), contacts)
-
-      if (name_only) {
-        sapply(reviewers, function(c) c$name %||% NA_character_)
-      } else {
-        reviewers
-      }
-    },
+  receiver <- tryCatch(
+    x@receiver,
     error = function(e) {
       cli::cli_abort("x must be a DTAMetaData object with receiver and contacts")
     }
   )
+  contacts <- receiver$contacts
+  if (is.null(contacts)) {
+    return(NULL)
+  }
+
+  reviewers <- Filter(function(c) isTRUE(c$reviewer), contacts)
+  if (!name_only) {
+    return(reviewers)
+  }
+  vapply(reviewers, function(c) {
+    # A name written as a number, or as a YAML `yes`, is read as text.
+    name <- as.character(unlist(c$name))
+    if (all(is.na(name))) NA_character_ else paste(name, collapse = ", ")
+  }, character(1))
 }
 
 

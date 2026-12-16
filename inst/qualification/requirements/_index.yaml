@@ -20,16 +20,16 @@ areas:
     min_tests: 23
   - area: SPEC
     title: Specifications, YAML and factories
-    min_tests: 51
+    min_tests: 52
   - area: TYPE
     title: Declared types and typing at read
     min_tests: 47
   - area: VAL
     title: Validation engine and result accessors
-    min_tests: 54
+    min_tests: 56
   - area: RULE
     title: Cross-column and grouped rules
-    min_tests: 55
+    min_tests: 59
   - area: FILE
     title: File handlers and readers
     min_tests: 63
@@ -44,7 +44,7 @@ areas:
     min_tests: 35
   - area: META
     title: Transfer metadata
-    min_tests: 24
+    min_tests: 28
   - area: TMPL
     title: Templates, inheritance and controlled vocabulary
     min_tests: 184

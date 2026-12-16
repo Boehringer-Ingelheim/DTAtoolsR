@@ -23,7 +23,7 @@ DTARule <- S7::new_class(
   constructor = function(
     id,
     type,
-    description
+    description = NULL
   ) {
     # Create the class object
     new_object(
@@ -64,6 +64,7 @@ method(print, DTARule) <- function(x, ...) {
   cli::cli_div(theme = list(span.emph = list(color = "orange")))
   cli::cli_text("<{.emph DTARule}> : {.field {x@id}}")
   cli::cli_alert("type: {x@type}")
+  invisible(x)
 }
 
 
@@ -82,10 +83,10 @@ if (!exists("check", mode = "function", inherits = FALSE)) {
 #' @export
 method(check, DTARule) <- function(x, index = 1) {
   # nolint
-  cli::cli_abort(stringr::str_c(
-    "Check needs to be run from Class",
-    " derived from DTAtools::DTARule class."
-  ))
+  cli::cli_abort(
+    "{.fn check} is not implemented for rules; use {.fn validate_table} on a table instead.",
+    class = "dta_rule_check_not_implemented"
+  )
 }
 
 

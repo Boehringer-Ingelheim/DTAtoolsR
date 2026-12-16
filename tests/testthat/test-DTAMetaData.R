@@ -429,16 +429,8 @@ test_that("get_receiver_reviewers selects only flagged contacts", {
   expect_identical(full[[1]]$email, "bob@example.com")
 })
 
-test_that("get_receiver_reviewers returns list() when no contact is a reviewer (documented gap)", {
-  # Deferred: with contacts present but none flagged `reviewer = TRUE`, the
-  # empty filter result is returned as-is, so the return type depends on the
-  # data rather than on `name_only`. Callers that expect character(0) from
-  # `name_only = TRUE` (the type returned whenever at least one reviewer exists)
-  # instead get an empty list, so `paste(collapse = ", ")` and friends behave
-  # differently for "no reviewers" than for "some reviewers".
-  #
-  # Pinned, not asserted as correct: the desired result is character(0) for
-  # name_only = TRUE, which needs a fix in R/DTAMetaData-helpers.R.
+test_that("get_receiver_reviewers keeps its type when no contact is a reviewer", {
+  # Names are a character vector and contacts a list, however many there are.
   md <- DTAMetaData(
     title = "No Reviewer Flag",
     receiver = list(contacts = list(
@@ -446,7 +438,7 @@ test_that("get_receiver_reviewers returns list() when no contact is a reviewer (
     ))
   )
 
-  expect_identical(get_receiver_reviewers(md, name_only = TRUE), list())
+  expect_identical(get_receiver_reviewers(md, name_only = TRUE), character(0))
   expect_identical(get_receiver_reviewers(md, name_only = FALSE), list())
 })
 

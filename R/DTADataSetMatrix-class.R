@@ -721,7 +721,11 @@ method(dta_table_structure, DTADataSetMatrix) <- function(x, name, table, ...) {
       now <- if (is.null(handler)) {
         NULL
       } else {
-        tryCatch(dta_matrix_read_head(handler, sources[[1L]]), error = function(e) NULL)
+        tryCatch(dta_matrix_read_head(handler, sources[[1L]]), error = function(e) e)
+      }
+      # A header that cannot be read is not a header that changed.
+      if (inherits(now, "error")) {
+        return(fail(paste("has a header that cannot be read again:", dta_condition_text(now))))
       }
       if (is.null(now) || !identical(now$fields, head$fields)) {
         return(fail("has a header that differs from the one recorded: the file changed since load_file(); load it again."))
@@ -765,6 +769,8 @@ method(load_file, DTADataSetMatrix) <- function(
     )
   }
   dta_assert_not_container(x, handler, file)
+  # The name and the existence, before the header is read from the path.
+  dta_check_readable_file(handler, file, TRUE, "load_file")
 
   head <- dta_matrix_read_head(handler, file)
   dta_matrix_gate(head, x, file)

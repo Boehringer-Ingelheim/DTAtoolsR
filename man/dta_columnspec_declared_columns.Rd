@@ -19,10 +19,9 @@ column declares is \code{not_applicable}, never \code{passed}, because reporting
 for a check that could not run is the same hollow certificate \code{check()}
 refuses to issue for a spec that declares no columns at all.
 
-Declaration, not evaluation: \code{maxLength} and \code{pattern} are evaluated only
-against string columns (see \code{dta_check_column_spec()}), so a column that
-declares a length but holds numbers is counted here and skipped there. Such a
-column always fails the \code{type} check as well, so the mismatch is still
-reported -- on the axis that can name it.
+\code{maxLength} is evaluated only against text (see \code{dta_check_column_spec()}),
+so a column whose declared type holds no text -- a \verb{SAS Num} with a \code{length}
+-- is not counted: its numbers are never measured, and a column that was not
+looked at must not be reported as passing.
 }
 \keyword{internal}

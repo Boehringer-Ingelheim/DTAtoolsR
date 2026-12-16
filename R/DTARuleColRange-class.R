@@ -138,6 +138,7 @@ method(print, DTARuleColRange) <- function(x, ...) {
   cli_alert_info("columns(s): {paste(x@columns, collapse = ', ')}")
   cli_alert("min: {x@min}")
   cli_alert("max: {x@max}")
+  invisible(x)
 }
 
 

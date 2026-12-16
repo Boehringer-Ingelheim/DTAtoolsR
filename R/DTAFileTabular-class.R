@@ -168,7 +168,7 @@ DTAFileTabular <- S7::new_class(
       problems <- c(problems, "'sep' must be a single character.")
     }
 
-    if (!is.logical(self@has_header) || length(self@has_header) != 1) {
+    if (!is.logical(self@has_header) || length(self@has_header) != 1 || is.na(self@has_header)) {
       problems <- c(problems, "'has_header' must be a single logical value.")
     }
 

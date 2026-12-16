@@ -226,8 +226,8 @@ test_that("construction rejects a pattern that is not a valid regular expression
   expect_no_error(DTAColumnSpec(id = "X", type = "SAS Char", pattern = "^[A-Z]{3}$"))
 })
 
-test_that("examples are matched against the pattern with PCRE, as the data is", {
-  # A lookahead exists in PCRE only: TRE would reject the pattern outright.
+test_that("examples are matched against the pattern with ICU, as the data is", {
+  # A lookahead, which R's default engine would reject outright.
   expect_no_error(
     DTAColumnSpec(
       id = "X", type = "SAS Char", pattern = "^(?=[A-Z])[A-Z0-9]{3}$", examples = "A12"

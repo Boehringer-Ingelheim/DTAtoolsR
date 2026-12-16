@@ -145,14 +145,15 @@ DTAColumnSpecStructureSAS <- S7::new_class(
     )
   },
   validator = function(self) {
-    # backend cannot be empty character
-    if (is.null(self@backend) || self@backend == "") {
-      "'backend' must be defined and cannot be an empty character."
+    # A structure of this class stays a SAS one: with another backend its format
+    # would be emitted under the wrong name, silently.
+    if (!identical(self@backend, "SAS")) {
+      return("'backend' must be \"SAS\" for a DTAColumnSpecStructureSAS; build a structure of the other backend with DTAColumnSpecStructureFactory().")
     }
 
     supported_types <- unname(`__dta_sas_type_aliases__`)
 
-    if (!is.null(self@type) && !(self@type %in% supported_types)) {
+    if (!is.null(self@type) && (length(self@type) != 1L || !(self@type %in% supported_types))) {
       return(str_glue(
         "'type' must be one of: {paste(supported_types, collapse = ', ')}."
       ))
