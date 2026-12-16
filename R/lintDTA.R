@@ -121,6 +121,24 @@ dta_logical_operand <- function(vals) {
   dta_as_logical_token(unlist(vals, use.names = FALSE))
 }
 
+# The text operands that a SAS Date or DateTime column with no format cannot
+# hold: anything but an ISO date, on a DateTime also with a time. A column with a
+# format, values or a pattern says itself what its text looks like.
+dta_operands_not_iso <- function(spec, vals) {
+  s <- spec@structure
+  if (is.null(s) || !identical(s@backend, "SAS") || !isTRUE(s@type %in% c("Date", "DateTime")) ||
+    .structure_value_is_set(s@format) || !is.null(spec@values) || !is.null(spec@pattern)) {
+    return(character(0))
+  }
+  text <- unlist(vals, use.names = FALSE)
+  if (!is.character(text)) {
+    return(character(0))
+  }
+  text <- text[!is.na(text) & nzchar(text)]
+  shape <- if (identical(s@type, "Date")) "^\\d{4}-\\d{2}-\\d{2}$" else dta_iso_bound_regex
+  text[!grepl(shape, text) | is.na(as.Date(substr(text, 1L, 10L), format = "%Y-%m-%d"))]
+}
+
 # Does any of `vals` break the column's own type, length, format or pattern?
 # Reuses the evaluator behind the DTAColumnSpec validator by probing a copy of
 # the spec whose `values` are the operands.
@@ -432,6 +450,21 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
               )
               next
             }
+          }
+          # Without a format the column holds ISO dates, as an R Date column
+          # does. A text file is compared as text, where a date written another
+          # way equals nothing: `equals` never selects a row and `not_equals`
+          # never fails one, so the negated operators are refused too.
+          not_iso <- if (is.null(by_id[[col_name]])) character(0) else dta_operands_not_iso(by_id[[col_name]], vals)
+          if (length(not_iso) > 0L) {
+            fb$add(
+              "rule", rid, "error", "rule_condition_value_unfit",
+              sprintf(
+                "%s uses %s, but the column is %s without a format, so its dates are written as 2025-01-31. Write the value that way, or declare the format the data uses.",
+                where, paste(sprintf("'%s'", not_iso), collapse = ", "), label_of(col_name)
+              )
+            )
+            next
           }
           # A negated comparison against a value outside the codelist is always
           # true: pointless but harmless, so it is not reported.

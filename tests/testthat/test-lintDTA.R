@@ -1478,3 +1478,48 @@ test_that("the pattern operator on an R logical column is refused at every entry
   write_tpl(ok, "NAME")
   expect_false("rule_condition_operator_invalid" %in% validate_template(ok)$code)
 })
+
+# ---- a date operand on a SAS date column that declares no format ------------------
+
+test_that("a date written another way than ISO is refused on a SAS date column with no format", {
+  cols <- function(type, ...) {
+    DTAColumnSpecCollection(columns = list(
+      DTAColumnSpec(id = "A", type = "SAS Char"),
+      DTAColumnSpec(id = "X", type = type, ...)
+    ))
+  }
+  with_rule <- function(specs, clause, test) {
+    other <- list(A = list(equals = "p"))
+    rule <- DTARuleColCondition(
+      id = "r",
+      condition = if (clause == "condition") list(X = test) else other,
+      then = if (clause == "condition") other else list(X = test)
+    )
+    DTAColumnSpecCollection(columns = specs@columns, rules = list(rule))
+  }
+  for (type in c("SAS Date", "SAS DateTime")) {
+    for (clause in c("condition", "then")) {
+      for (op in c("equals", "not_equals", "in", "not_in")) {
+        expect_error(
+          with_rule(cols(type), clause, stats::setNames(list("31.01.2025"), op)),
+          "rule_condition_value_unfit",
+          fixed = TRUE, info = paste(type, clause, op)
+        )
+      }
+    }
+    expect_length(with_rule(cols(type), "then", list(not_equals = "2025-01-31"))@rules, 1)
+  }
+  expect_length(with_rule(cols("SAS DateTime"), "then", list(equals = "2025-01-31T14:30:00"))@rules, 1)
+  expect_error(
+    with_rule(cols("SAS Date"), "then", list("in" = list("2025-01-31", "2025-02-30"))),
+    "2025-02-30",
+    fixed = TRUE
+  )
+  # A format, or a pattern, says how the dates are written.
+  expect_length(
+    with_rule(cols("SAS Date", format = "SAS DATE9."), "condition", list(equals = "31JAN2025"))@rules, 1
+  )
+  expect_length(
+    with_rule(cols("SAS Date", pattern = "^\\d{2}[.]\\d{2}[.]\\d{4}$"), "then", list(not_equals = "31.01.2025"))@rules, 1
+  )
+})

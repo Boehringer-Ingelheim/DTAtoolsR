@@ -558,3 +558,34 @@ test_that("OQ-RULE-068 | a rule pattern cannot set a matching limit of its own |
     !inherits(build("^[A-Z]+$"), "error")
   )
 })
+
+test_that("OQ-RULE-069 | a date written day first is refused on a SAS date column that declares no format | REQ-RULE-044", {
+  build <- function(value, operator, ...) {
+    test <- stats::setNames(list(value), operator)
+    tryCatch(
+      DTAColumnSpecCollection(
+        columns = list(
+          DTAColumnSpec(id = "A", type = "SAS Char"),
+          DTAColumnSpec(id = "X", type = "SAS Date", ...)
+        ),
+        rules = list(DTARuleColCondition(
+          id = "r", condition = list(A = list(equals = "p")), then = list(X = test)
+        ))
+      ),
+      error = function(e) e
+    )
+  }
+  # A CSV holds 31 January 2025 as "2025-01-31", which "31.01.2025" never equals.
+  for (operator in c("equals", "not_equals", "in", "not_in")) {
+    held <- build("31.01.2025", operator)
+    qa_check(
+      paste(operator, "with a day-first date is refused"),
+      inherits(held, "error") && grepl("rule_condition_value_unfit", conditionMessage(held), fixed = TRUE)
+    )
+    qa_check(paste(operator, "with the ISO date is accepted"), !inherits(build("2025-01-31", operator), "error"))
+  }
+  qa_check(
+    "a value that fits a declared DATE9. format is accepted",
+    !inherits(build("31JAN2025", "equals", format = "SAS DATE9."), "error")
+  )
+})

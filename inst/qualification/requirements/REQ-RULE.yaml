@@ -557,3 +557,17 @@ requirements:
     notes: >
       A condition with no test held on every row. A message of two strings or a
       number linted clean and then stopped check().
+
+  - id: REQ-RULE-044
+    text: >
+      On a SAS Date or SAS DateTime column that declares no format, no values
+      and no pattern, a text value of equals, not_equals, in or not_in that is
+      not an ISO date (on a date-time column also with a time) shall be refused
+      as rule_condition_value_unfit, in a condition and in a then.
+    risk: high
+    category: functional
+    covers: [DTAColumnSpecCollection, lint_dta]
+    source: R/lintDTA.R (dta_operands_not_iso)
+    notes: >
+      A text file holds such a column as text. A date written day first equalled
+      no cell, so the rule selected no row or failed none, and passed.

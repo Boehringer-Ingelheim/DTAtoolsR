@@ -56,6 +56,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   (`01/02/2025` was read as a day in the year 1, by `equals` as by
   `greater`). A date bound on a date-time column is read in the column's time
   zone, by `equals` and `in` too.
+- A rule passed on data that violates it when its `equals`, `in`, `not_equals`
+  or `not_in` held a date written another way than ISO (`31.01.2025`) and the
+  column was a `SAS Date` or `SAS DateTime` with no `format`. Such a value is now
+  the error `rule_condition_value_unfit`, as on an `R Date` column; a value that
+  fits a declared format is read as before.
 - A version history date that cannot be read as written, and a transmission
   date that names no day (`2026-02-30`), are reported as metadata import issues
   instead of passing.

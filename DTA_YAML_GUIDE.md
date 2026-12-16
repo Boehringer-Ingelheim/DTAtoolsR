@@ -721,6 +721,12 @@ rule unevaluated, never passed. After five values of a column have reached the
 limit, the rest of the column is not checked. A pattern cannot set a limit of its
 own: `(*LIMIT_` is refused.
 
+On a `SAS Date` or `SAS DateTime` column that declares no `format` (and no
+`values` or `pattern`), a text value of `equals`, `not_equals`, `in` or `not_in`
+is an ISO date (`2025-01-31`). A date written another way is the error
+`rule_condition_value_unfit`: from a CSV it would be compared as text and equal
+nothing.
+
 On an `R logical` column, `equals`, `equal`, `not_equals`, `not_equal`, `in` and
 `not_in` take `true` or `false`, or one of `TRUE`, `T`, `true`, `True`, `FALSE`,
 `F`, `false`, `False` (`equals: T` matches `TRUE`); any other operand is an

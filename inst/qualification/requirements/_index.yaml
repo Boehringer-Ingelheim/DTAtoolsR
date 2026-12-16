@@ -29,7 +29,7 @@ areas:
     min_tests: 59
   - area: RULE
     title: Cross-column and grouped rules
-    min_tests: 60
+    min_tests: 61
   - area: FILE
     title: File handlers and readers
     min_tests: 63
