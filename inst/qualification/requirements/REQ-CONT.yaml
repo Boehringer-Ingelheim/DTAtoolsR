@@ -747,3 +747,20 @@ requirements:
       for the findings that exist; this states the one for a check that did not
       run. The case replaces container_findings() with one that fails, because no
       document the application can hold makes it fail.
+
+  - id: REQ-CONT-035
+    text: >
+      In the interactive application the Delivery view shall not read Packaging
+      conforms while a file entry of any dataset, also of one that belongs in no
+      container, holds fewer files than the entry requires or more than it
+      allows, each entry counted on its own; literal entries of a file dataset
+      that name the same file are met by that one file; when no packaging finding exists it shall read
+      Not everything delivered or More files than agreed then, and the sidebar
+      shall show no tick for the container. After a delivery has been loaded the view shall be offered from the sidebar also
+      for a document without containers that is not being edited, and its table
+      of that delivery shall keep the dataset and expected file names the
+      delivery was made with when they are changed afterwards.
+    risk: high
+    category: functional
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (dv_file_counts, dv_view_ui, dv_plan_names, delivery_block_on)

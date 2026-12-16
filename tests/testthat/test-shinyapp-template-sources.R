@@ -340,7 +340,7 @@ test_that("resolve_template_source() fails for a non-existent dir: source", {
 
   expect_false(result$ok)
   expect_true(is.na(result$root))
-  expect_true(grepl(missing_dir, result$error, fixed = TRUE))
+  expect_false(grepl(missing_dir, result$error, fixed = TRUE))
 })
 
 # ---- resolve_template_source(): pkg: -----------------------------------------
@@ -741,4 +741,106 @@ test_that("parse_template_sources() rejects a git locator or ref that git would 
   expect_error(fn("git:--upload-pack=x"), "read as an option")
   # A hyphen anywhere else is ordinary.
   expect_identical(fn("git:https://host/my-repo.git#release-1")[[1]]$ref, "release-1")
+})
+
+
+test_that("a token is not sent over plain http to a host that is not this machine", {
+  fn <- app_fn("dta_template_git_env")
+
+  for (locator in c(
+    "http://git.example.com/lib.git", "http://me@192.168.1.10:8080/lib.git",
+    "HTTP://127.example.com/lib.git", "http://localhost.example.com/lib.git"
+  )) {
+    expect_warning(
+      vars <- fn(token = "mytoken", mode = "bearer", locator = locator),
+      class = "dta_template_token_over_http"
+    )
+    expect_false("GIT_CONFIG_COUNT" %in% names(vars), info = locator)
+    expect_false(any(grepl("mytoken", vars, fixed = TRUE)), info = locator)
+  }
+
+  for (locator in c(
+    "http://localhost/lib.git", "http://LocalHost:3000/lib.git",
+    "http://127.0.0.1:8080/lib.git", "http://127.8.8.8/lib.git", "http://[::1]:8080/lib.git",
+    "https://git.example.com/lib.git"
+  )) {
+    expect_no_warning(vars <- fn(token = "mytoken", mode = "bearer", locator = locator))
+    expect_identical(unname(vars[["GIT_CONFIG_VALUE_0"]]), "Authorization: Bearer mytoken", info = locator)
+  }
+})
+
+test_that("git does not follow redirects when it sends a token, and does otherwise", {
+  skip_if_not(nzchar(Sys.which("git")), "git is not available")
+  git_run <- app_fn("dta_template_git_run")
+  version <- system2("git", "--version", stdout = TRUE)
+  skip_if(
+    numeric_version(sub("^git version ([0-9]+[.][0-9]+).*$", "\\1", version)) < "2.32",
+    "GIT_CONFIG_GLOBAL needs git 2.32"
+  )
+  locator <- "https://git.example.invalid/team/lib.git"
+  # A key scoped to a URL beats the unscoped one, whichever file either is from.
+  config <- withr::local_tempfile(lines = c(
+    "[http \"https://git.example.invalid/\"]", "\tfollowRedirects = true",
+    "[http \"https://git.example.invalid/team/lib.git\"]", "\tfollowRedirects = true"
+  ))
+  withr::local_envvar(GIT_CONFIG_GLOBAL = config)
+  # What git resolves for a request to the source, with that configuration in place.
+  effective <- function(token) {
+    git_run(c("config", "--get-urlmatch", "http.followRedirects", paste0(locator, "/")),
+      token = token, locator = locator
+    )$output
+  }
+
+  expect_identical(effective(""), "true")
+  expect_identical(effective("sekret"), "false")
+})
+
+test_that("git output that is not UTF-8 is still redacted", {
+  redact <- app_fn("redact_secrets")
+  withr::local_envvar(DTATOOLS_TEMPLATE_GIT_TOKEN = "sekret")
+  latin1 <- rawToChar(as.raw(c(charToRaw("fatal: "), 0xfc, charToRaw("bertragung sekret"))))
+  out <- redact(c(latin1, "plain sekret"))
+  expect_true(all(validUTF8(out)))
+  expect_false(any(grepl("sekret", out, fixed = TRUE)))
+  expect_match(out[[1]], "bertragung <redacted>", fixed = TRUE)
+  expect_identical(out[[2]], "plain <redacted>")
+})
+
+test_that("a dir source that does not exist is reported without its path", {
+  res <- app_fn("resolve_template_source")(
+    list(name = "acme", scheme = "dir", locator = "/srv/secret/libs/acme", ref = NA_character_)
+  )
+  expect_false(res$ok)
+  ui <- as.character(app_fn("template_source_diagnostics_ui")(list(res)))
+  expect_false(grepl("srv/secret", ui, fixed = TRUE))
+  expect_match(ui, "acme (dir): Template directory does not exist", fixed = TRUE)
+})
+
+test_that("a failed clone does not name the cache directory, and a redirect says what to do", {
+  message_of <- app_fn("dta_template_git_error")
+  root <- "C:/srv/app-cache/git/0123abcd"
+
+  plain <- message_of(c(
+    "Cloning into 'C:/srv/app-cache/git/0123abcd'...",
+    "fatal: could not create leading directories of 'C:/srv/app-cache/git/0123abcd/.git'"
+  ), root, token = "")
+  expect_false(grepl("srv/app-cache", plain, fixed = TRUE))
+  expect_match(plain, "could not create leading directories", fixed = TRUE)
+
+  redirected <- "fatal: unable to access 'https://git.example.invalid/lib/': The requested URL returned error: 301"
+  expect_match(message_of(redirected, root, token = "sekret"), "a source with a token does not follow redirects", fixed = TRUE)
+  expect_identical(message_of(redirected, root, token = ""), redirected)
+})
+
+test_that("a git source that cannot be cloned reports no cache path", {
+  resolve <- app_fn("resolve_git_source")
+  cache <- withr::local_tempdir(pattern = "server-side-cache")
+  withr::local_envvar(DTATOOLS_TEMPLATE_CACHE_DIR = cache, DTATOOLS_TEMPLATE_GIT_TOKEN = "")
+  skip_if_not(
+    identical(basename(app_fn("dta_template_cache_dir")()), basename(cache)),
+    "the cache directory is not taken from DTATOOLS_TEMPLATE_CACHE_DIR"
+  )
+  res <- resolve(list(name = "lib", locator = file.path(cache, "no-such-repo.git"), ref = "HEAD"))
+  expect_false(res$ok)
+  expect_false(grepl("/git/[0-9a-f]{8}", gsub("\\", "/", res$error, fixed = TRUE)))
 })

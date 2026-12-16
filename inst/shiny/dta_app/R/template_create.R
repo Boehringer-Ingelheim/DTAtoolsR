@@ -47,6 +47,18 @@
 # specific problem -- the index and the file it points at disagree -- and
 # gets its own cli_abort() naming the file, rather than being folded into the
 # same generic "unresolvable" message.
+
+# Why the file of index row `row` could not be read, naming it by its source and
+# the path below it: the picker shows this to people who cannot see the server.
+template_read_error <- function(row, error) {
+  path <- row$path[[1]]
+  sprintf(
+    "%s: %s/%s could not be read: %s", row$source_name[[1]],
+    basename(dirname(path)), basename(path),
+    gsub(path, basename(path), error, fixed = TRUE)
+  )
+}
+
 template_index_resolver <- function(index) {
   function(ref) {
     row <- resolve_template_ref(index, ref, kind = "dta_creation_template")
@@ -56,9 +68,8 @@ template_index_resolver <- function(index) {
 
     read <- read_dta_creation_template(row$path[[1]])
     if (!isTRUE(read$ok)) {
-      cli::cli_abort(
-        "Template {.val {ref}} is indexed at {.path {row$path[[1]]}} but could not be read: {read$error}"
-      )
+      why <- template_read_error(row, read$error)
+      cli::cli_abort("Template {.val {ref}} is indexed, but {why}")
     }
 
     list(def = read$value, id = row$id[[1]], version = row$version[[1]])
@@ -91,7 +102,7 @@ load_template_definition <- function(ref, index = NULL, kind = "dta_creation_tem
 
     read <- read_dta_creation_template(row$path[[1]])
     if (!isTRUE(read$ok)) {
-      stop(read$error)
+      stop(template_read_error(row, read$error))
     }
 
     resolved <- resolve_template_inheritance(read$value, template_index_resolver(index))
@@ -233,7 +244,8 @@ build_template_datasets <- function(def, index, selections, source_label = NULL,
 
       read <- read_dataset_template(row$path[[1]])
       if (!isTRUE(read$ok)) {
-        cli::cli_abort("Dataset template {.val {tpl_ref}} could not be read: {read$error}")
+        why <- template_read_error(row, read$error)
+        cli::cli_abort("Dataset template {.val {tpl_ref}} is indexed, but {why}")
       }
 
       dta_template_check_entry_options(ref[["options"]], read$value)

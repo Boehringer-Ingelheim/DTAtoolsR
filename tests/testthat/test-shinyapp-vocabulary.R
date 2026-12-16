@@ -266,8 +266,9 @@ test_that("a numeric vocabulary coerces its codes, and a bad one names the offen
     dir,
     id = "mixed", type_line = "type: integer",
     term_lines = c("terms:", "  - code: 1", "  - code: SCR")
-  ))$value
-  expect_vocab_error_contains(vocabulary_values(bad), "SCR")
+  ))
+  expect_false(bad$ok)
+  expect_match(bad$error, "SCR", fixed = TRUE)
 })
 
 test_that("malformed and duplicate terms are dropped in one counted warning each", {
@@ -281,7 +282,7 @@ test_that("malformed and duplicate terms are dropped in one counted warning each
       "terms:",
       "  - code: SCR",
       "  - label: no code at all",
-      "  - notacode: nope"
+      "  - description: nope"
     )
   )
   expect_warning(
@@ -1637,4 +1638,56 @@ test_that("a slot that requires a term refuses to create the document while it i
   accepted <- create_with_slot(dir, list(visit_choice = "EOT"))
   expect_true(isTRUE(accepted$ok), info = accepted$error)
   expect_identical(accepted$value@datasets[[1]]@specs@columns[[1]]@values, "EOT")
+})
+
+
+test_that("an integer vocabulary refuses a code that is not a whole number", {
+  read_vocabulary <- app_fn("read_vocabulary")
+  vocabulary_values <- app_fn("vocabulary_values")
+  dir <- withr::local_tempdir()
+
+  read <- read_vocabulary(write_vocabulary_fixture(
+    dir,
+    id = "grade", type_line = "type: integer",
+    term_lines = c("terms:", "  - code: 1", "  - code: '1.5'", "  - code: 2")
+  ))
+  expect_false(read$ok)
+  expect_match(read$error, "1.5", fixed = TRUE)
+
+  # Whole, but beyond what an integer holds: the cast would make it NA.
+  large <- read_vocabulary(write_vocabulary_fixture(
+    dir,
+    id = "large", type_line = "type: integer",
+    term_lines = c("terms:", "  - code: '3000000000'")
+  ))
+  expect_false(large$ok)
+  expect_match(large$error, "3000000000", fixed = TRUE)
+
+  # A child's type is known with its terms only once the parent is merged in.
+  parent <- list(id = "arms", version = "1", type = "text", extends = "", terms = list(list(code = "A")))
+  child <- list(id = "arm_no", version = "1", type = "integer", extends = "arms")
+  resolve <- app_fn("resolve_vocabulary_inheritance")
+  said <- tryCatch(resolve(child, function(ref) parent), error = conditionMessage)
+  expect_match(paste(format(said), collapse = " "), "non-integer")
+})
+
+test_that("a term with a misspelt or unknown key is refused, not read by partial name", {
+  read_vocabulary <- app_fn("read_vocabulary")
+  dir <- withr::local_tempdir()
+
+  for (key in c("codes", "code_value")) {
+    res <- read_vocabulary(write_vocabulary_fixture(
+      dir,
+      id = "typo", term_lines = c("terms:", paste0("  - ", key, ": SCR"))
+    ))
+    expect_false(res$ok, info = key)
+    expect_match(res$error, paste0("unknown key '", key, "'"), fixed = TRUE, info = key)
+  }
+
+  res <- read_vocabulary(write_vocabulary_fixture(
+    dir,
+    id = "typo", term_lines = c("terms:", "  - code: SCR", "    labels: Screening")
+  ))
+  expect_false(res$ok)
+  expect_match(res$error, "unknown key 'labels'", fixed = TRUE)
 })

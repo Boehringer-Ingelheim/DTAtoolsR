@@ -21,7 +21,8 @@
 #
 # Design goals, same as template_sources.R:
 # - one bad file never takes the whole picker down (read_template_header()
-#   never throws; build_template_index() turns every failure into a warning)
+#   never throws; build_template_index() records every skipped file in the
+#   index and signals them in one warning)
 # - every result is a value, not a side effect, so the UI and the tests see
 #   exactly the same thing
 # -----------------------------------------------------------------------------
@@ -331,9 +332,16 @@ build_template_index <- function(refresh = FALSE) {
   seen <- new.env(parent = emptyenv())
   rows <- list()
   layout_acc <- character(0)
+  skipped_acc <- character(0)
 
   for (root in src$roots) {
     source_meta <- dta_template_source_for_root(src$sources, root)
+    # What the picker and the log say about a file that is not indexed: the
+    # source and a path below it, never a server path.
+    skip_line <- function(file, why) {
+      rel <- substring(file, nchar(root) + 2L)
+      sprintf("%s: %s: %s", source_meta$name, rel, gsub(file, rel, why, fixed = TRUE))
+    }
 
     for (kind in dta_template_all_kinds()) {
       files <- list.files(
@@ -348,6 +356,7 @@ build_template_index <- function(refresh = FALSE) {
           warnings_acc <- c(warnings_acc, sprintf(
             "Skipped %s: %s", f, header$error %||% "unknown error"
           ))
+          skipped_acc <- c(skipped_acc, skip_line(f, header$error %||% "unknown error"))
           next
         }
         if (!identical(header$kind, kind)) {
@@ -360,6 +369,10 @@ build_template_index <- function(refresh = FALSE) {
             "Skipped %s: filename suffix implies kind '%s' but the file declares kind '%s'.",
             f, kind, header$kind
           ))
+          skipped_acc <- c(skipped_acc, skip_line(f, sprintf(
+            "the file name says %s, the file declares kind '%s'",
+            dta_template_kind_label(kind), header$kind
+          )))
           next
         }
 
@@ -368,11 +381,18 @@ build_template_index <- function(refresh = FALSE) {
         if (!is.null(prior)) {
           warnings_acc <- c(warnings_acc, sprintf(
             "Duplicate %s '%s@%s': keeping %s, ignoring %s.",
-            kind, header$id, header$version, prior, f
+            kind, header$id, header$version, prior$path, f
           ))
+          # A library overriding a packaged template is what it is for.
+          if (!identical(source_meta$name, "builtin")) {
+            skipped_acc <- c(skipped_acc, skip_line(f, sprintf(
+              "source '%s' already has %s '%s@%s'",
+              prior$source, dta_template_kind_label(kind), header$id, header$version
+            )))
+          }
           next
         }
-        seen[[key]] <- f
+        seen[[key]] <- list(path = f, source = source_meta$name)
 
         rows[[length(rows) + 1L]] <- data.frame(
           kind = kind,
@@ -401,6 +421,14 @@ build_template_index <- function(refresh = FALSE) {
     warnings_acc <- c(warnings_acc, layout_acc)
     dta_template_warn_layout(layout_acc)
   }
+  if (length(skipped_acc)) {
+    # Referenced by index, so braces in file names are never interpolated.
+    bullets <- sprintf("{skipped_acc[%d]}", seq_along(skipped_acc))
+    cli::cli_warn(
+      c("Template files were skipped:", stats::setNames(bullets, rep("!", length(bullets)))),
+      class = "dta_template_skipped"
+    )
+  }
 
   out <- if (length(rows) > 0) do.call(rbind, rows) else dta_template_index_empty()
   rownames(out) <- NULL
@@ -408,6 +436,7 @@ build_template_index <- function(refresh = FALSE) {
   # The layout problems are in "warnings" too (the older, catch-all attribute);
   # the picker reads this one, so it never has to recognise them by their text.
   attr(out, "layout_warnings") <- layout_acc
+  attr(out, "skipped") <- skipped_acc
   attr(out, "warnings") <- warnings_acc
   attr(out, "sources") <- src$sources
   out

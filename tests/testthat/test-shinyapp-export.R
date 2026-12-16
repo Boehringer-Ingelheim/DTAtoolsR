@@ -1581,3 +1581,15 @@ test_that("dta_md_split_cells costs time in proportion to the row", {
   expect_length(split(many(40000)), 20000)
   expect_length(split(many_utf8(40000)), 20000)
 })
+
+
+test_that("a Markdown export that cannot carry its YAML says so", {
+  dta <- app_fixture_dta()
+  testthat::local_mocked_bindings(as.yaml = function(...) stop("cannot serialise"), .package = "yaml")
+
+  said <- character(0)
+  out <- app_fn("embed_yaml_markdown")("# Body", dta, on_fail = function(error) said <<- error)
+
+  expect_identical(out, "# Body")
+  expect_match(said, "cannot serialise", fixed = TRUE)
+})

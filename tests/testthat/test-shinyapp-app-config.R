@@ -838,3 +838,32 @@ test_that("the skeleton's dta-app.yaml documents every config section, data_type
   # ... and the documented value is the one the parser defaults to.
   expect_match(block[[2]], "^  default: SAS\\b")
 })
+
+
+test_that("a config whose parser fails is reported, not dropped in silence", {
+  env <- app_env()
+  real <- mget(c("dta_app_config_find", "parse_dta_app_config"), envir = env)
+  withr::defer(list2env(real, envir = env))
+  env$dta_app_config_find <- function(roots) list(path = "/lib/dta-app.yaml", ignored = character(0))
+  env$parse_dta_app_config <- function(path) stop("permission denied on the logo")
+
+  expect_warning(
+    cfg <- get(".dta_app_config_build", envir = app_env())(),
+    "permission denied on the logo"
+  )
+  # The defaults stand, but not without a word.
+  expect_true(cfg$features$editing)
+})
+
+test_that("a logo that cannot be read rejects the logo key only", {
+  dir <- withr::local_tempdir()
+  writeBin(png_bytes, file.path(dir, "logo.png"))
+  env <- app_env()
+  assign("readBin", function(...) stop("permission denied"), envir = env)
+  withr::defer(rm("readBin", envir = env))
+
+  res <- parse_cfg(c("branding: {logo: logo.png}", "features: {editing: false}"), dir)
+
+  expect_identical(problem_keys(res, "error"), "branding.logo")
+  expect_false(res$config$features$editing)
+})
