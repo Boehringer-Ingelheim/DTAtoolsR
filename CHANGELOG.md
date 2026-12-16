@@ -80,10 +80,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   with an unknown date survives `as.list()`. The print methods return their
   object. `get_receiver_reviewers()` returns a character vector when nobody is
   a reviewer.
-- The Delivery view no longer reads "Packaging conforms" while a file entry of a
-  dataset that belongs in a container has too few or too many files, each entry
-  counted on its own, and the sidebar shows no tick for that container. The view
-  stays reachable after a delivery into a document without containers, and its
+- The Delivery view no longer reads "Packaging conforms" while a file entry of
+  any dataset, also of one that belongs in no container, has too few or too many
+  files, each entry counted on its own, and the sidebar shows no tick for a
+  container with such an entry. The view stays reachable after a delivery into a document without containers, and its
   table keeps the names the delivery was made with.
 - The app says when an entry was not kept: an emptied Title or Version, a
   document that could not be written as YAML, a version or history pasted into

@@ -305,16 +305,6 @@ test_that("OQ-TMPL-184 | a file left out of the template index is reported witho
 
 test_that("OQ-TMPL-186 | a git call with the token follows no redirect, and a failed git source names no cache path | REQ-TMPL-085 | tags: white-box", {
   qapp_skip_unless_app_installed()
-  run <- qapp_fn("dta_template_git_run")
-  env <- environment(run)
-
-  # git is not started: the stand-in hands back the arguments it would get.
-  real <- get(".dta_template_with_env", envir = env)
-  assign(".dta_template_with_env", function(vars, expr) get("full_args", parent.frame()), envir = env)
-  on.exit(assign(".dta_template_with_env", real, envir = env), add = TRUE)
-  args_for <- function(token) run("fetch", token = token, locator = "https://git.example.com/a.git")$output
-  qa_check("with a token redirects are off", "http.followRedirects=false" %in% args_for("secret-token"))
-  qa_check("without one they are not touched", !"http.followRedirects=false" %in% args_for(""))
 
   said <- qapp_fn("dta_template_git_error")
   root <- "/srv/cache/git/0123abcd"
@@ -322,4 +312,29 @@ test_that("OQ-TMPL-186 | a git call with the token follows no redirect, and a fa
   qa_check("the cache directory is not named", !grepl(root, plain, fixed = TRUE))
   redirect <- said("fatal: unable to access 'https://git.example.com/a/': The requested URL returned error: 301", root, "secret-token")
   qa_check("a redirect is named as the reason", grepl("does not follow redirects", redirect, fixed = TRUE))
+  missing <- qapp_fn("resolve_template_source")(
+    list(name = "acme", scheme = "dir", locator = "/srv/secret/libs/acme", ref = NA_character_)
+  )
+  qa_check("a missing dir source is not named by its path", !grepl("srv/secret", missing$error, fixed = TRUE))
+
+  # git itself says what it would do, with a configuration that allows redirects
+  # for the server and for the repository.
+  skip_if_not(nzchar(Sys.which("git")), "git is not available")
+  run <- qapp_fn("dta_template_git_run")
+  locator <- "https://git.example.com/a.git"
+  config <- tempfile(fileext = ".gitconfig")
+  writeLines(c(
+    "[http \"https://git.example.com/\"]", "\tfollowRedirects = true",
+    "[http \"https://git.example.com/a.git\"]", "\tfollowRedirects = true"
+  ), config)
+  old <- Sys.getenv("GIT_CONFIG_GLOBAL", unset = NA)
+  Sys.setenv(GIT_CONFIG_GLOBAL = config)
+  on.exit(if (is.na(old)) Sys.unsetenv("GIT_CONFIG_GLOBAL") else Sys.setenv(GIT_CONFIG_GLOBAL = old), add = TRUE)
+  effective <- function(token) {
+    run(c("config", "--get-urlmatch", "http.followRedirects", paste0(locator, "/")),
+      token = token, locator = locator
+    )$output
+  }
+  qa_check("without a token that configuration applies", identical(effective(""), "true"))
+  qa_check("with a token redirects are off all the same", identical(effective("secret-token"), "false"))
 })

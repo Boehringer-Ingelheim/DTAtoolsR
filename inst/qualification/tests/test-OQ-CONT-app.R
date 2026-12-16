@@ -1479,6 +1479,37 @@ test_that("OQ-CONT-070 | the Delivery view conforms only when every due dataset 
   })
   qapp_clean_session_files()
 
+  # dm belongs in no container and has not arrived.
+  loose <- ap_doc(
+    ae = "{filename: ae.csv, type: csv, container: pkg.zip}",
+    dm = "{filename: dm.csv, type: csv}"
+  )
+  only_ae <- cont_zip(list("ae.csv" = ae_rows), name = "pkg.zip")
+  ap_serve(app, {
+    session$setInputs(dta_file = cont_fi(loose, "spec.yaml"))
+    session$setInputs(delivery_files = cont_fi(only_ae, "pkg.zip"))
+    view <- ap_text(output$dataset_detail)
+    qa_check("with a dataset outside every container outstanding the view reads Not everything delivered", grepl("Not everything delivered", view, fixed = TRUE))
+  })
+  qapp_clean_session_files()
+
+  # Two literal entries of a file dataset that name the same file.
+  same <- tempfile(fileext = ".yaml")
+  entry <- "      - {filename: x.pdf, type: any, container: pkg.zip}"
+  writeLines(c(
+    "metadata:", "  title: T", "  version: \"1\"",
+    "containers:", "  - id: pk", "    filename: pkg.zip",
+    "datasets:", "  - id: rep", "    type: file", "    files:", entry, entry
+  ), same)
+  one_pdf <- cont_zip(list("x.pdf" = "%PDF x"), name = "pkg.zip")
+  ap_serve(app, {
+    session$setInputs(dta_file = cont_fi(same, "spec.yaml"))
+    session$setInputs(delivery_files = cont_fi(one_pdf, "pkg.zip"))
+    view <- ap_text(output$dataset_detail)
+    qa_check("one file meets both entries that name it", grepl("Packaging conforms", view, fixed = TRUE))
+  })
+  qapp_clean_session_files()
+
   # A document without containers, in view mode: an archive dropped on a slot.
   plain <- ap_spec()
   ap_serve(app, {

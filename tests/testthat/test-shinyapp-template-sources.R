@@ -340,7 +340,7 @@ test_that("resolve_template_source() fails for a non-existent dir: source", {
 
   expect_false(result$ok)
   expect_true(is.na(result$root))
-  expect_true(grepl(missing_dir, result$error, fixed = TRUE))
+  expect_false(grepl(missing_dir, result$error, fixed = TRUE))
 })
 
 # ---- resolve_template_source(): pkg: -----------------------------------------
@@ -772,13 +772,48 @@ test_that("a token is not sent over plain http to a host that is not this machin
 test_that("git does not follow redirects when it sends a token, and does otherwise", {
   skip_if_not(nzchar(Sys.which("git")), "git is not available")
   git_run <- app_fn("dta_template_git_run")
-  withr::local_envvar(GIT_CONFIG_GLOBAL = withr::local_tempfile(lines = character(0)))
-  ask <- c("config", "--get", "http.followRedirects")
+  version <- system2("git", "--version", stdout = TRUE)
+  skip_if(
+    numeric_version(sub("^git version ([0-9]+[.][0-9]+).*$", "\\1", version)) < "2.32",
+    "GIT_CONFIG_GLOBAL needs git 2.32"
+  )
+  locator <- "https://git.example.invalid/team/lib.git"
+  # A key scoped to a URL beats the unscoped one, whichever file either is from.
+  config <- withr::local_tempfile(lines = c(
+    "[http \"https://git.example.invalid/\"]", "\tfollowRedirects = true",
+    "[http \"https://git.example.invalid/team/lib.git\"]", "\tfollowRedirects = true"
+  ))
+  withr::local_envvar(GIT_CONFIG_GLOBAL = config)
+  # What git resolves for a request to the source, with that configuration in place.
+  effective <- function(token) {
+    git_run(c("config", "--get-urlmatch", "http.followRedirects", paste0(locator, "/")),
+      token = token, locator = locator
+    )$output
+  }
 
-  with_token <- git_run(ask, token = "sekret", locator = "https://git.example.invalid/lib.git")
-  expect_identical(with_token$output, "false")
-  anonymous <- git_run(ask, token = "", locator = "https://git.example.invalid/lib.git")
-  expect_false("false" %in% anonymous$output)
+  expect_identical(effective(""), "true")
+  expect_identical(effective("sekret"), "false")
+})
+
+test_that("git output that is not UTF-8 is still redacted", {
+  redact <- app_fn("redact_secrets")
+  withr::local_envvar(DTATOOLS_TEMPLATE_GIT_TOKEN = "sekret")
+  latin1 <- rawToChar(as.raw(c(charToRaw("fatal: "), 0xfc, charToRaw("bertragung sekret"))))
+  out <- redact(c(latin1, "plain sekret"))
+  expect_true(all(validUTF8(out)))
+  expect_false(any(grepl("sekret", out, fixed = TRUE)))
+  expect_match(out[[1]], "bertragung <redacted>", fixed = TRUE)
+  expect_identical(out[[2]], "plain <redacted>")
+})
+
+test_that("a dir source that does not exist is reported without its path", {
+  res <- app_fn("resolve_template_source")(
+    list(name = "acme", scheme = "dir", locator = "/srv/secret/libs/acme", ref = NA_character_)
+  )
+  expect_false(res$ok)
+  ui <- as.character(app_fn("template_source_diagnostics_ui")(list(res)))
+  expect_false(grepl("srv/secret", ui, fixed = TRUE))
+  expect_match(ui, "acme (dir): Template directory does not exist", fixed = TRUE)
 })
 
 test_that("a failed clone does not name the cache directory, and a redirect says what to do", {

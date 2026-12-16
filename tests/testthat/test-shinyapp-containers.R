@@ -2140,10 +2140,13 @@ two_entry_spec <- function(first, second) {
 
 deliver_pkg <- function(spec, ae_files) {
   ae <- "USUBJID,AETERM,AESEQ\nS1,H,1\n"
-  entries <- c(
+  deliver_zip(spec, c(
     stats::setNames(rep(list(ae), length(ae_files)), ae_files),
     list("dm.csv" = "USUBJID,AGE\nS1,4\n")
-  )
+  ))
+}
+
+deliver_zip <- function(spec, entries) {
   zip <- cont_zip(entries, name = "pkg.zip")
   seen <- NULL
   shiny::testServer(app_server_dir(), {
@@ -2204,4 +2207,32 @@ test_that("files two entries both take are judged on the dataset's total", {
   expect_identical(dv_file_counts(bound(c("ae1.csv", "aex1.csv", "aex2.csv"), c(1L, 2L, 2L))), "over")
   # Enough files in total, but nothing the second entry would take at all.
   expect_identical(dv_file_counts(bound(c("ae1.csv", "ae2.csv"), c(1L, 1L))), "short")
+})
+
+test_that("two literal entries that name the same file are delivered by that one file", {
+  clean_session_file()
+  spec <- withr::local_tempfile(fileext = ".yaml")
+  entry <- "      - {filename: x.pdf, type: any, container: pk}"
+  writeLines(c(
+    ct_header, "containers:", "  - id: pk", "    filename: pkg.zip",
+    "datasets:", "  - id: rep", "    type: file", "    files:", entry, entry
+  ), spec)
+  seen <- deliver_zip(spec, list("x.pdf" = "%PDF x"))
+  expect_match(seen$view, "Packaging conforms", fixed = TRUE)
+  expect_match(seen$panel, "dp-ok", fixed = TRUE)
+})
+
+test_that("a required dataset that belongs in no container is waited for too", {
+  clean_session_file()
+  spec <- withr::local_tempfile(fileext = ".yaml")
+  writeLines(c(
+    ct_header, "containers:", "  - id: pk", "    filename: pkg.zip", "datasets:",
+    ct_ds("ae", "{filename: ae.csv, type: csv, container: pk}", ct_ae_cols),
+    ct_ds("dm", "{filename: dm.csv, type: csv}", ct_dm_cols)
+  ), spec)
+  seen <- deliver_zip(spec, list("ae.csv" = "USUBJID,AETERM,AESEQ\nS1,H,1\n"))
+  expect_match(seen$view, "Not everything delivered", fixed = TRUE)
+  expect_false(grepl("Packaging conforms", seen$view, fixed = TRUE))
+  # The container itself holds all it should.
+  expect_match(seen$panel, "dp-ok", fixed = TRUE)
 })

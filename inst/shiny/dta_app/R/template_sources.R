@@ -258,6 +258,11 @@ redact_secrets <- function(x) {
     return(x)
   }
 
+  # git writes some messages in the system's encoding (a German schannel error,
+  # say), and neither gsub() below takes bytes that are not UTF-8.
+  bytes <- !validUTF8(x)
+  x[bytes] <- iconv(x[bytes], from = "latin1", to = "UTF-8")
+
   token <- dta_template_env("DTATOOLS_TEMPLATE_GIT_TOKEN", "")
   if (nzchar(token)) {
     x <- gsub(token, "<redacted>", x, fixed = TRUE)
@@ -431,7 +436,13 @@ dta_template_git_run <- function(args, workdir = NULL, token = NULL, locator = N
   full_args <- c(
     "-c", "credential.helper=", "-c", "core.askPass=",
     # A call that carries the token stays with the address it was configured for.
-    if ("GIT_CONFIG_COUNT" %in% names(env_vars)) c("-c", "http.followRedirects=false"),
+    # Git prefers a key scoped to a URL over the unscoped one, whichever file
+    # either comes from, so the key is also scoped to the source's full address:
+    # a `true` in the user's gitconfig for the server or the path loses to it.
+    if ("GIT_CONFIG_COUNT" %in% names(env_vars)) {
+      scope <- sub("[?#].*$", "", sub("^([^:/]+://[^/@:]*):[^/@]*@", "\\1@", locator))
+      c("-c", "http.followRedirects=false", "-c", paste0("http.", scope, ".followRedirects=false"))
+    },
     args
   )
 
@@ -607,7 +618,8 @@ resolve_template_source <- function(src, refresh = FALSE) {
       base$root <- base$checkout
       base$ok <- TRUE
     } else {
-      base$error <- paste0("Template directory does not exist: ", src$locator)
+      # Shown in the picker next to the source's name: the path stays on the server.
+      base$error <- "Template directory does not exist. Check this source's path in DTATOOLS_TEMPLATE_SOURCES."
     }
     return(base)
   }

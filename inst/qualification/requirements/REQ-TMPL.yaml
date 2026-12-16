@@ -2016,9 +2016,12 @@ requirements:
   - id: REQ-TMPL-085
     text: >
       A git call that carries the token of a template source shall not follow
-      HTTP redirects, and a source whose server answers it with a redirect
-      shall be reported with a message that says so. The message of a git
-      source that failed shall not name the directory of the template cache.
+      HTTP redirects, also where the user's git configuration allows them for
+      the server or the repository, and a source whose server answers it with
+      a redirect shall be reported with a message that says so. The message of
+      a git source that failed shall not name the directory of the template
+      cache, and that of a dir source whose directory does not exist shall not
+      name that directory.
     risk: high
     category: security
     covers: [run_dta_app]

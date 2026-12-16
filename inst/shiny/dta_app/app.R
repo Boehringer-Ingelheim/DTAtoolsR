@@ -716,7 +716,9 @@ dv_anything_bound <- function(dta) {
 # it allows, "ok" otherwise. Each entry is judged on its own, so one entry's
 # surplus cannot stand in for another's missing file. As in the package's count
 # check, a table's file that two entries of the same kind both take belongs to
-# neither, and then only the dataset's total can be compared.
+# neither, and then only the dataset's total can be compared. Literal entries of
+# a file dataset that share a name compete for one file: each is delivered once
+# a file has its name, and none of them is counted.
 dv_file_counts <- function(ds) {
   hs <- dta_handlers(ds)
   if (length(hs) == 0) {
@@ -730,6 +732,13 @@ dv_file_counts <- function(ds) {
   takes <- function(h, f) isTRUE(any(DTAtools::matches_filename(h, f)))
   items <- dv_bound_items(ds)
   file_ds <- inherits(ds, "DTAtools::DTADataSetFile")
+  shared <- rep(FALSE, length(hs))
+  if (file_ds) {
+    shared <- !pattern & vapply(seq_along(hs), function(k) {
+      others <- hs[!pattern & seq_along(hs) != k]
+      any(hs[[k]]@filename %in% unlist(lapply(others, function(h) h@filename)))
+    }, logical(1))
+  }
   prov <- dv_provenance(ds)
   recorded <- if (file_ds) ds@file_handlers else lapply(items, function(it) prov[[it]]$handler)
   files <- if (file_ds) {
@@ -755,12 +764,13 @@ dv_file_counts <- function(ds) {
     unmatched <- !anyNA(files) && any(lo > 0 & !vapply(hs, function(h) {
       any(vapply(files, takes, logical(1), h = h))
     }, logical(1)))
-    short <- unmatched || length(items) < sum(lo)
-    over <- length(items) > sum(hi)
+    short <- unmatched || length(items) < sum(lo[!shared])
+    over <- !any(shared) && length(items) > sum(hi)
   } else {
     n <- tabulate(entry, length(hs))
-    short <- any(n < lo)
-    over <- any(n > hi)
+    named <- vapply(hs, function(h) any(vapply(files, takes, logical(1), h = h)), logical(1))
+    short <- any(n < lo & !(shared & named))
+    over <- any(n > hi & !shared)
   }
   if (short) "short" else if (over) "over" else "ok"
 }
@@ -1075,7 +1085,8 @@ dv_members_table <- function(dta, st, ca) {
 dv_view_ui <- function(dta, last, findings, active = NULL) {
   ca <- tryCatch(DTAtools::container_assignments(dta), error = function(e) NULL)
   states <- dv_container_states(dta, findings)
-  counts <- dv_count_state(dta, unique(unlist(lapply(states, `[[`, "datasets"))))
+  # Over every dataset: one that belongs in no container can be outstanding too.
+  counts <- dv_count_state(dta, dta_dataset_names(dta))
   chip <- if (any(findings$status == "outside")) {
     list("status-fail", "Not conforming")
   } else if (any(findings$status == "not_checkable")) {
