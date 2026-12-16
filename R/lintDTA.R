@@ -144,9 +144,9 @@ dta_operand_problems <- function(spec, vals) {
   pattern <- dta_expand_date_pattern_tokens(spec@pattern)
   if (!is.null(pattern) && !is.na(pattern)) {
     txt <- dta_operand_text(vals)
-    bad <- !is.na(txt) & !vapply(
-      txt, function(t) isTRUE(grepl(pattern, t, perl = TRUE)), logical(1)
-    )
+    # An operand the matcher cannot decide is no finding; the matcher warns.
+    bad <- !is.na(txt)
+    bad[bad] <- dta_spec_pattern_match(txt[bad], pattern) %in% FALSE
     if (any(bad)) {
       problems <- c(problems, sprintf("'%s' does not match the pattern", txt[bad]))
     }
@@ -665,6 +665,20 @@ dta_lint_path <- function(path) {
       )
     ))
   }
+  history <- if (is.list(raw[["metadata"]])) raw[["metadata"]][["version_history"]]
+  for (i in seq_along(history)) {
+    entry <- if (is.list(history)) history[[i]]
+    number <- if (is.list(entry)) entry[["version"]]
+    if (length(unlist(number)) > 0L && !is.character(number)) {
+      out <- rbind(out, dta_lint_row(
+        "", "metadata", paste0("version_history[[", i, "]]$version"), "warning", "version_unquoted",
+        sprintf(
+          "The version of history entry %d is not quoted, so YAML read it as the number %s; quote it (e.g. \"1.10\").",
+          i, format(unlist(number)[[1]])
+        )
+      ))
+    }
+  }
   out
 }
 
@@ -1020,7 +1034,7 @@ dta_lint_dataset_list <- function(d, label, container_ids = NULL) {
       label, "dataset", label, "error", "dataset_invalid",
       sprintf("Dataset '%s' must contain a type.", label)
     ))
-  } else if (!type %in% `__DTAtools_supported_dataset_types__`) {
+  } else if (!is.character(type) || length(type) != 1L || !type %in% `__DTAtools_supported_dataset_types__`) {
     out <- rbind(out, dta_lint_row(
       label, "dataset", label, "error", "dataset_invalid",
       sprintf("Dataset type '%s' is not supported.", paste(type, collapse = ","))
@@ -1227,7 +1241,8 @@ dta_lint_matrix_block <- function(m, dataset, row_labels = NULL, rules = NULL) {
   labels <- Filter(is.list, as.list(row_labels))
   for (i in seq_along(labels)) {
     h <- labels[[i]][["header"]]
-    lid <- as.character(labels[[i]][["id"]] %||% paste0("#", i))[[1L]]
+    # `id: []` is not NULL, and has no first element either.
+    lid <- c(as.character(labels[[i]][["id"]]), paste0("#", i))[[1L]]
     # Judged on the raw entry: the column builder allows a space in a column id,
     # which a row-label id may not have (see the DTADataSetMatrix validator).
     rl_id <- labels[[i]][["id"]]
@@ -1266,7 +1281,7 @@ dta_lint_matrix_block <- function(m, dataset, row_labels = NULL, rules = NULL) {
 
   ids <- vapply(
     Filter(is.list, as.list(row_labels)),
-    function(cl) as.character(cl[["id"]] %||% NA_character_)[[1L]], character(1)
+    function(cl) c(as.character(cl[["id"]]), NA_character_)[[1L]], character(1)
   )
   ids <- unname(ids[!is.na(ids)])
   if (length(ids) > 0L) {
@@ -1311,8 +1326,11 @@ dta_lint_matrix_block <- function(m, dataset, row_labels = NULL, rules = NULL) {
 # file_container_unknown (a dataset linted on its own).
 dta_lint_files_list <- function(files, dataset, container_ids = NULL) {
   out <- dta_lint_empty()
-  if (is.null(files) || length(files) == 0L || !is.list(files)) {
+  if (is.null(files) || length(files) == 0L) {
     return(out)
+  }
+  if (!is.list(files)) {
+    return(dta_lint_unbuildable_file(files, dataset, NA_character_))
   }
   nms <- names(files)
   if (!is.null(nms) && all(nzchar(nms))) {
@@ -1321,6 +1339,7 @@ dta_lint_files_list <- function(files, dataset, container_ids = NULL) {
   for (i in seq_along(files)) {
     entry <- files[[i]]
     if (!is.list(entry)) {
+      out <- rbind(out, dta_lint_unbuildable_file(list(entry), dataset, paste0("#", i)))
       next
     }
     id <- if (is.null(entry[["filename"]])) {
@@ -1328,6 +1347,7 @@ dta_lint_files_list <- function(files, dataset, container_ids = NULL) {
     } else {
       paste(unlist(entry[["filename"]]), collapse = ", ")
     }
+    found <- nrow(out)
     out <- rbind(out, dta_lint_duplicate_rows(names(entry), dataset, "file", id))
     # Every entry, whatever its type says: without a supported one, a key is
     # judged against the keys of all types.
@@ -1397,8 +1417,22 @@ dta_lint_files_list <- function(files, dataset, container_ids = NULL) {
       # time a file name is matched against it -- and the conflict scan below.
       out <- rbind(out, dta_lint_pattern_rows(dataset, id, names_i))
     }
+    # An error above already says what is wrong with the entry; a warning does not.
+    if (!any(out$severity[seq_len(nrow(out)) > found] == "error")) {
+      out <- rbind(out, dta_lint_unbuildable_file(entry, dataset, id))
+    }
   }
   out
+}
+
+# The finding for a file entry the builder refuses and no check above has named
+# (zero rows when it builds).
+dta_lint_unbuildable_file <- function(files, dataset, id) {
+  built <- tryCatch(dta_file_handlers_from_list(files), error = function(e) e)
+  if (!inherits(built, "error")) {
+    return(dta_lint_empty())
+  }
+  dta_lint_row(dataset, "file", id, "error", "file_entry_invalid", dta_condition_text(built))
 }
 
 # One `file_pattern_invalid` error per pattern of a file entry that the

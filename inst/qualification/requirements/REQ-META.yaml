@@ -91,7 +91,9 @@ requirements:
     text: >
       A transmission date supplied as a string with no leading ISO date (a
       free-text phrase such as "2 weeks after approval") shall be kept
-      verbatim as character, and shall record no import issue.
+      verbatim as character, and shall record no import issue. A string that is
+      nothing but a date in ISO form naming no calendar day (2026-02-30) is not
+      a phrase: it shall be kept verbatim and recorded as an import issue.
     risk: medium
     category: functional
     covers: [DTAMetaData]
@@ -350,3 +352,26 @@ requirements:
     category: functional
     covers: [metadata_import_errors]
     source: R/DTAMetaData-helpers.R (metadata_import_errors)
+
+  - id: REQ-META-026
+    text: >
+      A version_history date that cannot be read as it stands (text that is not
+      exactly an ISO date, or a number) shall be recorded as an import issue
+      under version_history[[i]]$date, and the record shall be kept as written.
+    risk: medium
+    category: integrity
+    covers: [DTAMetaData, metadata_import_errors]
+    source: R/DTAMetaData-class.R (.dta_history_date_issues)
+    notes: >
+      A date followed by words lost the words, 17.12.2024 became a missing date
+      and 20241217 a day in the year 57388, all without a finding.
+
+  - id: REQ-META-027
+    text: >
+      title, version, header and error_handling shall each be refused when
+      supplied as anything but one non-missing string, and date as anything but
+      one date, when the object is built and when the property is assigned.
+    risk: medium
+    category: functional
+    covers: [DTAMetaData]
+    source: R/DTAMetaData-class.R validator()

@@ -44,6 +44,18 @@ class_character_or_numeric_or_null_or_list <- S7::class_character |
   if (is.null(x)) {
     return(list(prefix = NULL, rest = NULL))
   }
+  # One value. A YAML list was read as its first member, so `type: [SAS Char,
+  # SAS Num]` checked a text column; an empty one ended in base R's subscript
+  # error.
+  if (!is.atomic(x) || length(x) != 1L || is.na(x)) {
+    cli::cli_abort(
+      c(
+        "A column's 'type' and 'format' are one piece of text each, such as {.val SAS Char}.",
+        "x" = "It was given {if (length(x) == 1L) 'a missing value' else paste(length(x), 'values')}."
+      ),
+      class = "dta_spec_invalid_type_text"
+    )
+  }
   parts <- stringr::str_split(x, "\\s+", n = 2)[[1]]
   prefix <- parts[1]
   rest <- if (length(parts) > 1) parts[2] else NULL
@@ -468,6 +480,13 @@ dta_resolve_stream_mode <- function(
     "DTAtools.stream_threshold",
     `__DTAtools_stream_threshold_default__`
   )
+  # "1e9" compared as text and NA answered NA, so neither decided anything.
+  if (!is.numeric(threshold) || length(threshold) != 1L || is.na(threshold) || threshold < 0) {
+    cli_abort(
+      "Option {.code DTAtools.stream_threshold} must be a single number of bytes, not {.val {threshold}}.",
+      class = "dta_stream_threshold_invalid"
+    )
+  }
 
   size <- file.size(file)
   if (is.na(size)) {
@@ -766,8 +785,7 @@ DTADataSetFactory <- function(
   # are for R callers only; a specification cannot set them.
   unknown <- setdiff(dta_written_names(sys.call(), parent.frame()), c("", dta_dataset_keys(), "paths", "tables"))
   if (length(unknown) > 0L) dta_abort_unknown_dataset_keys(unknown, type = if (!missing(type)) type)
-  # check that type is not NULL and
-  if (!type %in% `__DTAtools_supported_dataset_types__`) {
+  if (!is.character(type) || length(type) != 1L || !type %in% `__DTAtools_supported_dataset_types__`) {
     cli_abort(
       "'type' prefix '{type}'must be one of the supported: {str_flatten_comma(`__DTAtools_supported_dataset_types__`)}"
     )
@@ -1105,21 +1123,23 @@ DTAFileFactory <- function(
 # ---- bounded regex matching ---------------------------------------------------
 
 # A pattern a specification supplies (a file entry with `pattern: true`, a
-# container glob turned into a regex) is run by ICU, whose backtracking engine
+# container glob turned into a regex, the `pattern` of a column or of a rule) is
+# run by ICU, whose backtracking engine
 # has NO time or stack limit unless one is asked for: `^(a+)+$` against a short
 # name that ends in `!` keeps the R process busy for as long as the name is
 # long. This is the one place those patterns are matched, with both limits on.
-# A pattern that hits a limit matches nothing and says so in a warning of class
+# A string that hits a limit gets `on_limit` (a file name FALSE, it is not
+# claimed; a value NA, it was not decided) and says so in a warning of class
 # `dta_regex_limit`; any other failure (an invalid pattern) still errors as it
 # did before. The limits are ICU's own units (about a millisecond per step):
 # an ordinary file-name pattern takes a few hundred steps.
 dta_regex_time_limit <- 1000L
 dta_regex_stack_limit <- 1e6
 # Each name that trips a limit costs the full time limit, so a vector of hostile
-# names is cut off after this many trips; the names not yet tried stay FALSE.
+# names is cut off after this many trips; the ones not yet tried get `on_limit`.
 dta_regex_max_trips <- 5L
 
-dta_str_detect <- function(string, pattern, expand_date_tokens = TRUE) {
+dta_str_detect <- function(string, pattern, expand_date_tokens = TRUE, on_limit = FALSE) {
   if (length(pattern) != 1L) {
     # stringr recycles a single string over several patterns; keep that.
     n <- if (length(string) == 0L || length(pattern) == 0L) 0L else max(length(string), length(pattern))
@@ -1127,14 +1147,20 @@ dta_str_detect <- function(string, pattern, expand_date_tokens = TRUE) {
     pattern <- rep_len(pattern, n)
     return(vapply(
       seq_len(n),
-      function(i) dta_str_detect(string[i], pattern[i], expand_date_tokens = expand_date_tokens),
+      function(i) {
+        dta_str_detect(string[i], pattern[i], expand_date_tokens = expand_date_tokens, on_limit = on_limit)
+      },
       logical(1)
     ))
   }
   if (isTRUE(expand_date_tokens)) {
     pattern <- dta_expand_date_pattern_tokens(pattern)
   }
-  rx <- stringr::regex(pattern, time_limit = dta_regex_time_limit, stack_limit = dta_regex_stack_limit)
+  # unix_lines: only "\n" ends a line, or "$" would match before a trailing "\r".
+  rx <- stringr::regex(
+    pattern,
+    time_limit = dta_regex_time_limit, stack_limit = dta_regex_stack_limit, unix_lines = TRUE
+  )
   # ICU names its limit errors by code, which is not translated.
   is_limit <- function(e) grepl("U_REGEX_(TIME_OUT|STACK_OVERFLOW)", conditionMessage(e))
   tryCatch(
@@ -1144,7 +1170,7 @@ dta_str_detect <- function(string, pattern, expand_date_tokens = TRUE) {
         stop(e)
       }
       trips <- 0L
-      out <- rep(FALSE, length(string))
+      out <- rep(on_limit, length(string))
       if (length(string) > 1L) {
         # One string that trips the limit must not hide the others.
         for (i in seq_along(string)) {
@@ -1160,12 +1186,36 @@ dta_str_detect <- function(string, pattern, expand_date_tokens = TRUE) {
           }
         }
       }
+      outcome <- if (is.na(on_limit)) "left undecided" else "treated as not matching"
       cli::cli_warn(
-        "The pattern {.val {pattern}} took too long to match and was treated as not matching.",
+        "The pattern {.val {pattern}} took too long to match and was {outcome}.",
         class = "dta_regex_limit"
       )
       out
     }
+  )
+}
+
+# The `pattern` of a column or a rule against values. NA means the matcher could
+# not decide: a caller must read it as neither a pass nor a miss, and passes no
+# NA text in. `pattern` has its date masks expanded already. An empty one, which
+# stringr refuses, matches everything.
+dta_spec_pattern_match <- function(text, pattern) {
+  if (!nzchar(pattern)) {
+    return(rep(TRUE, length(text)))
+  }
+  dta_str_detect(text, pattern, expand_date_tokens = FALSE, on_limit = NA)
+}
+
+# Whether the matcher can compile `pattern`, asked where a pattern is written so
+# an invalid one is not first met by the check() that reaches it.
+dta_pattern_compiles <- function(pattern) {
+  tryCatch(
+    {
+      dta_spec_pattern_match("", pattern)
+      TRUE
+    },
+    error = function(e) FALSE
   )
 }
 

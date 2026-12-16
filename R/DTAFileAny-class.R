@@ -203,7 +203,14 @@ dta_normalise_extensions <- function(extensions) {
   }
 
   if (is.list(extensions)) {
-    extensions <- unlist(extensions, use.names = FALSE)
+    # Member by member, before unlist() writes every one of them as text:
+    # `[pdf, no]` in YAML was stored as the endings "pdf" and "false". A missing
+    # member is dropped below, as it always was.
+    other <- Filter(
+      function(e) !(is.null(e) || is.character(e) || (length(e) == 1L && is.na(e))),
+      extensions
+    )
+    extensions <- if (length(other) > 0L) other[[1L]] else unlist(extensions, use.names = FALSE)
   }
 
   if (!is.character(extensions)) {

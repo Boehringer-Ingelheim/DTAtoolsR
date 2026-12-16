@@ -775,3 +775,15 @@ requirements:
       column or rule did so in the lint itself, and a repeated key of the
       template record was accepted. The blocks of a matrix specification and the
       condition and then mappings of a rule are not covered by this requirement.
+
+  - id: REQ-SPEC-045
+    text: >
+      A column specification shall be refused when built if its label,
+      description, pattern or colclass is not one non-missing string
+      (dta_spec_invalid_text), if its structure length is not one whole number
+      of at least 1 (dta_spec_invalid_length), or if its backend is not one of
+      the supported ones.
+    risk: medium
+    category: functional
+    covers: [DTAColumnSpec, DTAColumnSpecStructure]
+    source: R/DTAColumnSpec-class.R; R/DTAColumnSpecStructure-class.R

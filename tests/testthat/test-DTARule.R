@@ -124,11 +124,7 @@ test_that("check() on a bare DTARule refuses to run", {
   # meaningful on a subclass, so the base class must name that rather than
   # attempt anything.
   rule <- DTARule(id = "r1", type = "col_range", description = NULL)
-  expect_error(
-    check(rule),
-    regexp = "Check needs to be run from Class derived from DTAtools::DTARule class.",
-    fixed = TRUE
-  )
+  expect_error(check(rule), class = "dta_rule_check_not_implemented")
 })
 
 test_that("print() of a column-condition rule names the columns and keeps the operators", {

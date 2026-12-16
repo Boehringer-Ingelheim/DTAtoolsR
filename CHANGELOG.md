@@ -11,6 +11,66 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Container filename globs support validated `<<...>>` date/time masks and
   study/date template variables, including in generated container references.
 
+### Changed
+
+- **Column and rule `pattern` are matched by ICU, as file-name patterns are,
+  with the same time and stack limits.** A value the matcher cannot decide is
+  reported as not checked (column) or leaves its rule unevaluated; it never
+  passes. `\d`, `\w`, `\s` and `[[:alpha:]]` now take any Unicode digit,
+  letter or space, where they took ASCII only; write `[0-9]` for ASCII digits.
+  `[[:punct:]]` no longer takes symbols such as `+ < = > ^ | ~ $`. A literal
+  `{`, `}`, or `[` inside a class must be escaped, `{,3}` is written `{0,3}`
+  and `(?P<x>...)` is `(?<x>...)`; a specification that writes them the old way
+  is refused.
+- **Values that used to be accepted, or to crash later, are refused where they
+  are written**, with classed conditions: a column label, description, pattern
+  or colclass that is not one string; a structure length that is no whole
+  number of at least 1; a fractional or missing dataset index; arguments given
+  to `DTA()` beside `metadata`; a metadata `title`, `version`, `header` or
+  `error_handling` that is not one string; a group condition that tests no
+  column; a constraint `id` or `message` that is no text; a condition assigned
+  to a rule that construction would refuse; a rule `pattern` that is no
+  regular expression.
+- **A numeric rule operator with a bound it cannot read leaves the rule
+  unevaluated.** Before, such a bound failed every row in a `then` and none in
+  a `condition`, which let the rule pass without testing anything. A date bound
+  is written `2025-01-31`, on a date-time column also with a time (a date alone
+  is midnight); a form such as `2025/01/31` or with a trailing `Z`, and a time
+  that the clocks of the column's time zone skip, are not read. The values of
+  `equals`, `not_equals`, `in` and `not_in` are read the same way on a date or
+  date-time column. A column read from a text file such as CSV holds its dates
+  as text, even when declared as a date: there a numeric operator with a date
+  bound leaves the rule unevaluated unless the file has no rows. The rule
+  description in exported documents and its reading guide say so, and say how
+  a number is compared with text.
+- `validation_errors()` takes exactly one table, and `source = "memory"` never
+  reads the artifact. `messages()` and `inspect()` of a file dataset read the
+  `source` they are given.
+
+### Fixed
+
+- A rule passed on data that violates it when a number was compared with a text
+  column (`100000.0` did not equal the cell `100000`), when a numeric operator
+  had a text bound, and when a date bound was written day first
+  (`01/02/2025` was read as a day in the year 1, by `equals` as by
+  `greater`). A date bound on a date-time column is read in the column's time
+  zone, by `equals` and `in` too.
+- A version history date that cannot be read as written, and a transmission
+  date that names no day (`2026-02-30`), are reported as metadata import issues
+  instead of passing.
+- `lint_dta()` reports a file entry that cannot be built, an unquoted history
+  version, and reports a dataset `type` or row-label `id` that is not one value
+  instead of stopping on it.
+- Column checks: `enum` and `const` compare numbers and text by value,
+  `maxLength` counts only text columns, and a specification with an unknown
+  backend, a mixed value list or an empty `values` no longer crashes or is
+  silently misread.
+- A matrix `load_file()` looks at the file name and existence before reading
+  the header, and a header that cannot be read again says why. A history record
+  with an unknown date survives `as.list()`. The print methods return their
+  object. `get_receiver_reviewers()` returns a character vector when nobody is
+  a reviewer.
+
 ## [0.31.0] - 2026-12-05
 
 ### Added

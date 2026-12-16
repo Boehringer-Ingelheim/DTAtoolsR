@@ -211,10 +211,11 @@ test_that("dta_rule_failure_row_indices reports failing rows for a condition rul
   expect_identical(dta_rule_failure_row_indices(rule, passing_df), integer(0))
 })
 
-test_that("dta_rule_failure_row_indices returns no rows for unsupported rule objects", {
-  expect_identical(
+test_that("dta_rule_failure_row_indices refuses a rule object it cannot apply", {
+  # No rows would read as "nothing failed".
+  expect_error(
     dta_rule_failure_row_indices(list(id = "not_a_rule"), data.frame(age = 1:3)),
-    integer(0)
+    class = "dta_rule_not_applicable"
   )
 })
 

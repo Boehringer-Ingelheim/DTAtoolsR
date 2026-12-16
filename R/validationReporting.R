@@ -1143,7 +1143,11 @@ dta_rule_failure_row_indices <- function(rule, df) {
     return(sort(unique(rows)))
   }
 
-  integer(0)
+  # "No failing rows" would read as a pass for a rule nothing here can apply.
+  cli::cli_abort(
+    "The failing rows of this kind of rule cannot be listed.",
+    class = "dta_rule_not_applicable"
+  )
 }
 
 #' @keywords internal

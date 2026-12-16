@@ -166,7 +166,7 @@ test_that("OQ-RULE-010 | range selects the inclusive band between its two values
   qa_step("a band of one value selects that value", 1L, ro_selected("range", c(3, 3), values))
 })
 
-test_that("OQ-RULE-011 | pattern matches PCRE and rejects missing and empty | REQ-RULE-007", {
+test_that("OQ-RULE-011 | pattern matches a regular expression and rejects missing and empty | REQ-RULE-007", {
   values <- c("ABC123", "abc123", "", NA)
   qa_step(
     "the pattern selects only the row that matches, case-sensitively",
@@ -455,5 +455,86 @@ test_that("OQ-RULE-054 | the values a column holds decide how an operand is read
     "and reports the two rows b and d",
     2L,
     ro_rows(msgs$message[msgs$source == "rule"])
+  )
+})
+
+# IF A <clause> THEN B is "y".
+ro_if_a <- function(clause) {
+  DTARuleColCondition(id = "r", condition = list(A = clause), then = list(B = list(equals = "y")))
+}
+
+ro_class_of <- function(expr) {
+  tryCatch(
+    {
+      expr
+      "evaluated"
+    },
+    error = function(e) if (inherits(e, "dta_rule_not_applicable")) "not evaluated" else class(e)[[1L]]
+  )
+}
+
+test_that("OQ-RULE-064 | a bound that cannot be compared is not evaluated, and a date bound uses the column's zone | REQ-RULE-041", {
+  day <- data.frame(A = as.Date("2025-03-01"), B = "n", stringsAsFactors = FALSE)
+  qa_step(
+    "a day-month-year bound on a date column is refused",
+    "not evaluated", ro_class_of(rule_check_col_condition(ro_if_a(list(greater = "01/02/2025")), day))
+  )
+  qa_step(
+    "a word as the bound of a number column is refused",
+    "not evaluated",
+    ro_class_of(rule_check_col_condition(ro_if_a(list(greater = "soon")), data.frame(A = 5, B = "n")))
+  )
+  # 23:30 on 31 December UTC is before 1 January in UTC, the column's zone, so
+  # the row is in scope and its "n" violates the rule wherever the run happens.
+  stamp <- data.frame(A = as.POSIXct("2024-12-31 23:30:00", tz = "UTC"), B = "n", stringsAsFactors = FALSE)
+  qa_check(
+    "the date bound is read in UTC",
+    isFALSE(rule_check_col_condition(ro_if_a(list(less = "2025-01-01")), stamp)$valid)
+  )
+})
+
+test_that("OQ-RULE-067 | equals and in read their value as a date, and a skipped local time is refused | REQ-RULE-041", {
+  day <- data.frame(A = as.Date("2025-02-01"), B = "y", stringsAsFactors = FALSE)
+  qa_step(
+    "a day-month-year value of equals on a date column is refused",
+    "not evaluated", ro_class_of(rule_check_col_condition(ro_if_a(list(equals = "01/02/2025")), day))
+  )
+  qa_step(
+    "one day-month-year member of an in list is refused",
+    "not evaluated",
+    ro_class_of(rule_check_col_condition(ro_if_a(list(`in` = list("2025-02-01", "01/02/2025"))), day))
+  )
+  # The row is noon UTC, so equals with noon puts it in scope, and its "n"
+  # violates THEN B = "y" whatever the time zone of the run.
+  noon <- data.frame(A = as.POSIXct("2025-01-31 12:00:00", tz = "UTC"), B = "n", stringsAsFactors = FALSE)
+  qa_check(
+    "a time in equals is read in the column's zone",
+    withr::with_timezone(
+      "Europe/Berlin",
+      isFALSE(rule_check_col_condition(ro_if_a(list(equals = "2025-01-31 12:00")), noon)$valid)
+    )
+  )
+  # German clocks jump from two to three o'clock on 30 March 2025.
+  spring <- data.frame(A = as.POSIXct("2025-03-30 04:00:00", tz = "Europe/Berlin"), B = "n", stringsAsFactors = FALSE)
+  qa_step(
+    "a time the clocks skip is refused",
+    "not evaluated", ro_class_of(rule_check_col_condition(ro_if_a(list(less = "2025-03-30 02:30")), spring))
+  )
+})
+
+test_that("OQ-RULE-065 | a number meets a text column as its plain decimal text | REQ-RULE-042", {
+  # R writes the double 100000 as 1e+05; the cell holds 100000.
+  frame <- data.frame(A = "100000", B = "n", stringsAsFactors = FALSE)
+  qa_check(
+    "equals selects the row, so the THEN is violated",
+    isFALSE(rule_check_col_condition(ro_if_a(list(equals = 100000)), frame)$valid)
+  )
+  qa_check(
+    "in selects it too",
+    isFALSE(rule_check_col_condition(ro_if_a(list(`in` = c(100000, 200000))), frame)$valid)
+  )
+  qa_check(
+    "not_in leaves it out of scope",
+    isTRUE(rule_check_col_condition(ro_if_a(list(not_in = 100000)), frame)$valid)
   )
 })

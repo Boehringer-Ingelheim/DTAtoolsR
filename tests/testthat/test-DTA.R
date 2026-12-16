@@ -36,9 +36,8 @@ test_that("datasets() rejects a name that is not a single value", {
   dta <- create_example_DTA()
   expect_error(datasets(dta, c("demographics", "vitals")), regexp = "must be a single")
   expect_error(datasets(dta, c(1, 2)), regexp = "must be a single")
-  # A non-integer numeric index is still silently truncated by `[[`, so a
-  # caller asking for dataset 1.9 quietly receives dataset 1. Pinned, not endorsed.
-  expect_identical(datasets(dta, 1.9)@id, "demographics")
+  # A fraction is not an index: `datasets(dta, 1.9)` used to return dataset 1.
+  expect_error(datasets(dta, 1.9), class = "dta_dataset_index")
 })
 
 

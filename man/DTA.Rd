@@ -22,7 +22,8 @@ a reference that equals a container's file name is rewritten to its id.
 At most one container may be the default.}
 
 \item{...}{If metadata is not set, additional arguments are passed to
-DTAMetaData(...).}
+DTAMetaData(...). With \code{metadata} given they would be read by nothing,
+so any of them is refused (\code{dta_unused_arguments}).}
 }
 \value{
 An object of class DTA.

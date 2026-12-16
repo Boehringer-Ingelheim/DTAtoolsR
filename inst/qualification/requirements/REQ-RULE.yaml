@@ -70,8 +70,11 @@ requirements:
 
   - id: REQ-RULE-007
     text: >
-      The pattern operator shall match a PCRE regular expression, and shall
-      treat a missing value and an empty string as not matching.
+      The pattern operator shall match an ICU regular expression, the dialect of
+      a file-name pattern, within a time and a stack limit, and shall treat a
+      missing value and an empty string as not matching. A value the matcher
+      cannot decide within the limits shall leave the rule not evaluated, never
+      passed.
     risk: high
     category: functional
     covers: [rule_check_col_condition]
@@ -517,3 +520,40 @@ requirements:
       evaluation: the rule passed on data that violates it and nothing said so.
       The names an assigned constraint refers to are not judged on assignment;
       a name that is no condition of the rule fails when the rule is run.
+
+  - id: REQ-RULE-041
+    text: >
+      A text bound of a numeric operator that is no number, and on a date or
+      date-time column no ISO date, shall leave the rule not evaluated, never
+      passed. A date bound on a date-time column shall be read in the time zone
+      of the column, and a time that does not exist in that zone shall leave
+      the rule not evaluated. On a date or date-time column, the values of
+      equals, not_equals, in and not_in shall be read as such bounds.
+    risk: high
+    category: functional
+    covers: [rule_check_col_condition]
+    source: R/evaluateRules.R (dta_numeric_operands, dta_date_bound)
+
+  - id: REQ-RULE-042
+    text: >
+      equals, not_equals, in and not_in shall compare a number with a text
+      column as the number's plain decimal text, never in scientific notation.
+    risk: high
+    category: functional
+    covers: [rule_check_col_condition]
+    source: R/evaluateRules.R (dta_equality_bound)
+
+  - id: REQ-RULE-043
+    text: >
+      A group-condition rule shall refuse, when built and when assigned to, a
+      condition that tests no column (dta_group_condition_empty), and when
+      built a constraint id that is not plain text
+      (dta_group_constraint_missing_id) and a constraint message that is not one
+      string (dta_group_constraint_invalid_message).
+    risk: high
+    category: functional
+    covers: [DTARuleGroupCondition]
+    source: R/DTARuleGroupCondition-class.R
+    notes: >
+      A condition with no test held on every row. A message of two strings or a
+      number linted clean and then stopped check().

@@ -113,8 +113,10 @@ requirements:
   - id: REQ-VAL-009
     text: >
       A value not matching a declared regular expression shall be reported with
-      the keyword "pattern", and the expression shall be interpreted as PCRE.
-      The expression applies to numeric values as well as to text, and is
+      the keyword "pattern", and the expression shall be interpreted as ICU,
+      the dialect of a file-name pattern, within a time and a stack limit. A
+      value the matcher cannot decide within the limits shall be reported under
+      the same keyword as not checked, never passed. The expression applies to numeric values as well as to text, and is
       matched against the number's plain decimal text: an integer as written,
       a non-integer at up to 15 significant digits, and never in scientific
       notation, so 1000000000 is matched as "1000000000" and not as "1e+09".

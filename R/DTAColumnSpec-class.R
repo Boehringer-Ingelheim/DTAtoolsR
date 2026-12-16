@@ -24,11 +24,20 @@
 # suite cannot catch it; only R CMD check or a real install would.
 #' @keywords internal
 dta_normalise_spec_values <- function(values) {
-  if (is.null(values) || !is.list(values)) {
-    result <- values
-  } else if (length(values) == 0) {
+  # Nothing declared, however it is written: `values: []` in YAML and
+  # `character(0)` in R both mean there is no list of permitted values. An empty
+  # vector used to survive and break the schema.
+  if (length(values) == 0L) {
     return(NULL)
+  }
+  if (!is.list(values)) {
+    result <- values
   } else {
+    # A number in a list that also holds text is written in plain notation: c()
+    # would turn 100000 into "1e+05", which no data value is spelt as.
+    if (any(vapply(values, is.character, logical(1)))) {
+      values <- lapply(values, function(v) if (is.numeric(v)) dta_numeric_text(v) else v)
+    }
     flattened <- do.call(c, values)
     result <- if (is.list(flattened)) {
       unlist(values, recursive = TRUE, use.names = FALSE)
@@ -135,8 +144,10 @@ dta_column_id_problem <- function(id) {
 #' @param format Character or NULL. The format of the column.
 #' @param length Numeric or NULL. The max character length.
 #' @param nullable Logical or NULL. Whether the column can be null.
-#' @param pattern Character or NULL. The pattern of the column: a
-#'   Perl-compatible regular expression. It may contain a date mask such as
+#' @param pattern Character or NULL. The pattern of the column: an ICU
+#'   regular expression, the dialect of a file-name pattern, matched within a
+#'   time and a stack limit (a value not decided within them is reported as not
+#'   checked). It may contain a date mask such as
 #'   \code{<<yyyy-MM-dd>>}, matching only an in-range date or time written
 #'   that way (see the \code{pattern} argument of \code{\link{DTAFile}} for the
 #'   tokens); a malformed mask is refused here.
@@ -232,6 +243,18 @@ DTAColumnSpec <- S7::new_class(
       )
     }
 
+    # One piece of text or nothing. A pattern of `NA` was accepted and then
+    # never applied; a vector ended in base R's "condition has length > 1".
+    for (field in c("label", "description", "pattern", "colclass")) {
+      value <- S7::prop(self, field)
+      if (!is.null(value) && (length(value) != 1L || is.na(value))) {
+        cli_abort(
+          "{self@id}: '{field}' must be one piece of text.",
+          class = "dta_spec_invalid_text"
+        )
+      }
+    }
+
     # `self@id` (and, below, `ex`/`self@pattern`) are INTERPOLATED as
     # variables, never pre-resolved with glue::glue() and handed to cli_abort()
     # as a finished string: cli parses `{...}` in the literal message it is
@@ -258,9 +281,9 @@ DTAColumnSpec <- S7::new_class(
         cli_abort("{self@id}: 'values' cannot be set if pattern is provided.")
       }
 
-      # The data is matched with PCRE (dta_check_column_spec()), so the pattern
-      # must compile as PCRE: an invalid one would otherwise abort the whole
-      # check() much later, on the first column that reaches it.
+      # The pattern must compile for the matcher that reads the data
+      # (dta_spec_pattern_match()): an invalid one would otherwise abort the
+      # whole check() much later, on the first column that reaches it.
       # A `<<yyyyMMdd>>` date mask is expanded where the pattern is used; the
       # messages below quote the pattern as written.
       problem <- dta_date_pattern_problem(self@pattern)
@@ -268,26 +291,17 @@ DTAColumnSpec <- S7::new_class(
         cli_abort("{self@id}: {problem}", class = "dta_date_pattern_invalid")
       }
       expanded_pattern <- dta_expand_date_pattern_tokens(self@pattern)
-      if (!is.na(self@pattern)) {
-        compiles <- tryCatch(
-          {
-            suppressWarnings(grepl(expanded_pattern, "", perl = TRUE))
-            TRUE
-          },
-          error = function(e) FALSE
+      if (!is.na(self@pattern) && !dta_pattern_compiles(expanded_pattern)) {
+        cli_abort(
+          "{self@id}: 'pattern' '{self@pattern}' is not a valid regular expression.",
+          class = "dta_spec_invalid_pattern"
         )
-        if (!compiles) {
-          cli_abort(
-            "{self@id}: 'pattern' '{self@pattern}' is not a valid regular expression.",
-            class = "dta_spec_invalid_pattern"
-          )
-        }
       }
 
       if (!is.null(self@examples)) {
         for (ex in self@examples) {
           ex_text <- if (is.numeric(ex)) dta_numeric_text(ex) else as.character(ex)
-          if (!is.na(ex_text) && !grepl(expanded_pattern, ex_text, perl = TRUE)) {
+          if (!is.na(ex_text) && dta_spec_pattern_match(ex_text, expanded_pattern) %in% FALSE) {
             cli_abort(
               "{self@id}: example '{ex}' must conform to the pattern '{self@pattern}' provided."
             )
@@ -735,13 +749,9 @@ method(as_json_schema, DTAColumnSpec) <- function(x) {
         "integer" = as.integer(values_flat),
         "number" = as.numeric(values_flat),
         "boolean" = as.logical(values_flat),
-        "string" = {
-          if (is.list(values_raw)) {
-            unlist(lapply(values_raw, as.character), recursive = TRUE, use.names = FALSE)
-          } else {
-            as.character(values_flat)
-          }
-        },
+        # A declared number is spelt in plain notation, as data spells it:
+        # as.character() writes 100000 as "1e+05".
+        "string" = if (is.numeric(values_flat)) dta_numeric_text(values_flat) else as.character(values_flat),
         values_flat
       )
     }
@@ -749,6 +759,8 @@ method(as_json_schema, DTAColumnSpec) <- function(x) {
     if (!is.null(x@nullable)) {
       if (x@nullable) {
         if ("string" %in% schema$type) {
+          # Before the text "" joins them: c() would spell 100000 as "1e+05".
+          if (is.numeric(values)) values <- dta_numeric_text(values)
           if ("" %in% values) {
             values <- c(values, NA)
           } else {

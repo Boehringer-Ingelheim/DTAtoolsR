@@ -36,10 +36,25 @@ DTAColumnSpecStructure <- S7::new_class(
     backend = class_character
   ),
   validator = function(self) {
-    # backend cannot be empty character
-    if (is.null(self@backend) || self@backend == "") {
-      "'backend' must be defined and cannot be an empty character."
+    # One backend the package can check values with. An unknown one used to be
+    # accepted and the column then reported as not checked; `NA` ended in base
+    # R's "missing value where TRUE/FALSE needed".
+    if (length(self@backend) != 1L || !self@backend %in% `__DTAtools_supported_backends__`) {
+      return(paste0(
+        "'backend' must be one of: ", paste(`__DTAtools_supported_backends__`, collapse = ", "), "."
+      ))
     }
+    # A character limit is a count. NA, NaN and Inf used to be accepted and then
+    # never enforced, and a negative one failed every value.
+    size <- self@length
+    if (!is.null(size) &&
+      (length(size) != 1L || !is.finite(size) || size < 1 || size != trunc(size))) {
+      cli_abort(
+        "'length' must be a single whole number of at least 1, not {.val {size}}.",
+        class = "dta_spec_invalid_length"
+      )
+    }
+    NULL
   }
 )
 #' Is a structure property set to something worth serializing?
