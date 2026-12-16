@@ -39,6 +39,23 @@ test_that("a value that reaches the match limit is not checked, its neighbours a
   )
 })
 
+test_that("a DNA sequence as long as a SAS text value is checked", {
+  expect_identical(dta_spec_pattern_match(strrep("T", 32767), "^(A|C|G|T)+$"), TRUE)
+})
+
+test_that("an example that cannot be matched against the pattern refuses the column", {
+  invalid <- paste0("A", rawToChar(as.raw(0xff)))
+  Encoding(invalid) <- "UTF-8"
+  for (example in c(pcre_hostile, invalid)) {
+    expect_error(
+      DTAColumnSpec(id = "V", type = "SAS Char", pattern = pcre_nested, examples = example),
+      regexp = "could not be checked against the pattern",
+      class = "dta_spec_example_not_checked"
+    )
+  }
+  expect_identical(DTAColumnSpec(id = "V", type = "SAS Char", pattern = pcre_nested, examples = "AB")@examples, "AB")
+})
+
 test_that("text that is not valid UTF-8 is not checked and uses up none of the cap", {
   bad <- paste0("a\xff", 1:6)
   Encoding(bad) <- "UTF-8"
@@ -149,6 +166,13 @@ test_that("a column or rule pattern cannot set a matching limit of its own", {
   expect_error(
     DTARuleColCondition(
       id = "r", condition = list(V = list(pattern = "(*limit_heap=1)a")), then = list(B = list(equals = "y"))
+    ),
+    regexp = "matching\\s+limit",
+    class = "dta_spec_invalid_pattern"
+  )
+  expect_error(
+    DTARuleColCondition(
+      id = "r", condition = list(V = list(pattern = factor("(*LIMIT_MATCH=99999999)^a$"))), then = list(B = list(equals = "y"))
     ),
     regexp = "matching\\s+limit",
     class = "dta_spec_invalid_pattern"

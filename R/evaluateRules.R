@@ -300,21 +300,26 @@ dta_iso_bound_regex <- "^\\d{4}-\\d{2}-\\d{2}([ T]\\d{2}:\\d{2}(:\\d{2}([.]\\d+)
 dta_date_bound <- function(x, value) {
   day <- inherits(x, "Date")
   shaped <- grepl(if (day) "^\\d{4}-\\d{2}-\\d{2}$" else dta_iso_bound_regex, value)
-  read <- function(tz) {
-    stamp <- sub("T", " ", value, fixed = TRUE)
+  read <- function(text, tz) {
+    stamp <- sub("T", " ", text, fixed = TRUE)
     as.POSIXct(
       paste0(stamp, substring(" 00:00:00", nchar(stamp) - 9L)),
       format = "%Y-%m-%d %H:%M:%OS", tz = tz
     )
   }
   # In UTC every time of day exists, so what cannot be read there is no date.
-  utc <- if (!all(shaped)) NA else if (day) as.Date(value, format = "%Y-%m-%d") else read("UTC")
-  if (anyNA(utc)) {
+  in_utc <- function(text) if (day) as.Date(text, format = "%Y-%m-%d") else read(text, "UTC")
+  unread <- !shaped
+  if (any(shaped)) {
+    unread[shaped] <- is.na(in_utc(value[shaped]))
+  }
+  if (any(unread)) {
     cli::cli_abort(
-      "The bound {.val {value}} is not an ISO date such as {.val 2025-01-31}.",
+      "The bound {.val {value[unread]}} is not an ISO date such as {.val 2025-01-31}.",
       class = "dta_rule_not_applicable"
     )
   }
+  utc <- in_utc(value)
   if (day) {
     return(utc)
   }
@@ -322,7 +327,7 @@ dta_date_bound <- function(x, value) {
   if (is.null(tz)) {
     tz <- ""
   }
-  parsed <- read(tz)
+  parsed <- read(value, tz)
   # Where the clocks jump at midnight, the day starts an hour later.
   bare <- nchar(value) == 10L
   late <- bare & is.na(parsed)
@@ -903,7 +908,10 @@ dta_check_condition_arity <- function(conditions, arg = "condition") {
       }
 
       # A malformed `<<yyyyMMdd>>` date mask is refused when the rule is built,
-      # not first when check() evaluates it.
+      # not first when check() evaluates it. A factor is matched as its text.
+      if (identical(operator, "pattern") && is.factor(flat)) {
+        flat <- as.character(flat)
+      }
       if (identical(operator, "pattern") && is.character(flat)) {
         mask_problem <- dta_date_pattern_problem(flat)
         if (!is.null(mask_problem)) {

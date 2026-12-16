@@ -118,8 +118,9 @@ requirements:
       of the package's own. A value that reaches a limit, a value that is not
       valid UTF-8, and the values of a column after the fifth that reached a
       limit, shall be reported under the same keyword as not checked, never
-      passed. An expression that sets a limit of its own shall be refused. The
-      expression applies to numeric values as well as to text, and is
+      passed. A declared example that cannot be checked against the expression
+      shall refuse the column. An expression that sets a limit of its own shall
+      be refused. The expression applies to numeric values as well as to text, and is
       matched against the number's plain decimal text: an integer as written,
       a non-integer at up to 15 significant digits, and never in scientific
       notation, so 1000000000 is matched as "1000000000" and not as "1e+09".

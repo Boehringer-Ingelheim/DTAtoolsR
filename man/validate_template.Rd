@@ -137,7 +137,9 @@ Warnings: the linter's \code{rules_without_columns}, \code{rule_not_checkable},
 beside a column \code{X}, where \verb{<field>} is a column field such as \code{values}) and,
 in the cases that are not errors, \code{rule_condition_numeric_on_text} (the column
 is a date, which a file read holds as text) and \code{rule_condition_value_unfit}
-(a number is written where the column holds text), plus \code{kind_unknown}, \code{id_missing}, \code{version_missing},
+(a number is written where the column holds text, or a date that is not ISO
+meets a \verb{SAS Date} or \verb{SAS DateTime} column that declares no format, values or
+pattern), plus \code{kind_unknown}, \code{id_missing}, \code{version_missing},
 \code{version_unparseable}, \code{target_invalid}, \code{target_ignored} (an option's
 \verb{target:} is not written because its \verb{effects:} writes metadata, which takes
 its place, without writing that field in every branch), \code{party_slot_invalid},

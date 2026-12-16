@@ -866,3 +866,15 @@ test_that("a reviewer whose name is missing stays missing", {
   )))
   expect_identical(get_receiver_reviewers(md), c(NA_character_, "Ann"))
 })
+
+test_that("a date bound that is not ISO is named without the bounds that are", {
+  cases <- list(
+    list(as.Date("2025-01-31"), list("2024-06-15", "31.01.2025"), "31.01.2025"),
+    list(as.POSIXct("2025-01-31", tz = "UTC"), list("2024-06-15 08:00", "2025-13-45"), "2025-13-45")
+  )
+  for (case in cases) {
+    err <- expect_error(dta_numeric_operands(case[[1]], case[[2]]), class = "dta_rule_not_applicable")
+    expect_match(conditionMessage(err), case[[3]], fixed = TRUE)
+    expect_false(grepl("2024-06-15", conditionMessage(err), fixed = TRUE))
+  }
+})

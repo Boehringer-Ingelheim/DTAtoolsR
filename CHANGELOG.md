@@ -18,11 +18,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   limit, or that is not valid UTF-8, is reported as not checked (column) or
   leaves its rule unevaluated; it never passes. Before, a value on which PCRE
   gave up counted as not matching, so a rule whose `condition` or group
-  condition tested it could pass. The limit is lower than PCRE's own: a long
-  value can reach it with a pattern that matched it before, such as
-  `^(A|C|G|T)+$` on 30,000 characters. After five values of a column have reached the limit, the rest of the
-  column is reported as not checked. A pattern that sets a matching limit of its
-  own (`(*LIMIT_`) is refused.
+  condition tested it could pass. The limit is lower than PCRE's own, so a very
+  long value can reach it with a pattern that matched it before:
+  `^(A|C|G|T)+$` checks a sequence of SAS's 32,767 characters, but not one of
+  200,000 `T`. After five values of a column have reached the limit, the rest of
+  the column is reported as not checked. An example value that cannot be checked
+  refuses its column, and an `equals` or `in` value that cannot be checked
+  against its column's pattern refuses the specification. A pattern that sets a
+  matching limit of its own (`(*LIMIT_`) is refused.
 - **Values that used to be accepted, or to crash later, are refused where they
   are written**, with classed conditions: a column label, description, pattern
   or colclass that is not one string; a structure length that is no whole
@@ -38,10 +41,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   is written `2025-01-31`, on a date-time column also with a time (a date alone
   is midnight); a form such as `2025/01/31` or with a trailing `Z`, and a time
   that the clocks of the column's time zone skip, are not read. The values of
-  `equals`, `not_equals`, `in` and `not_in` are read the same way on a date or
-  date-time column. A column read from a text file such as CSV holds its dates
-  as text, even when declared as a date: there a numeric operator with a date
-  bound leaves the rule unevaluated unless the file has no rows. The rule
+  `equals`, `not_equals`, `in` and `not_in` are read the same way on a column
+  that holds dates or date-times. A column read from a text file such as CSV
+  holds its dates as text, even when declared as a date: there a numeric
+  operator with a date bound leaves the rule unevaluated unless the file has no
+  rows, and `equals`, `not_equals`, `in` and `not_in` compare text, so
+  `2025-01-31` is not the cell `2025-01-31 00:00:00`. The rule
   description in exported documents and its reading guide say so, and say how
   a number is compared with text.
 - `validation_errors()` takes exactly one table, and `source = "memory"` never
@@ -56,19 +61,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   (`01/02/2025` was read as a day in the year 1, by `equals` as by
   `greater`). A date bound on a date-time column is read in the column's time
   zone, by `equals` and `in` too.
-- A rule passed on data that violates it when its `equals`, `in`, `not_equals`
-  or `not_in` held a date written another way than ISO (`31.01.2025`) and the
-  column was a `SAS Date` or `SAS DateTime` with no `format`. Such a value is now
-  the error `rule_condition_value_unfit`, as on an `R Date` column; a value that
-  fits a declared format is read as before.
+- `lint_dta()` warns with `rule_condition_value_unfit` when `equals`, `in`,
+  `not_equals` or `not_in` holds a date written another way than ISO
+  (`31.01.2025`) on a `SAS Date` or `SAS DateTime` column that declares no
+  `format`, `values` or `pattern`. Such a value is compared as text: against ISO
+  data it matches nothing, and a rule can then pass without testing anything.
 - A version history date that cannot be read as written, and a transmission
   date that names no day (`2026-02-30`), are reported as metadata import issues
   instead of passing.
 - `lint_dta()` reports a file entry that cannot be built, an unquoted history
   version, and reports a dataset `type` or row-label `id` that is not one value
   instead of stopping on it.
-- Column checks: `enum` and `const` compare numbers and text by value,
-  `maxLength` counts only text columns, and a specification with an unknown
+- Column checks: `enum` and `const` compare a number with text as the number's
+  plain decimal text (`values: 100000` allows the cell `100000`, `values: 0.1`
+  does not allow the cell `0.10`), `maxLength` counts only text columns, and a specification with an unknown
   backend, a mixed value list or an empty `values` no longer crashes or is
   silently misread.
 - A matrix `load_file()` looks at the file name and existence before reading

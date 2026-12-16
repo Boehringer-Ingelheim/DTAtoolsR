@@ -1194,7 +1194,7 @@ dta_str_detect <- function(string, pattern, expand_date_tokens = TRUE) {
 # text that is not valid UTF-8, so a value that warns is NA: not checked, never a
 # miss. The warning's text is translated, so any warning counts, and a chunk that
 # warned is run again in halves to find the values.
-dta_pcre_limits <- "(*LIMIT_MATCH=100000)(*LIMIT_HEAP=100000)"
+dta_pcre_limits <- "(*LIMIT_MATCH=1000000)(*LIMIT_HEAP=100000)"
 dta_regex_chunk <- 256L
 
 dta_pcre_grepl <- function(pattern, x) {

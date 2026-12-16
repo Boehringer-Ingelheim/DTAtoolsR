@@ -559,33 +559,77 @@ test_that("OQ-RULE-068 | a rule pattern cannot set a matching limit of its own |
   )
 })
 
-test_that("OQ-RULE-069 | a date written day first is refused on a SAS date column that declares no format | REQ-RULE-044", {
-  build <- function(value, operator, ...) {
-    test <- stats::setNames(list(value), operator)
-    tryCatch(
-      DTAColumnSpecCollection(
-        columns = list(
-          DTAColumnSpec(id = "A", type = "SAS Char"),
-          DTAColumnSpec(id = "X", type = "SAS Date", ...)
-        ),
-        rules = list(DTARuleColCondition(
-          id = "r", condition = list(A = list(equals = "p")), then = list(X = test)
-        ))
-      ),
-      error = function(e) e
+test_that("OQ-RULE-069 | a SAS date column that declares no format is compared as text, and a value that is not ISO is warned about | REQ-RULE-044", {
+  path <- tempfile(fileext = ".yaml")
+  csv <- tempfile(fileext = ".csv")
+  on.exit(unlink(c(path, csv)), add = TRUE)
+  # The specification "if X equals <value> then B equals n", as loaded from YAML,
+  # and whether loading it warned about the value.
+  load_rule <- function(type, value) {
+    writeLines(c(
+      "columns:",
+      "  - id: X",
+      paste0("    type: ", type),
+      "  - id: B",
+      "    type: SAS Char",
+      "rules:",
+      "  - id: r",
+      "    type: col_condition",
+      "    condition:",
+      paste0("      X: {equals: '", value, "'}"),
+      "    then:",
+      "      B: {equals: 'n'}"
+    ), path)
+    warned <- FALSE
+    specs <- withCallingHandlers(
+      import_specs_from_yaml(path),
+      dta_lint_warning = function(w) {
+        warned <<- grepl("rule_condition_value_unfit", conditionMessage(w), fixed = TRUE)
+        invokeRestart("muffleWarning")
+      }
     )
+    list(specs = specs, warned = warned)
   }
-  # A CSV holds 31 January 2025 as "2025-01-31", which "31.01.2025" never equals.
-  for (operator in c("equals", "not_equals", "in", "not_in")) {
-    held <- build("31.01.2025", operator)
-    qa_check(
-      paste(operator, "with a day-first date is refused"),
-      inherits(held, "error") && grepl("rule_condition_value_unfit", conditionMessage(held), fixed = TRUE)
-    )
-    qa_check(paste(operator, "with the ISO date is accepted"), !inherits(build("2025-01-31", operator), "error"))
+  # B is "y", so the rule fails exactly when its condition selects the row.
+  selects <- function(loaded, cell) {
+    writeLines(c("X,B", paste0(cell, ",y")), csv)
+    !validate_file_stream(loaded$specs, csv, verbose = FALSE)$rules_valid
   }
+
+  day_first <- load_rule("SAS Date", "31.01.2025")
+  qa_check("a day-first value loads, with the warning", day_first$warned)
+  qa_check("it selects a cell written day first", selects(day_first, "31.01.2025"))
+  qa_check("and not the same day written as ISO", !selects(day_first, "2025-01-31"))
+  iso <- load_rule("SAS Date", "2025-01-31")
+  qa_check("an ISO value loads without it", !iso$warned)
+  qa_check("and selects the ISO cell", selects(iso, "2025-01-31"))
+
   qa_check(
-    "a value that fits a declared DATE9. format is accepted",
-    !inherits(build("31JAN2025", "equals", format = "SAS DATE9."), "error")
+    "on a date-time column a day-first value is warned about too",
+    load_rule("SAS DateTime", "31.01.2025 10:00")$warned
   )
+  day <- load_rule("SAS DateTime", "2025-01-31")
+  qa_check("there a date alone does not select the cell at midnight", !selects(day, "2025-01-31 00:00:00"))
+  spaced <- load_rule("SAS DateTime", "2025-01-31 10:00:00")
+  qa_check("a value with a space selects the cell with a space", selects(spaced, "2025-01-31 10:00:00"))
+  qa_check("and not the cell with a T", !selects(spaced, "2025-01-31T10:00:00"))
+})
+
+test_that("OQ-RULE-070 | a pattern that cannot be matched against a value leaves its rule not evaluated | REQ-RULE-007", {
+  rule <- DTARuleColCondition(
+    id = "r", condition = list(A = list(pattern = "^([A-Z]+ ?)+$")), then = list(B = list(equals = "y"))
+  )
+  # B breaks the THEN, so a value read as not matching would leave its row out of
+  # scope and the rule would pass.
+  run <- function(value) {
+    frame <- data.frame(A = value, B = "n", stringsAsFactors = FALSE)
+    ro_class_of(suppressWarnings(rule_check_col_condition(rule, frame)))
+  }
+  qa_step(
+    "a value that reaches the match limit", "not evaluated", run(paste0(strrep("A", 40), "!"))
+  )
+  broken <- "A\xffB"
+  Encoding(broken) <- "UTF-8"
+  qa_step("a value that is not valid UTF-8", "not evaluated", run(broken))
+  qa_step("control: a value that plainly does not match is evaluated", "evaluated", run("abc"))
 })

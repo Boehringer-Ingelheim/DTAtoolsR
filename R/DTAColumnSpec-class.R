@@ -303,10 +303,22 @@ DTAColumnSpec <- S7::new_class(
         )
       }
 
-      if (!is.null(self@examples)) {
+      if (!is.null(self@examples) && !is.na(self@pattern)) {
         for (ex in self@examples) {
           ex_text <- if (is.numeric(ex)) dta_numeric_text(ex) else as.character(ex)
-          if (!is.na(ex_text) && dta_spec_pattern_match(ex_text, expanded_pattern) %in% FALSE) {
+          if (is.na(ex_text)) {
+            next
+          }
+          matched <- dta_spec_pattern_match(ex_text, expanded_pattern)
+          if (is.na(matched)) {
+            # cli stops on text that is not valid UTF-8.
+            shown <- iconv(enc2utf8(ex_text), "UTF-8", "UTF-8", sub = "byte")
+            cli_abort(
+              "{self@id}: example '{shown}' could not be checked against the pattern '{self@pattern}': the match limit was reached, or the value is not valid UTF-8.",
+              class = "dta_spec_example_not_checked"
+            )
+          }
+          if (!matched) {
             cli_abort(
               "{self@id}: example '{ex}' must conform to the pattern '{self@pattern}' provided."
             )

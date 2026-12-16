@@ -1101,4 +1101,12 @@ test_that("OQ-VAL-064 | text that is not valid UTF-8 is reported as not checked 
   qa_step("only the second row is reported", 2L, as.integer(found$row))
   qa_check("as not checked", all(grepl("was not checked", found$message, fixed = TRUE)))
   qa_check("and the table is not valid", isFALSE(validation_status(held)$ok))
+  example <- tryCatch(
+    DTAColumnSpec(id = "CODE", type = "SAS Char", pattern = "^[A-Z]+$", examples = broken),
+    error = function(e) e
+  )
+  qa_check(
+    "the same text as an example refuses the column",
+    inherits(example, "dta_spec_example_not_checked")
+  )
 })

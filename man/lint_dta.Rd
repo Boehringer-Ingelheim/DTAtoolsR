@@ -79,7 +79,11 @@ operator on such a column (its values are not text, so it never matches) is a
 Warnings: \code{rules_without_columns}, \code{rule_not_checkable},
 \code{rule_condition_numeric_on_text} when the column is not text (\verb{SAS Char},
 \verb{R character}) but is read as text (a date), \code{rule_condition_value_unfit}
-when a number is written where the column holds text,
+when a number is written where the column holds text, or when a value of
+\code{equals}, \code{not_equals}, \verb{in} or \code{not_in} on a \verb{SAS Date} or \verb{SAS DateTime}
+column that declares no format, values or pattern is not an ISO date (a value
+read from a file is compared as text and matches only a cell written exactly
+like it),
 \code{format_narrower_than_length}, \code{column_id_shadows_field} (a column \verb{X.<field>}
 beside a column \code{X}, where \verb{<field>} is a column field such as \code{values}: a
 template path \verb{columns.X.<field>} is read as that field of \code{X}, so a seal or
