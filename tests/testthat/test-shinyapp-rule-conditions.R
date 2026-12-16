@@ -547,3 +547,23 @@ test_that("a date bound must be an ISO date, with an optional time, as the engin
   # other families keep reading numbers
   expect_identical(parse("greater", "5", "number"), 5)
 })
+
+test_that("the ISO-date check is for date and date-time columns, not for a time of day", {
+  parse <- app_fn("parse_form_value")
+  expect_identical(parse("greater", "08:30:00", "time"), "08:30:00")
+  expect_error(parse("greater", "08:30:00", "temporal"), class = "dta_form_error")
+
+  spec <- withr::local_tempfile(fileext = ".yaml")
+  writeLines(c(
+    "metadata:", "  title: Visits", "  version: '1'", "datasets:", "  - id: sv", "    type: tabular",
+    "    columns:",
+    "      - {id: SVSTDT, type: R Date}",
+    "      - {id: SVSTDTC, type: R POSIXct}",
+    "      - {id: SVSTTM, type: R hms}"
+  ), spec)
+  dta <- DTAtools::read_dta_from_yaml(spec)
+  expect_identical(
+    app_fn("dta_column_families")(dta, "sv"),
+    c(SVSTDT = "temporal", SVSTDTC = "temporal", SVSTTM = "time")
+  )
+})

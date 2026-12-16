@@ -1546,4 +1546,5 @@ test_that("OQ-APP-097 | a date bound of a rule must be an ISO date, with an opti
     qa_check(paste("refused:", bad), inherits(read(bad), "dta_form_value_error"))
   }
   qa_check("and the message names the bound", grepl("yesterday", conditionMessage(read("yesterday")), fixed = TRUE))
+  qa_step("a time column takes a time as its bound", "08:30:00", parse("greater_equal", "08:30:00", "time"))
 })

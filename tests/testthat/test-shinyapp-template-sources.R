@@ -768,3 +768,44 @@ test_that("a token is not sent over plain http to a host that is not this machin
     expect_identical(unname(vars[["GIT_CONFIG_VALUE_0"]]), "Authorization: Bearer mytoken", info = locator)
   }
 })
+
+test_that("git does not follow redirects when it sends a token, and does otherwise", {
+  skip_if_not(nzchar(Sys.which("git")), "git is not available")
+  git_run <- app_fn("dta_template_git_run")
+  withr::local_envvar(GIT_CONFIG_GLOBAL = withr::local_tempfile(lines = character(0)))
+  ask <- c("config", "--get", "http.followRedirects")
+
+  with_token <- git_run(ask, token = "sekret", locator = "https://git.example.invalid/lib.git")
+  expect_identical(with_token$output, "false")
+  anonymous <- git_run(ask, token = "", locator = "https://git.example.invalid/lib.git")
+  expect_false("false" %in% anonymous$output)
+})
+
+test_that("a failed clone does not name the cache directory, and a redirect says what to do", {
+  message_of <- app_fn("dta_template_git_error")
+  root <- "C:/srv/app-cache/git/0123abcd"
+
+  plain <- message_of(c(
+    "Cloning into 'C:/srv/app-cache/git/0123abcd'...",
+    "fatal: could not create leading directories of 'C:/srv/app-cache/git/0123abcd/.git'"
+  ), root, token = "")
+  expect_false(grepl("srv/app-cache", plain, fixed = TRUE))
+  expect_match(plain, "could not create leading directories", fixed = TRUE)
+
+  redirected <- "fatal: unable to access 'https://git.example.invalid/lib/': The requested URL returned error: 301"
+  expect_match(message_of(redirected, root, token = "sekret"), "a source with a token does not follow redirects", fixed = TRUE)
+  expect_identical(message_of(redirected, root, token = ""), redirected)
+})
+
+test_that("a git source that cannot be cloned reports no cache path", {
+  resolve <- app_fn("resolve_git_source")
+  cache <- withr::local_tempdir(pattern = "server-side-cache")
+  withr::local_envvar(DTATOOLS_TEMPLATE_CACHE_DIR = cache, DTATOOLS_TEMPLATE_GIT_TOKEN = "")
+  skip_if_not(
+    identical(basename(app_fn("dta_template_cache_dir")()), basename(cache)),
+    "the cache directory is not taken from DTATOOLS_TEMPLATE_CACHE_DIR"
+  )
+  res <- resolve(list(name = "lib", locator = file.path(cache, "no-such-repo.git"), ref = "HEAD"))
+  expect_false(res$ok)
+  expect_false(grepl("/git/[0-9a-f]{8}", gsub("\\", "/", res$error, fixed = TRUE)))
+})

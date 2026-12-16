@@ -2126,3 +2126,82 @@ test_that("the overwrite and remove-entry dialogs cannot be dismissed past their
     expect_match(remove, "data-bs-keyboard=\"false\"", fixed = TRUE)
   })
 })
+
+two_entry_spec <- function(first, second) {
+  f <- withr::local_tempfile(fileext = ".yaml", .local_envir = parent.frame())
+  writeLines(c(
+    ct_header, "containers:", "  - id: pk", "    filename: pkg.zip",
+    "datasets:", "  - id: ae", "    type: tabular", "    files:",
+    paste0("      - ", c(first, second)), "    columns:", ct_ae_cols,
+    ct_ds("dm", "{filename: dm.csv, type: csv, container: pk}", ct_dm_cols)
+  ), f)
+  f
+}
+
+deliver_pkg <- function(spec, ae_files) {
+  ae <- "USUBJID,AETERM,AESEQ\nS1,H,1\n"
+  entries <- c(
+    stats::setNames(rep(list(ae), length(ae_files)), ae_files),
+    list("dm.csv" = "USUBJID,AGE\nS1,4\n")
+  )
+  zip <- cont_zip(entries, name = "pkg.zip")
+  seen <- NULL
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
+    session$setInputs(delivery_files = ct_fi(zip, "pkg.zip"))
+    rv$main_view <- "delivery"
+    session$flushReact()
+    seen <<- list(view = ui_text(output$dataset_detail), panel = ui_text(output$delivery_panel))
+  })
+  seen
+}
+
+test_that("one entry's surplus does not stand in for another entry's missing file", {
+  clean_session_file()
+  spec <- two_entry_spec(
+    "{filename: \"^aex[0-9][.]csv$\", type: csv, pattern: true, min_number_of_files: 1, max_number_of_files: 3, container: pk}",
+    "{filename: aesupp.csv, type: csv, container: pk}"
+  )
+
+  # Two files of the pattern entry, none for aesupp.csv: the sum of the minimums
+  # is reached, the second entry is not.
+  short <- deliver_pkg(spec, c("aex1.csv", "aex2.csv"))
+  expect_match(short$view, "Not everything delivered", fixed = TRUE)
+  expect_false(grepl("Packaging conforms", short$view, fixed = TRUE))
+  expect_match(short$panel, "pkg.zip: not everything delivered", fixed = TRUE)
+  expect_false(grepl("dp-ok", short$panel, fixed = TRUE))
+
+  clean_session_file()
+  full <- deliver_pkg(spec, c("aex1.csv", "aesupp.csv"))
+  expect_match(full$view, "Packaging conforms", fixed = TRUE)
+  expect_match(full$panel, "dp-ok", fixed = TRUE)
+})
+
+test_that("files two entries both take are judged on the dataset's total", {
+  clean_session_file()
+  dv_file_counts <- NULL
+  shiny::testServer(
+    app_server_dir(),
+    dv_file_counts <<- get("dv_file_counts", envir = environment(yaml_or_notify))
+  )
+  spec <- withr::local_tempfile(fileext = ".yaml")
+  entry <- "      - {filename: '%s', type: csv, pattern: true, min_number_of_files: 1, max_number_of_files: 1}"
+  writeLines(c(
+    "metadata:", "  title: Two", "  version: '1'", "datasets:", "  - id: ae", "    type: tabular", "    files:",
+    sprintf(entry, c("^ae", "^aex")), "    columns:", "      - {id: a, type: SAS Num}"
+  ), spec)
+  ds <- DTAtools::datasets(DTAtools::read_dta_from_yaml(spec), "ae")
+  bound <- function(files, entries) {
+    S7::set_props(ds,
+      tables = stats::setNames(rep(list(arrow::arrow_table(a = 1)), length(files)), files),
+      provenance = stats::setNames(Map(function(f, k) list(file = f, handler = k), files, entries), files)
+    )
+  }
+
+  expect_identical(dv_file_counts(ds), "short")
+  expect_identical(dv_file_counts(bound(c("ae1.csv", "aex1.csv"), c(1L, 2L))), "ok")
+  # aex1 and aex2 belong to neither entry, so three files meet a total of two.
+  expect_identical(dv_file_counts(bound(c("ae1.csv", "aex1.csv", "aex2.csv"), c(1L, 2L, 2L))), "over")
+  # Enough files in total, but nothing the second entry would take at all.
+  expect_identical(dv_file_counts(bound(c("ae1.csv", "ae2.csv"), c(1L, 1L))), "short")
+})

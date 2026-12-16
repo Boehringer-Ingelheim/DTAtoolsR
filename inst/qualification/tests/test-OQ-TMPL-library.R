@@ -302,3 +302,24 @@ test_that("OQ-TMPL-184 | a file left out of the template index is reported witho
   ui <- paste(as.character(qapp_fn("template_source_diagnostics_ui")(list(), skipped = skipped)), collapse = "")
   qa_check("and in the picker", grepl("templates/half.dta-template.yaml", ui, fixed = TRUE))
 })
+
+test_that("OQ-TMPL-186 | a git call with the token follows no redirect, and a failed git source names no cache path | REQ-TMPL-085 | tags: white-box", {
+  qapp_skip_unless_app_installed()
+  run <- qapp_fn("dta_template_git_run")
+  env <- environment(run)
+
+  # git is not started: the stand-in hands back the arguments it would get.
+  real <- get(".dta_template_with_env", envir = env)
+  assign(".dta_template_with_env", function(vars, expr) get("full_args", parent.frame()), envir = env)
+  on.exit(assign(".dta_template_with_env", real, envir = env), add = TRUE)
+  args_for <- function(token) run("fetch", token = token, locator = "https://git.example.com/a.git")$output
+  qa_check("with a token redirects are off", "http.followRedirects=false" %in% args_for("secret-token"))
+  qa_check("without one they are not touched", !"http.followRedirects=false" %in% args_for(""))
+
+  said <- qapp_fn("dta_template_git_error")
+  root <- "/srv/cache/git/0123abcd"
+  plain <- said(c(paste0("Cloning into '", root, "'..."), paste0("fatal: cannot write '", root, "/.git'")), root, "")
+  qa_check("the cache directory is not named", !grepl(root, plain, fixed = TRUE))
+  redirect <- said("fatal: unable to access 'https://git.example.com/a/': The requested URL returned error: 301", root, "secret-token")
+  qa_check("a redirect is named as the reason", grepl("does not follow redirects", redirect, fixed = TRUE))
+})

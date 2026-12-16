@@ -244,7 +244,8 @@ build_template_datasets <- function(def, index, selections, source_label = NULL,
 
       read <- read_dataset_template(row$path[[1]])
       if (!isTRUE(read$ok)) {
-        cli::cli_abort("Dataset template {.val {tpl_ref}} could not be read: {read$error}")
+        why <- template_read_error(row, read$error)
+        cli::cli_abort("Dataset template {.val {tpl_ref}} is indexed, but {why}")
       }
 
       dta_template_check_entry_options(ref[["options"]], read$value)

@@ -1318,7 +1318,8 @@ requirements:
       comparison or between bound on a date or date-time column that is not an
       ISO date such as 2025-01-31 (with a time of 00:00 to 23:59:59 after it,
       separated by a space or T) or is not a date of the calendar, and shall
-      keep the text of one that is.
+      keep the text of one that is. A bound on a time column shall not be held
+      to this.
     risk: medium
     category: integrity
     covers: [run_dta_app]

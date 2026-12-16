@@ -1453,6 +1453,32 @@ test_that("OQ-CONT-070 | the Delivery view conforms only when every due dataset 
     qa_check("it reads Not everything delivered", grepl("Not everything delivered", view, fixed = TRUE))
   })
 
+  # Two entries of ae in one container: two files of the first do not make up
+  # for the second, which got none.
+  qapp_clean_session_files()
+  two <- ap_doc(
+    ae = paste0(
+      "[{filename: \"^aex[0-9][.]csv$\", type: csv, pattern: true, min_number_of_files: 1, ",
+      "max_number_of_files: 3, container: pkg.zip}, ",
+      "{filename: aesupp.csv, type: csv, container: pkg.zip}]"
+    ),
+    dm = "{filename: dm.csv, type: csv, container: pkg.zip}"
+  )
+  ae_rows <- "USUBJID,AETERM,AESEQ\nS1,Headache,1\n"
+  pkg <- cont_zip(
+    list("aex1.csv" = ae_rows, "aex2.csv" = ae_rows, "dm.csv" = "USUBJID,AGE\nS1,4\n"),
+    name = "pkg.zip"
+  )
+  ap_serve(app, {
+    session$setInputs(dta_file = cont_fi(two, "spec.yaml"))
+    session$setInputs(delivery_files = cont_fi(pkg, "pkg.zip"))
+    view <- ap_text(output$dataset_detail)
+    qa_check("with one entry empty the view does not read Packaging conforms", !grepl("Packaging conforms", view, fixed = TRUE))
+    qa_check("but Not everything delivered", grepl("Not everything delivered", view, fixed = TRUE))
+    qa_check("and the sidebar shows no tick", !grepl("dp-ok", ap_text(output$delivery_panel), fixed = TRUE))
+  })
+  qapp_clean_session_files()
+
   # A document without containers, in view mode: an archive dropped on a slot.
   plain <- ap_spec()
   ap_serve(app, {

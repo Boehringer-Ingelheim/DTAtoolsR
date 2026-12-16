@@ -2454,3 +2454,101 @@ test_that("Apply changes says so when the paste adds a version to a document tha
     expect_match(shown, "The pasted version '1.0' was not applied; the document has no version.", fixed = TRUE, all = FALSE)
   })
 })
+
+notices_into <- function(env = parent.frame()) {
+  seen <- new.env()
+  seen$text <- character(0)
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ...) {
+      seen$text <- c(seen$text, paste(as.character(ui), collapse = " "))
+      invisible(NULL)
+    },
+    .package = "shiny", .env = env
+  )
+  seen
+}
+
+test_that("a new version says so when the open history entry cannot be summarised", {
+  clean_session_file()
+  seen <- notices_into()
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(app_fixture_path("clinical_dta.yaml"), "clinical_dta.yaml"))
+    unlock_editing(session, version = "9.9")
+    rv$version_baseline_yaml <- "datasets: [unclosed"
+    seen$text <- character(0)
+    unlock_editing(session, version = "9.10")
+    expect_match(seen$text, "The version history summary could not be written:", fixed = TRUE, all = FALSE)
+    expect_identical(as.character(DTAtools::metadata(rv$dta)@version), "9.10")
+  })
+})
+
+test_that("a YAML download says so when the history summary cannot be written, and is still written", {
+  clean_session_file()
+  seen <- notices_into()
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(app_fixture_path("clinical_dta.yaml"), "clinical_dta.yaml"))
+    unlock_editing(session, version = "9.9")
+    rv$version_baseline_yaml <- "datasets: [unclosed"
+    session$flushReact()
+    seen$text <- character(0)
+    written <- output$dl_yaml
+    expect_match(seen$text, "The version history summary could not be written:", fixed = TRUE, all = FALSE)
+    expect_identical(
+      as.character(DTAtools::metadata(DTAtools::read_dta_from_yaml(written))@version), "9.9"
+    )
+  })
+})
+
+test_that("a Markdown export says so when its YAML cannot be embedded, and is still written", {
+  clean_session_file()
+  seen <- notices_into()
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(app_fixture_path("clinical_dta.yaml"), "clinical_dta.yaml"))
+    unlock_editing(session, version = "9.9")
+    session$setInputs(export_format = "markdown", export_as_pdf = FALSE, export_include_yaml_md = TRUE)
+    seen$text <- character(0)
+    before <- list.files(tempdir(), "^dta-export-.*[.]md$", full.names = TRUE)
+    real <- get("dta_to_yaml_text", envir = environment(yaml_or_notify))
+    helpers <- environment(real)
+    assign("dta_to_yaml_text", function(dta) list(ok = FALSE, error = "no YAML today"), envir = helpers)
+    tryCatch(
+      session$setInputs(export_do = 1),
+      finally = assign("dta_to_yaml_text", real, envir = helpers)
+    )
+    expect_match(seen$text, "The YAML was not embedded in the export: no YAML today", fixed = TRUE, all = FALSE)
+    written <- setdiff(list.files(tempdir(), "^dta-export-.*[.]md$", full.names = TRUE), before)
+    expect_length(written, 1)
+    text <- paste(readLines(written, warn = FALSE), collapse = "\n")
+    expect_match(text, "9.9", fixed = TRUE)
+    expect_false(grepl("EMBEDDED DTA YAML", text, fixed = TRUE))
+  })
+})
+
+test_that("a file that Apply changes could not unbind keeps its staged copy", {
+  clean_session_file()
+  notices_into()
+  spec <- withr::local_tempfile(fileext = ".yaml")
+  writeLines(c(
+    "metadata:", "  title: Reports", "  version: '1'", "datasets:", "  - id: report", "    type: file",
+    "    files:", "      - {filename: report.pdf, type: any}", "      - {filename: notes.txt, type: any}"
+  ), spec)
+  pdf <- file.path(withr::local_tempdir(), "report.pdf")
+  writeLines("%PDF-1.4", pdf)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(spec, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(pdf, "report.pdf"))
+    staged <- rv$uploads[["report||1"]][[1]]$path
+    expect_true(file.exists(staged))
+    enter_edit_mode(session)
+    without <- sub("[^\n]*report[.]pdf[^\n]*\n", "", rv$yaml_text)
+    expect_false(identical(without, rv$yaml_text))
+    server_env <- environment(yaml_or_notify)
+    assign("dta_unload_table", function(dta, dataset, table) list(ok = FALSE, error = "still in use"), envir = server_env)
+    session$setInputs(raw_yaml_editor = without, apply_yaml = 1)
+    rm("dta_unload_table", envir = server_env)
+    session$flushReact()
+    expect_true(staged %in% DTAtools::datasets(rv$dta, "report")@file_paths)
+    expect_true(file.exists(staged))
+  })
+})

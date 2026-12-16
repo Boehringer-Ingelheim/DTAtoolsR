@@ -266,8 +266,9 @@ test_that("a numeric vocabulary coerces its codes, and a bad one names the offen
     dir,
     id = "mixed", type_line = "type: integer",
     term_lines = c("terms:", "  - code: 1", "  - code: SCR")
-  ))$value
-  expect_vocab_error_contains(vocabulary_values(bad), "SCR")
+  ))
+  expect_false(bad$ok)
+  expect_match(bad$error, "SCR", fixed = TRUE)
 })
 
 test_that("malformed and duplicate terms are dropped in one counted warning each", {
@@ -1645,21 +1646,29 @@ test_that("an integer vocabulary refuses a code that is not a whole number", {
   vocabulary_values <- app_fn("vocabulary_values")
   dir <- withr::local_tempdir()
 
-  vocab <- read_vocabulary(write_vocabulary_fixture(
+  read <- read_vocabulary(write_vocabulary_fixture(
     dir,
     id = "grade", type_line = "type: integer",
     term_lines = c("terms:", "  - code: 1", "  - code: '1.5'", "  - code: 2")
-  ))$value
-
-  expect_vocab_error_contains(vocabulary_values(vocab), "1.5")
+  ))
+  expect_false(read$ok)
+  expect_match(read$error, "1.5", fixed = TRUE)
 
   # Whole, but beyond what an integer holds: the cast would make it NA.
   large <- read_vocabulary(write_vocabulary_fixture(
     dir,
     id = "large", type_line = "type: integer",
     term_lines = c("terms:", "  - code: '3000000000'")
-  ))$value
-  expect_vocab_error_contains(vocabulary_values(large), "3000000000")
+  ))
+  expect_false(large$ok)
+  expect_match(large$error, "3000000000", fixed = TRUE)
+
+  # A child's type is known with its terms only once the parent is merged in.
+  parent <- list(id = "arms", version = "1", type = "text", extends = "", terms = list(list(code = "A")))
+  child <- list(id = "arm_no", version = "1", type = "integer", extends = "arms")
+  resolve <- app_fn("resolve_vocabulary_inheritance")
+  said <- tryCatch(resolve(child, function(ref) parent), error = conditionMessage)
+  expect_match(paste(format(said), collapse = " "), "non-integer")
 })
 
 test_that("a term with a misspelt or unknown key is refused, not read by partial name", {

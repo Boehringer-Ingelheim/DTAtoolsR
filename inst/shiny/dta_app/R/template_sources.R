@@ -428,7 +428,12 @@ dta_template_git_run <- function(args, workdir = NULL, token = NULL, locator = N
   # configured there -- VS Code installs one -- would pop a GUI dialog that a
   # headless Shiny process can never answer, hanging the fetch until it is
   # killed rather than failing it.
-  full_args <- c("-c", "credential.helper=", "-c", "core.askPass=", args)
+  full_args <- c(
+    "-c", "credential.helper=", "-c", "core.askPass=",
+    # A call that carries the token stays with the address it was configured for.
+    if ("GIT_CONFIG_COUNT" %in% names(env_vars)) c("-c", "http.followRedirects=false"),
+    args
+  )
 
   if (!is.null(workdir)) {
     old_wd <- getwd()
@@ -456,6 +461,25 @@ dta_template_git_run <- function(args, workdir = NULL, token = NULL, locator = N
     output = redact_secrets(out),
     status = as.integer(status)
   )
+}
+
+# What a failed clone or fetch of the checkout at `root` says in the picker:
+# never where the cache lives on the server, and for a redirect that was not
+# followed, what to do about it.
+dta_template_git_error <- function(output, root, token) {
+  out <- output[!grepl("^Cloning into ", output)]
+  forms <- c(root, gsub("/", "\\", root, fixed = TRUE), gsub("\\", "/", root, fixed = TRUE))
+  for (path in unique(forms[nzchar(forms)])) {
+    out <- gsub(path, "<template cache>", out, fixed = TRUE)
+  }
+  err <- paste(out, collapse = "\n")
+  if (nzchar(token) && grepl("returned error: 30[12378]", err)) {
+    return(paste(
+      "The server answered with a redirect, and a source with a token does not follow redirects.",
+      "Set the source to the repository's current address (some servers want `.git` at the end)."
+    ))
+  }
+  err
 }
 
 # Read the current HEAD commit of the repo at `root` (first 40 characters of
@@ -544,7 +568,7 @@ resolve_git_source <- function(src, refresh = FALSE) {
     return(fresh_result())
   }
 
-  err <- paste(run_result$output, collapse = "\n")
+  err <- dta_template_git_error(run_result$output, root, token)
 
   if (present) {
     # A refresh attempt failed but a previous checkout still exists: serve it

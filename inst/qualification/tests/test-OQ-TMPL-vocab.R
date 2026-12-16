@@ -287,7 +287,6 @@ test_that("OQ-TMPL-185 | a vocabulary term with an unknown key and an integer co
   qa_check("and named", grepl("unknown key 'codes'", res$error, fixed = TRUE))
 
   read <- vocab("integer", c("  - code: 1", "  - code: '1.5'"))
-  refused <- tryCatch(qapp_fn("vocabulary_values")(read$value), error = identity)
-  qa_check("an integer code 1.5 is refused", inherits(refused, "error"))
-  qa_check("and named", grepl("1.5", conditionMessage(refused), fixed = TRUE))
+  qa_step("an integer code 1.5 is refused when the vocabulary is read", FALSE, read$ok)
+  qa_check("and named", grepl("1.5", read$error, fixed = TRUE))
 })

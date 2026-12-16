@@ -222,7 +222,14 @@ dta_column_families <- function(dta, dataset) {
   ds <- dta_get_dataset(dta, dataset)
   cols <- tryCatch(ds@specs@columns, error = function(e) NULL) %||% list()
   fam <- vapply(cols, function(c) {
-    tryCatch(dta_pkg_type_family(c@structure), error = function(e) NA_character_)
+    tryCatch(
+      {
+        family <- dta_pkg_type_family(c@structure)
+        # "time" apart from the other temporal types: its bounds are not dates.
+        if (identical(family, "temporal") && as.character(c@structure@type)[1] %in% c("Time", "hms")) "time" else family
+      },
+      error = function(e) NA_character_
+    )
   }, character(1))
   stats::setNames(fam, names(cols))
 }

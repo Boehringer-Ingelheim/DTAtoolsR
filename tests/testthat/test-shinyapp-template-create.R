@@ -1193,3 +1193,32 @@ test_that("a template that cannot be read is named without its server path", {
     expect_false(grepl(basename(dirname(root)), res$error, fixed = TRUE), info = res$error)
   }
 })
+
+test_that("an unreadable dataset template or vocabulary is named without its server path", {
+  dir <- withr::local_tempdir()
+  index <- data.frame(
+    path = file.path(dir, "lib", "broken.yaml"), source_name = "House library",
+    stringsAsFactors = FALSE
+  )
+  env <- environment(app_fn("vocabulary_resolver"))
+  unreadable <- function(path) list(ok = FALSE, error = paste0("cannot open '", path, "'"))
+  stubs <- list(
+    resolve_template_ref = function(index, ref, kind) index,
+    read_vocabulary = unreadable, read_dataset_template = unreadable
+  )
+  real <- mget(names(stubs), envir = env)
+  list2env(stubs, envir = env)
+  withr::defer(list2env(real, envir = env))
+
+  said <- tryCatch(app_fn("vocabulary_resolver")(index)("visits"), error = conditionMessage)
+  expect_false(grepl(dir, said, fixed = TRUE))
+  expect_match(said, "House library: lib/broken.yaml could not be read", fixed = TRUE)
+
+  build <- app_fn("build_template_datasets")
+  said <- tryCatch(
+    build(list(id = "t", datasets = list(list(template = "ae"))), index, list()),
+    error = conditionMessage
+  )
+  expect_false(grepl(dir, said, fixed = TRUE))
+  expect_match(said, "House library: lib/broken.yaml could not be read", fixed = TRUE)
+})

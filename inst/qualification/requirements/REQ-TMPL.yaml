@@ -2005,10 +2005,21 @@ requirements:
   - id: REQ-TMPL-084
     text: >
       Reading a controlled vocabulary in the application shall refuse a term
-      with a key other than code, label and description, and taking the values
-      of a vocabulary of type integer shall refuse a code that is not a whole
-      number; neither shall be read as something else.
+      with a key other than code, label and description, and, in a vocabulary
+      of type integer, a code that is not a whole number; neither shall be read
+      as something else.
     risk: high
     category: integrity
     covers: [run_dta_app]
     source: inst/shiny/dta_app/R/vocabulary.R (.normalise_vocabulary_terms, .coerce_vocabulary_codes)
+
+  - id: REQ-TMPL-085
+    text: >
+      A git call that carries the token of a template source shall not follow
+      HTTP redirects, and a source whose server answers it with a redirect
+      shall be reported with a message that says so. The message of a git
+      source that failed shall not name the directory of the template cache.
+    risk: high
+    category: security
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/template_sources.R (dta_template_git_run, dta_template_git_error)

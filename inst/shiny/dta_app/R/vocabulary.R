@@ -293,6 +293,13 @@ read_vocabulary <- function(path) {
       ))
     }
 
+    # Refused here rather than when the values are first used: a vocabulary that
+    # cannot give its codes must not be offered or suggested. One that extends
+    # another is checked once its terms are merged.
+    if (!nzchar(extends)) {
+      .coerce_vocabulary_codes(vapply(terms, function(t) t$code, character(1)), type, id)
+    }
+
     def$id <- id
     # Same version trap as everywhere else in this template family; see
     # dta_template_read_field_exact() in template_core.R.
@@ -407,6 +414,13 @@ resolve_vocabulary_inheritance <- function(def, resolve_ref, .depth = 0L, .seen 
   # The child's own header wins throughout; `type:` in particular, because a
   # child that narrows a text vocabulary to numeric codes is stating its own
   # contract, not the parent's.
+  if (length(terms) > 0) {
+    .coerce_vocabulary_codes(
+      vapply(terms, function(t) t$code, character(1)),
+      as.character(def$type %||% "text"), as.character(def$id %||% "<unknown>")
+    )
+  }
+
   out <- def
   out$terms <- terms
   out$extends <- ""
@@ -1023,7 +1037,8 @@ vocabulary_lookup <- function(index) {
     }
     read <- read_vocabulary(row$path[[1]])
     if (!isTRUE(read$ok)) {
-      cli::cli_abort("Vocabulary {.val {ref}} could not be read: {read$error}")
+      why <- template_read_error(row, read$error)
+      cli::cli_abort("Vocabulary {.val {ref}} is indexed, but {why}")
     }
 
     cache[[ref]] <- read$value

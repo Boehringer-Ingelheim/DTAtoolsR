@@ -711,13 +711,64 @@ dv_anything_bound <- function(dta) {
   ))
 }
 
-# TRUE while a dataset that must arrive inside a container has fewer files than
-# it requires. A dataset whose files are all optional is never due.
-dv_any_due <- function(dta, states) {
-  any(vapply(unique(unlist(lapply(states, `[[`, "datasets"))), function(id) {
-    r <- dta_dataset_readiness(dta, id)
-    !r$ready && !isTRUE(r$min == 0)
-  }, logical(1)))
+# How the files bound in `ds` compare with what its file entries declare: "short"
+# when an entry has fewer files than it requires, "over" when one has more than
+# it allows, "ok" otherwise. Each entry is judged on its own, so one entry's
+# surplus cannot stand in for another's missing file. As in the package's count
+# check, a table's file that two entries of the same kind both take belongs to
+# neither, and then only the dataset's total can be compared.
+dv_file_counts <- function(ds) {
+  hs <- dta_handlers(ds)
+  if (length(hs) == 0) {
+    return("ok")
+  }
+  pattern <- vapply(hs, handler_is_pattern, logical(1))
+  lo <- vapply(hs, handler_min, numeric(1))
+  hi <- vapply(hs, handler_max, numeric(1))
+  lo[is.na(lo)] <- ifelse(pattern[is.na(lo)], 0, 1)
+  hi[is.na(hi)] <- ifelse(pattern[is.na(hi)], Inf, 1)
+  takes <- function(h, f) isTRUE(any(DTAtools::matches_filename(h, f)))
+  items <- dv_bound_items(ds)
+  file_ds <- inherits(ds, "DTAtools::DTADataSetFile")
+  prov <- dv_provenance(ds)
+  recorded <- if (file_ds) ds@file_handlers else lapply(items, function(it) prov[[it]]$handler)
+  files <- if (file_ds) {
+    basename(items)
+  } else {
+    vapply(items, function(it) as.character(prov[[it]]$file %||% NA)[1], character(1))
+  }
+  entry <- vapply(seq_along(items), function(i) {
+    k <- if (i <= length(recorded)) recorded[[i]]
+    if (!is.numeric(k) || length(k) != 1 || !k %in% seq_along(hs) ||
+      is.na(files[[i]]) || !takes(hs[[k]], files[[i]])) {
+      return(NA_integer_)
+    }
+    rivals <- hs[setdiff(which(pattern == pattern[[k]]), k)]
+    if (!file_ds && any(vapply(rivals, takes, logical(1), f = files[[i]]))) {
+      NA_integer_
+    } else {
+      as.integer(k)
+    }
+  }, integer(1))
+  if (anyNA(entry)) {
+    # An entry that none of the files could belong to is short whatever the total.
+    unmatched <- !anyNA(files) && any(lo > 0 & !vapply(hs, function(h) {
+      any(vapply(files, takes, logical(1), h = h))
+    }, logical(1)))
+    short <- unmatched || length(items) < sum(lo)
+    over <- length(items) > sum(hi)
+  } else {
+    n <- tabulate(entry, length(hs))
+    short <- any(n < lo)
+    over <- any(n > hi)
+  }
+  if (short) "short" else if (over) "over" else "ok"
+}
+
+# The same over the datasets `ids`, worst first.
+dv_count_state <- function(dta, ids) {
+  seen <- vapply(ids, function(id) dv_file_counts(dta_get_dataset(dta, id)), character(1))
+  if (any(seen == "short")) "short" else if (any(seen == "over")) "over" else "ok"
 }
 
 # One entry per container in effect: its row (dta_container_rows()), the datasets
@@ -749,6 +800,7 @@ dv_container_states <- function(dta, findings) {
     }
     list(
       row = r, datasets = ds_ids, findings = f, inside = inside,
+      counts = dv_count_state(dta, ds_ids),
       n_outside = sum(f$status == "outside"),
       # Counted over every finding, not the container's own: a check that could
       # not run says nothing about which container a file belongs to, and the
@@ -779,6 +831,12 @@ dv_container_line <- function(st) {
     list(
       glyph = "?", cls = "dp-warn",
       text = paste0(fn, ": ", files(st$n_unrecorded), ", origin not recorded")
+    )
+  } else if (length(st$inside) > 0 && !identical(st$counts, "ok")) {
+    # No tick while a file is outstanding, or there is one too many.
+    list(
+      glyph = "\u25D0", cls = "dp-warn",
+      text = paste0(fn, if (identical(st$counts, "short")) ": not everything delivered" else ": more files than agreed")
     )
   } else if (length(st$inside) > 0) {
     list(
@@ -1017,6 +1075,7 @@ dv_members_table <- function(dta, st, ca) {
 dv_view_ui <- function(dta, last, findings, active = NULL) {
   ca <- tryCatch(DTAtools::container_assignments(dta), error = function(e) NULL)
   states <- dv_container_states(dta, findings)
+  counts <- dv_count_state(dta, unique(unlist(lapply(states, `[[`, "datasets"))))
   chip <- if (any(findings$status == "outside")) {
     list("status-fail", "Not conforming")
   } else if (any(findings$status == "not_checkable")) {
@@ -1027,8 +1086,10 @@ dv_view_ui <- function(dta, last, findings, active = NULL) {
     list("status-pending", "No packaging rules")
   } else if (!dv_anything_bound(dta)) {
     list("status-pending", "Nothing delivered yet")
-  } else if (dv_any_due(dta, states)) {
+  } else if (identical(counts, "short")) {
     list("status-pending", "Not everything delivered")
+  } else if (identical(counts, "over")) {
+    list("status-fail", "More files than agreed")
   } else {
     list("status-pass", "Packaging conforms")
   }
@@ -9940,6 +10001,10 @@ server <- function(input, output, session) {
           if (isTRUE(uv$ok)) {
             new_dta <- uv$value
           } else {
+            # Still bound, so the record stays, under a slot no entry has:
+            # without one the staged file would be deleted from under it.
+            kept_key <- paste0(nm, "||0")
+            new_uploads[[kept_key]] <- c(new_uploads[[kept_key]], list(rec))
             showNotification(sprintf("'%s' could not be unloaded from '%s': %s", rec$table, nm, uv$error),
               type = "warning", duration = 10
             )

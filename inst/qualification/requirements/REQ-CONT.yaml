@@ -751,10 +751,11 @@ requirements:
   - id: REQ-CONT-035
     text: >
       In the interactive application the Delivery view shall not read Packaging
-      conforms while a dataset whose entries name a container, and that requires
-      at least one file, holds fewer files than it requires; when no packaging
-      finding exists it shall read Not everything delivered then. After a
-      delivery has been loaded the view shall be offered from the sidebar also
+      conforms while a file entry of a dataset whose entries name a container
+      holds fewer files than the entry requires or more than it allows, each
+      entry counted on its own; when no packaging finding exists it shall read
+      Not everything delivered or More files than agreed then, and the sidebar
+      shall show no tick for the container. After a delivery has been loaded the view shall be offered from the sidebar also
       for a document without containers that is not being edited, and its table
       of that delivery shall keep the dataset and expected file names the
       delivery was made with when they are changed afterwards.

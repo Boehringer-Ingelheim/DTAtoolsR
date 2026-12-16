@@ -345,13 +345,17 @@ form_read_list <- function(txt, numeric, where) {
   out
 }
 
-# A comparison bound (greater, less, ...): a number; on a date column an ISO
-# date such as 2025-01-31, with a time on a date-time column (2025-01-31 08:30),
-# which is what the engine reads. Anything else would save a rule that is never
-# evaluated, so it is refused here. A time on a plain date column is the
-# engine's to refuse: the editor does not tell the two apart.
+# A comparison bound (greater, less, ...): a number; on a date or date-time
+# column (family "temporal") an ISO date such as 2025-01-31, optionally with a
+# time, which is what the engine reads. Anything else would save a rule that is
+# never evaluated, so it is refused here. A time on a plain date column is the
+# engine's to refuse: the editor does not tell the two apart. On a time column
+# the bound is taken as typed.
 form_read_bound <- function(txt, family, where) {
   form_need_value(txt, where)
+  if (identical(family, "time")) {
+    return(trimws(txt))
+  }
   if (!identical(family, "temporal")) {
     return(form_read_number(txt, where))
   }
