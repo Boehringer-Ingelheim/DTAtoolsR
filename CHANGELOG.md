@@ -18,38 +18,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - `validate_template()` reports a party profile contact that the reader drops
   (a bare string where a contact mapping belongs) as the new warning
   `party_contact_dropped`; it used to suppress the reader's own warning, so
-  the profile was accepted and the contact was missing from the documents.
+  the profile was accepted and the contact was missing from the documents. Any
+  other warning of the reader is still muffled and is not a finding.
 - `export_with_template()` warns that it fell back to the standard layout also
   with `quiet = TRUE`. `quiet` still silences the progress message only; a
   document in another layout than the template's is never delivered in silence.
 - `columns_specs_from_word()` reads the Nullable cell from two fixed lists:
   `yes`, `y` and `true` mean nullable, `no`, `n` and `false` not nullable, in
-  any letter case and with a qualification after the word allowed. Any other
-  text aborts with class `dta_word_import_error` and names the column and the
-  cell; before, anything but yes read as not nullable without a word.
+  any letter case and with a qualification (set off by a space, a bracket or a
+  punctuation mark) after the word allowed. Any other text, `N/A` and `Y/N`
+  included, aborts with class `dta_word_import_error` and names the column and
+  the cell; before, anything but yes read as not nullable without a word.
 
 ### Fixed
 
 - `columns_specs_from_word()` no longer drops a table row that has no id but
   other cells filled; it aborts with class `dta_word_import_error` naming the
-  row and the table. Permitted values that contain the separator `;`, a
-  quotation mark, an empty string or a space at either end survive the Word
+  row (counted below the header row) and the table. Permitted values that
+  contain the separator `;`, a quotation mark, an empty string, white space of
+  any kind at the start or a space at the end survive the Word
   table: `export_specs_table()` writes such a value quoted and the import reads
   it back as it was. A value with a line break cannot be written on one line
   and aborts with class `dta_word_export_error`.
 - A number in a document written by `write_dta()` or `write_dataset_metadata()`
-  is written in plain digits (100000, not 1e+05), and a vector is written
-  element by element; a logical vector used to read as a single Yes or No.
+  is written in plain digits (100000, not 1e+05), also as a permitted value or
+  an example in the column table, and a vector is written element by element;
+  a logical vector used to read as a single Yes or No.
 - `write_table_to_file()` writes UTF-8 bytes whatever the session's native
   encoding is. In a session whose locale is not UTF-8 it wrote the native
   encoding (a code page) or `<U+00FC>` escapes, which the readers then
-  refused or misread.
+  refused or misread. A `fileEncoding` given in `...` is honoured as before.
 - The HTML validation report and `explain_messages()` call a value that is
   present and empty `(an empty string)`, not missing; write counts and row
   numbers in plain digits; and list a lazy query or a one-shot stream in the
   Inputs section as such, without the content-hash stamp of an in-memory
   table. `explain_messages()` says that the offending rows of a rule finding
-  could not be read, and why, instead of saying none were captured.
+  could not be read, and why, instead of saying none were captured, and does
+  the same for the value of a column-spec or import finding instead of calling
+  it missing.
   `write_validation_report()` warns with class `dta_report_detail_unavailable`,
   whatever `quiet` says, when it could not build the detail of one dataset's
   messages; the report is still written with the rest.

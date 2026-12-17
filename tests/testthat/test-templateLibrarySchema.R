@@ -526,9 +526,10 @@ test_that("a defect validate_template() reports as an error is also flagged by t
     )
   }
 
-  # An unknown `kind:` is only a WARNING in the validator (`kind_unknown`), but
-  # the schema flags it: with no known kind it cannot say what the file should
-  # look like, and the author needs to see that while typing.
+  # An unknown `kind:` in a file with a template suffix is an ERROR in the
+  # validator (`kind_unknown`), and the schema flags it too: with no known kind
+  # it cannot say what the file should look like, and the author needs to see
+  # that while typing.
   dir <- withr::local_tempdir()
   create_template_repo(dir, ci = FALSE, agent_skill = FALSE)
   file <- file.path(dir, "templates", "starter.dta-template.yaml")
@@ -536,7 +537,7 @@ test_that("a defect validate_template() reports as an error is also flagged by t
   writeLines(lines, file)
   issues <- suppressWarnings(validate_template(dir))
   expect_true("kind_unknown" %in% issues$code)
-  expect_identical(unique(issues$severity[issues$code == "kind_unknown"]), "warning")
+  expect_identical(unique(issues$severity[issues$code == "kind_unknown"]), "error")
   expect_flagged(
     lib, paste(lines, collapse = "\n"),
     path = "/kind", keyword = "enum"

@@ -2930,8 +2930,8 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
     unname(vapply(back@columns, function(col) col@nullable, logical(1)))
   )
 
-  for (bad in c("maybe", "Ja", "1", "Yesterday")) {
-    path <- et_word_table(et_word_frame("X1", bad), file.path(dir, paste0("bad_", bad, ".docx")))
+  for (bad in c("maybe", "Ja", "1", "Yesterday", "N/A")) {
+    path <- et_word_table(et_word_frame("X1", bad), file.path(dir, paste0("bad_", gsub("[^A-Za-z0-9]", "_", bad), ".docx")))
     cond <- tryCatch(columns_specs_from_word(path, colnames = cols), error = function(e) e)
     qa_check(
       sprintf("the cell '%s' aborts with class dta_word_import_error", bad),
@@ -2950,12 +2950,12 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
     error = function(e) e
   )
   qa_check("a row without an id but with other cells aborts with class dta_word_import_error", inherits(cond, "dta_word_import_error"))
-  qa_check("and the message names row 2", grepl("Row 2 of table", conditionMessage(cond), fixed = TRUE))
+  qa_check("and the message names row 2 below the header", grepl("Row 2 below the header of table", conditionMessage(cond), fixed = TRUE))
 })
 
 test_that("OQ-EXPORT-084 | permitted values with a separator, a quotation mark, an empty string or edge spaces survive the Word table, and a line break in a value is refused | REQ-EXPORT-019", {
   dir <- qa_tempdir()
-  values <- c("a; b", "say \"hi\"", "", " padded ", "plain")
+  values <- c("a; b", "say \"hi\"", "", " padded ", "plain", "\u2003em space")
   specs <- DTAColumnSpecCollection(columns = list(
     V = DTAColumnSpec(id = "V", type = "SAS Char", length = 20, nullable = TRUE, values = values)
   ))
@@ -2963,7 +2963,7 @@ test_that("OQ-EXPORT-084 | permitted values with a separator, a quotation mark, 
   export_specs_table(specs, file = path, quiet = TRUE)
   back <- columns_specs_from_word(path)
   qa_step(
-    "the five values come back exactly as written, in order",
+    "the six values come back exactly as written, in order",
     values, unlist(back@columns$V@values, use.names = FALSE)
   )
 
@@ -2987,4 +2987,10 @@ test_that("OQ-EXPORT-088 | a number is written in plain digits and a vector elem
     "a missing element, spelt as a missing metadata field",
     "Yes, (not specified)", .format_scalar_value(c(TRUE, NA))
   )
+  table <- .column_specs_df(DTAColumnSpecCollection(columns = list(
+    DOSE = DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(100000, 7)),
+    AMT = DTAColumnSpec(id = "AMT", type = "SAS Num", examples = c(2500000))
+  )))
+  qa_step("a numeric permitted value in the column table", "100000, 7", table[["Allowed Values / Pattern"]][1])
+  qa_step("a numeric example in the column table", "Examples: 2500000", table[["Description"]][2])
 })

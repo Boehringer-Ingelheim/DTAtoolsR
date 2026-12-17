@@ -932,9 +932,11 @@ test_that("a template's problems include those of a referenced file whatever qua
       File = c(
         "study.dta-template.yaml", "gf_smrnaseq.dta-dataset-template.yaml",
         "gf_smrnaseq_v2.dta-dataset-template.yaml", "gf_smrnaseq2.dta-dataset-template.yaml",
-        "unrelated@1.dta-dataset-template.yaml", "units-si.dta-vocabulary.yaml"
+        "unrelated@1.dta-dataset-template.yaml", "units-si.dta-vocabulary.yaml",
+        # a file that could not be read has no entry, only its name
+        "units.dta-vocabulary.yaml"
       ),
-      Problem = c("own", "plain", "qualified", "lookalike", "unrelated", "dash-qualified"),
+      Problem = c("own", "plain", "qualified", "lookalike", "unrelated", "dash-qualified", "unreadable"),
       stringsAsFactors = FALSE
     )
   )
@@ -952,12 +954,13 @@ test_that("a template's problems include those of a referenced file whatever qua
 
   # Each referenced file once, in the order of the problem list; a file whose
   # id only starts like a referenced id, and a file nothing refers to, stay out.
-  expect_identical(got$Problem, c("own", "plain", "qualified", "dash-qualified"))
+  expect_identical(got$Problem, c("own", "plain", "qualified", "dash-qualified", "unreadable"))
   expect_identical(
     got$File,
     c(
       "study.dta-template.yaml", "gf_smrnaseq.dta-dataset-template.yaml",
-      "gf_smrnaseq_v2.dta-dataset-template.yaml", "units-si.dta-vocabulary.yaml"
+      "gf_smrnaseq_v2.dta-dataset-template.yaml", "units-si.dta-vocabulary.yaml",
+      "units.dta-vocabulary.yaml"
     )
   )
 })

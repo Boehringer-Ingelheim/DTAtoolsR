@@ -457,7 +457,9 @@ requirements:
       table, explain_messages() shall give for each rule finding the text
       "The offending rows could not be read: " followed by the reason as it was
       given (braces in it shown as they are), and shall not say that no
-      offending rows were captured.
+      offending rows were captured; for each column-spec or import finding it
+      shall give "The offending value could not be read: " and the reason, and
+      shall not call the value missing.
     risk: medium
     category: integrity
     covers: [explain_messages, inspect]

@@ -460,7 +460,7 @@ test_that("nullable reads a fixed list of yes words and of no words, qualified o
 })
 
 test_that("a nullable cell that is neither a yes word nor a no word aborts naming the column and the cell", {
-  for (word in c("T", "Ja", "Nein", "1", "0", "maybe", "Yesterday", "Nothing")) {
+  for (word in c("T", "Ja", "Nein", "1", "0", "maybe", "Yesterday", "Nothing", "N/A", "n.a.", "Y/N")) {
     path <- wd_docx(wd_fixture(id = "CONSENT", nullable = word))
     err <- tryCatch(columns_specs_from_word(path), error = function(e) e)
     expect_s3_class(err, "dta_word_import_error")
@@ -479,8 +479,8 @@ test_that("a row with content but no id aborts instead of vanishing; a wholly bl
   ))
   err <- tryCatch(columns_specs_from_word(path), error = function(e) e)
   expect_s3_class(err, "dta_word_import_error")
-  # the row is named by its position among the table's rows: the second
-  expect_match(conditionMessage(err), "Row 2 of table", fixed = TRUE)
+  # the row is named by its position below the header row: the second
+  expect_match(conditionMessage(err), "Row 2 below the header of table", fixed = TRUE)
 
   # without the orphan row the blank one between is dropped as before
   ok <- wd_docx(data.frame(
@@ -525,4 +525,21 @@ test_that("a permitted value with a line break is refused on export rather than 
   expect_s3_class(err, "dta_word_export_error")
   expect_match(conditionMessage(err), "ANS", fixed = TRUE)
   expect_false(file.exists(f))
+})
+
+test_that("a permitted value that starts with any kind of white space survives the value tag line", {
+  # The reader drops white space of every kind before a token; a value that
+  # starts with it has to be quoted to come back as it was.
+  values <- c("\u2003em space", "\u3000ideographic", "\fform feed", " plain space", "x\u2003", "a;b", "")
+  line <- paste(dta_word_quote_values(values, "ID"), collapse = "; ")
+  expect_identical(dta_word_split_values(line, ";"), values)
+})
+
+test_that("splitting a long value tag line takes no longer than reading it", {
+  # 20 000 plain values: the line is read once, not once per value.
+  values <- sprintf("code%05d", seq_len(20000L))
+  line <- paste(values, collapse = "; ")
+  elapsed <- system.time(got <- dta_word_split_values(line, ";"))[["elapsed"]]
+  expect_identical(got, values)
+  expect_lt(elapsed, 10)
 })

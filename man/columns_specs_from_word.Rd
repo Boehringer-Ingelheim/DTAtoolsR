@@ -50,11 +50,11 @@ read back as typed; \code{export_specs_table()} refuses a value with a line brea
 which a one-line marker cannot carry.
 
 The Nullable cell reads as yes when its first word is \code{Yes}, \code{Y} or \code{True},
-and as no when it is \code{No}, \code{N} or \code{False} (any case; a qualifier may
-follow, as in \verb{Yes (if consented)}). An empty cell leaves it unset; any other
-word aborts with a \code{dta_word_import_error} naming the column. A row whose id
-cell is empty but that has other cells filled aborts the same way; a wholly
-empty row is skipped.
+and as no when it is \code{No}, \code{N} or \code{False} (any case; a qualifier set off by a
+space, a bracket or a punctuation mark may follow, as in \verb{Yes (if consented)}). An empty cell leaves it unset; any other text, \code{N/A} and \code{Y/N}
+included, aborts with a \code{dta_word_import_error} naming the column. A row
+whose id cell is empty but that has other cells filled aborts the same way,
+naming its position below the header row; a wholly empty row is skipped.
 }
 \examples{
 specs <- DTAColumnSpecCollection(columns = list(

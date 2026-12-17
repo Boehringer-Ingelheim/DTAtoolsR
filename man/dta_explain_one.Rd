@@ -17,8 +17,8 @@ dta_explain_one(msg_row, detail, rule_def, specs = NULL, unreadable = NULL)
 of a rule's notes depends on the declared types of its columns.}
 
 \item{unreadable}{The reason \code{inspect()} failed for the whole call, or \code{NULL}
-when it did not: a rule's offending rows are then reported as unreadable
-rather than as absent.}
+when it did not: a rule's offending rows and a column spec's or import's
+offending value are then reported as unreadable rather than as absent.}
 }
 \value{
 A one-row data.frame as described in \code{explain_messages()}.

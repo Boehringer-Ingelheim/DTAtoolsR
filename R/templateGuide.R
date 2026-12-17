@@ -891,7 +891,11 @@ write_template_guide <- function(
   entries <- c(guide[["creation"]], guide[["datasets"]], guide[["vocabularies"]], guide[["parties"]])
   entries <- Filter(function(x) .tg_chr(x[["id"]]) %in% involved, entries)
   files <- c(.tg_chr(e[["file"]]), vapply(entries, function(x) .tg_chr(x[["file"]]), character(1)))
-  pr[pr[["File"]] %in% files, , drop = FALSE]
+  # A file that could not be read has no entry, so it is found by its name
+  # `<id>.<suffix>`, which the entries cannot say.
+  hit <- pr[["File"]] %in% files |
+    vapply(pr[["File"]], function(f) any(startsWith(f, paste0(involved, "."))), logical(1))
+  pr[hit, , drop = FALSE]
 }
 
 # ---- cover and furniture ----------------------------------------------------

@@ -357,3 +357,38 @@ test_that("write_table_to_file() writes UTF-8 bytes for a factor and with quotin
     c(charToRaw("\"g\"\n\""), as.raw(c(0xc3, 0xbc)), charToRaw("ber\"\n\"x\"\n"))
   )
 })
+
+test_that("write_table_to_file() honours a fileEncoding the caller names, in a code-page session", {
+  # A Windows code page is the session where relabelling the text as native
+  # would convert it twice: the caller asked for these bytes.
+  old <- Sys.getlocale("LC_CTYPE")
+  can_set <- nzchar(suppressWarnings(Sys.setlocale("LC_CTYPE", "German_Germany.1252")))
+  Sys.setlocale("LC_CTYPE", old)
+  skip_if_not(can_set, "no Windows code page 1252 locale on this machine")
+
+  df <- data.frame(x = "\u00e4", stringsAsFactors = FALSE)
+  ds <- DTADataSetTabular(
+    id = "d",
+    specs = specs_from_list(NULL),
+    files = list(DTAFileCSV(filename = "x.csv")),
+    tables = list(t1 = df)
+  )
+  write_bytes <- function(encoding) {
+    out <- withr::local_tempfile(fileext = ".tsv")
+    # R warns that a code page other than UTF-8 "may cause problems"; that is
+    # the point of this session.
+    suppressWarnings(withr::with_locale(
+      c(LC_CTYPE = "German_Germany.1252"),
+      write_table_to_file(
+        ds, "t1", out,
+        arrange_by = NULL, fileEncoding = encoding,
+        quiet = TRUE, get_md5sum = FALSE, write_md5sum_to_file = FALSE
+      )
+    ))
+    bytes <- readBin(out, "raw", 100L)
+    bytes[bytes != as.raw(0x0d)]
+  }
+  # a-umlaut is U+00E4: byte E4 in latin1, bytes C3 A4 in UTF-8.
+  expect_identical(write_bytes("latin1"), c(charToRaw("x\n"), as.raw(0xe4), charToRaw("\n")))
+  expect_identical(write_bytes("UTF-8"), c(charToRaw("x\n"), as.raw(c(0xc3, 0xa4)), charToRaw("\n")))
+})

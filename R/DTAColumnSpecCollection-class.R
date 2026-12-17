@@ -602,11 +602,12 @@ import_specs_from_json <- function(file) {
 #' which a one-line marker cannot carry.
 #'
 #' The Nullable cell reads as yes when its first word is `Yes`, `Y` or `True`,
-#' and as no when it is `No`, `N` or `False` (any case; a qualifier may
-#' follow, as in `Yes (if consented)`). An empty cell leaves it unset; any other
-#' word aborts with a `dta_word_import_error` naming the column. A row whose id
-#' cell is empty but that has other cells filled aborts the same way; a wholly
-#' empty row is skipped.
+#' and as no when it is `No`, `N` or `False` (any case; a qualifier set off by a
+#' space, a bracket or a punctuation mark may follow, as in `Yes (if
+#' consented)`). An empty cell leaves it unset; any other text, `N/A` and `Y/N`
+#' included, aborts with a `dta_word_import_error` naming the column. A row
+#' whose id cell is empty but that has other cells filled aborts the same way,
+#' naming its position below the header row; a wholly empty row is skipped.
 #' @importFrom docxtractr docx_extract_all_tbls
 #' @importFrom purrr map set_names
 #' @importFrom dplyr mutate filter
@@ -761,7 +762,7 @@ columns_specs_from_word <- function(
     if (any(!blank(unlist(columns[i, setdiff(names(columns), "id"), drop = FALSE], use.names = FALSE)))) {
       cli::cli_abort(
         c(
-          "Row {i} of table {table_position} has no id, but other cells of it are filled.",
+          "Row {i} below the header of table {table_position} has no id, but other cells of it are filled.",
           i = "Fill the {.field id} cell of the row, or empty the row."
         ),
         class = "dta_word_import_error"
@@ -806,12 +807,13 @@ columns_specs_from_word <- function(
     }
     nullable_cell <- cell(row, "nullable")
     # A fixed list of yes words and of no words, each possibly followed by a
-    # qualifier ("Yes (if consented)"); any other word is not guessed at.
+    # qualifier set off by a space, a bracket or a punctuation mark ("Yes (if
+    # consented)"); any other text is not guessed at, "N/A" and "Y/N" included.
     nullable <- if (is.null(nullable_cell)) {
       NULL
-    } else if (grepl("^(yes|y|true)([^a-z]|$)", tolower(nullable_cell))) {
+    } else if (grepl("^(yes|y|true)([.]?$|[[:space:](,;:-])", tolower(nullable_cell))) {
       TRUE
-    } else if (grepl("^(no|n|false)([^a-z]|$)", tolower(nullable_cell))) {
+    } else if (grepl("^(no|n|false)([.]?$|[[:space:](,;:-])", tolower(nullable_cell))) {
       FALSE
     } else {
       cli::cli_abort(

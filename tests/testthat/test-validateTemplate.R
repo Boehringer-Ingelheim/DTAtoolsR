@@ -3486,3 +3486,13 @@ test_that("a repository holding such a template does not pass lint_template_repo
     class = "dta_template_lint_error"
   )
 })
+
+test_that("a warning of the party reader that is not about a contact is not a finding", {
+  dir <- withr::local_tempdir()
+  # A valid profile whose last line has no line break: the YAML reader warns
+  # about the incomplete final line, which says nothing about the profile.
+  path <- lib_file(dir, "plain_party.dta-party.yaml")
+  cat(paste(party_lines("plain_party"), collapse = "\n"), file = path)
+  expect_no_warning(result <- validate_template(dir))
+  expect_identical(nrow(result), 0L)
+})

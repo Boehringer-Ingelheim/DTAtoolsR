@@ -61,7 +61,9 @@ the output. Only consulted when \code{get_md5sum = TRUE}. Default is TRUE.}
 
 \item{quiet}{Logical. If TRUE, suppresses console output. Default is FALSE.}
 
-\item{...}{Additional arguments passed to write.table.}
+\item{...}{Additional arguments passed to write.table. The file holds UTF-8
+bytes whatever the session's locale; name another encoding with
+\code{fileEncoding} to have it written instead.}
 }
 \value{
 Invisibly, a list with \code{tables} (the data as written),

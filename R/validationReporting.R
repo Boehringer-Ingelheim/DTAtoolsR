@@ -678,7 +678,8 @@ explain_messages <- function(x, id = NULL, n = 20) {
     dta_explain_one(
       msg_row, detail, rule_def,
       specs = dta_find_dataset_specs(x, as.character(msg_row$dataset)),
-      unreadable = unreadable
+      # only a finding whose detail is the bare messages() row is unreadable
+      unreadable = if (is.null(idx)) unreadable
     )
   })
 
@@ -766,8 +767,8 @@ dta_explain_rule_info <- function(rule_def, specs = NULL) {
 #' @param specs The dataset's `DTAColumnSpecCollection`, or `NULL`: the wording
 #'   of a rule's notes depends on the declared types of its columns.
 #' @param unreadable The reason `inspect()` failed for the whole call, or `NULL`
-#'   when it did not: a rule's offending rows are then reported as unreadable
-#'   rather than as absent.
+#'   when it did not: a rule's offending rows and a column spec's or import's
+#'   offending value are then reported as unreadable rather than as absent.
 #' @return A one-row data.frame as described in `explain_messages()`.
 dta_explain_one <- function(msg_row, detail, rule_def, specs = NULL, unreadable = NULL) {
   row1 <- detail[1, , drop = FALSE]
@@ -808,10 +809,18 @@ dta_explain_one <- function(msg_row, detail, rule_def, specs = NULL, unreadable 
       row1[["columnspec_keyword"]] <- as.character(msg_row$keyword)
     }
     should_be <- .report_columnspec_expected_text(row1, html = FALSE)
-    actual <- .report_columnspec_actual_text(row1, html = FALSE)
+    actual <- if (is.null(unreadable)) {
+      .report_columnspec_actual_text(row1, html = FALSE)
+    } else {
+      paste0("The offending value could not be read: ", unreadable)
+    }
   } else if (identical(type, "import")) {
     should_be <- .report_import_expected_text(row1, html = FALSE)
-    actual <- .report_import_actual_text(row1, html = FALSE)
+    actual <- if (is.null(unreadable)) {
+      .report_import_actual_text(row1, html = FALSE)
+    } else {
+      paste0("The offending value could not be read: ", unreadable)
+    }
   } else if (identical(type, "rule")) {
     should_be <- .report_rule_should_be(rule_def, html = FALSE)
     info <- dta_explain_rule_info(rule_def, specs)

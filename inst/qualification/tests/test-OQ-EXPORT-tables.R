@@ -489,4 +489,20 @@ test_that("OQ-EXPORT-085 | write_table_to_file writes UTF-8 bytes also in a sess
     ),
     bytes
   )
+
+  # A named file encoding is honoured: in a UTF-8 session, latin1 holds the
+  # single byte E4 for a-umlaut, where UTF-8 holds C3 A4.
+  skip_if_not(isTRUE(l10n_info()[["UTF-8"]]), "this step needs a UTF-8 session")
+  latin <- file.path(qa_tempdir(), "latin1.tsv")
+  write_table_to_file(
+    et_dataset(data.frame(x = "\u00e4", stringsAsFactors = FALSE)),
+    table = "t1", filename = latin, sep = "\t", overwrite = TRUE, quiet = TRUE,
+    arrange_by = NULL, fileEncoding = "latin1"
+  )
+  bytes <- readBin(latin, "raw", 20L)
+  qa_step(
+    "a named file encoding is the one written",
+    c(charToRaw("x"), as.raw(0xe4)),
+    bytes[!bytes %in% as.raw(c(0x0a, 0x0d))]
+  )
 })

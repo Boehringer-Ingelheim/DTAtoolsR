@@ -362,7 +362,10 @@ dta_word_quote_values <- function(values, id) {
       class = "dta_word_export_error"
     )
   }
-  plain <- gsub("^[\"']|[\"']$", "", trimws(values))
+  # What the reader makes of the value when it is not quoted (see
+  # dta_word_split_values()): white space of every kind dropped before it, the
+  # usual blanks after it, one quote at either end.
+  plain <- gsub("^[\"']|[\"']$", "", trimws(sub("^[[:space:]]+", "", values)))
   needs_quotes <- !nzchar(values) | values != plain | grepl(";", values, fixed = TRUE)
   values[needs_quotes] <- paste0("\"", gsub("\"", "\"\"", values[needs_quotes], fixed = TRUE), "\"")
   values
@@ -375,6 +378,12 @@ dta_word_quote_values <- function(values, id) {
 # quotes, as it always did. Like strsplit(), a separator at the very end adds no
 # empty token.
 dta_word_split_values <- function(line, sep = ";") {
+  # Without a double quote there is nothing to read as quoted: split once. The
+  # loop below copies the rest of the line for every token, which is fine for
+  # the few values that need quotes but slow for a long list of plain ones.
+  if (!grepl("\"", line, fixed = TRUE)) {
+    return(gsub("^[\"']|[\"']$", "", trimws(sub("^[[:space:]]+", "", strsplit(line, sep, fixed = TRUE)[[1]]))))
+  }
   out <- character(0)
   rest <- line
   repeat {

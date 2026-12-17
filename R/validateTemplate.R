@@ -658,15 +658,18 @@
 # rejects never appears in the party picker.
 .dta_template_check_party <- function(path, id, version) {
   # A validator must not also signal its findings (cf. the note on
-  # .dta_template_read_raw()), so the reader's warnings are muffled -- and
-  # reported as findings. The reader drops a malformed contact with a warning
-  # and goes on, so the profile is accepted without that contact, which the
-  # author has to be told.
+  # .dta_template_read_raw()), so every warning of the reader is muffled. One
+  # of them is also reported as a finding: the reader drops a malformed contact
+  # with a warning of its own class and goes on, so the profile is accepted
+  # without that contact, which the author has to be told. Any other warning
+  # (an incomplete last line, say) says nothing about the profile.
   dropped <- character(0)
   read <- withCallingHandlers(
     .dta_template_engine_get("read_party_profile")(path),
     warning = function(w) {
-      dropped <<- c(dropped, conditionMessage(w))
+      if (inherits(w, "dta_party_contact_dropped")) {
+        dropped <<- c(dropped, conditionMessage(w))
+      }
       invokeRestart("muffleWarning")
     }
   )

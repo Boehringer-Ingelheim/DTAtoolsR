@@ -420,7 +420,13 @@
     # Allowed values and pattern, both when both are given, never truncated:
     # a specification that hides its eleventh permitted value is wrong.
     all_values <- function(v) {
-      if (is.list(v)) .format_any_value(v) else paste(as.character(v), collapse = ", ")
+      if (is.list(v)) {
+        .format_any_value(v)
+      } else if (is.numeric(v)) {
+        paste(dta_numeric_text(v), collapse = ", ")
+      } else {
+        paste(as.character(v), collapse = ", ")
+      }
     }
     values_str <- c(
       if (!is.null(spec@values) && length(spec@values) > 0) all_values(spec@values),

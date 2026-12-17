@@ -465,7 +465,9 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #'   row and column counts are also written to a sidecar metadata file beside
 #'   the output. Only consulted when \code{get_md5sum = TRUE}. Default is TRUE.
 #' @param quiet Logical. If TRUE, suppresses console output. Default is FALSE.
-#' @param ... Additional arguments passed to write.table.
+#' @param ... Additional arguments passed to write.table. The file holds UTF-8
+#'   bytes whatever the session's locale; name another encoding with
+#'   \code{fileEncoding} to have it written instead.
 #' @return Invisibly, a list with \code{tables} (the data as written),
 #'   \code{table} (the table's name), \code{md5sum} (the checksum as a
 #'   single string, or \code{NA_character_} when \code{get_md5sum = FALSE}),
@@ -614,7 +616,9 @@ write_table_to_file <- function(
 
   # What goes to write.table() is the UTF-8 bytes of the table in any session;
   # `table_data` itself stays as it is, for the return value and the checksum.
-  utf8_data <- dta_for_utf8_write(table_data)
+  # A caller who names the file's encoding has chosen the bytes: write.table()
+  # then does the conversion itself, and relabelling first would convert twice.
+  utf8_data <- if ("fileEncoding" %in% ...names()) table_data else dta_for_utf8_write(table_data)
 
   if (compression == "gzip") {
     if (!isTRUE(quiet)) {

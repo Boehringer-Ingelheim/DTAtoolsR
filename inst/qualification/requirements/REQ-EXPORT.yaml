@@ -287,7 +287,8 @@ requirements:
       and JID reads as SUBJID). A nullable cell shall be read from two fixed
       lists, without regard to letter case and ignoring a qualification after
       the word ("No (default)" is no): yes, y and true read as nullable, no, n
-      and false as not nullable; a cell that is on neither list shall abort
+      and false as not nullable; a cell that is on neither list ("N/A" and
+      "Y/N" included) shall abort
       with class dta_word_import_error naming the column and the cell. A table
       row that has no id but other cells filled shall abort with the same class
       and name the row and the table, rather than be dropped.
@@ -311,7 +312,8 @@ requirements:
       columns_specs_from_word() shall reconstruct a DTAColumnSpecCollection
       from the very Word table export_specs_table() writes for the same
       collection, whatever the permitted values are: a value that is empty,
-      that has a space at its start or end, that contains the separator ";" or
+      that has white space of any kind at its start, a space at its end, that
+      contains the separator ";" or
       a quotation mark is written quoted (a quotation mark inside it doubled)
       and read back as it was. A value that holds a line break cannot be
       written on one line and shall abort the export with class
@@ -339,7 +341,9 @@ requirements:
       back with the same settings shall reproduce the same values. Text shall
       be written as UTF-8 bytes whatever the R session's native encoding is,
       so that a value with a non-ASCII character reads back the same from a
-      session in the C locale as from a UTF-8 one.
+      session in the C locale as from a UTF-8 one. When the caller names an
+      encoding with fileEncoding, the file shall hold the bytes of that
+      encoding instead, converted once.
     risk: high
     category: functional
     covers: [write_table_to_file]
@@ -1028,7 +1032,8 @@ requirements:
     text: >
       A number written into a document by write_dta() or write_dataset_metadata()
       shall be written in plain digits and not in scientific notation (a
-      value of one hundred thousand as 100000), and a vector shall be written
+      value of one hundred thousand as 100000), also as a permitted value or an
+      example of a column in the table of column specifications, and a vector shall be written
       element by element: a logical element as Yes or No, a missing element as
       "(not specified)", the elements joined by a comma and a space.
     risk: low
