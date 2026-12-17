@@ -216,3 +216,45 @@ requirements:
     category: functional
     covers: [write_validation_report]
     source: R/exportValidationReport.R
+
+  - id: REQ-REPORT-017
+    text: >
+      The document's inputs shall name a table that is a lazy query as kind
+      "lazy query", with the delivered file or files it reads, and a table
+      that is a one-shot stream as kind "one-shot stream", with no file and
+      no content hash, since neither can be hashed or read a second time.
+    risk: medium
+    category: integrity
+    covers: [write_validation_report]
+    source: R/reportRendering.R (.report_inputs_df)
+    notes: >
+      Before this a lazy query or a stream was listed as an in-memory table
+      with a content-hash stamp, which says something about its data that
+      the report cannot know.
+
+  - id: REQ-REPORT-018
+    text: >
+      A value that is present and is an empty string shall be shown in the
+      detail of a column specification finding (explain_messages() and the
+      report) as "(an empty string)", and only an absent value as "(missing /
+      not present)".
+    risk: low
+    category: functional
+    covers: [write_validation_report, explain_messages]
+    source: R/reportRendering.R (.report_columnspec_actual_text)
+
+  - id: REQ-REPORT-019
+    text: >
+      When write_validation_report() cannot build the detail of the messages
+      of a dataset or of the metadata, it shall warn with class
+      dta_report_detail_unavailable, naming the dataset (or the metadata) and
+      the reason, whatever quiet says, and still write the report with the
+      detail of the other groups.
+    risk: medium
+    category: integrity
+    covers: [write_validation_report]
+    source: R/exportValidationReport.R
+    notes: >
+      A failure that leaves the report with less detail than it seems to have
+      is a finding in its own right; the report used to swallow it. The
+      companion rule for explain_messages() is REQ-STREAM-029.

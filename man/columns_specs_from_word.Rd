@@ -43,7 +43,18 @@ layout is the one \code{\link[=export_specs_table]{export_specs_table()}} writes
 to Word, reviewed there, and read back arrives at the same columns.
 
 A column's permitted values and pattern travel in its Description cell, on
-lines of their own: \verb{#@values: "A"; "B"} and \verb{#@pattern: ^[A-Z]\{3\}$}.
+lines of their own: \verb{#@values: "A"; "B"} and \verb{#@pattern: ^[A-Z]\{3\}$}. A
+value that holds the separator, or a quote or a space at either end, is
+written in double quotes with any quote inside doubled (\verb{"say ""hi"""}), and
+read back as typed; \code{export_specs_table()} refuses a value with a line break,
+which a one-line marker cannot carry.
+
+The Nullable cell reads as yes when its first word is \code{Yes}, \code{Y} or \code{True},
+and as no when it is \code{No}, \code{N} or \code{False} (any case; a qualifier may
+follow, as in \verb{Yes (if consented)}). An empty cell leaves it unset; any other
+word aborts with a \code{dta_word_import_error} naming the column. A row whose id
+cell is empty but that has other cells filled aborts the same way; a wholly
+empty row is skipped.
 }
 \examples{
 specs <- DTAColumnSpecCollection(columns = list(

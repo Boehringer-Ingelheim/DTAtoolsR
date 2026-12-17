@@ -2194,7 +2194,11 @@
 #' declared `kind:` disagree; the app takes the kind from the name),
 #' `party_profile_invalid` (the app's party-profile reader rejects the file,
 #' for instance an unknown `role:`; it never appears in the party picker; it
-#' may accompany `id_missing` or `version_missing`), the app-configuration
+#' may accompany `id_missing` or `version_missing`), `kind_unknown`,
+#' `id_missing` and `version_missing` for a file whose name carries a template
+#' suffix (the app means to load it and, without a usable header, leaves it out
+#' of its lists without a word; for a file named explicitly without such a
+#' suffix they are warnings, see below), the app-configuration
 #' errors `app_config_invalid` (a bad value in `dta-app.yaml`, or a missing
 #' logo or Word template it names), `app_config_duplicate` (both
 #' `dta-app.yaml` and `dta-app.yml` in the repository root) and
@@ -2223,7 +2227,10 @@
 #' is a date, which a file read holds as text) and `rule_condition_value_unfit`
 #' (a number is written where the column holds text, or a date that is not ISO
 #' meets a `SAS Date` or `SAS DateTime` column that declares no format, values or
-#' pattern), plus `kind_unknown`, `id_missing`, `version_missing`,
+#' pattern), plus `kind_unknown`, `id_missing` and `version_missing` (of a file
+#' without a template suffix, see above), `party_contact_dropped` (the party
+#' profile reader drops a contact that is not a mapping of named fields, and
+#' goes on without it; the message is the reader's own),
 #' `version_unparseable`, `target_invalid`, `target_ignored` (an option's
 #' `target:` is not written because its `effects:` writes metadata, which takes
 #' its place, without writing that field in every branch), `party_slot_invalid`,

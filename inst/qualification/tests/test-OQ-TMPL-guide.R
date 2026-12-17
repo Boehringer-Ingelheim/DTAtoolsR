@@ -450,3 +450,32 @@ test_that("OQ-TMPL-182 | the guide explains a study token in a date-masked conta
   qa_check("the glob question marks remain visible", grepl("_???_pgx.zip", text, fixed = TRUE))
   qa_check("the raw study token is not shown", !grepl("${study.id_underscore}", text, fixed = TRUE))
 })
+
+test_that("OQ-TMPL-189 | the problem of a dataset template whose file name carries a qualifier after its id is listed in the guide as a problem of that file | REQ-TMPL-070", {
+  # The library lint accepts `<id>_<qualifier>.<suffix>` as a file name; the
+  # row of a file named that way must not be dropped for not starting `<id>.`.
+  lib <- guide_scratch_library(list(
+    "bad_dt_v1.dta-dataset-template.yaml" = c(
+      "kind: dta_dataset_template", "id: bad_dt", "version: '1.0'", "label: Bad",
+      "dataset:", "  id: bad", "  name: Bad", "  type: tabular",
+      "  files:", "    filename: bad.csv", "    type: csv",
+      "  columns:",
+      "    - {id: A, type: SAS Char, format: SAS $9., nullble: true}"
+    ),
+    "bad_ct.dta-template.yaml" = c(
+      "kind: dta_creation_template", "id: bad_ct", "version: '1.0'", "label: Bad CT",
+      "base:", "  metadata:", "    title: T",
+      "datasets:", "  - template: bad_dt@1.0"
+    )
+  ))
+  out <- tempfile("guides", tmpdir = qa_tempdir())
+  suppressMessages(suppressWarnings(write_template_guide(lib, out, templates = "bad_ct", quiet = TRUE)))
+
+  rows <- guide_rows(list.files(out, full.names = TRUE)[[1]])
+  own_rows <- Filter(function(r) identical(r[[1]], "bad_dt_v1.dta-dataset-template.yaml"), rows)
+  qa_check("the document lists a problem row for the qualified file name", length(own_rows) > 0L)
+  qa_check(
+    "and that row names the key the reader refused",
+    any(vapply(own_rows, function(r) any(grepl("nullble", r, fixed = TRUE)), logical(1)))
+  )
+})

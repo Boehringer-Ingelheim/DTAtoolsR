@@ -1647,7 +1647,7 @@
       list(`Used by` = .tgc_join(users, ", "), Version = row$version, Date = .tgc_date(rec$def))
     )),
     settings = settings, columns = cols, rules = rules,
-    build_note = note, technical = .tgc_technical(row)
+    build_note = note, technical = .tgc_technical(row), file = basename(row$path)
   )
 }
 
@@ -1675,7 +1675,7 @@
       `Used by` = .tgc_join(users, ", "),
       Version = row$version
     ),
-    terms = term_df, technical = .tgc_technical(row)
+    terms = term_df, technical = .tgc_technical(row), file = basename(row$path)
   )
 }
 
@@ -1712,6 +1712,6 @@
         if (isTRUE(ct[["signature"]])) "Yes" else "\u2014"
       )
     })),
-    technical = .tgc_technical(row)
+    technical = .tgc_technical(row), file = basename(row$path)
   )
 }
