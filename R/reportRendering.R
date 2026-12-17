@@ -372,13 +372,15 @@
       vapply(status_classes, .report_status_display, character(1)),
       "</span></td>",
       "<td>",
-      ifelse(is.na(results_df$n_columnspec_errors), .report_em_dash(), results_df$n_columnspec_errors),
+      # dta_format_count(): a count past the integer range is a double, which
+      # paste() would write as 3e+09.
+      ifelse(is.na(results_df$n_columnspec_errors), .report_em_dash(), dta_format_count(results_df$n_columnspec_errors)),
       "</td>",
       "<td>",
-      ifelse(is.na(results_df$n_rule_errors), .report_em_dash(), results_df$n_rule_errors),
+      ifelse(is.na(results_df$n_rule_errors), .report_em_dash(), dta_format_count(results_df$n_rule_errors)),
       "</td>",
       "<td>",
-      ifelse(is.na(results_df$n_import_errors), .report_em_dash(), results_df$n_import_errors),
+      ifelse(is.na(results_df$n_import_errors), .report_em_dash(), dta_format_count(results_df$n_import_errors)),
       "</td>",
       "</tr>",
       collapse = "\n"
@@ -411,7 +413,10 @@
 #' tied back to the data it describes: for a tabular dataset, every loaded
 #' table -- with the delivered file(s) a streamed Arrow dataset scans and the
 #' content-hash stamp an in-memory table carries -- and for a file dataset,
-#' every delivered path. Sizes and modification times are read from the file
+#' every delivered path. The `Kind` of a table is `streamed` (an Arrow
+#' dataset), `lazy query` (an Arrow query over one, named by the dataset's
+#' files), `one-shot stream` (a record batch reader: nothing to name, nothing
+#' to hash) or `in memory`. Sizes and modification times are read from the file
 #' system; nothing is hashed here, because a delivery can be tens of gigabytes
 #' and the report must not re-read it.
 #' @param x A DTA object.
@@ -480,12 +485,17 @@
       tbl <- tables[[k]]
       # Every input is listed, named or not.
       nm <- if (nzchar(table_names[[k]])) table_names[[k]] else paste0("table ", k)
-      if (inherits(tbl, "Dataset")) {
-        files <- dta_dataset_source_files(tbl)
+      if (inherits(tbl, "Dataset") || inherits(tbl, "arrow_dplyr_query")) {
+        # A query is a lazy view of a dataset: its files are the dataset's.
+        files <- dta_dataset_source_files(if (inherits(tbl, "Dataset")) tbl else tbl$.data)
         if (length(files) == 0) files <- NA_character_
+        kind <- if (inherits(tbl, "Dataset")) "streamed" else "lazy query"
         for (path in files) {
-          rows[[length(rows) + 1L]] <- input_row(id, nm, "streamed", path, container = chain_of(nm))
+          rows[[length(rows) + 1L]] <- input_row(id, nm, kind, path, container = chain_of(nm))
         }
+      } else if (inherits(tbl, "RecordBatchReader")) {
+        # Read once and spent: no file to name and nothing to hash.
+        rows[[length(rows) + 1L]] <- input_row(id, nm, "one-shot stream", container = chain_of(nm))
       } else {
         rows[[length(rows) + 1L]] <- input_row(
           id, nm, "in memory",
@@ -677,7 +687,7 @@
       .report_html_escape(messages_df$dataset[i]),
       .report_html_escape(messages_df$target[i]),
       .report_html_escape(messages_df$source[i]),
-      if (is.na(messages_df$row[i])) "" else messages_df$row[i],
+      if (is.na(messages_df$row[i])) "" else dta_format_count(messages_df$row[i]),
       .report_html_escape(if (is.na(messages_df$column[i])) "" else messages_df$column[i]),
       .report_html_escape(if (is.na(messages_df$rule_id[i])) "" else messages_df$rule_id[i]),
       .report_html_escape(messages_df$message[i])
@@ -909,6 +919,12 @@
     # A header field of a matrix that is present and empty, or not there.
     if (identical(kw, "rowLabelHeader")) {
       return("(an empty field, or no field)")
+    }
+    # Here either the keyword is `required` or the value is "" or NA. A value
+    # that is there and empty (an in-memory table; a file read turns an empty
+    # field into a missing one) is not absent.
+    if (!identical(kw, "required") && !is.na(data_val)) {
+      return("(an empty string)")
     }
     return("(missing / not present)")
   }

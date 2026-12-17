@@ -418,3 +418,21 @@ test_that("explain_messages() says a rule could not be evaluated rather than tha
   expect_true(all(grepl("could not be evaluated", rules$actual, fixed = TRUE)))
   expect_false(any(grepl("No offending rows were captured", rules$actual, fixed = TRUE)))
 })
+
+test_that("explain_messages() says why a rule's rows could not be read instead of that none offended", {
+  dta <- load_clinical_fixture_for_inspect("clinical_data_error_all.csv")
+  expect_true(any(messages(dta, as_tibble = FALSE)$source == "rule"))
+
+  # Not a read refusal (which is re-raised): any other reason inspect() fails.
+  testthat::local_mocked_bindings(
+    inspect = function(x, id = NULL, ...) cli::cli_abort("simulated failure {{not interpolated}}"),
+    .package = "DTAtools"
+  )
+  explained <- suppressMessages(explain_messages(dta, n = Inf))
+  rules <- explained[explained$source == "rule", , drop = FALSE]
+  expect_gt(nrow(rules), 0L)
+  expect_true(all(grepl("could not be read", rules$actual, fixed = TRUE)))
+  # the reason is shown as it was said, braces and all, never formatted again
+  expect_true(all(grepl("simulated failure {not interpolated}", rules$actual, fixed = TRUE)))
+  expect_false(any(grepl("No offending rows were captured", rules$actual, fixed = TRUE)))
+})
