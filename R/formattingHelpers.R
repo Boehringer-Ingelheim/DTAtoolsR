@@ -351,19 +351,21 @@ MISSING_VALUE_DISPLAY <- "(not specified)"
   if (length(val) == 1 && is.na(val)) {
     return(MISSING_VALUE_DISPLAY)
   }
-  if (is.logical(val)) {
-    return(if (isTRUE(val)) "Yes" else "No")
-  }
   if (inherits(val, "Date") || inherits(val, "POSIXt")) {
     return(.format_document_date(val))
   }
-  if (length(val) > 1) {
-    val <- paste(as.character(val), collapse = ", ")
+  # One text per element, then joined: a logical vector must not read "No"
+  # whatever it holds, a missing element is not spelled "NA", and a number is
+  # written in plain digits (dta_numeric_text()), not as 1e+05.
+  text <- if (is.logical(val)) {
+    c("No", "Yes")[val + 1L]
+  } else if (is.numeric(val)) {
+    dta_numeric_text(val)
+  } else {
+    as.character(val)
   }
-  val <- as.character(val)
-  if (is.na(val) || !nzchar(val)) {
-    return(MISSING_VALUE_DISPLAY)
-  }
+  text[is.na(text) | !nzchar(text)] <- MISSING_VALUE_DISPLAY
+  val <- paste(text, collapse = ", ")
   if (isTRUE(truncate) && nchar(val) > 80) {
     val <- paste0(substr(val, 1, 77), "...")
   }

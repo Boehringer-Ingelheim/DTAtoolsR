@@ -24,12 +24,29 @@ test_that(".format_scalar_value renders the empty and typed cases", {
   expect_equal(.format_scalar_value(list(a = 1, b = 2)), "a, b")
 })
 
-test_that(".format_scalar_value renders large numerics in scientific notation", {
-  # as.character() decides the numeric rendering, so a value that a DTA author
-  # typed as 1000000000000000 is shown as "1e+15" in the exported agreement.
-  expect_equal(.format_scalar_value(1e15), "1e+15")
-  expect_equal(.format_scalar_value(1e14), "1e+14")
+test_that(".format_scalar_value writes a number in plain digits, never in an exponent", {
+  # A value a DTA author typed as 100000 (a YAML double) or 1000000000000000 is
+  # shown as typed in the exported agreement, not as "1e+05" or "1e+15".
+  expect_equal(.format_scalar_value(1e15), "1000000000000000")
+  expect_equal(.format_scalar_value(1e14), "100000000000000")
+  expect_equal(.format_scalar_value(100000), "100000")
+  expect_equal(.format_scalar_value(2.5e9), "2500000000")
   expect_equal(.format_scalar_value(1000), "1000")
+  expect_equal(.format_scalar_value(0.25), "0.25")
+  expect_equal(.format_scalar_value(c(100000, 0.5)), "100000, 0.5")
+})
+
+test_that(".format_scalar_value renders a vector element by element", {
+  # A logical vector used to read "No" whatever it held, and a missing element
+  # of a vector was spelled "NA".
+  expect_equal(.format_scalar_value(c(TRUE, TRUE)), "Yes, Yes")
+  expect_equal(.format_scalar_value(c(TRUE, FALSE, NA)), "Yes, No, (not specified)")
+  expect_equal(.format_scalar_value(c("A", NA)), "A, (not specified)")
+  expect_equal(.format_scalar_value(c(1, NA)), "1, (not specified)")
+  expect_equal(
+    .format_any_value(list(flags = c(TRUE, TRUE), n = 100000)),
+    "Flags: Yes, Yes\nN: 100000"
+  )
 })
 
 test_that(".format_scalar_value truncates strings longer than 80 characters", {

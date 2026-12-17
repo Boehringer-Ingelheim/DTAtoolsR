@@ -612,12 +612,16 @@ write_table_to_file <- function(
   temp_file <- tempfile(tmpdir = dirname(filename), fileext = ".part")
   on.exit(unlink(temp_file), add = TRUE)
 
+  # What goes to write.table() is the UTF-8 bytes of the table in any session;
+  # `table_data` itself stays as it is, for the return value and the checksum.
+  utf8_data <- dta_for_utf8_write(table_data)
+
   if (compression == "gzip") {
     if (!isTRUE(quiet)) {
       cli::cli_alert_info("Write table in gzip format to {filename}.")
     }
     write.table(
-      table_data,
+      utf8_data,
       file = temp_file,
       sep = sep,
       na = na,
@@ -631,7 +635,7 @@ write_table_to_file <- function(
       cli::cli_alert_info("Write table to {filename}.")
     }
     write.table(
-      table_data,
+      utf8_data,
       file = temp_file,
       na = na,
       row.names = row.names,
@@ -677,6 +681,36 @@ write_table_to_file <- function(
     n_rows = n_rows,
     n_cols = n_cols
   ))
+}
+
+# write.table() translates each string to the session's native encoding, which
+# in a C locale or under a Windows code page is not UTF-8 (the C locale writes
+# "<U+00FC>" for a u-umlaut, a code page writes its own bytes, and the readers
+# default to UTF-8). Strings marked as native are written byte for byte, so a
+# copy of the table holding the UTF-8 bytes of every text -- values, factor
+# levels, column names -- under that mark makes the file UTF-8 in any session.
+# In a UTF-8 session the table is returned as it is.
+dta_for_utf8_write <- function(x) {
+  if (isTRUE(l10n_info()[["UTF-8"]])) {
+    return(x)
+  }
+  native <- function(s) {
+    s <- enc2utf8(s)
+    Encoding(s) <- "unknown"
+    s
+  }
+  x[] <- lapply(x, function(col) {
+    if (is.character(col)) {
+      native(col)
+    } else if (is.factor(col)) {
+      levels(col) <- native(levels(col))
+      col
+    } else {
+      col
+    }
+  })
+  names(x) <- native(names(x))
+  x
 }
 
 
