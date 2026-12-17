@@ -254,13 +254,20 @@ requirements:
   - id: REQ-EXPORT-017
     text: >
       export_with_template(fallback = TRUE) shall, when the template cannot be
-      processed, warn naming the failure (unless quiet = TRUE) and fall back
-      to the standard write_dta() layout rather than raising an error;
+      processed, warn naming the failure, whatever quiet is, and fall back to
+      the standard write_dta() layout rather than raising an error;
       fallback = FALSE shall raise the error instead.
     risk: medium
     category: functional
     covers: [export_with_template]
     source: R/exportTemplateDocx.R
+    notes: >
+      Changed in December 2026 (decision E1 of the review): the warning used to
+      be suppressed by quiet = TRUE, so a caller who asked for silence got a
+      document in a layout other than the template's without a word. quiet
+      still silences the progress message. This is the rule the PDF backend
+      fallback follows (REQ-EXPORT-047): a substitution in the delivered
+      document is never tied to quiet.
 
   # ---- columns_specs_from_word() ---------------------------------------------
 
@@ -277,7 +284,14 @@ requirements:
       the cell is dropped, and any other whitespace inside the cell (a line
       break, a tab, a vertical tab or form feed, a thin or ideographic space)
       is deleted rather than read as a space (a cell holding SUB, a line break
-      and JID reads as SUBJID).
+      and JID reads as SUBJID). A nullable cell shall be read from two fixed
+      lists, without regard to letter case and ignoring a qualification after
+      the word ("No (default)" is no): yes, y and true read as nullable, no, n
+      and false as not nullable; a cell that is on neither list ("N/A" and
+      "Y/N" included) shall abort
+      with class dta_word_import_error naming the column and the cell. A table
+      row that has no id but other cells filled shall abort with the same class
+      and name the row and the table, rather than be dropped.
     risk: high
     category: functional
     covers: [columns_specs_from_word]
@@ -297,7 +311,13 @@ requirements:
     text: >
       columns_specs_from_word() shall reconstruct a DTAColumnSpecCollection
       from the very Word table export_specs_table() writes for the same
-      collection.
+      collection, whatever the permitted values are: a value that is empty,
+      that has white space of any kind at its start, a space at its end, that
+      contains the separator ";" or
+      a quotation mark is written quoted (a quotation mark inside it doubled)
+      and read back as it was. A value that holds a line break cannot be
+      written on one line and shall abort the export with class
+      dta_word_export_error.
     risk: medium
     category: integrity
     covers: [columns_specs_from_word, export_specs_table]
@@ -318,7 +338,12 @@ requirements:
     text: >
       write_table_to_file() shall write the table using the given field
       separator and the given string for missing values, and the file read
-      back with the same settings shall reproduce the same values.
+      back with the same settings shall reproduce the same values. Text shall
+      be written as UTF-8 bytes whatever the R session's native encoding is,
+      so that a value with a non-ASCII character reads back the same from a
+      session in the C locale as from a UTF-8 one. When the caller names an
+      encoding with fileEncoding, the file shall hold the bytes of that
+      encoding instead, converted once.
     risk: high
     category: functional
     covers: [write_table_to_file]
@@ -476,7 +501,9 @@ requirements:
       repetition shall render as the text it is and not as markup: a value
       that spells a block placeholder shall not be rendered as that block,
       and a value that spells an inline placeholder shall not itself be
-      substituted.
+      substituted. A bookmark inside the region shall appear in the first
+      repetition only, as one start with its matching end, so that the output
+      holds no two bookmarks of the same name or id.
     risk: medium
     category: functional
     covers: [export_with_template]
@@ -985,3 +1012,36 @@ requirements:
       The expected texts are written from the decimals, the doubles are built by
       dividing two exactly representable integers, and the text is read back
       with jsonlite::parse_json(), never with R's own as.numeric().
+
+  - id: REQ-EXPORT-051
+    text: >
+      When a LibreOffice conversion of a Word document to PDF writes no PDF,
+      the failure shall name the converter's exit status, when it has one, and
+      what the converter printed, so that the cause can be found without
+      running the converter again.
+    risk: low
+    category: functional
+    covers: [write_dta, write_dataset_metadata]
+    source: R/exportDocuments.R (.soffice_docx_to_pdf)
+    notes: >
+      The output and exit status were discarded and the failure named only the
+      file, which left a headless converter that cannot start (no display, no
+      profile directory) without any trace of why.
+
+  - id: REQ-EXPORT-052
+    text: >
+      A number written into a document by write_dta() or write_dataset_metadata()
+      shall be written in plain digits and not in scientific notation (a
+      value of one hundred thousand as 100000), also as a permitted value or an
+      example of a column in the table of column specifications, and a vector shall be written
+      element by element: a logical element as Yes or No, a missing element as
+      "(not specified)", the elements joined by a comma and a space.
+    risk: low
+    category: functional
+    covers: [write_dta, write_dataset_metadata]
+    source: R/formattingHelpers.R (.format_scalar_value)
+    notes: >
+      A logical vector used to read as the first element alone, and a number of
+      one hundred thousand or more was written as 1e+05, which a reader of the
+      agreement may not take for the number it is. The same plain-digit rule is
+      REQ-EXPORT-050's for the writers.

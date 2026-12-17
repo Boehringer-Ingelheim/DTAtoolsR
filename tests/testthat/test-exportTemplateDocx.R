@@ -646,9 +646,11 @@ test_that("export_with_template falls back to the standard layout on failure", {
   out <- tempfile(fileext = ".docx")
   on.exit(unlink(out, force = TRUE), add = TRUE)
 
-  # fallback = TRUE (default) with quiet = TRUE: the fallback happens silently.
-  expect_no_warning(
-    export_with_template(dta, bad_template, out, quiet = TRUE, fallback = TRUE)
+  # fallback = TRUE (default) with quiet = TRUE: the built-in layout replaces
+  # the template, and that is announced whatever quiet says.
+  expect_warning(
+    export_with_template(dta, bad_template, out, quiet = TRUE, fallback = TRUE),
+    "Falling back to the standard document format"
   )
   expect_true(file.exists(out))
   expect_s3_class(officer::read_docx(out), "rdocx")
@@ -756,11 +758,20 @@ test_that("the template fallback is detectable programmatically", {
   ))
   expect_equal(trapped, "trapped")
 
-  # quiet = TRUE keeps its meaning: the fallback still happens, silently.
+  # quiet = TRUE silences the progress message, not this: a substitution of the
+  # delivered document is never silent (as the PDF backend fallback is not).
   out_quiet <- tempfile(fileext = ".docx")
   on.exit(unlink(out_quiet, force = TRUE), add = TRUE)
-  expect_no_warning(
-    export_with_template(dta, bad_template, out_quiet, quiet = TRUE, fallback = TRUE)
+  trapped_quiet <- tryCatch(
+    export_with_template(dta, bad_template, out_quiet, quiet = TRUE, fallback = TRUE),
+    warning = function(w) w
+  )
+  expect_s3_class(trapped_quiet, "rlang_warning")
+  expect_match(conditionMessage(trapped_quiet), "Falling back to the standard document format")
+  # ... and the message names the failure, so a reader can tell what to fix
+  expect_match(conditionMessage(trapped_quiet), "Template processing failed")
+  suppressWarnings(
+    export_with_template(dta, bad_template, out_quiet, quiet = TRUE, fallback = TRUE, overwrite = TRUE)
   )
   expect_true(file.exists(out_quiet))
 })

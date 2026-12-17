@@ -608,3 +608,68 @@ test_that("OQ-REPORT-018 | the document name is the main heading, with the title
   )
   qa_check("and no file was written", !file.exists(bad_file))
 })
+
+test_that("OQ-REPORT-019 | a lazy query and a one-shot stream are named for what they are in the inputs, with no hash | REQ-REPORT-017", {
+  dir <- qa_tempdir()
+  csv <- file.path(dir, "lazy.csv")
+  writeLines(c("ID,SEX", "A001,M", "A002,F"), csv)
+  ds <- DTADataSetTabular(id = "lazy", specs = qrpt_specs())
+  query <- dplyr::filter(arrow::open_dataset(csv, format = "csv"), SEX == "M")
+  reader <- arrow::as_record_batch_reader(arrow::arrow_table(ID = "A001", SEX = "M"))
+  ds@tables <- list(q = query, r = reader)
+  dta <- DTA(datasets = list(lazy = ds), metadata = DTAMetaData(title = "Lazy"))
+
+  out <- file.path(dir, "lazy.html")
+  suppressWarnings(write_validation_report(dta, out, quiet = TRUE))
+  doc <- xml2::read_html(out)
+  rows <- xml2::xml_find_all(doc, "//section[contains(@class,'report-inputs')]//tr")
+  cells <- lapply(rows, function(row) xml2::xml_text(xml2::xml_find_all(row, "./td"), trim = TRUE))
+  lazy_row <- Filter(function(cl) "q" %in% cl, cells)[[1]]
+  stream_row <- Filter(function(cl) "r" %in% cl, cells)[[1]]
+  qa_check("the query is of kind lazy query", "lazy query" %in% lazy_row)
+  qa_check("and names the file it reads", any(grepl("lazy.csv", lazy_row, fixed = TRUE)))
+  qa_check("the reader is of kind one-shot stream", "one-shot stream" %in% stream_row)
+  qa_check("and names no file", !any(grepl("[.]csv", stream_row)))
+  qa_check("neither carries a content-hash stamp", !any(grepl("sha|md5|hash", c(lazy_row, stream_row), ignore.case = TRUE)))
+})
+
+test_that("OQ-REPORT-020 | a present empty string is shown as an empty string in the detail, not as missing | REQ-REPORT-018", {
+  ds <- DTADataSetTabular(
+    id = "e", specs = qrpt_specs(),
+    tables = list(t1 = data.frame(ID = c("A001", "A002"), SEX = c("", "X"), stringsAsFactors = FALSE))
+  )
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  dta <- DTA(datasets = list(e = ds), metadata = DTAMetaData(title = "Empty"))
+  explained <- suppressMessages(explain_messages(dta, n = Inf))
+  qa_step(
+    "the two offending SEX values are named, the empty one as an empty string",
+    c("(an empty string)", "X"), explained$actual[explained$column == "SEX"]
+  )
+})
+
+test_that("OQ-REPORT-021 | a report that lost the detail of a dataset warns, naming the dataset and the reason, whatever quiet says | REQ-REPORT-019 | tags: white-box", {
+  dir <- qa_tempdir()
+  ds <- qrpt_dataset(dir, "dm", 3L)
+  dta <- DTA(datasets = list(dm = ds), metadata = DTAMetaData(title = "Detail"))
+
+  testthat::local_mocked_bindings(
+    inspect = function(x, id = NULL, ...) cli::cli_abort("simulated failure"),
+    .package = "DTAtools"
+  )
+  out <- file.path(dir, "detail.html")
+  caught <- NULL
+  withCallingHandlers(
+    write_validation_report(dta, out, quiet = TRUE),
+    warning = function(w) {
+      if (inherits(w, "dta_report_detail_unavailable")) caught <<- w
+      invokeRestart("muffleWarning")
+    }
+  )
+  qa_check("the report warns with class dta_report_detail_unavailable", !is.null(caught))
+  qa_check(
+    "naming the dataset and the reason",
+    !is.null(caught) && grepl("dm", conditionMessage(caught), fixed = TRUE) &&
+      grepl("simulated failure", conditionMessage(caught), fixed = TRUE)
+  )
+  qa_check("and the report is still written", file.exists(out) && file.size(out) > 0)
+})

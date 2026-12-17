@@ -208,3 +208,36 @@ test_that("OQ-STREAM-035 | the summary of a capped scan is the summary of every 
     qa_check(sprintf("%s: nothing is marked as left out", label), is.null(attr(summary, "truncated")))
   }
 })
+
+test_that("OQ-STREAM-036 | explain_messages() says that the rows of a rule finding and the value of a column-spec finding could not be read, and why, instead of saying none offended or the value is missing | REQ-STREAM-029 | tags: white-box", {
+  dir <- qa_tempdir()
+  specs <- DTAColumnSpecCollection(
+    columns = list(
+      ID = ip2_chr("ID"),
+      AGE = DTAColumnSpec(id = "AGE", type = "SAS Num", nullable = FALSE)
+    ),
+    rules = list(DTARuleFactory("r_range", "col_range", columns = "AGE", min = 18, max = 65))
+  )
+  # AGE 70 is outside 18 to 65 (one rule finding); the third AGE is empty, in a
+  # column that may not be (one column-spec finding).
+  ds <- ip2_run(dir, specs, c("ID,AGE", "a,30", "b,70", "c,"), "never", name = "unreadable.csv")
+  qa_check("the table has one rule finding", sum(messages(ds, as_tibble = FALSE)$source == "rule") == 1L)
+  qa_check("the table has a column-spec finding", any(messages(ds, as_tibble = FALSE)$source == "columnspec"))
+
+  # Not a refusal to read: any other reason inspect() may fail for.
+  testthat::local_mocked_bindings(
+    inspect = function(x, id = NULL, ...) cli::cli_abort("simulated failure {{not interpolated}}"),
+    .package = "DTAtools"
+  )
+  explained <- suppressMessages(explain_messages(ds, n = Inf))
+  actual <- explained$actual[explained$source == "rule"]
+  qa_step(
+    "the rule finding says that its rows could not be read, with the reason as given",
+    "The offending rows could not be read: simulated failure {not interpolated}", actual
+  )
+  qa_step(
+    "every column-spec finding says that its value could not be read, with the reason as given",
+    "The offending value could not be read: simulated failure {not interpolated}",
+    unique(explained$actual[explained$source == "columnspec"])
+  )
+})

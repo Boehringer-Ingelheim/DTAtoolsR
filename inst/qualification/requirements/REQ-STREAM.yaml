@@ -450,3 +450,20 @@ requirements:
     notes: >
       A streamed table is still one table of the dataset, so the supplied
       count is the number of tables whichever way each was held.
+
+  - id: REQ-STREAM-029
+    text: >
+      When inspect() fails for a reason other than a refusal to read the
+      table, explain_messages() shall give for each rule finding the text
+      "The offending rows could not be read: " followed by the reason as it was
+      given (braces in it shown as they are), and shall not say that no
+      offending rows were captured; for each column-spec or import finding it
+      shall give "The offending value could not be read: " and the reason, and
+      shall not call the value missing.
+    risk: medium
+    category: integrity
+    covers: [explain_messages, inspect]
+    source: R/validationReporting.R (explain_messages)
+    notes: >
+      A rule finding whose rows cannot be read used to read as one that had no
+      offending rows, which is the opposite of what is known.

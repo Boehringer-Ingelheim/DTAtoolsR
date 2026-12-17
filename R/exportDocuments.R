@@ -1078,7 +1078,9 @@ dta_pdf_backend <- function() {
   profile_dir <- tempfile("dta_lo_profile_")
   on.exit(unlink(profile_dir, recursive = TRUE, force = TRUE), add = TRUE)
 
-  suppressWarnings(system2(
+  # suppressWarnings: a non-zero exit would leak a localized warning even when
+  # the next backend succeeds; the output and status are reported below.
+  out <- suppressWarnings(system2(
     soffice,
     c(
       .soffice_profile_arg(profile_dir),
@@ -1096,7 +1098,12 @@ dta_pdf_backend <- function() {
     paste0(tools::file_path_sans_ext(basename(docx_file)), ".pdf")
   )
   if (!file.exists(produced)) {
-    cli::cli_abort("LibreOffice did not write a PDF for {.file {docx_file}}.")
+    status <- attr(out, "status")
+    cli::cli_abort(c(
+      "LibreOffice did not write a PDF for {.file {docx_file}}.",
+      x = if (!is.null(status)) paste0("It exited with status ", status, "."),
+      x = if (length(out) > 0) paste(.cli_escape(out), collapse = "\n")
+    ))
   }
   if (!file.copy(produced, pdf_file, overwrite = TRUE)) {
     cli::cli_abort("Could not move the converted PDF to {.file {pdf_file}}.")

@@ -467,3 +467,42 @@ test_that("OQ-EXPORT-082 | the writers and the JSON Schema keep up to 15 signifi
       identical(c(back@rules[[1]]@min, back@rules[[1]]@max), c(nums[[3]]$value, nums[[4]]$value))
   )
 })
+
+test_that("OQ-EXPORT-085 | write_table_to_file writes UTF-8 bytes also in a session whose locale is not UTF-8 | REQ-EXPORT-020", {
+  # Expected bytes are written by hand from the code points: e-acute is C3 A9,
+  # Greek mu is CE BC, a-umlaut is C3 A4.
+  frame <- data.frame(value = c("caf\u00e9", "\u03bc-test"), stringsAsFactors = FALSE)
+  names(frame) <- "n\u00e4me"
+  ds <- et_dataset(frame)
+  out <- file.path(qa_tempdir(), "utf8.tsv")
+  withr::with_locale(
+    c(LC_CTYPE = "C"),
+    write_table_to_file(ds, table = "t1", filename = out, sep = "\t", overwrite = TRUE, quiet = TRUE, arrange_by = NULL)
+  )
+  bytes <- readBin(out, "raw", 200L)
+  bytes <- bytes[bytes != as.raw(0x0d)]
+  qa_step(
+    "the header and the two values are the UTF-8 bytes of what was written",
+    c(
+      charToRaw("n"), as.raw(c(0xc3, 0xa4)), charToRaw("me\ncaf"), as.raw(c(0xc3, 0xa9)), charToRaw("\n"),
+      as.raw(c(0xce, 0xbc)), charToRaw("-test\n")
+    ),
+    bytes
+  )
+
+  # A named file encoding is honoured: in a UTF-8 session, latin1 holds the
+  # single byte E4 for a-umlaut, where UTF-8 holds C3 A4.
+  skip_if_not(isTRUE(l10n_info()[["UTF-8"]]), "this step needs a UTF-8 session")
+  latin <- file.path(qa_tempdir(), "latin1.tsv")
+  write_table_to_file(
+    et_dataset(data.frame(x = "\u00e4", stringsAsFactors = FALSE)),
+    table = "t1", filename = latin, sep = "\t", overwrite = TRUE, quiet = TRUE,
+    arrange_by = NULL, fileEncoding = "latin1"
+  )
+  bytes <- readBin(latin, "raw", 20L)
+  qa_step(
+    "a named file encoding is the one written",
+    c(charToRaw("x"), as.raw(0xe4)),
+    bytes[!bytes %in% as.raw(c(0x0a, 0x0d))]
+  )
+})

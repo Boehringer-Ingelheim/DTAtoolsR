@@ -297,3 +297,33 @@ test_that("OQ-EXPORT-081 | a file entry with no maximum reads 'or more', never a
     any(startsWith(readLines(bounded_md, encoding = "UTF-8"), "2 to 4 files are expected for this dataset in total."))
   )
 })
+
+# ---- REQ-EXPORT-051: a failed LibreOffice conversion says why ---------------------
+
+test_that("OQ-EXPORT-087 | a LibreOffice conversion that writes no PDF names the converter's exit status and what it printed | REQ-EXPORT-051 | tags: white-box", {
+  dir <- qa_tempdir()
+  # A stand-in converter that prints a known line and exits with status 3.
+  fake <- if (.Platform$OS.type == "windows") {
+    path <- file.path(dir, "fake-soffice.bat")
+    writeLines(c("@echo off", "echo converter said: no display available", "exit /b 3"), path)
+    path
+  } else {
+    path <- file.path(dir, "fake-soffice.sh")
+    writeLines(c("#!/bin/sh", "echo 'converter said: no display available'", "exit 3"), path)
+    Sys.chmod(path, "755")
+    path
+  }
+  docx <- file.path(dir, "in.docx")
+  writeLines("not a real document", docx)
+  pdf <- file.path(dir, "out.pdf")
+  testthat::local_mocked_bindings(.find_soffice = function() fake)
+
+  cond <- tryCatch(.soffice_docx_to_pdf(docx, pdf), error = function(e) e)
+  qa_check("the conversion fails with an error", inherits(cond, "error"))
+  qa_check(
+    "the message carries what the converter printed",
+    grepl("converter said: no display available", conditionMessage(cond), fixed = TRUE)
+  )
+  qa_check("and its exit status", grepl("status 3", conditionMessage(cond), fixed = TRUE))
+  qa_check("no PDF was left behind", !file.exists(pdf))
+})

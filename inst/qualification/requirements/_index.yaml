@@ -41,19 +41,19 @@ areas:
     min_tests: 58
   - area: STREAM
     title: Streaming validation and engine parity
-    min_tests: 35
+    min_tests: 36
   - area: META
     title: Transfer metadata
     min_tests: 28
   - area: TMPL
     title: Templates, inheritance and controlled vocabulary
-    min_tests: 185
+    min_tests: 188
   - area: EXPORT
     title: Document and data export
-    min_tests: 82
+    min_tests: 88
   - area: REPORT
     title: The standalone HTML validation report
-    min_tests: 18
+    min_tests: 21
   - area: APP
     title: The interactive application
     min_tests: 91

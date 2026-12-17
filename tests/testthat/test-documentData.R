@@ -507,6 +507,17 @@ test_that(".column_specs_df never shortens the list of allowed values", {
   expect_false(grepl("...", df$`Allowed Values / Pattern`, fixed = TRUE))
 })
 
+test_that(".column_specs_df writes numeric allowed values and examples in plain digits", {
+  specs <- DTAColumnSpecCollection(columns = list(
+    DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(100000, 2500000, 7)),
+    DTAColumnSpec(id = "AMT", type = "SAS Num", examples = c(100000, 2500000))
+  ))
+  df <- .column_specs_df(specs)
+  # written by hand: the digits, never the 1e+05 and 2.5e+06 of as.character()
+  expect_identical(df$`Allowed Values / Pattern`[1], "100000, 2500000, 7")
+  expect_identical(df$Description[2], "Examples: 100000, 2500000")
+})
+
 test_that(".column_specs_df shows type details, patterns and examples", {
   specs <- DTAColumnSpecCollection(columns = list(
     DTAColumnSpec(id = "A", type = "SAS Char", length = 8, format = "SAS $8.", colclass = "visit_related"),

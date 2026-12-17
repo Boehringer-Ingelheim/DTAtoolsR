@@ -915,19 +915,19 @@ test_that("OQ-EXPORT-024 | export_with_template falls back to the standard layou
   writeLines("this file has a .docx extension but is not a zip archive", bad_template)
   out <- file.path(dir, "fallback.docx")
 
-  # quiet = FALSE here: the warning this case is about is itself conditioned
-  # on quiet, per export_with_template()'s own documentation ("signalled as a
-  # warning condition (unless quiet = TRUE)") -- quiet = TRUE would silence
-  # exactly the behaviour under test.
-  warned <- FALSE
-  withCallingHandlers(
-    export_with_template(et_dta(), bad_template, out, quiet = FALSE),
-    warning = function(w) {
-      warned <<- TRUE
-      invokeRestart("muffleWarning")
-    }
-  )
-  qa_check("a warning was raised for the unreadable template", warned)
+  # The warning is signalled whatever quiet says (REQ-EXPORT-017).
+  warned_by_quiet <- c(`FALSE` = FALSE, `TRUE` = FALSE)
+  for (quiet in c(FALSE, TRUE)) {
+    withCallingHandlers(
+      export_with_template(et_dta(), bad_template, out, quiet = quiet, overwrite = TRUE),
+      warning = function(w) {
+        warned_by_quiet[[as.character(quiet)]] <<- TRUE
+        invokeRestart("muffleWarning")
+      }
+    )
+  }
+  qa_check("a warning was raised for the unreadable template", warned_by_quiet[["FALSE"]])
+  qa_check("and also when quiet = TRUE", warned_by_quiet[["TRUE"]])
   qa_step(
     "the output falls back to the standard write_dta layout",
     TRUE, grepl("Data Transfer Agreement", qa_docx_text(out), fixed = TRUE)
@@ -2898,4 +2898,99 @@ test_that("OQ-EXPORT-077 | a column id with spaces, dots or a placeholder-like s
     "and no warning names {DTA_TITLE} as a placeholder left unresolved",
     !any(grepl("DTA_TITLE", warnings_seen, fixed = TRUE))
   )
+})
+
+# ---- columns_specs_from_word(): fixed Nullable words, id-less rows, quoted values --
+
+# A Word file holding one table of `frame`, written with officer and flextable.
+et_word_table <- function(frame, path) {
+  doc <- flextable::body_add_flextable(officer::read_docx(), flextable::flextable(frame))
+  print(doc, target = path)
+  path
+}
+
+et_word_frame <- function(ids, nullable, description = rep("", length(ids))) {
+  data.frame(
+    id = ids, type = rep("SAS Char", length(ids)), length = rep("10", length(ids)),
+    nullable = nullable, description = description,
+    stringsAsFactors = FALSE
+  )
+}
+
+test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no list, and any other text or an id-less row aborts naming it | REQ-EXPORT-018", {
+  dir <- qa_tempdir()
+  cols <- c("id", "type", "length", "nullable", "description")
+
+  words <- c("Yes", "y", "TRUE", "no", "N", "False", "No (default)")
+  ids <- paste0("C", seq_along(words))
+  back <- columns_specs_from_word(et_word_table(et_word_frame(ids, words), file.path(dir, "words.docx")), colnames = cols)
+  qa_step(
+    "yes, y and true read as nullable, no, n and false as not, whatever the letter case",
+    c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE),
+    unname(vapply(back@columns, function(col) col@nullable, logical(1)))
+  )
+
+  for (bad in c("maybe", "Ja", "1", "Yesterday", "N/A")) {
+    path <- et_word_table(et_word_frame("X1", bad), file.path(dir, paste0("bad_", gsub("[^A-Za-z0-9]", "_", bad), ".docx")))
+    cond <- tryCatch(columns_specs_from_word(path, colnames = cols), error = function(e) e)
+    qa_check(
+      sprintf("the cell '%s' aborts with class dta_word_import_error", bad),
+      inherits(cond, "dta_word_import_error")
+    )
+    qa_check(
+      sprintf("and the message names the column and the cell '%s'", bad),
+      grepl("X1", conditionMessage(cond), fixed = TRUE) && grepl(bad, conditionMessage(cond), fixed = TRUE)
+    )
+  }
+
+  # A row with other cells filled but no id is not dropped silently.
+  idless <- et_word_frame(c("A1", "", "A3"), c("Yes", "Yes", "No"), c("", "an orphan row", ""))
+  cond <- tryCatch(
+    columns_specs_from_word(et_word_table(idless, file.path(dir, "idless.docx")), colnames = cols),
+    error = function(e) e
+  )
+  qa_check("a row without an id but with other cells aborts with class dta_word_import_error", inherits(cond, "dta_word_import_error"))
+  qa_check("and the message names row 2 below the header", grepl("Row 2 below the header of table", conditionMessage(cond), fixed = TRUE))
+})
+
+test_that("OQ-EXPORT-084 | permitted values with a separator, a quotation mark, an empty string or edge spaces survive the Word table, and a line break in a value is refused | REQ-EXPORT-019", {
+  dir <- qa_tempdir()
+  values <- c("a; b", "say \"hi\"", "", " padded ", "plain", "\u2003em space")
+  specs <- DTAColumnSpecCollection(columns = list(
+    V = DTAColumnSpec(id = "V", type = "SAS Char", length = 20, nullable = TRUE, values = values)
+  ))
+  path <- file.path(dir, "values.docx")
+  export_specs_table(specs, file = path, quiet = TRUE)
+  back <- columns_specs_from_word(path)
+  qa_step(
+    "the six values come back exactly as written, in order",
+    values, unlist(back@columns$V@values, use.names = FALSE)
+  )
+
+  broken <- DTAColumnSpecCollection(columns = list(
+    V = DTAColumnSpec(id = "V", type = "SAS Char", length = 20, nullable = TRUE, values = c("one", "two\nlines"))
+  ))
+  cond <- tryCatch(
+    export_specs_table(broken, file = file.path(dir, "broken.docx"), quiet = TRUE),
+    error = function(e) e
+  )
+  qa_check("a value holding a line break aborts with class dta_word_export_error", inherits(cond, "dta_word_export_error"))
+})
+
+test_that("OQ-EXPORT-088 | a number is written in plain digits and a vector element by element | REQ-EXPORT-052 | tags: white-box", {
+  qa_step("one hundred thousand", "100000", .format_scalar_value(1e5))
+  qa_step("a number above 1e14", "1000000000000000", .format_scalar_value(1e15))
+  qa_step("a fraction", "0.25", .format_scalar_value(0.25))
+  qa_step("a numeric vector, joined by a comma and a space", "100000, 0.5", .format_scalar_value(c(1e5, 0.5)))
+  qa_step("a logical vector, element by element", "Yes, No", .format_scalar_value(c(TRUE, FALSE)))
+  qa_step(
+    "a missing element, spelt as a missing metadata field",
+    "Yes, (not specified)", .format_scalar_value(c(TRUE, NA))
+  )
+  table <- .column_specs_df(DTAColumnSpecCollection(columns = list(
+    DOSE = DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(100000, 7)),
+    AMT = DTAColumnSpec(id = "AMT", type = "SAS Num", examples = c(2500000))
+  )))
+  qa_step("a numeric permitted value in the column table", "100000, 7", table[["Allowed Values / Pattern"]][1])
+  qa_step("a numeric example in the column table", "Examples: 2500000", table[["Description"]][2])
 })

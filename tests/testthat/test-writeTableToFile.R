@@ -291,3 +291,104 @@ test_that("write_table_to_file() writes a mid-cell quote that reads back, and ac
   expect_identical(lines2[[1]], "A")
   expect_setequal(lines2[-1], c("a", "b"))
 })
+
+test_that("write_table_to_file() writes UTF-8 bytes whatever the session's locale", {
+  # In a session whose native encoding is not UTF-8 (LC_CTYPE=C, or a Windows
+  # code page) write.table() translated every string to the native encoding:
+  # the C locale wrote "<U+00FC>" for a u-umlaut, a code page wrote its own
+  # bytes, which the readers (UTF-8 by default) then refuse or misread.
+  df <- data.frame(value = c("caf\u00e9", "\u03bc-test", "plain"), stringsAsFactors = FALSE)
+  names(df) <- "n\u00e4me"
+  ds <- DTADataSetTabular(
+    id = "d",
+    specs = specs_from_list(NULL),
+    files = list(DTAFileCSV(filename = "x.csv")),
+    tables = list(t1 = df)
+  )
+  # Written by hand from the UTF-8 table: n a-umlaut m e, caf e-acute, mu "-test".
+  expected <- c(
+    charToRaw("n"), as.raw(c(0xc3, 0xa4)), charToRaw("me\ncaf"), as.raw(c(0xc3, 0xa9)), charToRaw("\n"),
+    as.raw(c(0xce, 0xbc)), charToRaw("-test\nplain\n")
+  )
+  without_cr <- function(bytes) bytes[bytes != as.raw(0x0d)]
+
+  for (compression in c("none", "gzip")) {
+    out <- withr::local_tempfile(fileext = ".tsv")
+    withr::with_locale(
+      c(LC_CTYPE = "C"),
+      write_table_to_file(
+        ds, "t1", out,
+        arrange_by = NULL, compression = compression,
+        quiet = TRUE, get_md5sum = FALSE, write_md5sum_to_file = FALSE
+      )
+    )
+    bytes <- if (identical(compression, "gzip")) {
+      con <- gzfile(out, "rb")
+      on.exit(close(con), add = TRUE)
+      readBin(con, "raw", 1000L)
+    } else {
+      readBin(out, "raw", 1000L)
+    }
+    expect_identical(without_cr(bytes), expected, info = compression)
+  }
+})
+
+test_that("write_table_to_file() writes UTF-8 bytes for a factor and with quoting too", {
+  df <- data.frame(g = factor(c("\u00fcber", "x")), stringsAsFactors = FALSE)
+  ds <- DTADataSetTabular(
+    id = "d",
+    specs = specs_from_list(NULL),
+    files = list(DTAFileCSV(filename = "x.csv")),
+    tables = list(t1 = df)
+  )
+  out <- withr::local_tempfile(fileext = ".tsv")
+  withr::with_locale(
+    c(LC_CTYPE = "C"),
+    write_table_to_file(
+      ds, "t1", out,
+      arrange_by = NULL, quote = TRUE,
+      quiet = TRUE, get_md5sum = FALSE, write_md5sum_to_file = FALSE
+    )
+  )
+  bytes <- readBin(out, "raw", 1000L)
+  bytes <- bytes[bytes != as.raw(0x0d)]
+  expect_identical(
+    bytes,
+    c(charToRaw("\"g\"\n\""), as.raw(c(0xc3, 0xbc)), charToRaw("ber\"\n\"x\"\n"))
+  )
+})
+
+test_that("write_table_to_file() honours a fileEncoding the caller names, in a code-page session", {
+  # A Windows code page is the session where relabelling the text as native
+  # would convert it twice: the caller asked for these bytes.
+  old <- Sys.getlocale("LC_CTYPE")
+  can_set <- nzchar(suppressWarnings(Sys.setlocale("LC_CTYPE", "German_Germany.1252")))
+  Sys.setlocale("LC_CTYPE", old)
+  skip_if_not(can_set, "no Windows code page 1252 locale on this machine")
+
+  df <- data.frame(x = "\u00e4", stringsAsFactors = FALSE)
+  ds <- DTADataSetTabular(
+    id = "d",
+    specs = specs_from_list(NULL),
+    files = list(DTAFileCSV(filename = "x.csv")),
+    tables = list(t1 = df)
+  )
+  write_bytes <- function(encoding) {
+    out <- withr::local_tempfile(fileext = ".tsv")
+    # R warns that a code page other than UTF-8 "may cause problems"; that is
+    # the point of this session.
+    suppressWarnings(withr::with_locale(
+      c(LC_CTYPE = "German_Germany.1252"),
+      write_table_to_file(
+        ds, "t1", out,
+        arrange_by = NULL, fileEncoding = encoding,
+        quiet = TRUE, get_md5sum = FALSE, write_md5sum_to_file = FALSE
+      )
+    ))
+    bytes <- readBin(out, "raw", 100L)
+    bytes[bytes != as.raw(0x0d)]
+  }
+  # a-umlaut is U+00E4: byte E4 in latin1, bytes C3 A4 in UTF-8.
+  expect_identical(write_bytes("latin1"), c(charToRaw("x\n"), as.raw(0xe4), charToRaw("\n")))
+  expect_identical(write_bytes("UTF-8"), c(charToRaw("x\n"), as.raw(c(0xc3, 0xa4)), charToRaw("\n")))
+})

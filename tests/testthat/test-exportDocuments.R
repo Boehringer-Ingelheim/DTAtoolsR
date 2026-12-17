@@ -2416,3 +2416,29 @@ test_that(".tv_split_word_chunks drops U+FFFE and U+FFFF like the other C0 contr
   values <- paste(vapply(chunks, function(ch) ch$value, ""), collapse = "")
   expect_identical(gsub("\\s+", "", values), "CHKabcde")
 })
+
+test_that("a LibreOffice conversion that writes no PDF says what the converter reported", {
+  # The output and exit status of the converter used to be thrown away, leaving
+  # an abort that named only the file. A stand-in converter that fails with a
+  # known line and status, so the expectation is written by hand.
+  fake <- if (.Platform$OS.type == "windows") {
+    path <- withr::local_tempfile(fileext = ".bat")
+    writeLines(c("@echo off", "echo converter said: no display available", "exit /b 3"), path)
+    path
+  } else {
+    path <- withr::local_tempfile(fileext = ".sh")
+    writeLines(c("#!/bin/sh", "echo 'converter said: no display available'", "exit 3"), path)
+    Sys.chmod(path, "755")
+    path
+  }
+  docx <- withr::local_tempfile(fileext = ".docx")
+  writeLines("not a real document", docx)
+  pdf <- withr::local_tempfile(fileext = ".pdf")
+  testthat::local_mocked_bindings(.find_soffice = function() fake)
+
+  err <- tryCatch(.soffice_docx_to_pdf(docx, pdf), error = function(e) e)
+  expect_s3_class(err, "rlang_error")
+  expect_match(conditionMessage(err), "converter said: no display available", fixed = TRUE)
+  expect_match(conditionMessage(err), "status 3", fixed = TRUE)
+  expect_false(file.exists(pdf))
+})

@@ -418,3 +418,38 @@ test_that("explain_messages() says a rule could not be evaluated rather than tha
   expect_true(all(grepl("could not be evaluated", rules$actual, fixed = TRUE)))
   expect_false(any(grepl("No offending rows were captured", rules$actual, fixed = TRUE)))
 })
+
+test_that("explain_messages() says why a rule's rows could not be read instead of that none offended", {
+  dta <- load_clinical_fixture_for_inspect("clinical_data_error_all.csv")
+  expect_true(any(messages(dta, as_tibble = FALSE)$source == "rule"))
+
+  # Not a read refusal (which is re-raised): any other reason inspect() fails.
+  testthat::local_mocked_bindings(
+    inspect = function(x, id = NULL, ...) cli::cli_abort("simulated failure {{not interpolated}}"),
+    .package = "DTAtools"
+  )
+  explained <- suppressMessages(explain_messages(dta, n = Inf))
+  rules <- explained[explained$source == "rule", , drop = FALSE]
+  expect_gt(nrow(rules), 0L)
+  expect_true(all(grepl("could not be read", rules$actual, fixed = TRUE)))
+  # the reason is shown as it was said, braces and all, never formatted again
+  expect_true(all(grepl("simulated failure {not interpolated}", rules$actual, fixed = TRUE)))
+  expect_false(any(grepl("No offending rows were captured", rules$actual, fixed = TRUE)))
+})
+
+test_that("explain_messages() does not call a value missing when the detail of a column-spec finding could not be read", {
+  dta <- load_clinical_fixture_for_inspect("clinical_data_error_all.csv")
+
+  testthat::local_mocked_bindings(
+    inspect = function(x, id = NULL, ...) cli::cli_abort("simulated failure {{not interpolated}}"),
+    .package = "DTAtools"
+  )
+  explained <- suppressMessages(explain_messages(dta, n = Inf))
+  cols <- explained[explained$source == "columnspec", , drop = FALSE]
+  expect_gt(nrow(cols), 0L)
+  # The values are there; it is the reading of them that failed.
+  expect_false(any(grepl("missing / not present", cols$actual, fixed = TRUE)))
+  expect_true(all(
+    cols$actual == "The offending value could not be read: simulated failure {not interpolated}"
+  ))
+})

@@ -650,12 +650,16 @@ explain_messages <- function(x, id = NULL, n = 20) {
   # on each invocation. Failure falls back to the plain messages() row -- except
   # a delivery that cannot be read back: without its rows the explanation would
   # call a value that is there missing.
+  unreadable <- NULL
   inspected <- tryCatch(
     inspect(x, id = msgs$id, as_tibble = FALSE),
     error = function(e) {
       if (dta_is_read_refusal(e)) {
         stop(e)
       }
+      # Kept, so that a rule's offending rows are not called absent when they
+      # could not be read (see dta_explain_one()).
+      unreadable <<- conditionMessage(e)
       NULL
     }
   )
@@ -673,7 +677,9 @@ explain_messages <- function(x, id = NULL, n = 20) {
     }
     dta_explain_one(
       msg_row, detail, rule_def,
-      specs = dta_find_dataset_specs(x, as.character(msg_row$dataset))
+      specs = dta_find_dataset_specs(x, as.character(msg_row$dataset)),
+      # only a finding whose detail is the bare messages() row is unreadable
+      unreadable = if (is.null(idx)) unreadable
     )
   })
 
@@ -760,8 +766,11 @@ dta_explain_rule_info <- function(rule_def, specs = NULL) {
 #' @param rule_def Rule object or `NULL`.
 #' @param specs The dataset's `DTAColumnSpecCollection`, or `NULL`: the wording
 #'   of a rule's notes depends on the declared types of its columns.
+#' @param unreadable The reason `inspect()` failed for the whole call, or `NULL`
+#'   when it did not: a rule's offending rows and a column spec's or import's
+#'   offending value are then reported as unreadable rather than as absent.
 #' @return A one-row data.frame as described in `explain_messages()`.
-dta_explain_one <- function(msg_row, detail, rule_def, specs = NULL) {
+dta_explain_one <- function(msg_row, detail, rule_def, specs = NULL, unreadable = NULL) {
   row1 <- detail[1, , drop = FALSE]
   type <- if ("type" %in% names(row1) && !is.na(row1[["type"]])) {
     as.character(row1[["type"]])
@@ -800,10 +809,18 @@ dta_explain_one <- function(msg_row, detail, rule_def, specs = NULL) {
       row1[["columnspec_keyword"]] <- as.character(msg_row$keyword)
     }
     should_be <- .report_columnspec_expected_text(row1, html = FALSE)
-    actual <- .report_columnspec_actual_text(row1, html = FALSE)
+    actual <- if (is.null(unreadable)) {
+      .report_columnspec_actual_text(row1, html = FALSE)
+    } else {
+      paste0("The offending value could not be read: ", unreadable)
+    }
   } else if (identical(type, "import")) {
     should_be <- .report_import_expected_text(row1, html = FALSE)
-    actual <- .report_import_actual_text(row1, html = FALSE)
+    actual <- if (is.null(unreadable)) {
+      .report_import_actual_text(row1, html = FALSE)
+    } else {
+      paste0("The offending value could not be read: ", unreadable)
+    }
   } else if (identical(type, "rule")) {
     should_be <- .report_rule_should_be(rule_def, html = FALSE)
     info <- dta_explain_rule_info(rule_def, specs)
@@ -823,6 +840,8 @@ dta_explain_one <- function(msg_row, detail, rule_def, specs = NULL) {
       "why" %in% names(row1) && !is.na(row1[["why"]])
     actual <- if (is.null(table_lines) && count_unknown) {
       as.character(row1[["why"]])
+    } else if (is.null(table_lines) && !is.null(unreadable)) {
+      paste0("The offending rows could not be read: ", unreadable)
     } else if (is.null(table_lines)) {
       "No offending rows were captured."
     } else {

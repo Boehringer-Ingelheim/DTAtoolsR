@@ -23,10 +23,12 @@ not collide with any other \code{docPr} already in the document -- including
 ids handed out to an earlier copy of the same region.
 }
 \details{
-Only drawings are renumbered. A bookmark (\code{w:bookmarkStart} /
-\code{w:bookmarkEnd}), footnote reference or comment reference inside a region
-is copied verbatim, id included, in every repetition; renumbering those --
-bookmarks in matched pairs, with unique names -- is a follow-up for the day
-a template needs it.
+Only drawings are renumbered. A footnote reference or comment reference
+inside a region is copied verbatim, id included, in every repetition.
+A bookmark (\code{w:bookmarkStart} / \code{w:bookmarkEnd}, among them the hidden
+\verb{_Toc} and \verb{_Ref} ones Word adds to a heading) must be unique by name and by
+id, so it is kept in the first repetition only (see
+\code{\link[=.tv_drop_bookmarks]{.tv_drop_bookmarks()}}): a cross-reference or contents link to it then
+reaches that one.
 }
 \keyword{internal}

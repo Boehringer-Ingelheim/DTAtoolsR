@@ -24,8 +24,8 @@ export_with_template(
 \item{variables}{Optional named list of additional or overriding placeholder
 values. Names may include or omit the surrounding braces. Default: \code{NULL}.}
 
-\item{quiet}{Logical. If \code{TRUE}, suppresses the progress message and the
-warning that announces the \code{fallback} below. It never suppresses the
+\item{quiet}{Logical. If \code{TRUE}, suppresses the progress message. It never
+suppresses the warning that announces the \code{fallback} below, nor the
 warnings about placeholders that stayed in the finished document: an inline
 placeholder without a value (class \code{dta_template_placeholders_unresolved})
 and a block placeholder or \verb{\{#DATASETS\}} / \verb{\{/DATASETS\}} marker that could
@@ -35,7 +35,8 @@ the leftover \code{tokens}. Default: \code{FALSE}.}
 
 \item{fallback}{Logical. If \code{TRUE} (default) and template processing fails,
 fall back to the standard programmatic document produced by \code{\link[=write_dta]{write_dta()}}.
-The substitution is signalled as a \strong{warning} condition (unless \code{quiet = TRUE}), so it can be trapped programmatically with
+The substitution is signalled as a \strong{warning} condition, whatever \code{quiet}
+says, so it can be trapped programmatically with
 \code{withCallingHandlers(warning = )}. If \code{FALSE}, a failure is raised as an
 error.}
 

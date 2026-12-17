@@ -125,13 +125,24 @@ write_validation_report <- function(
         # on its own) so one failing group loses only its own detail. Not per
         # message id, which would bring back the O(n^2) re-collection.
         groups <- split(msgs$id, ifelse(is.na(msgs$dataset), "\001metadata", as.character(msgs$dataset)))
-        parts <- lapply(groups, function(ids) {
+        parts <- lapply(names(groups), function(group) {
           tryCatch(
-            DTAtools::inspect(x, id = ids, as_tibble = FALSE),
+            DTAtools::inspect(x, id = groups[[group]], as_tibble = FALSE),
             error = function(e2) {
               if (dta_is_read_refusal(e2)) {
                 stop(e2)
               }
+              # The group keeps its isolation, but its panels fall back to the
+              # bare message row: say so, and why, whatever `quiet` says.
+              label <- if (identical(group, "\001metadata")) "metadata" else group
+              reason <- conditionMessage(e2)
+              cli::cli_warn(
+                c(
+                  "The report has no detail for the messages of {.val {label}}.",
+                  "x" = "{reason}"
+                ),
+                class = "dta_report_detail_unavailable"
+              )
               NULL
             }
           )

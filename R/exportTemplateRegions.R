@@ -175,11 +175,13 @@
 #' not collide with any other `docPr` already in the document -- including
 #' ids handed out to an earlier copy of the same region.
 #'
-#' Only drawings are renumbered. A bookmark (`w:bookmarkStart` /
-#' `w:bookmarkEnd`), footnote reference or comment reference inside a region
-#' is copied verbatim, id included, in every repetition; renumbering those --
-#' bookmarks in matched pairs, with unique names -- is a follow-up for the day
-#' a template needs it.
+#' Only drawings are renumbered. A footnote reference or comment reference
+#' inside a region is copied verbatim, id included, in every repetition.
+#' A bookmark (`w:bookmarkStart` / `w:bookmarkEnd`, among them the hidden
+#' `_Toc` and `_Ref` ones Word adds to a heading) must be unique by name and by
+#' id, so it is kept in the first repetition only (see
+#' [.tv_drop_bookmarks()]): a cross-reference or contents link to it then
+#' reaches that one.
 #'
 #' @param node The just-created copy (an `xml_node`), already attached to `doc`.
 #' @param doc The whole document (`xml_document`), searched for the current
@@ -201,6 +203,23 @@
     next_id <- next_id + 1L
   }
   invisible(node)
+}
+
+#' Remove the bookmarks from a region copy
+#'
+#' A copy is a verbatim XML copy, so a bookmark inside it repeats the original's
+#' id and name. Both ends are removed, so no copy holds half a pair.
+#'
+#' @param node The just-created copy (an `xml_node`), already attached to the
+#'   document.
+#' @return Invisibly, `NULL`.
+#' @keywords internal
+.tv_drop_bookmarks <- function(node) {
+  xml2::xml_remove(xml2::xml_find_all(
+    node,
+    "descendant-or-self::*[local-name()='bookmarkStart' or local-name()='bookmarkEnd']"
+  ))
+  invisible(NULL)
 }
 
 #' Expand `{#DATASETS}` ... `{/DATASETS}` repeating regions in a document part
@@ -312,6 +331,9 @@
         copy_paras <- xml2::xml_find_all(copy, "descendant-or-self::*[local-name()='p']")
         .tv_substitute_paragraphs(copy_paras, ds_vars)
         .tv_renumber_drawings(copy, doc)
+        if (!identical(nm, ds_names[[1]])) {
+          .tv_drop_bookmarks(copy)
+        }
       }
     }
 

@@ -873,6 +873,9 @@ write_template_guide <- function(
 
 # The rows of the guide's problem list that belong to one template: those of its
 # own file, and of every file that carries an id the template builds on or uses.
+# A file is found through the guide's entries, which record the file each id and
+# version was read from, and not through its name: the library lint accepts
+# `<id>.<suffix>` and also `<id>_<qualifier>.<suffix>`, `<id>-...` and `<id>@...`.
 # The document prints exactly these, and write_template_guide() warns when there
 # are any.
 .tg_entry_problems <- function(guide, e) {
@@ -885,7 +888,12 @@ write_template_guide <- function(
     e[["id"]], e[["lineage"]][["id"]], e[["mixins"]][["id"]],
     refs[["dataset_templates"]][["id"]], refs[["vocabularies"]][["id"]], refs[["parties"]][["id"]]
   )
-  hit <- pr[["File"]] == .tg_chr(e[["file"]]) |
+  entries <- c(guide[["creation"]], guide[["datasets"]], guide[["vocabularies"]], guide[["parties"]])
+  entries <- Filter(function(x) .tg_chr(x[["id"]]) %in% involved, entries)
+  files <- c(.tg_chr(e[["file"]]), vapply(entries, function(x) .tg_chr(x[["file"]]), character(1)))
+  # A file that could not be read has no entry, so it is found by its name
+  # `<id>.<suffix>`, which the entries cannot say.
+  hit <- pr[["File"]] %in% files |
     vapply(pr[["File"]], function(f) any(startsWith(f, paste0(involved, "."))), logical(1))
   pr[hit, , drop = FALSE]
 }

@@ -595,7 +595,19 @@ import_specs_from_json <- function(file) {
 #' to Word, reviewed there, and read back arrives at the same columns.
 #'
 #' A column's permitted values and pattern travel in its Description cell, on
-#' lines of their own: `#@values: "A"; "B"` and `#@pattern: ^[A-Z]{3}$`.
+#' lines of their own: `#@values: "A"; "B"` and `#@pattern: ^[A-Z]{3}$`. A
+#' value that holds the separator, or a quote or a space at either end, is
+#' written in double quotes with any quote inside doubled (`"say ""hi"""`), and
+#' read back as typed; `export_specs_table()` refuses a value with a line break,
+#' which a one-line marker cannot carry.
+#'
+#' The Nullable cell reads as yes when its first word is `Yes`, `Y` or `True`,
+#' and as no when it is `No`, `N` or `False` (any case; a qualifier set off by a
+#' space, a bracket or a punctuation mark may follow, as in `Yes (if
+#' consented)`). An empty cell leaves it unset; any other text, `N/A` and `Y/N`
+#' included, aborts with a `dta_word_import_error` naming the column. A row
+#' whose id cell is empty but that has other cells filled aborts the same way,
+#' naming its position below the header row; a wholly empty row is skipped.
 #' @importFrom docxtractr docx_extract_all_tbls
 #' @importFrom purrr map set_names
 #' @importFrom dplyr mutate filter
@@ -743,6 +755,20 @@ columns_specs_from_word <- function(
   ids <- gsub(" ", "\001", as.character(columns$id), fixed = TRUE)
   ids <- trimws(gsub("\001", " ", gsub("[[:space:]]+", "", ids), fixed = TRUE))
   keep <- which(!blank(ids))
+  # A row with no id is dropped only when nothing else is written in it: a
+  # filled row whose id cell was forgotten is not a blank row, and importing the
+  # table without it would silently drop a column from the specification.
+  for (i in setdiff(seq_along(ids), keep)) {
+    if (any(!blank(unlist(columns[i, setdiff(names(columns), "id"), drop = FALSE], use.names = FALSE)))) {
+      cli::cli_abort(
+        c(
+          "Row {i} below the header of table {table_position} has no id, but other cells of it are filled.",
+          i = "Fill the {.field id} cell of the row, or empty the row."
+        ),
+        class = "dta_word_import_error"
+      )
+    }
+  }
   column_list <- lapply(keep, function(i) {
     row <- as.list(columns[i, , drop = FALSE])
     description <- cell(row, "description")
@@ -751,7 +777,7 @@ columns_specs_from_word <- function(
     values <- if (is.null(values_line)) {
       NULL
     } else {
-      unquote(strsplit(values_line, value_sep, fixed = TRUE)[[1]])
+      dta_word_split_values(values_line, value_sep)
     }
     pattern_line <- tag_line(description, "#@pattern:")
     pattern <- if (is.null(pattern_line)) NULL else unquote(pattern_line)
@@ -780,6 +806,24 @@ columns_specs_from_word <- function(
       )
     }
     nullable_cell <- cell(row, "nullable")
+    # A fixed list of yes words and of no words, each possibly followed by a
+    # qualifier set off by a space, a bracket or a punctuation mark ("Yes (if
+    # consented)"); any other text is not guessed at, "N/A" and "Y/N" included.
+    nullable <- if (is.null(nullable_cell)) {
+      NULL
+    } else if (grepl("^(yes|y|true)([.]?$|[[:space:](,;:-])", tolower(nullable_cell))) {
+      TRUE
+    } else if (grepl("^(no|n|false)([.]?$|[[:space:](,;:-])", tolower(nullable_cell))) {
+      FALSE
+    } else {
+      cli::cli_abort(
+        c(
+          "The Nullable cell of column {.field {ids[[i]]}} is not a yes or a no: {.val {nullable_cell}}.",
+          i = "Write Yes, Y or True, or No, N or False (a qualifier may follow), or leave the cell empty."
+        ),
+        class = "dta_word_import_error"
+      )
+    }
 
     DTAColumnSpec(
       id = ids[[i]],
@@ -787,8 +831,7 @@ columns_specs_from_word <- function(
       type = type,
       format = format,
       length = length_value,
-      # "Yes", "y", "TRUE", and a qualified "Yes (if consented)" all mean yes.
-      nullable = if (is.null(nullable_cell)) NULL else grepl("^(yes|y|true)([^a-z]|$)", tolower(nullable_cell)),
+      nullable = nullable,
       values = values,
       pattern = pattern,
       description = description

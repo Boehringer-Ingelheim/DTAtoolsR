@@ -58,13 +58,21 @@ requirements:
     text: >
       A kind value outside the four known kinds shall be reported
       kind_unknown; a missing or empty id shall be reported id_missing; a
-      missing or empty version shall be reported version_missing -- each at
-      severity "warning" and each independently of the other two, so a file
-      wrong in more than one way is not summarised as merely one problem.
+      missing or empty version shall be reported version_missing -- each
+      independently of the other two, so a file wrong in more than one way is
+      not summarised as merely one problem. The severity shall be "error" for
+      a file whose name carries a template suffix (a file the app means to
+      load), and "warning" for a file named explicitly whose name carries none.
     risk: medium
     category: functional
     covers: [validate_template]
-    source: R/validateTemplate.R:469-489
+    source: R/validateTemplate.R (.dta_template_check_file)
+    notes: >
+      The app leaves a file whose header it cannot use out of its lists
+      without a word, so for a file it means to load that is a loss and not a
+      courtesy field missing; validate_template(strict = TRUE) therefore
+      aborts on it. A directory scan only ever checks suffixed files, so the
+      warning is reached through a single named file.
 
   - id: REQ-TMPL-005
     text: >
@@ -87,9 +95,8 @@ requirements:
       written on the page, and every consumer that trusts that string (a
       resolve_template_ref() @latest pick, an extends: pin, a human reading
       the file) is now wrong in a way nothing downstream can detect. Severity
-      "error" (not "warning", unlike its siblings id_missing/version_missing)
-      reflects that this is not a missing courtesy field but a value that
-      actively lies.
+      "error" reflects that this is not a missing courtesy field but a value
+      that actively lies.
 
   - id: REQ-TMPL-006
     text: >
@@ -1678,7 +1685,10 @@ requirements:
       listed as a problem row of its own file that names the key it refused;
       a comparison with a dataset template that could not be made shall be a
       problem row too, so that a guide without change marks never reads as
-      "unchanged" without a row saying why it was not compared.
+      "unchanged" without a row saying why it was not compared. The document
+      of a template shall list the problem rows of every file the template
+      builds on or uses, whatever follows the id in that file's name
+      (`<id>.<suffix>`, `<id>_<qualifier>.<suffix>`, `<id>-...`, `<id>@...`).
     risk: medium
     category: functional
     covers: [write_template_guide]
@@ -2026,3 +2036,23 @@ requirements:
     category: security
     covers: [run_dta_app]
     source: inst/shiny/dta_app/R/template_sources.R (dta_template_git_run, dta_template_git_error)
+
+  - id: REQ-TMPL-086
+    text: >
+      validate_template() shall report a party profile whose contacts the
+      app's reader drops as a malformed entry (a bare string, or any entry
+      that is not a mapping of named fields) as one row per reader warning
+      with code party_contact_dropped at severity "warning", whose message is
+      the reader's own and names the profile and how many contacts it drops;
+      the profile shall then still count as read, so no party_profile_invalid
+      row is added for it, and validate_template() shall not itself signal
+      the reader's warning.
+    risk: medium
+    category: functional
+    covers: [validate_template]
+    source: R/validateTemplate.R (.dta_template_check_party); inst/shiny/dta_app/R/party_profiles.R (.normalise_party_contacts)
+    notes: >
+      The reader drops the contact and goes on, so the profile is accepted
+      without it; before this finding the validator muffled that warning and
+      the author learned of the loss only when a contact was missing from a
+      document.

@@ -1459,3 +1459,16 @@ test_that("a guide without any problem raises no problems warning", {
     class = "dta_template_guide_problems"
   )
 })
+
+test_that("every entry of every kind records the file it was read from", {
+  g <- bundled_guide()
+  files <- function(entries) vapply(entries, function(e) e$file, character(1))
+  # Written by hand from the bundled library's file names.
+  expect_setequal(
+    files(g$creation),
+    c("biomarker_gf.dta-template.yaml", "biomarker_gf_acme.dta-template.yaml")
+  )
+  expect_identical(files(g$datasets), "gf_smrnaseq.dta-dataset-template.yaml")
+  expect_setequal(files(g$vocabularies), c("gf_test.dta-vocabulary.yaml", "gf_tstdtl.dta-vocabulary.yaml"))
+  expect_setequal(files(g$parties), c("receiver_ourco.dta-party.yaml", "supplier_acme.dta-party.yaml"))
+})
