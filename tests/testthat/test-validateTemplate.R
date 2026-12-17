@@ -163,8 +163,28 @@ test_that("kind_unknown fires for a kind that is not one of the four known value
     lib_file(dir, "bad_kind.dta-template.yaml")
   )
 
+  # The name carries a template suffix, so the app means to load the file; an
+  # unreadable header leaves it out of its lists without a word (decision E2).
   result <- validate_template(dir)
-  expect_code_row(result, "kind_unknown", "warning")
+  expect_code_row(result, "kind_unknown", "error")
+  expect_error(validate_template(dir, strict = TRUE), regexp = "kind_unknown", class = "rlang_error")
+})
+
+test_that("a file without a template suffix keeps the header findings at warning", {
+  dir <- withr::local_tempdir()
+  scratch <- file.path(dir, "scratch.yaml")
+
+  # kind unknown
+  writeLines(c("kind: not_a_real_kind", "id: foo", "version: \"1.0\""), scratch)
+  expect_code_row(validate_template(scratch), "kind_unknown", "warning")
+  # An explicitly named file is checked whatever it is called; as a warning the
+  # finding does not stop a strict run.
+  expect_no_error(validate_template(scratch, strict = TRUE))
+  # id and version absent
+  writeLines(c("kind: dta_creation_template", "base: {metadata: {}}", "datasets: []"), scratch)
+  result <- validate_template(scratch)
+  expect_code_row(result, "id_missing", "warning")
+  expect_code_row(result, "version_missing", "warning")
 })
 
 # ---- id_missing / version_missing -------------------------------------------
@@ -180,7 +200,8 @@ test_that("id_missing fires when 'id' is absent", {
   )
 
   result <- validate_template(dir)
-  expect_code_row(result, "id_missing", "warning")
+  expect_code_row(result, "id_missing", "error")
+  expect_error(validate_template(dir, strict = TRUE), regexp = "id_missing", class = "rlang_error")
 })
 
 test_that("version_missing fires when 'version' is absent", {
@@ -194,7 +215,8 @@ test_that("version_missing fires when 'version' is absent", {
   )
 
   result <- validate_template(dir)
-  expect_code_row(result, "version_missing", "warning")
+  expect_code_row(result, "version_missing", "error")
+  expect_error(validate_template(dir, strict = TRUE), regexp = "version_missing", class = "rlang_error")
 })
 
 # ---- version_unquoted / version_unparseable ---------------------------------
@@ -1045,16 +1067,17 @@ test_that("strict = TRUE aborts, summarising the error count, when any row is se
 
 test_that("strict = TRUE does not abort on warning-only findings and returns the rows", {
   dir <- withr::local_tempdir()
+  # a contact the reader drops is a warning: the profile itself still loads
   writeLines(
-    c("kind: something_else", "id: x", "version: \"1.0\""),
-    lib_file(dir, "x.dta-template.yaml")
+    c(party_lines("lossy"), "contacts:", "  - Jane Doe"),
+    lib_file(dir, "lossy.dta-party.yaml")
   )
   expected <- validate_template(dir)
   expect_gte(nrow(expected), 1)
   expect_true(all(expected$severity == "warning"))
 
   expect_no_error(res <- validate_template(dir, strict = TRUE))
-  expect_true("kind_unknown" %in% res$code)
+  expect_true("party_contact_dropped" %in% res$code)
   expect_false(any(res$severity == "error"))
   expect_true(all(res$severity == "warning"))
 })
@@ -1973,7 +1996,7 @@ test_that("an unknown declared kind stays kind_unknown, not kind_suffix_mismatch
     lib_file(dir, "x.dta-template.yaml")
   )
   result <- validate_template(dir)
-  expect_code_row(result, "kind_unknown", "warning")
+  expect_code_row(result, "kind_unknown", "error")
   expect_no_code_row(result, "kind_suffix_mismatch")
 })
 
@@ -2000,6 +2023,42 @@ test_that("party_profile_invalid flags a profile the app's reader rejects", {
     validate_template(dir, strict = TRUE),
     regexp = "[party_profile_invalid]", fixed = TRUE, class = "rlang_error"
   )
+})
+
+test_that("party_contact_dropped names the malformed contacts the reader silently drops", {
+  dir <- withr::local_tempdir()
+  # Two bare strings where a contact mapping belongs, next to one good contact.
+  writeLines(
+    c(
+      party_lines("lossy_party"),
+      "contacts:",
+      "  - Jane Doe",
+      "  - name: Kept Contact",
+      "    email: kept@example.com",
+      "  - John Roe"
+    ),
+    lib_file(dir, "lossy_party.dta-party.yaml")
+  )
+
+  # the validator reports the finding; it does not also signal it
+  expect_no_warning(result <- validate_template(dir))
+
+  rows <- expect_code_row(result, "party_contact_dropped", "warning")
+  expect_equal(nrow(rows), 1)
+  expect_equal(basename(rows$file), "lossy_party.dta-party.yaml")
+  expect_equal(rows$kind, "dta_party_profile")
+  expect_equal(rows$id, "lossy_party")
+  expect_match(rows$message, "dropping 2 malformed contacts", fixed = TRUE)
+  # a dropped contact is a warning: the profile itself still loads
+  expect_no_code_row(result, "party_profile_invalid")
+  expect_no_error(validate_template(dir, strict = TRUE))
+
+  # positive control: the same profile with well-formed contacts has no finding
+  writeLines(
+    c(party_lines("lossy_party"), "contacts:", "  - name: Kept Contact", "    email: kept@example.com"),
+    lib_file(dir, "lossy_party.dta-party.yaml")
+  )
+  expect_equal(nrow(validate_template(dir)), 0)
 })
 
 # ---- The scaffold validates under the same layout --------------------------

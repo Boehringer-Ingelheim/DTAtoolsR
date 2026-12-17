@@ -915,19 +915,19 @@ test_that("OQ-EXPORT-024 | export_with_template falls back to the standard layou
   writeLines("this file has a .docx extension but is not a zip archive", bad_template)
   out <- file.path(dir, "fallback.docx")
 
-  # quiet = FALSE here: the warning this case is about is itself conditioned
-  # on quiet, per export_with_template()'s own documentation ("signalled as a
-  # warning condition (unless quiet = TRUE)") -- quiet = TRUE would silence
-  # exactly the behaviour under test.
-  warned <- FALSE
-  withCallingHandlers(
-    export_with_template(et_dta(), bad_template, out, quiet = FALSE),
-    warning = function(w) {
-      warned <<- TRUE
-      invokeRestart("muffleWarning")
-    }
-  )
-  qa_check("a warning was raised for the unreadable template", warned)
+  # The warning is signalled whatever quiet says (REQ-EXPORT-017).
+  warned_by_quiet <- c(`FALSE` = FALSE, `TRUE` = FALSE)
+  for (quiet in c(FALSE, TRUE)) {
+    withCallingHandlers(
+      export_with_template(et_dta(), bad_template, out, quiet = quiet, overwrite = TRUE),
+      warning = function(w) {
+        warned_by_quiet[[as.character(quiet)]] <<- TRUE
+        invokeRestart("muffleWarning")
+      }
+    )
+  }
+  qa_check("a warning was raised for the unreadable template", warned_by_quiet[["FALSE"]])
+  qa_check("and also when quiet = TRUE", warned_by_quiet[["TRUE"]])
   qa_step(
     "the output falls back to the standard write_dta layout",
     TRUE, grepl("Data Transfer Agreement", qa_docx_text(out), fixed = TRUE)

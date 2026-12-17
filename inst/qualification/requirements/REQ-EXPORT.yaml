@@ -254,13 +254,20 @@ requirements:
   - id: REQ-EXPORT-017
     text: >
       export_with_template(fallback = TRUE) shall, when the template cannot be
-      processed, warn naming the failure (unless quiet = TRUE) and fall back
-      to the standard write_dta() layout rather than raising an error;
+      processed, warn naming the failure, whatever quiet is, and fall back to
+      the standard write_dta() layout rather than raising an error;
       fallback = FALSE shall raise the error instead.
     risk: medium
     category: functional
     covers: [export_with_template]
     source: R/exportTemplateDocx.R
+    notes: >
+      Changed in December 2026 (decision E1 of the review): the warning used to
+      be suppressed by quiet = TRUE, so a caller who asked for silence got a
+      document in a layout other than the template's without a word. quiet
+      still silences the progress message. This is the rule the PDF backend
+      fallback follows (REQ-EXPORT-047): a substitution in the delivered
+      document is never tied to quiet.
 
   # ---- columns_specs_from_word() ---------------------------------------------
 

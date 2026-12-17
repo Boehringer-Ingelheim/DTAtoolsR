@@ -903,3 +903,61 @@ test_that("the guide marks a spaced column that the template changes or adds", {
   expect_match(cell_of("New Col (x)"), "Added by this template", fixed = TRUE)
   expect_false(grepl("by this template", cell_of("Dose mg/kg"), fixed = TRUE))
 })
+
+test_that("a template's problems include those of a referenced file whatever qualifier its name carries (REQ-TMPL-070)", {
+  # The library lint accepts a file name `<id>.<suffix>`, `<id>_<qualifier>.<suffix>`,
+  # `<id>-...` and `<id>@...`; the guide used to keep only the first.
+  ref_cols <- c("id", "version", "label")
+  frame <- function(...) {
+    rows <- list(...)
+    out <- data.frame(
+      id = vapply(rows, `[[`, "", 1), version = vapply(rows, `[[`, "", 2),
+      label = vapply(rows, `[[`, "", 3), stringsAsFactors = FALSE
+    )
+    out[ref_cols]
+  }
+  entry <- function(id, version, file) list(id = id, version = version, file = file)
+  guide <- list(
+    creation = list(entry("study", "1", "study.dta-template.yaml")),
+    datasets = list(
+      entry("gf_smrnaseq", "1", "gf_smrnaseq.dta-dataset-template.yaml"),
+      entry("gf_smrnaseq", "2", "gf_smrnaseq_v2.dta-dataset-template.yaml"),
+      # another id that merely starts with the referenced one
+      entry("gf_smrnaseq2", "1", "gf_smrnaseq2.dta-dataset-template.yaml"),
+      entry("unrelated", "1", "unrelated@1.dta-dataset-template.yaml")
+    ),
+    vocabularies = list(entry("units", "1", "units-si.dta-vocabulary.yaml")),
+    parties = list(),
+    problems = data.frame(
+      File = c(
+        "study.dta-template.yaml", "gf_smrnaseq.dta-dataset-template.yaml",
+        "gf_smrnaseq_v2.dta-dataset-template.yaml", "gf_smrnaseq2.dta-dataset-template.yaml",
+        "unrelated@1.dta-dataset-template.yaml", "units-si.dta-vocabulary.yaml"
+      ),
+      Problem = c("own", "plain", "qualified", "lookalike", "unrelated", "dash-qualified"),
+      stringsAsFactors = FALSE
+    )
+  )
+  e <- list(
+    id = "study", version = "1", file = "study.dta-template.yaml",
+    lineage = frame(), mixins = frame(),
+    refs = list(
+      dataset_templates = frame(c("gf_smrnaseq", "2", "RNA-seq")),
+      vocabularies = frame(c("units", "1", "Units")),
+      parties = frame()
+    )
+  )
+
+  got <- .tg_entry_problems(guide, e)
+
+  # Each referenced file once, in the order of the problem list; a file whose
+  # id only starts like a referenced id, and a file nothing refers to, stay out.
+  expect_identical(got$Problem, c("own", "plain", "qualified", "dash-qualified"))
+  expect_identical(
+    got$File,
+    c(
+      "study.dta-template.yaml", "gf_smrnaseq.dta-dataset-template.yaml",
+      "gf_smrnaseq_v2.dta-dataset-template.yaml", "units-si.dta-vocabulary.yaml"
+    )
+  )
+})
