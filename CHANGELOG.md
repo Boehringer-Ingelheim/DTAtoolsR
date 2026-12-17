@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- CI: the two `test-coverage` jobs stop with an error when `COVERAGE_FLOOR` is
+  empty or not a number, where they used to pass without a gate. `R-CMD-check`,
+  `r-style` and `test-coverage` run with `contents: read` (and
+  `pull-requests: read` where the tier job lists the pull request's files)
+  instead of `read-all`; the release workflow declares `contents: write`, which
+  only takes effect from the release after the next merge to `master`.
+- `.github/scripts/sync_qualification_manifest.R` stops on a file it cannot
+  hash instead of writing `NA` as its checksum, pins hidden files under
+  `inst/`, and needs R 4.5 or later instead of writing an md5 manifest on an
+  older R; `bump_version.R` says so before it rewrites anything.
+- Benchmarks: `bench_validation.R` checks the typed table, as the app does,
+  instead of the reader's text table; `bench_rules.R` puts unconvertible text
+  in 1% of the `AGE` rows instead of about five rows; `bench_block_size.R` names
+  the first block size at which `batch_rows` binds, not the next. `baseline.csv`
+  and `rules.csv` are measured again.
+
 ## [0.32.0] - 2026-12-16
 
 ### Added

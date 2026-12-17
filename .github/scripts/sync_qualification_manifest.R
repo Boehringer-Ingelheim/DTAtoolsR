@@ -18,16 +18,22 @@ check_only <- "--check" %in% args
 
 manifest_path <- "inst/qualification/baseline/inst-files.sha256"
 
-hash_fun <- if (exists("sha256sum", asNamespace("tools"))) {
-  get("sha256sum", asNamespace("tools"))
-} else {
-  # R < 4.5 has no sha256sum. The manifest then records md5, and says so in its
-  # header, rather than silently mixing algorithms between machines.
-  tools::md5sum
+# sha256 only. R < 4.5 has no tools::sha256sum, and a manifest written there
+# with md5 would quietly replace the released baseline, so stop instead.
+if (!exists("sha256sum", asNamespace("tools"))) {
+  stop(
+    "sync_qualification_manifest.R needs tools::sha256sum (R >= 4.5); this is R ",
+    getRversion(), ".",
+    call. = FALSE
+  )
 }
-algorithm <- if (exists("sha256sum", asNamespace("tools"))) "sha256" else "md5"
+hash_fun <- get("sha256sum", asNamespace("tools"))
+algorithm <- "sha256"
 
-files <- list.files("inst", recursive = TRUE, all.files = FALSE)
+# Hidden files are pinned too: R CMD build ships them, bar Finder and editor
+# litter, which does not belong under inst/ and which `--check` on a clean
+# checkout would report.
+files <- list.files("inst", recursive = TRUE, all.files = TRUE)
 # The manifest cannot describe itself. Everything else under baseline/ is
 # measured on the machine that runs the qualification rather than released
 # with the package, so the whole directory is excluded.
@@ -38,6 +44,14 @@ files <- files[!startsWith(files, "qualification/baseline/")]
 files <- sort(files, method = "radix")
 
 hashes <- unname(vapply(file.path("inst", files), hash_fun, character(1)))
+# sha256sum() gives NA for a file it cannot read. Written as a line, the NA
+# would be reproduced by `--check` on the same machine and pass.
+if (anyNA(hashes)) {
+  stop(
+    "could not hash: ", paste(files[is.na(hashes)], collapse = ", "),
+    call. = FALSE
+  )
+}
 lines <- c(
   sprintf(
     "# %s of every file under inst/, except qualification/baseline/.",
@@ -82,8 +96,7 @@ if (check_only) {
   # style.R` repairs the same thing after styler for the same reason.
   con <- file(manifest_path, open = "wb")
   on.exit(close(con), add = TRUE)
-  writeLines(lines, con, sep = "
-")
+  writeLines(lines, con, sep = "\n")
   close(con)
   cat(sprintf(
     "sync_qualification_manifest.R: wrote %s (%d files, %s).\n",
