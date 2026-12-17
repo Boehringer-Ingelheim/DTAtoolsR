@@ -88,7 +88,7 @@ export_specs_table <- function(
     if (!is.null(values)) {
       value_line <- paste0(
         "\n#@values: ",
-        paste(as.vector(unlist(values)), collapse = "; ")
+        paste(dta_word_quote_values(unlist(values), spec@id), collapse = "; ")
       )
       desc <- paste(desc, value_line, sep = "\n")
     }
@@ -342,4 +342,65 @@ write_metadata <- function(file, table, write_to_file, quiet = FALSE) {
     n_rows = n_rows,
     n_cols = n_cols
   ))
+}
+
+
+# The permitted values of a column travel in a Word cell as `#@values: a; b; c`.
+# A value that holds the separator, or that the reader would strip of a pair of
+# quotes or trim (a quote or a space at either end), is written in double quotes
+# with a quote inside doubled, so what is read back is what was written. A line
+# break cannot sit on a tag line at all.
+dta_word_quote_values <- function(values, id) {
+  values <- as.character(values)
+  if (any(grepl("[\r\n]", values))) {
+    cli::cli_abort(
+      c(
+        "A permitted value of column {.field {id}} holds a line break.",
+        x = "A Word cell carries the values of a column on one line, so it cannot be written and read back.",
+        i = "Remove the line break from the value."
+      ),
+      class = "dta_word_export_error"
+    )
+  }
+  plain <- gsub("^[\"']|[\"']$", "", trimws(values))
+  needs_quotes <- !nzchar(values) | values != plain | grepl(";", values, fixed = TRUE)
+  values[needs_quotes] <- paste0("\"", gsub("\"", "\"\"", values[needs_quotes], fixed = TRUE), "\"")
+  values
+}
+
+# The inverse of dta_word_quote_values(), for the text after `#@values:`. A token
+# that opens with a double quote runs to its closing quote, which must be
+# followed by the separator or the end; it is kept as typed, a doubled quote
+# being one quote. Any other token is trimmed and loses one pair of surrounding
+# quotes, as it always did. Like strsplit(), a separator at the very end adds no
+# empty token.
+dta_word_split_values <- function(line, sep = ";") {
+  out <- character(0)
+  rest <- line
+  repeat {
+    rest <- sub("^[[:space:]]+", "", rest)
+    token <- NULL
+    ended <- FALSE # the token ran to the end of the text, not to a separator
+    hit <- regmatches(rest, regexec("^\"((?:[^\"]|\"\")*)\"[[:space:]]*", rest, perl = TRUE))[[1]]
+    if (length(hit) == 2L) {
+      after <- substring(rest, nchar(hit[[1]]) + 1L)
+      if (!nzchar(after) || startsWith(after, sep)) {
+        token <- gsub("\"\"", "\"", hit[[2]], fixed = TRUE)
+        ended <- !nzchar(after)
+        rest <- substring(after, nchar(sep) + 1L)
+      }
+    }
+    if (is.null(token)) {
+      cut <- regexpr(sep, rest, fixed = TRUE)
+      ended <- cut < 0
+      text <- if (ended) rest else substr(rest, 1L, cut - 1L)
+      token <- gsub("^[\"']|[\"']$", "", trimws(text))
+      rest <- if (ended) "" else substring(rest, cut + nchar(sep))
+    }
+    out <- c(out, token)
+    if (ended || !nzchar(rest)) {
+      break
+    }
+  }
+  out
 }
