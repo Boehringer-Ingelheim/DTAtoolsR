@@ -66,10 +66,14 @@ make_frame <- function(n_rows, n_groups, violation_rate = 0.01) {
 
   # AGE: character holding mostly numbers but ~1% unconvertible
   # (these are expensive to coerce)
-  age_vals <- sample(c(
-    as.character(sample(18:75, floor(0.99 * n_rows), replace = TRUE)),
-    c("ninety", "N/A", ">65", "unknown", "<18")
-  ), n_rows, replace = TRUE)
+  # Exactly round(0.01 * n_rows) rows get a bad value: resampling a pool that
+  # holds the five bad strings once would leave about five in total.
+  age_vals <- as.character(sample(18:75, n_rows, replace = TRUE))
+  n_bad <- round(0.01 * n_rows)
+  age_vals[sample.int(n_rows, n_bad)] <- sample(
+    c("ninety", "N/A", ">65", "unknown", "<18"), n_bad,
+    replace = TRUE
+  )
 
   # GFREFID: identifier
   gfrefid_sample <- sprintf("R%05d", sample.int(99999, n_rows, replace = TRUE))

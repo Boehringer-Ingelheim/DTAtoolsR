@@ -9,6 +9,12 @@ on:
         description: 'Release tag to build and attach the tarball to'
         required: true
 
+# The one job uploads the tarball to the release, which is the only write this
+# workflow makes. Declared, so it does not depend on the repository's default
+# token permission.
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest

@@ -53,6 +53,13 @@ fire <- function(app, id) {
 # A grouped-condition rule form with conditions c1 and c2 and two constraints
 # that use both.
 rule_form <- function(app) {
+  # The landing page is a renderUI, drawn once and drawn again when the browser
+  # reports its client id. `#dta_file` can be in the DOM before Shiny has bound
+  # it, and a file set on an unbound input is a change event nobody hears, so
+  # the document never loads. Let the second draw settle, then wait for the
+  # binding of the input that is there now, not just for the element.
+  app$wait_for_idle()
+  app$wait_for_js("!!document.querySelector('#dta_file.shiny-bound-input')", timeout = 30000)
   app$upload_file(dta_file = app_fixture_path("clinical_dta.yaml"), wait_ = FALSE)
   click_when_there(app, "create_new_version")
   app$wait_for_js("!!document.getElementById('new_version_value')", timeout = 30000)

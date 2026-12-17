@@ -390,6 +390,11 @@ check <- function() {
 }
 
 bump <- function(v) {
+  # Before anything is rewritten: the manifest sync at the end needs
+  # tools::sha256sum, and stopping there would leave a half-bumped tree.
+  if (!exists("sha256sum", asNamespace("tools"))) {
+    fail("a bump needs R >= 4.5 (tools::sha256sum); this is R %s.", getRversion())
+  }
   cat("Bumping to", v, "\n\n")
   for (site in sites) {
     before <- tryCatch(site$read(), error = function(e) NA_character_)

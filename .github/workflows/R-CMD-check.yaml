@@ -45,7 +45,10 @@ on:
 
 name: R-CMD-check
 
-permissions: read-all
+permissions:
+  contents: read
+  # ci-tier.yml lists the pull request's files.
+  pull-requests: read
 
 # Superseded PR pushes cancel the still-running matrix instead of queueing a
 # second full one. Non-PR runs fall back to run_id, which is unique per run, so

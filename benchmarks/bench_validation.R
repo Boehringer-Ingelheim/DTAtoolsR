@@ -163,6 +163,10 @@ bench_one <- function(n_rows, n_cols) {
   # 2. import typing (Arrow -> R -> Arrow round trip) -------------------------
   coerce <- timed("coerce", dta_coerce_table_to_specs(tbl, specs))
   stages[[length(stages) + 1]] <- coerce
+  # The later stages run on the TYPED table, as in production: the dataset
+  # stores what the coercion returns, and the checkers read that, not the
+  # reader's all-text table. Left untyped, a numeric AGE is checked as text.
+  tbl <- coerce$value$table
 
   # 3. materialise to an R data frame -----------------------------------------
   materialise <- timed("materialise", as.data.frame(tbl))
