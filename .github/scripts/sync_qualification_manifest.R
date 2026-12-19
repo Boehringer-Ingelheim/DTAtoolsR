@@ -30,14 +30,70 @@ if (!exists("sha256sum", asNamespace("tools"))) {
 hash_fun <- get("sha256sum", asNamespace("tools"))
 algorithm <- "sha256"
 
-# Hidden files are pinned too: R CMD build ships them, bar Finder and editor
-# litter, which does not belong under inst/ and which `--check` on a clean
-# checkout would report.
-files <- list.files("inst", recursive = TRUE, all.files = TRUE)
+# Hidden files are pinned too, since R CMD build ships most of them (.hidden,
+# .lintr, .github/..., a nested .cfg/...). It does not ship all of them, and a
+# manifest line for a file the installed package lacks fails IQ-ENV-016 there
+# although `--check` here passes. So a file R CMD build leaves out is refused,
+# by name, rather than pinned.
+#
 # The manifest cannot describe itself. Everything else under baseline/ is
 # measured on the machine that runs the qualification rather than released
 # with the package, so the whole directory is excluded.
-files <- files[!startsWith(files, "qualification/baseline/")]
+paths <- list.files(
+  "inst",
+  recursive = TRUE, all.files = TRUE, include.dirs = TRUE
+)
+paths <- paths[!startsWith(paths, "qualification/baseline/")]
+is_dir <- dir.exists(file.path("inst", paths))
+files <- paths[!is_dir]
+
+# R's own rule for what R CMD build removes: the block of
+# tools:::.build_packages() (R 4.5.1) that starts `exclude <- inRbuildignore(
+# allfiles, pkgdir)`, with R's own lists. It is the default patterns plus this
+# package's .Rbuildignore, the version-control directories, and fixed names
+# such as .gitignore, .gitattributes, .Rhistory, .Renviron, .Rprofile and
+# .htaccess. A directory that is removed takes everything under it along.
+build_removes <- function(paths, is_dir) {
+  tools_ns <- asNamespace("tools")
+  needed <- c("inRbuildignore", ".hidden_file_exclusions", ".vc_dir_names")
+  have <- vapply(needed, exists, logical(1), envir = tools_ns, inherits = FALSE)
+  if (!all(have)) {
+    stop(
+      "R has no tools:::", paste(needed[!have], collapse = ", tools:::"),
+      "; update build_removes() in sync_qualification_manifest.R.",
+      call. = FALSE
+    )
+  }
+  allfiles <- file.path("inst", paths)
+  bases <- basename(allfiles)
+  removed <- get("inRbuildignore", tools_ns)(allfiles, ".") |
+    (is_dir & (bases %in% c("check", "chm", get(".vc_dir_names", tools_ns)))) |
+    (is_dir & grepl("([Oo]ld|\\.Rcheck)$", bases)) |
+    bases %in% c("Read-and-delete-me", "GNUMakefile") |
+    startsWith(bases, "._") |
+    endsWith(allfiles, "inst/doc/.Rinstignore") |
+    endsWith(allfiles, "inst/doc/.build.timestamp") |
+    bases %in% get(".hidden_file_exclusions", tools_ns)
+  gone <- paste0(allfiles[removed & is_dir], "/")
+  if (length(gone) == 0) {
+    return(removed)
+  }
+  removed | vapply(
+    allfiles,
+    function(p) any(startsWith(p, gone)),
+    logical(1),
+    USE.NAMES = FALSE
+  )
+}
+left_out <- paths[build_removes(paths, is_dir) & !is_dir]
+if (length(left_out) > 0) {
+  stop(
+    "R CMD build leaves these out of the package, so the installed copy would not have them: ",
+    paste(file.path("inst", left_out), collapse = ", "),
+    ". Remove them from inst/.",
+    call. = FALSE
+  )
+}
 # Radix ordering, so the file is byte-identical whatever locale it was written
 # in. The default collation on this project's development machines is not the
 # C collation continuous integration uses.

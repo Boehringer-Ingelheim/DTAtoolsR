@@ -66,8 +66,9 @@ make_frame <- function(n_rows, n_groups, violation_rate = 0.01) {
 
   # AGE: character holding mostly numbers but ~1% unconvertible
   # (these are expensive to coerce)
-  # Exactly round(0.01 * n_rows) rows get a bad value: resampling a pool that
-  # holds the five bad strings once would leave about five in total.
+  # About 1% of the rows get a bad value: round(0.01 * n_rows) of them, so none
+  # below 50 rows. Resampling a pool that holds the five bad strings once would
+  # leave about five in total.
   age_vals <- as.character(sample(18:75, n_rows, replace = TRUE))
   n_bad <- round(0.01 * n_rows)
   age_vals[sample.int(n_rows, n_bad)] <- sample(
@@ -120,11 +121,14 @@ make_frame <- function(n_rows, n_groups, violation_rate = 0.01) {
   GFORRES <- character(n_rows)
   subj_has_failure <- stats::setNames(logical(n_groups), subj_ids)
 
-  for (gname in names(group_idx)) {
-    rows <- group_idx[[gname]]
+  # By position, not by name: `x[[name]]` scans every name, which made this loop
+  # quadratic in the number of groups (about 20 minutes at 200,000 rows and
+  # 20,000 subjects). `sv_scenario` carries the names of `group_idx`, in order.
+  for (gi in seq_along(group_idx)) {
+    rows <- group_idx[[gi]]
     n <- length(rows)
     subj <- subj_sample[rows[1]]
-    scenario <- sv_scenario[[gname]]
+    scenario <- sv_scenario[[gi]]
 
     stat <- sample(c("DONE", "NOT DONE"), n, replace = TRUE)
     reasnd <- rep("", n)
@@ -175,8 +179,9 @@ make_frame <- function(n_rows, n_groups, violation_rate = 0.01) {
       ),
       subjects_with_failure
     )
+    rows_by_subj <- split(seq_len(n_rows), subj_sample)
     for (subj in subjects_with_failure) {
-      subj_rows <- which(subj_sample == subj)
+      subj_rows <- rows_by_subj[[subj]]
       if (isTRUE(violate_rule2[[subj]])) {
         GFSTAT[subj_rows] <- "NOT DONE"
       } else if (!any(GFSTAT[subj_rows] == "DONE")) {

@@ -56,8 +56,14 @@ rule_form <- function(app) {
   # The landing page is a renderUI, drawn once and drawn again when the browser
   # reports its client id. `#dta_file` can be in the DOM before Shiny has bound
   # it, and a file set on an unbound input is a change event nobody hears, so
-  # the document never loads. Let the second draw settle, then wait for the
-  # binding of the input that is there now, not just for the element.
+  # the document never loads. The second draw replaces the input and unbinds
+  # the first one, so wait until the browser has reported the id (the second
+  # draw is then on its way), until the server has answered it, and only then
+  # for the binding of the input that is there now.
+  app$wait_for_js(
+    "Shiny.shinyapp.$inputValues['dta_client_id'] !== undefined",
+    timeout = 30000
+  )
   app$wait_for_idle()
   app$wait_for_js("!!document.querySelector('#dta_file.shiny-bound-input')", timeout = 30000)
   app$upload_file(dta_file = app_fixture_path("clinical_dta.yaml"), wait_ = FALSE)

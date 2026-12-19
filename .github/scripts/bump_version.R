@@ -390,8 +390,10 @@ check <- function() {
 }
 
 bump <- function(v) {
-  # Before anything is rewritten: the manifest sync at the end needs
-  # tools::sha256sum, and stopping there would leave a half-bumped tree.
+  # Only the R version is checked before anything is rewritten: the manifest
+  # sync at the end needs tools::sha256sum. It can still stop on a file under
+  # inst/ it cannot hash or that R CMD build leaves out, after the version
+  # sites are rewritten; `git diff` shows what it got to.
   if (!exists("sha256sum", asNamespace("tools"))) {
     fail("a bump needs R >= 4.5 (tools::sha256sum); this is R %s.", getRversion())
   }

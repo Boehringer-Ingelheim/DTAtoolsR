@@ -110,12 +110,13 @@ jobs:
           if (nzchar(summary_file)) write(lines, summary_file, append = TRUE)
           cat(lines, sep = "\n")
 
-          # Fail closed: a floor that is unset, empty or not a plain number
-          # ("85%") must stop the job, not switch the gate off.
+          # Fail closed: a floor that is unset, empty, not a plain number
+          # ("85%") or outside 0 to 100 (0 and -1 gate nothing) must stop the
+          # job, not switch the gate off.
           floor_text <- Sys.getenv("COVERAGE_FLOOR")
           floor <- suppressWarnings(as.numeric(floor_text))
-          if (is.na(floor)) {
-            stop(sprintf("COVERAGE_FLOOR is not a number: '%s'.", floor_text))
+          if (is.na(floor) || floor <= 0 || floor > 100) {
+            stop(sprintf("COVERAGE_FLOOR must be a percentage above 0 and at most 100, not '%s'.", floor_text))
           }
           if (total < floor) {
             stop(sprintf("Coverage %.2f%% is below the floor of %.2f%%.", total, floor))
@@ -221,8 +222,8 @@ jobs:
           # Fail closed, as in the job above.
           floor_text <- Sys.getenv("COVERAGE_FLOOR")
           floor <- suppressWarnings(as.numeric(floor_text))
-          if (is.na(floor)) {
-            stop(sprintf("COVERAGE_FLOOR is not a number: '%s'.", floor_text))
+          if (is.na(floor) || floor <= 0 || floor > 100) {
+            stop(sprintf("COVERAGE_FLOOR must be a percentage above 0 and at most 100, not '%s'.", floor_text))
           }
           if (total < floor) {
             stop(sprintf("Qualification coverage %.2f%% is below the floor of %.2f%%.", total, floor))
