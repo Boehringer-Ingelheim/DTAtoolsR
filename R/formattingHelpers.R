@@ -332,9 +332,12 @@ MISSING_VALUE_DISPLAY <- "(not specified)"
 #' and the empty string -- all render as `MISSING_VALUE_DISPLAY`
 #' (`"(not specified)"`). Set `truncate = FALSE` for complete agreement text
 #' instead of the default 80-character display summary. A number is written in
-#' plain digits (`100000`, not `1e+05`) unless that takes more than 25
-#' characters (`1e-300`, `1e+40`), when it keeps `as.character()`'s rendering,
-#' so that a number is never cut to a different value.
+#' plain digits (`100000`, not `1e+05`) only if it has at most 15 significant
+#' digits and its plain form is at most 25 characters; otherwise it keeps the
+#' exponent of its 15-digit rendering (`1e-300`, `1e+40`, `2^70` as
+#' `1.18059162071741e+21`), so that a number is never cut to a different value
+#' and no digit is written that the number does not carry. The rule is
+#' `dta_display_number()`.
 #' @keywords internal
 .format_scalar_value <- function(val, truncate = TRUE) {
   if (is.null(val) || length(val) == 0) {
@@ -359,17 +362,11 @@ MISSING_VALUE_DISPLAY <- "(not specified)"
   }
   # One text per element, then joined: a logical vector must not read "No"
   # whatever it holds, a missing element is not spelled "NA", and a number is
-  # written in plain digits (dta_numeric_text()), not as 1e+05.
+  # written in plain digits (dta_display_number()), not as 1e+05.
   text <- if (is.logical(val)) {
     c("No", "Yes")[val + 1L]
   } else if (is.numeric(val)) {
-    plain <- dta_numeric_text(val)
-    # A number whose plain digits run past 25 characters (1e-300 is 302) keeps
-    # as.character()'s rendering, 1e-300: cut at the display width, the digits
-    # would read as zero.
-    long <- !is.na(plain) & nchar(plain) > 25L
-    plain[long] <- as.character(val)[long]
-    plain
+    dta_display_number(val)
   } else {
     as.character(val)
   }

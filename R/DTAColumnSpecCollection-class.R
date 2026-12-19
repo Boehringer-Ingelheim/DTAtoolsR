@@ -593,10 +593,14 @@ import_specs_from_json <- function(file) {
 # semicolon, a colon or an exclamation mark follows, or a full stop that ends the
 # cell or is followed by white space, or a hyphen / en dash / em dash followed by
 # white space. "N-A", "N.A.", "y-axis" and "No-go" are not "n" or "y" or "no".
+# A cell that goes on, after the word and white space, with a slash, a bar or the
+# word "or" / "oder" lists both choices ("Y / N", "Yes or No", "N / A"): an
+# unfilled placeholder, not an answer, so it is not the word either.
 dta_word_nullable_word <- function(text, words) {
   space <- "[\\s\\p{Z}]"
   pattern <- paste0(
     "^(?:", paste(words, collapse = "|"), ")",
+    "(?!", space, "*(?:[/|]|(?:or|oder)(?![\\p{L}\\p{N}_])))",
     "(?:\\z|", space, "|[(\\[,;:!)\\]]|\\.(?:\\z|", space, ")|[-\u2013\u2014]", space, ")"
   )
   grepl(pattern, text, ignore.case = TRUE, perl = TRUE)
@@ -621,10 +625,13 @@ dta_word_nullable_word <- function(text, words) {
 #' one of `( [ , ; : ! ) ]`, by a full stop that ends the cell or is followed
 #' by white space, or by a hyphen, en dash or em dash that is followed by white
 #' space; whatever comes after is a qualifier and is ignored, as in `Yes (if
-#' consented)`, `Yes!` or `No. Not applicable`. An empty cell leaves it unset;
-#' any other text aborts with a `dta_word_import_error` naming the column. That
-#' includes `N/A`, `Y/N`, `1`, and the words that merely begin with a yes or a
-#' no word and run on: `N-A`, `N.A.`, `y-axis`, `No-go`, `Nothing`. A row
+#' consented)`, `Yes!` or `No. Not applicable`. A cell that, after the word and
+#' white space, goes on with a slash, a bar or the word `or` or `oder` lists
+#' both choices and is no answer (`Y / N`, `Yes or No`, `N / A`). An empty cell
+#' leaves it unset; any other text aborts with a `dta_word_import_error` naming
+#' the column. That includes those placeholders, `N/A`, `Y/N`, `1`, and the
+#' words that merely begin with a yes or a no word and run on: `N-A`, `N.A.`,
+#' `y-axis`, `No-go`, `Nothing`. A row
 #' whose id cell is empty but that has other cells filled aborts the same way,
 #' naming its position below the header row; a wholly empty row is skipped.
 #' @importFrom docxtractr docx_extract_all_tbls

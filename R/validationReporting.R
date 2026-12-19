@@ -617,9 +617,10 @@ dta_find_dataset_specs <- function(x, dataset_name) {
 #' When \code{inspect()} cannot read a dataset's detail (a streamed file that
 #' was moved or removed after \code{check()}, say), the messages of that dataset
 #' say so rather than claim that nothing offended or that a value is missing:
-#' \emph{"The offending value could not be read: <reason>"} for a column-spec
-#' or import finding that shows a value, and \emph{"The offending rows could not
-#' be read: <reason>"} for a rule. The reason is the one of that dataset only.
+#' \emph{"The offending value could not be read: "} followed by the reason, for
+#' a column-spec or import finding that shows a value (a matrix header finding
+#' among them), and \emph{"The offending rows could not be read: "} followed by
+#' the reason, for a rule. The reason is the one of that dataset only.
 #' A finding that shows no value (an absent or undeclared column, a check that
 #' was not run) says what it is as usual. A delivery that cannot be read at all
 #' aborts.

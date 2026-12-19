@@ -350,10 +350,10 @@ write_metadata <- function(file, table, write_to_file, quiet = FALSE) {
 # quotes or trim (a quote or a space at either end), is written in double quotes
 # with a quote inside doubled, so what is read back is what was written. A line
 # break cannot sit on a tag line at all, and a control character other than the
-# tab (a form feed, say) cannot be written into a Word document: both are
-# refused. A number is written in plain digits.
+# tab (a form feed, say), or U+FFFE or U+FFFF, cannot be written into a Word
+# document: all are refused. A number is written by dta_display_number().
 dta_word_quote_values <- function(values, id) {
-  values <- if (is.numeric(values)) dta_numeric_text(values) else as.character(values)
+  values <- if (is.numeric(values)) dta_display_number(values) else as.character(values)
   if (any(grepl("[\r\n]", values))) {
     cli::cli_abort(
       c(
@@ -364,14 +364,17 @@ dta_word_quote_values <- function(values, id) {
       class = "dta_word_export_error"
     )
   }
-  control <- regmatches(values, regexpr("[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f]", values, perl = TRUE))
+  # The two noncharacters go in as the characters themselves, which makes the
+  # pattern UTF-8: "\x{FFFE}" is refused by PCRE when every string is ASCII.
+  unwritable <- paste0("[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f", intToUtf8(c(0xFFFEL, 0xFFFFL)), "]")
+  control <- regmatches(values, regexpr(unwritable, values, perl = TRUE))
   if (length(control) > 0L) {
     code <- sprintf("U+%04X", utf8ToInt(control[[1L]]))
     cli::cli_abort(
       c(
-        "A permitted value of column {.field {id}} holds the control character {code}.",
+        "A permitted value of column {.field {id}} holds the character {code}, which a Word document cannot hold.",
         x = "A Word document cannot hold it, so the value cannot be written and read back.",
-        i = "Remove the control character from the value."
+        i = "Remove that character from the value."
       ),
       class = "dta_word_export_error"
     )

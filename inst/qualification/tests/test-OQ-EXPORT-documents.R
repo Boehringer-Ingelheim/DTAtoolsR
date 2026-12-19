@@ -2937,7 +2937,9 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
   qualified <- c(
     "Yes!", "Yes. If consented", "Yes.", "Yes[optional]", "Yes)", "Y, if consented", "True; always",
     "Yes: see note", "Yes- confirmed", "Yes \u2013 confirmed", "Yes\u2014 confirmed", "Yes\u00a0(default)",
-    "No!", "No. Not applicable", "No[none]", "N: none", "False, never", "No\u00a0(default)", "no \u2014 never"
+    "Yes (see note)",
+    "No!", "No. Not applicable", "No[none]", "N: none", "False, never", "No\u00a0(default)", "no \u2014 never",
+    "No."
   )
   back_q <- columns_specs_from_word(
     et_word_table(et_word_frame(paste0("Q", seq_along(qualified)), qualified), file.path(dir, "qualified.docx")),
@@ -2945,12 +2947,16 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
   )
   qa_step(
     "a qualified yes reads as nullable and a qualified no as not nullable",
-    c(rep(TRUE, 12L), rep(FALSE, 7L)),
+    c(rep(TRUE, 13L), rep(FALSE, 8L)),
     unname(vapply(back_q@columns, function(col) col@nullable, logical(1)))
   )
 
-  # A word that runs on into another word or a code is on neither list.
-  for (bad in c("maybe", "Ja", "1", "Yesterday", "N/A", "N-A", "N.A.", "y-axis", "No-go", "Y/N", "Nothing")) {
+  # A word that runs on into another word or a code is on neither list; nor is
+  # a cell that lists both choices, as a template does that was never filled in.
+  for (bad in c(
+    "maybe", "Ja", "1", "Yesterday", "N/A", "N-A", "N.A.", "y-axis", "No-go", "Y/N", "Nothing",
+    "Y / N", "Yes / No", "Y or N", "N / A", "Ja / Nein", "Ja oder Nein"
+  )) {
     path <- et_word_table(et_word_frame("X1", bad), file.path(dir, paste0("bad_", gsub("[^A-Za-z0-9]", "_", bad), ".docx")))
     cond <- tryCatch(columns_specs_from_word(path, colnames = cols), error = function(e) e)
     qa_check(
@@ -3001,8 +3007,8 @@ test_that("OQ-EXPORT-084 | permitted values with a separator, a quotation mark, 
     unlist(columns_specs_from_word(path_n)@columns$N@values, use.names = FALSE)
   )
 
-  # A control character no Word document can hold is refused, as a line break is.
-  for (control in c("\f", "\v", "\001")) {
+  # A character no Word document can hold (a control character, U+FFFE, U+FFFF) is refused, as a line break is.
+  for (control in c("\f", "\v", "\001", intToUtf8(0xFFFEL), intToUtf8(0xFFFFL))) {
     ctl <- DTAColumnSpecCollection(columns = list(
       V = DTAColumnSpec(id = "V", type = "SAS Char", length = 20, nullable = TRUE, values = c("one", paste0("x", control, "y")))
     ))
@@ -3011,7 +3017,7 @@ test_that("OQ-EXPORT-084 | permitted values with a separator, a quotation mark, 
       error = function(e) e
     )
     qa_check(
-      sprintf("a value holding the control character U+%04X aborts with class dta_word_export_error", utf8ToInt(control)),
+      sprintf("a value holding U+%04X, which a Word document cannot hold, aborts with class dta_word_export_error", utf8ToInt(control)),
       inherits(cond_ctl, "dta_word_export_error")
     )
   }
@@ -3026,7 +3032,7 @@ test_that("OQ-EXPORT-084 | permitted values with a separator, a quotation mark, 
   qa_check("a value holding a line break aborts with class dta_word_export_error", inherits(cond, "dta_word_export_error"))
 })
 
-test_that("OQ-EXPORT-088 | a number is written in plain digits and a vector element by element | REQ-EXPORT-052 | tags: white-box", {
+test_that("OQ-EXPORT-088 | a number is written in plain digits, or with its exponent where plain digits would not be true, and a vector element by element | REQ-EXPORT-052 | tags: white-box", {
   qa_step("one hundred thousand", "100000", .format_scalar_value(1e5))
   qa_step("a number above 1e14", "1000000000000000", .format_scalar_value(1e15))
   qa_step("a fraction", "0.25", .format_scalar_value(0.25))
@@ -3046,4 +3052,30 @@ test_that("OQ-EXPORT-088 | a number is written in plain digits and a vector elem
   qa_step("a very large number keeps its exponent", "1e+40", .format_scalar_value(1e40))
   qa_step("a numeric permitted value in the column table", "100000, 7", table[["Allowed Values / Pattern"]][1])
   qa_step("a numeric example in the column table", "Examples: 2500000", table[["Description"]][2])
+
+  # The same rule in the documents themselves. A number of more than 15
+  # significant digits or of more than 25 characters in plain digits keeps its
+  # exponent: 2^70 is 1180591620717411303424 (22 digits, a double holds 15 of
+  # them with certainty); 1e-300 and 1e+40 would take 302 and 41 digits.
+  wide <- DTAColumnSpecCollection(columns = list(
+    DOSE = DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(7, 1e-300, 2^70, 1e22)),
+    AMT = DTAColumnSpec(id = "AMT", type = "SAS Num", examples = 1e40)
+  ))
+  dir <- qa_tempdir()
+  ds <- DTADataSetTabular(id = "wide", specs = wide, files = list(DTAFileCSV(filename = "wide.csv")))
+  out <- file.path(dir, "wide.docx")
+  write_dataset_metadata(ds, file = out, quiet = TRUE)
+  cells <- unlist(et_docx_table(out, "Variable Name"), use.names = FALSE)
+  qa_step(
+    "the column table of a real document writes the permitted values as the rule says",
+    TRUE, "7, 1e-300, 1.18059162071741e+21, 10000000000000000000000" %in% cells
+  )
+  qa_step("and the example", TRUE, "Examples: 1e+40" %in% cells)
+  spec_file <- file.path(dir, "wide-specs.docx")
+  export_specs_table(wide, file = spec_file, quiet = TRUE)
+  qa_step(
+    "the exported specifications table, read back, carries the same permitted values",
+    c("7", "1e-300", "1.18059162071741e+21", "10000000000000000000000"),
+    unlist(columns_specs_from_word(spec_file)@columns$DOSE@values, use.names = FALSE)
+  )
 })

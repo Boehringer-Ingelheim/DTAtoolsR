@@ -450,7 +450,7 @@ test_that("explain_messages() does not call a value missing when the detail of a
   # The values are there; it is the reading of them that failed.
   expect_false(any(grepl("missing / not present", cols$actual, fixed = TRUE)))
   keyword <- messages(dta, as_tibble = FALSE)$keyword[match(cols$id, messages(dta, as_tibble = FALSE)$id)]
-  shows_value <- !keyword %in% c("required", "additionalProperties", "dta_check_not_run", "rowLabelHeader")
+  shows_value <- !keyword %in% c("required", "additionalProperties", "dta_check_not_run")
   expect_true(any(shows_value))
   expect_true(all(
     cols$actual[shows_value] == "The offending value could not be read: simulated failure {not interpolated}"
@@ -499,9 +499,9 @@ test_that("a finding that shows no value says what it is when inspect() failed, 
   expect_identical(actual_of("required"), "(missing / not present)")
   expect_identical(actual_of("additionalProperties"), "(an undeclared column)")
   expect_identical(actual_of("dta_check_not_run"), "(no check was run on this column)")
-  expect_identical(actual_of("rowLabelHeader"), "(an empty field, or no field)")
-  # while a keyword that shows the offending value cannot say it
-  for (keyword in c("enum", "pattern", "maxLength", "type", "nullable")) {
+  # while a keyword that shows the offending value cannot say it; a matrix
+  # header finding is one of them, for its field may hold a wrong text
+  for (keyword in c("enum", "pattern", "maxLength", "type", "nullable", "rowLabelHeader")) {
     expect_identical(actual_of(keyword), "The offending value could not be read: boom", info = keyword)
   }
 })

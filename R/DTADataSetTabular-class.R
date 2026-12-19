@@ -468,9 +468,15 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' @param fileEncoding Character. The encoding of the file. Default
 #'   \code{"UTF-8"}: the file holds UTF-8 bytes whatever the session's locale,
 #'   which the readers expect. Any other encoding \code{\link[base]{iconv}}
-#'   knows (\code{"latin1"}, say) is written by converting the finished UTF-8
-#'   file; text the encoding cannot represent aborts the write with a
-#'   \code{dta_encoding_unwritable} error, and an unknown name does too.
+#'   knows (\code{"latin1"}, \code{"UTF-16LE"}, say) is written by converting
+#'   the finished UTF-8 file. A name with a \code{//} suffix such as
+#'   \code{"latin1//TRANSLIT"} is refused: it would change text the encoding
+#'   cannot hold without a word. Text the encoding cannot represent, an
+#'   unknown name and such a suffix abort the write with a
+#'   \code{dta_encoding_unwritable} error; the file the call was to replace
+#'   is left unchanged, and no new one is written. An encoding that writes a
+#'   byte order mark (\code{"UTF-16"}, \code{"UTF-32"}) writes it once, at the
+#'   start of the file.
 #' @param ... Additional arguments passed to write.table.
 #' @return Invisibly, a list with \code{tables} (the data as written),
 #'   \code{table} (the table's name), \code{md5sum} (the checksum as a
@@ -717,9 +723,26 @@ dta_write_encoding <- function(fileEncoding) {
       class = "dta_encoding_unwritable"
     )
   }
+  # A "//TRANSLIT" or "//IGNORE" suffix makes iconv() replace or drop what the
+  # encoding cannot hold instead of failing, which is the silent change this
+  # function refuses.
+  if (grepl("//", fileEncoding, fixed = TRUE)) {
+    cli::cli_abort(
+      c(
+        "{.arg fileEncoding} {.val {fileEncoding}} carries a {.val //} suffix.",
+        i = "A suffix such as {.val //TRANSLIT} or {.val //IGNORE} would change text the encoding cannot hold without a word; name the encoding alone."
+      ),
+      class = "dta_encoding_unwritable"
+    )
+  }
   utf8 <- tolower(fileEncoding) %in% c("utf-8", "utf8")
   if (!utf8) {
-    known <- tryCatch(!is.na(iconv("a", "UTF-8", fileEncoding)), error = function(e) FALSE, warning = function(w) FALSE)
+    # toRaw = TRUE: a wide encoding (UTF-16, UTF-32) holds NUL bytes, which
+    # iconv() refuses to return as a string.
+    known <- tryCatch(
+      !is.null(iconv("a", "UTF-8", fileEncoding, toRaw = TRUE)[[1L]]),
+      error = function(e) FALSE, warning = function(w) FALSE
+    )
     if (!known) {
       cli::cli_abort(
         c(
@@ -737,7 +760,7 @@ dta_write_encoding <- function(fileEncoding) {
 # whole lines at a time (a line break never occurs inside a UTF-8 character). A
 # block holding text that `to` cannot represent aborts, naming the first such
 # line; `path` is left as it was.
-dta_transcode_file <- function(path, to) {
+dta_transcode_file <- function(path, to, block_bytes = 4L * 1024L * 1024L) {
   out_path <- paste0(path, ".enc")
   on.exit(unlink(out_path), add = TRUE)
   src <- file(path, "rb")
@@ -751,10 +774,17 @@ dta_transcode_file <- function(path, to) {
     Encoding(text) <- "UTF-8"
     iconv(text, "UTF-8", to, toRaw = TRUE)[[1L]]
   }
+  # An encoding such as "UTF-16" or "UTF-32" has iconv() put a byte order mark
+  # in front of every conversion, which a block after the first must not carry.
+  # Its length is what one letter costs more than the width of a letter.
+  one <- iconv("a", "UTF-8", to, toRaw = TRUE)[[1L]]
+  two <- iconv("aa", "UTF-8", to, toRaw = TRUE)[[1L]]
+  bom <- one[seq_len(max(0L, 2L * length(one) - length(two)))]
+  first_block <- TRUE
   carry <- raw(0)
   lines_before <- 0L
   repeat {
-    chunk <- readBin(src, "raw", 4L * 1024L * 1024L)
+    chunk <- readBin(src, "raw", block_bytes)
     eof <- length(chunk) == 0L
     buf <- c(carry, chunk)
     breaks <- which(buf == as.raw(0x0a))
@@ -782,6 +812,10 @@ dta_transcode_file <- function(path, to) {
           class = "dta_encoding_unwritable"
         )
       }
+      if (!first_block && length(bom) > 0L && identical(converted[seq_along(bom)], bom)) {
+        converted <- converted[-seq_along(bom)]
+      }
+      first_block <- FALSE
       writeBin(converted, dst)
       lines_before <- lines_before + sum(block == as.raw(0x0a))
     }

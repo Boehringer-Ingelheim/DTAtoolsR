@@ -444,7 +444,8 @@ test_that("write_table_to_file() refuses a fileEncoding that is no encoding", {
     files = list(DTAFileCSV(filename = "x.csv")),
     tables = list(t1 = data.frame(x = "a"))
   )
-  for (bad in list("no-such-encoding", "", NA_character_, c("UTF-8", "latin1"), 1)) {
+  # a "//" suffix would let iconv() replace or drop text without a word
+  for (bad in list("no-such-encoding", "", NA_character_, c("UTF-8", "latin1"), 1, "latin1//TRANSLIT", "ASCII//IGNORE", "UTF-8//TRANSLIT")) {
     out <- withr::local_tempfile(fileext = ".tsv")
     expect_error(
       write_table_to_file(ds, "t1", out, arrange_by = NULL, fileEncoding = bad, quiet = TRUE),
@@ -465,4 +466,42 @@ test_that("write_table_to_file() writes the named encoding in a Windows code-pag
   # U+1F600 is F0 9F 98 80 in UTF-8; code page 1252 cannot hold it.
   bytes <- suppressWarnings(encoded_bytes(df, "UTF-8", locale = c(LC_CTYPE = "German_Germany.1252")))
   expect_identical(bytes, c(charToRaw("x\n"), as.raw(c(0xf0, 0x9f, 0x98, 0x80)), charToRaw("\n")))
+})
+
+test_that("write_table_to_file() writes a wide encoding, and a byte order mark only once, also past a block", {
+  rows <- sprintf("row%02d", 1:30)
+  df <- data.frame(x = rows, stringsAsFactors = FALSE)
+  # a text-mode file on Windows ends its lines in CR LF
+  eol <- if (.Platform$OS.type == "windows") "\r\n" else "\n"
+  text <- paste0(c("x", rows, ""), collapse = eol)
+  # ASCII text, so by hand: every letter is its byte and a zero byte, the zero
+  # first in the big-endian form.
+  le <- as.vector(rbind(charToRaw(text), as.raw(0)))
+  be <- as.vector(rbind(as.raw(0), charToRaw(text)))
+  expect_gt(length(le), 100L)
+  # blocks of 8 bytes: a dozen of them
+  real <- dta_transcode_file
+  testthat::local_mocked_bindings(
+    dta_transcode_file = function(path, to) real(path, to, block_bytes = 8L),
+    .package = "DTAtools"
+  )
+  big <- function(df, enc) {
+    ds <- DTADataSetTabular(
+      id = "d", specs = specs_from_list(NULL), files = list(DTAFileCSV(filename = "x.csv")), tables = list(t1 = df)
+    )
+    out <- withr::local_tempfile(fileext = ".tsv", .local_envir = parent.frame())
+    write_table_to_file(
+      ds, "t1", out,
+      arrange_by = NULL, quote = FALSE, fileEncoding = enc, quiet = TRUE, get_md5sum = FALSE, write_md5sum_to_file = FALSE
+    )
+    readBin(out, "raw", 5000L)
+  }
+  # UTF-16LE and UTF-16BE name their byte order: no mark at all
+  expect_identical(big(df, "UTF-16LE"), le)
+  expect_identical(big(df, "UTF-16BE"), be)
+  # UTF-16 writes one mark, and the rest is the text in the order the mark names
+  bom <- big(df, "UTF-16")
+  head2 <- bom[1:2]
+  expect_true(identical(head2, as.raw(c(0xff, 0xfe))) || identical(head2, as.raw(c(0xfe, 0xff))))
+  expect_identical(bom[-(1:2)], if (identical(head2, as.raw(c(0xff, 0xfe)))) le else be)
 })

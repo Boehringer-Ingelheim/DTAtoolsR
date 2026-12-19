@@ -267,7 +267,9 @@ requirements:
       A row number or a count in the technical detail of a finding in the
       report shall be written in plain digits (100000, not 1e+05), also where
       it is held as a floating-point number, as the row of a finding in a
-      streamed file is.
+      streamed file is. Any number there follows the rule of REQ-EXPORT-052: a
+      data value whose plain digits would run past 25 characters or past 15
+      significant digits (1e-300) keeps its exponent.
     risk: low
     category: functional
     covers: [write_validation_report]

@@ -466,6 +466,43 @@ dta_numeric_text <- function(x) {
   txt
 }
 
+#' @title Text of a Number for a Document or a Report
+#' @description
+#' The one rule by which a number is written for a reader: a column table, a
+#' specification table, a report. A number is written in plain digits (never
+#' `1e+05`) only if it has at most 15 significant digits and its plain form is
+#' at most 25 characters; any other number keeps `as.character()`'s rendering,
+#' which has an exponent where the digits would run on (`1e-300`, `1e+40`, and
+#' `2^70` as `1.18059162071741e+21`, since the double holds no more than those
+#' digits of the number its author wrote). A whole number of 1e15 or more that
+#' passes is written from its 15 significant digits followed by zeros, never
+#' from the digits the double happens to hold, which a platform may render
+#' differently. [dta_numeric_text()] is the text a value is *matched* as and
+#' keeps its own rules.
+#' @param x A numeric vector.
+#' @return A character vector, `NA` where `x` is `NA`.
+#' @keywords internal
+dta_display_number <- function(x) {
+  plain <- dta_numeric_text(x)
+  if (is.integer(x) || inherits(x, "integer64")) {
+    return(plain)
+  }
+  fine <- is.finite(x)
+  # At most 15 significant digits: the 15-digit text reads back as the same double.
+  digits_ok <- fine
+  digits_ok[fine] <- as.numeric(sprintf("%.15g", x[fine])) == x[fine]
+  # 1e15 and more: the 15 significant digits, then zeros ("%.14e" is d.dddddddddddddde+XX).
+  big <- which(digits_ok & abs(x) >= 1e15)
+  if (length(big) > 0L) {
+    parts <- regmatches(sprintf("%.14e", x[big]), regexec("^(-?)([0-9])[.]([0-9]{14})e[+]([0-9]+)$", sprintf("%.14e", x[big])))
+    plain[big] <- vapply(parts, function(p) paste0(p[[2]], p[[3]], p[[4]], strrep("0", as.integer(p[[5]]) - 14L)), "")
+  }
+  odd <- fine & (!digits_ok | nchar(plain) > 25L)
+  odd[is.na(odd)] <- FALSE
+  plain[odd] <- as.character(x)[odd]
+  plain
+}
+
 #' @title Width and Decimals of a SAS Format
 #' @param format A SAS format string such as `"$12."`, `"8.2"` or `"DATE9."`.
 #' @return `NULL` for an unrecognised format, otherwise a list of `family`

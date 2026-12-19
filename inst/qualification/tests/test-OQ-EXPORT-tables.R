@@ -468,7 +468,7 @@ test_that("OQ-EXPORT-082 | the writers and the JSON Schema keep up to 15 signifi
   )
 })
 
-test_that("OQ-EXPORT-085 | write_table_to_file writes UTF-8 bytes also in a session whose locale is not UTF-8 | REQ-EXPORT-020", {
+test_that("OQ-EXPORT-085 | write_table_to_file writes UTF-8 bytes also in a session whose locale is not UTF-8, writes the encoding it is asked for, and refuses what that cannot hold | REQ-EXPORT-020", {
   # Expected bytes are written by hand from the code points: e-acute is C3 A9,
   # Greek mu is CE BC, a-umlaut is C3 A4.
   frame <- data.frame(value = c("caf\u00e9", "\u03bc-test"), stringsAsFactors = FALSE)
@@ -533,4 +533,39 @@ test_that("OQ-EXPORT-085 | write_table_to_file writes UTF-8 bytes also in a sess
   )
   qa_check("text latin1 cannot hold aborts with class dta_encoding_unwritable", inherits(cond, "dta_encoding_unwritable"))
   qa_check("and no file is written", !file.exists(refused))
+
+  # A wide encoding is an encoding like any other: UTF-16LE writes each
+  # character as its code unit, low byte first (x is 0078, a-umlaut is 00E4),
+  # and a line ends in CR LF on Windows, in LF elsewhere.
+  wide <- file.path(qa_tempdir(), "wide.tsv")
+  write_table_to_file(
+    umlaut,
+    table = "t1", filename = wide, sep = "\t", overwrite = TRUE, quiet = TRUE,
+    arrange_by = NULL, fileEncoding = "UTF-16LE"
+  )
+  line_end <- if (.Platform$OS.type == "windows") c(0x0d, 0x0a) else 0x0a
+  units <- c(0x78, line_end, 0xe4, line_end)
+  qa_step(
+    "UTF-16LE holds each character as two bytes, the low byte first",
+    as.raw(as.vector(rbind(units %% 256, units %/% 256))), readBin(wide, "raw", 40L)
+  )
+
+  # A suffix that lets iconv() substitute or drop what the encoding cannot hold
+  # would change the text without a word: it is refused.
+  for (suffixed in c("latin1//TRANSLIT", "ASCII//IGNORE")) {
+    suffixed_out <- file.path(qa_tempdir(), "suffixed.tsv")
+    cond_suffix <- tryCatch(
+      write_table_to_file(
+        et_dataset(data.frame(x = "stra\u00dfe", stringsAsFactors = FALSE)),
+        table = "t1", filename = suffixed_out, sep = "\t", overwrite = TRUE, quiet = TRUE,
+        arrange_by = NULL, fileEncoding = suffixed
+      ),
+      error = function(e) e
+    )
+    qa_check(
+      sprintf("the name '%s' aborts with class dta_encoding_unwritable", suffixed),
+      inherits(cond_suffix, "dta_encoding_unwritable")
+    )
+    qa_check(sprintf("and no file is written for '%s'", suffixed), !file.exists(suffixed_out))
+  }
 })

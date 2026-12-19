@@ -464,8 +464,10 @@ test_that("a qualifier after the nullable word may follow a bracket, a punctuati
     # yes
     "Yes!", "Yes. If consented", "Yes.", "Yes[optional]", "Yes)", "Y, if consented", "True; always",
     "Yes: see note", "YES- confirmed", "Yes \u2013 confirmed", "Yes\u2014 confirmed", "Yes\u00a0(default)", "y\u2003x",
+    "Yes (see note)",
     # no
-    "No!", "No. Not applicable", "No[none]", "N: none", "False, never", "No\u00a0(default)", "N - A", "no \u2014 never"
+    "No!", "No. Not applicable", "No[none]", "N: none", "False, never", "No\u00a0(default)", "N - A", "no \u2014 never",
+    "No.", "No order"
   )
   path <- wd_docx(data.frame(
     id = paste0("C", seq_along(cells)),
@@ -475,7 +477,7 @@ test_that("a qualifier after the nullable word may follow a bracket, a punctuati
   back <- columns_specs_from_word(path)
   expect_identical(
     unname(vapply(back@columns, function(s) s@nullable, NA)),
-    c(rep(TRUE, 13L), rep(FALSE, 8L)),
+    c(rep(TRUE, 14L), rep(FALSE, 10L)),
     info = paste(cells, collapse = " | ")
   )
 })
@@ -483,7 +485,10 @@ test_that("a qualifier after the nullable word may follow a bracket, a punctuati
 test_that("a nullable cell that is neither a yes word nor a no word aborts naming the column and the cell", {
   for (word in c(
     "T", "Ja", "Nein", "1", "0", "maybe", "Yesterday", "Nothing", "N/A", "n.a.", "N.A.", "Y/N",
-    "N-A", "y-axis", "No-go", "Yes-", "Yes\u2013no", "Y.N", "T/F", "Yes?", "No|Yes"
+    "N-A", "y-axis", "No-go", "Yes-", "Yes\u2013no", "Y.N", "T/F", "Yes?", "No|Yes",
+    # an unfilled template cell that lists both choices is no answer
+    "Y / N", "Yes / No", "Y or N", "N / A", "Ja / Nein", "Ja oder Nein", "Yes | No", "True or False",
+    "Y /N", "YES OR NO", "No or"
   )) {
     path <- wd_docx(wd_fixture(id = "CONSENT", nullable = word))
     err <- tryCatch(columns_specs_from_word(path), error = function(e) e)
@@ -491,6 +496,11 @@ test_that("a nullable cell that is neither a yes word nor a no word aborts namin
     expect_match(conditionMessage(err), "CONSENT", fixed = TRUE, info = word)
     expect_match(conditionMessage(err), word, fixed = TRUE, info = word)
   }
+})
+
+test_that("a placeholder that lists both choices aborts also when no-break spaces set the slash off", {
+  path <- wd_docx(wd_fixture(id = "CONSENT", nullable = "Yes\u00a0/\u00a0No"))
+  expect_error(columns_specs_from_word(path), class = "dta_word_import_error")
 })
 
 test_that("a row with content but no id aborts instead of vanishing; a wholly blank row is still dropped", {
@@ -573,7 +583,7 @@ test_that("a permitted value with white space at its start or end, or a tab insi
 })
 
 test_that("a permitted value holding a character a Word file cannot hold is refused on export, whichever it is", {
-  for (bad in c("\f", "\v", "\001", "\b", "\037", "\016")) {
+  for (bad in c("\f", "\v", "\001", "\b", "\037", "\016", intToUtf8(0xFFFEL), intToUtf8(0xFFFFL))) {
     spec <- DTAColumnSpecCollection(columns = list(
       ANS = DTAColumnSpec(
         id = "ANS", label = "Answer", type = "SAS Char", length = 20,
@@ -584,7 +594,7 @@ test_that("a permitted value holding a character a Word file cannot hold is refu
     err <- tryCatch(export_specs_table(spec, file = f, quiet = TRUE), error = function(e) e)
     expect_s3_class(err, "dta_word_export_error")
     expect_match(conditionMessage(err), "ANS", fixed = TRUE)
-    expect_match(conditionMessage(err), "control character", fixed = TRUE)
+    expect_match(conditionMessage(err), "cannot hold", fixed = TRUE)
     expect_false(file.exists(f))
   }
 })
@@ -592,6 +602,11 @@ test_that("a permitted value holding a character a Word file cannot hold is refu
 test_that("numeric permitted values are written in plain digits, as in the document table", {
   expect_identical(word_values_round_trip(c(1e5, 250000, 3.5, 1e15, 1e-5)), c("100000", "250000", "3.5", "1000000000000000", "0.00001"))
   expect_identical(word_values_round_trip(c(1L, 20L)), c("1", "20"))
+  # the rule of the column table: at most 15 significant digits and 25 characters
+  expect_identical(
+    word_values_round_trip(c(1e-300, 2^70, 1e40)),
+    c("1e-300", "1.18059162071741e+21", "1e+40")
+  )
 })
 
 test_that("splitting a long value tag line takes no longer than reading it", {

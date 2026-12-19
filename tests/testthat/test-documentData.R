@@ -628,3 +628,15 @@ test_that("the Word tables are built from the data builders", {
   )
   expect_null(.build_version_history_table(NULL))
 })
+
+test_that(".column_specs_df keeps the exponent of a number that plain digits could not write truly", {
+  specs <- DTAColumnSpecCollection(columns = list(
+    DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(7, 1e-300, 2^70, 1e22)),
+    DTAColumnSpec(id = "AMT", type = "SAS Num", examples = 1e40)
+  ))
+  df <- .column_specs_df(specs)
+  # by hand: 1e-300 and 1e+40 would take 302 and 41 digits, and 2^70 is
+  # 1180591620717411303424, 22 digits of which a double holds 15 with certainty
+  expect_identical(df$`Allowed Values / Pattern`[1], "7, 1e-300, 1.18059162071741e+21, 10000000000000000000000")
+  expect_identical(df$Description[2], "Examples: 1e+40")
+})

@@ -35,9 +35,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   no-break space too), by one of `( [ , ; : ! ) ]`, by a full stop that ends
   the cell or is followed by white space, or by a hyphen, en dash or em dash
   that is followed by white space; what follows is a qualification
-  (`Yes (if consented)`, `Yes!`, `No. Not applicable`). Any other text aborts
-  with class `dta_word_import_error` and names the column and the cell: `N/A`,
-  `Y/N`, `1`, and a word that merely begins with a yes or no word and runs on
+  (`Yes (if consented)`, `Yes!`, `No. Not applicable`). A cell that, after the
+  word and white space, goes on with a slash, a bar or the word `or` or `oder`
+  lists both choices and is no answer (`Y / N`, `Yes or No`, `N / A`): a
+  template whose Nullable cell was never filled in no longer makes every column
+  nullable. Any other text aborts
+  with class `dta_word_import_error` and names the column and the cell: those
+  placeholders, `N/A`, `Y/N`, `1`, and a word that merely begins with a yes or
+  no word and runs on
   (`N-A`, `N.A.`, `y-axis`, `No-go`, `Nothing`). Before, anything but yes read
   as not nullable without a word.
 - CI: the two `test-coverage` jobs stop with an error when `COVERAGE_FLOOR` is
@@ -69,25 +74,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `export_specs_table()` writes such a value quoted where it has to be and the
   import reads it back as it was (a tab inside a value used to be dropped). A
   numeric value is written in plain digits (`100000`, not `1e+05`). A value
-  with a line break, or another control character a Word file cannot hold,
-  cannot be written on one line and aborts with class `dta_word_export_error`.
+  with a line break, or another character a Word file cannot hold (a control
+  character, U+FFFE, U+FFFF), cannot be written on one line and aborts with
+  class `dta_word_export_error`; U+FFFE and U+FFFF used to give an untyped xml2
+  error.
   Reading a long list of values in which one is quoted no longer takes time
   quadratic in its length.
 - A number in a document written by `write_dta()` or `write_dataset_metadata()`
   is written in plain digits (100000, not 1e+05), also as a permitted value or
   an example in the column table, and a vector is written element by element;
-  a logical vector used to read as a single Yes or No. A number whose plain
-  digits would take more than 25 characters (`1e-300`, `1e+40`) keeps its
-  exponent, so that no number is cut to another value.
+  a logical vector used to read as a single Yes or No. A number is written in
+  plain digits only if it has at most 15 significant digits and its plain form
+  is at most 25 characters; any other keeps the exponent of its 15-digit
+  rendering (`1e-300`, `1e+40`, and `2^70`, which is 1180591620717411303424, as
+  `1.18059162071741e+21`), so that no number is cut to another value and no
+  digit is written that the number does not carry. The rule holds for the
+  column table of a document, for the table `export_specs_table()` writes and
+  for the technical detail in the validation report.
 - `write_table_to_file()` writes UTF-8 bytes whatever the session's native
   encoding is. In a session whose locale is not UTF-8 it wrote the native
   encoding (a code page) or `<U+00FC>` escapes, which the readers then
   refused or misread. `fileEncoding` is now an argument of its own: naming an
   encoding writes that encoding in any session (latin1 holds the single byte
   `E4` for a-umlaut in a UTF-8 session and in the C locale alike; naming it
-  used to give `<U+00E4>` in the C locale), and text it cannot hold, or a name
-  no system knows, aborts with class `dta_encoding_unwritable` and leaves no
-  file.
+  used to give `<U+00E4>` in the C locale), and text it cannot hold, a name no
+  system knows, or a name with a `//` suffix (`latin1//TRANSLIT` would replace
+  what it cannot hold, `//IGNORE` drop it, without a word) aborts with class
+  `dta_encoding_unwritable` and writes no new file; a file it was to replace
+  stays as it was. A wide encoding such as `UTF-16LE` is written, and a byte
+  order mark (`UTF-16`, `UTF-32`) once, at the start of the file.
 - The HTML validation report and `explain_messages()` call a value that is
   present and empty `(an empty string)`, not missing; the report writes counts
   and row numbers in plain digits, in the technical detail of a finding too
@@ -96,7 +111,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   listed both as in memory. `explain_messages()` says that the offending rows
   of a rule finding could not be read, and why, instead of saying none were
   captured, and does the same for the value of a column-spec or import finding
-  that shows one instead of calling it missing; a finding that shows no value
+  that shows one instead of calling it missing (a matrix header finding is one
+  of them: its field may hold a wrong text); a finding that shows no value
   (an absent or undeclared column, a check that was not run) says what it is as
   before. The reason is that of the finding's own dataset, without the line
   break the reader ends it with, so a dataset whose file is readable is not

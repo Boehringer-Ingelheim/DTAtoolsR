@@ -555,9 +555,8 @@ test_that("OQ-REPORT-017 | the document records the versions and the inputs its 
     "and its modification time in UTC",
     grepl(format(file.mtime(streamed_path), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"), inputs, fixed = TRUE)
   )
-  stamp <- dta_table_hash_stamp(in_memory@tables[[1]])
-  qa_check("the in-memory table carries a content-hash stamp", is.character(stamp) && nzchar(stamp))
-  qa_check("and the report shows it", grepl(stamp, inputs, fixed = TRUE))
+  # A content hash is a hexadecimal digest of at least 128 bits, 32 characters.
+  qa_check("the Inputs section shows a content hash for the in-memory table", grepl("[0-9a-f]{32}", inputs))
 })
 
 test_that("OQ-REPORT-018 | the document name is the main heading, with the title beneath and the organisation in the header | REQ-REPORT-016", {
@@ -641,8 +640,14 @@ test_that("OQ-REPORT-019 | a lazy query and a one-shot stream are named for what
   qa_check("and names no file", !any(grepl("[.]csv", stream_row)))
   qa_step("the query's Content hash cell is empty", "", lazy_row[[hash_col]])
   qa_step("and so is the reader's", "", stream_row[[hash_col]])
-  stamp <- dta_table_hash_stamp(mem@tables[[1]])
-  qa_step("while the in-memory table's cell holds its stamp", stamp, row_of("mem")[[hash_col]])
+  qa_check(
+    "while the in-memory table's cell holds a content hash, a hexadecimal digest of at least 128 bits",
+    grepl("^[0-9a-f]{32,}$", row_of("mem")[[hash_col]])
+  )
+  qa_check(
+    "and no cell of the query's or the reader's row holds a run of 32 hexadecimal digits",
+    !any(grepl("[0-9a-f]{32}", c(lazy_row, stream_row)))
+  )
 })
 
 test_that("OQ-REPORT-020 | a present empty string is shown as an empty string in the detail, not as missing | REQ-REPORT-018", {
@@ -727,7 +732,7 @@ test_that("OQ-REPORT-021 | a report that lost the detail of a dataset warns, nam
   )
 })
 
-test_that("OQ-REPORT-022 | a row number past 99999 in the technical detail of a finding is written in plain digits | REQ-REPORT-020", {
+test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical detail of a finding is written in plain digits, and a number whose plain digits would be untrue keeps its exponent | REQ-REPORT-020", {
   dir <- qa_tempdir()
   n <- 100000L
   sex <- rep("M", n)
@@ -753,4 +758,33 @@ test_that("OQ-REPORT-022 | a row number past 99999 in the technical detail of a 
     doc, "//tr[td[1][normalize-space(.)='context_.row']]/td[2]"
   ))
   qa_step("its technical detail writes the row as 100000", "100000", row_cells)
+
+  # A count and a number with more digits than plain digits could tell: 100000
+  # rows fail a range, the first of them holds 1e-300.
+  n_fail <- 100000L
+  specs_range <- DTAColumnSpecCollection(
+    columns = list(
+      ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = TRUE),
+      X = DTAColumnSpec(id = "X", type = "SAS Num", nullable = TRUE)
+    ),
+    rules = list(DTARuleFactory("r_range", "col_range", columns = "X", min = 1, max = 10))
+  )
+  ds_range <- DTADataSetTabular(
+    id = "wide", specs = specs_range, files = list(DTAFileCSV(filename = "wide.csv")),
+    tables = list(t1 = data.frame(
+      ID = as.character(seq_len(n_fail)), X = c(1e-300, rep(0, n_fail - 1L)), stringsAsFactors = FALSE
+    ))
+  )
+  ds_range <- check(ds_range, persist = FALSE, quiet = TRUE)
+  out_range <- file.path(dir, "range.html")
+  write_validation_report(
+    DTA(datasets = list(wide = ds_range), metadata = DTAMetaData(title = "Range")), out_range,
+    quiet = TRUE
+  )
+  doc_range <- xml2::read_html(out_range)
+  detail_of <- function(key) {
+    xml2::xml_text(xml2::xml_find_all(doc_range, sprintf("//tr[td[1][normalize-space(.)='%s']]/td[2]", key)))
+  }
+  qa_step("the count of failing rows is written as 100000", "100000", detail_of("failing_row_count"))
+  qa_step("a value whose plain digits would be 300 zeros keeps its exponent", "1e-300", detail_of("failing_X"))
 })

@@ -56,6 +56,30 @@ test_that(".format_scalar_value never cuts a number to a different value", {
   }
 })
 
+test_that("dta_display_number writes plain digits only for at most 15 significant digits and 25 characters", {
+  # hand-derived: 2^70 is 1180591620717411303424, which has 22 significant
+  # digits; a double holds 15 of them with certainty.
+  expect_identical(dta_display_number(2^70), "1.18059162071741e+21")
+  expect_identical(dta_display_number(1e40), "1e+40")
+  expect_identical(dta_display_number(1e25), "1e+25")
+  expect_identical(dta_display_number(1e-300), "1e-300")
+  expect_identical(dta_display_number(1e-24), "1e-24")
+  # up to 25 characters and 15 significant digits: plain, from the digits written
+  expect_identical(
+    dta_display_number(c(100000, 250, 3.5, 1e15, 1e22, 1.2345e22, -1e22, 1e-5, 1.5e-20)),
+    c(
+      "100000", "250", "3.5", "1000000000000000", "10000000000000000000000",
+      "12345000000000000000000", "-10000000000000000000000", "0.00001", "0.000000000000000000015"
+    )
+  )
+  # a plain-text rendering of 1e24 must not carry the digits the double happens
+  # to hold (999999999999999983222784): it is 1 followed by 24 zeros
+  expect_identical(dta_display_number(1e24), "1000000000000000000000000")
+  expect_identical(dta_display_number(c(NA, Inf, -Inf)), c(NA, "Inf", "-Inf"))
+  expect_identical(dta_display_number(c(5L, NA)), c("5", NA))
+  expect_identical(dta_display_number(0.1 + 0.2), "0.3")
+})
+
 test_that(".format_scalar_value renders a vector element by element", {
   # A logical vector used to read "No" whatever it held, and a missing element
   # of a vector was spelled "NA".

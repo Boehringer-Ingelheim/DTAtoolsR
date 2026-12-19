@@ -54,10 +54,13 @@ as no when it starts with \code{No}, \code{N} or \code{False} (any case), and th
 ends the cell, or is followed by white space (a no-break space included), by
 one of \verb{( [ , ; : ! ) ]}, by a full stop that ends the cell or is followed
 by white space, or by a hyphen, en dash or em dash that is followed by white
-space; whatever comes after is a qualifier and is ignored, as in \verb{Yes (if consented)}, \verb{Yes!} or \verb{No. Not applicable}. An empty cell leaves it unset;
-any other text aborts with a \code{dta_word_import_error} naming the column. That
-includes \code{N/A}, \code{Y/N}, \code{1}, and the words that merely begin with a yes or a
-no word and run on: \code{N-A}, \code{N.A.}, \code{y-axis}, \code{No-go}, \code{Nothing}. A row
+space; whatever comes after is a qualifier and is ignored, as in \verb{Yes (if consented)}, \verb{Yes!} or \verb{No. Not applicable}. A cell that, after the word and
+white space, goes on with a slash, a bar or the word \code{or} or \code{oder} lists
+both choices and is no answer (\code{Y / N}, \verb{Yes or No}, \code{N / A}). An empty cell
+leaves it unset; any other text aborts with a \code{dta_word_import_error} naming
+the column. That includes those placeholders, \code{N/A}, \code{Y/N}, \code{1}, and the
+words that merely begin with a yes or a no word and run on: \code{N-A}, \code{N.A.},
+\code{y-axis}, \code{No-go}, \code{Nothing}. A row
 whose id cell is empty but that has other cells filled aborts the same way,
 naming its position below the header row; a wholly empty row is skipped.
 

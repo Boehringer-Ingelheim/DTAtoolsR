@@ -1182,6 +1182,32 @@ test_that("the technical detail of a finding at row 100000 of a streamed file wr
   expect_false(grepl("[0-9]e[+][0-9]", html))
 })
 
+test_that("the technical detail of a finding writes a count in plain digits and a number with too many digits with its exponent", {
+  # 100000 rows fail the range rule: the count of failing rows is 100000, and
+  # the first of them holds a value that plain digits would write as 300 zeros.
+  n <- 100000L
+  x <- c(1e-300, rep(0, n - 1L))
+  specs <- DTAColumnSpecCollection(
+    columns = list(
+      ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = TRUE),
+      X = DTAColumnSpec(id = "X", type = "SAS Num", nullable = TRUE)
+    ),
+    rules = list(DTARuleFactory("r_range", "col_range", columns = "X", min = 1, max = 10))
+  )
+  ds <- DTADataSetTabular(
+    id = "wide", specs = specs, files = list(DTAFileCSV(filename = "wide.csv")),
+    tables = list(t1 = data.frame(ID = as.character(seq_len(n)), X = x, stringsAsFactors = FALSE))
+  )
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  out <- withr::local_tempfile(fileext = ".html")
+  dta <- DTA(datasets = list(wide = ds), metadata = DTAMetaData(title = "T", version = "1"))
+  write_validation_report(dta, out, quiet = TRUE)
+  html <- paste(readLines(out, warn = FALSE), collapse = "\n")
+  expect_match(html, "<td>failing_row_count</td><td>100000</td>", fixed = TRUE)
+  expect_match(html, "<td>failing_X</td><td>1e-300</td>", fixed = TRUE)
+  expect_false(grepl("0{20}", html))
+})
+
 test_that("the Inputs section names a lazy query and a one-shot stream for what they are", {
   dir <- withr::local_tempdir()
   csv <- file.path(dir, "dm.csv")

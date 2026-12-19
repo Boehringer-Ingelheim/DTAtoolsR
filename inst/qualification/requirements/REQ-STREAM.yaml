@@ -461,8 +461,9 @@ requirements:
       that shows a value it shall give "The offending value could not be read:
       " and the reason, and shall not call the value missing. A column-spec
       finding that shows no value (the column is absent, undeclared or not
-      checked, or the header field of a matrix is empty) shall say what it is
-      as it does when inspect() works. The reason shall be the one given for
+      checked) shall say what it is as it does when inspect() works; a matrix
+      header finding is not one of them, since its field may hold a wrong
+      text. The reason shall be the one given for
       the dataset of the finding, without its trailing line break: a dataset
       that could be read shall not be told of another's failure.
     risk: medium

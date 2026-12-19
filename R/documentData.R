@@ -423,7 +423,7 @@
       if (is.list(v)) {
         .format_any_value(v)
       } else if (is.numeric(v)) {
-        paste(dta_numeric_text(v), collapse = ", ")
+        paste(dta_display_number(v), collapse = ", ")
       } else {
         paste(as.character(v), collapse = ", ")
       }

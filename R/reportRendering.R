@@ -895,10 +895,11 @@
 }
 
 # The column-spec keywords whose "actual" text names what was found without
-# reading any value: the column is absent, undeclared, unchecked, or the header
-# field of a matrix is empty or missing.
+# reading any value: the column is absent, undeclared or unchecked. (A matrix
+# header finding is not one of them: the field may hold a wrong text, which only
+# the detail knows, so without the detail it is called unread.)
 .report_columnspec_keywords_without_value <- c(
-  "required", "additionalProperties", "dta_check_not_run", "rowLabelHeader"
+  "required", "additionalProperties", "dta_check_not_run"
 )
 
 #' @keywords internal
@@ -1211,7 +1212,7 @@
     }
     # A row number or a count past 99999 is a double, which as.character()
     # writes as 1e+05: plain digits, as everywhere else in the report.
-    shown <- if (is.numeric(val)) dta_numeric_text(val) else as.character(val)
+    shown <- if (is.numeric(val)) dta_display_number(val) else as.character(val)
     kv_rows <- c(kv_rows, sprintf(
       "<tr><td>%s</td><td>%s</td></tr>",
       .report_html_escape(col_name),

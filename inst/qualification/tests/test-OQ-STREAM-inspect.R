@@ -253,7 +253,7 @@ test_that("OQ-STREAM-036 | explain_messages() says that the rows of a rule findi
   )
 })
 
-test_that("OQ-STREAM-037 | explain_messages() keeps what a finding that shows no value is, and tells a dataset only the failure of its own file | REQ-STREAM-029 | tags: white-box", {
+test_that("OQ-STREAM-037 | explain_messages() still calls an absent column absent when the detail of its finding could not be read | REQ-STREAM-029 | tags: white-box", {
   dir <- qa_tempdir()
 
   # AGE is declared and not delivered: the finding is about an absent column.

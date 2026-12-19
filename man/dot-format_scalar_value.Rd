@@ -11,8 +11,11 @@ Always returns a \code{character(1)}. Missing values -- \code{NULL}, \code{NA} o
 and the empty string -- all render as \code{MISSING_VALUE_DISPLAY}
 (\code{"(not specified)"}). Set \code{truncate = FALSE} for complete agreement text
 instead of the default 80-character display summary. A number is written in
-plain digits (\code{100000}, not \code{1e+05}) unless that takes more than 25
-characters (\code{1e-300}, \code{1e+40}), when it keeps \code{as.character()}'s rendering,
-so that a number is never cut to a different value.
+plain digits (\code{100000}, not \code{1e+05}) only if it has at most 15 significant
+digits and its plain form is at most 25 characters; otherwise it keeps the
+exponent of its 15-digit rendering (\code{1e-300}, \code{1e+40}, \code{2^70} as
+\code{1.18059162071741e+21}), so that a number is never cut to a different value
+and no digit is written that the number does not carry. The rule is
+\code{dta_display_number()}.
 }
 \keyword{internal}
