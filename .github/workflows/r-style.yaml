@@ -27,7 +27,8 @@ on:
 
 name: r-style
 
-permissions: read-all
+permissions:
+  contents: read
 
 concurrency:
   group: r-style-${{ github.event.pull_request.number || github.run_id }}

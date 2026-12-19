@@ -409,7 +409,9 @@ if (nrow(engaged) > 0) {
   message("no block size tested produced batches large enough for the arrow numeric parse")
 }
 
-capped <- by_block[duplicated(by_block$max_rows), , drop = FALSE]
+# The first block size whose largest batch reaches batch_rows. `duplicated()`
+# would flag the SECOND block size showing the capped value, one step late.
+capped <- by_block[by_block$max_rows >= batch_rows, , drop = FALSE]
 if (nrow(capped) > 0) {
   message(sprintf(
     "batch_rows (%s) becomes binding at %.0f MiB: past there the block buys read-ahead and no rows",

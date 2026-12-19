@@ -160,6 +160,11 @@ your own edits:
 Rscript .github/scripts/sync_qualification_manifest.R --check
 ```
 
+The script needs R 4.5 or later (`tools::sha256sum`) and stops on an older R
+rather than writing an md5 manifest. It also stops, naming the file, on anything
+under `inst/` that R CMD build leaves out of the package (a `.gitignore`, an
+editor backup, a path `.Rbuildignore` matches) or that it cannot hash.
+
 One path is deliberately excluded and must stay excluded:
 `qualification/baseline/` (a manifest cannot describe itself).
 
