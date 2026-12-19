@@ -24,9 +24,11 @@ tied back to the data it describes: for a tabular dataset, every loaded
 table -- with the delivered file(s) a streamed Arrow dataset scans and the
 content-hash stamp an in-memory table carries -- and for a file dataset,
 every delivered path. The \code{Kind} of a table is \code{streamed} (an Arrow
-dataset), \verb{lazy query} (an Arrow query over one, named by the dataset's
-files), \verb{one-shot stream} (a record batch reader: nothing to name, nothing
-to hash) or \verb{in memory}. Sizes and modification times are read from the file
+dataset), \verb{lazy query} (an Arrow query: over a dataset it is named by that
+dataset's files, over an Arrow Table held in memory it has no source file;
+either way it carries no hash stamp), \verb{one-shot stream} (a record batch
+reader: nothing to name, nothing to hash) or \verb{in memory}. Sizes and
+modification times are read from the file
 system; nothing is hashed here, because a delivery can be tens of gigabytes
 and the report must not re-read it.
 }

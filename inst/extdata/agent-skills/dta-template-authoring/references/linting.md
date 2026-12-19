@@ -94,7 +94,8 @@ disappear with earlier ones.
    `kind_suffix_mismatch`, `version_unquoted`, `version_unparseable`,
    `id_missing`, `version_missing`, `dataset_missing`, `dataset_id_missing`,
    `dataset_field_invalid`, `dataset_no_files`, `column_spec_invalid`,
-   `vocabulary_invalid`, `party_profile_invalid`, `app_config_invalid`.
+   `vocabulary_invalid`, `party_profile_invalid`, `party_contact_dropped`,
+   `app_config_invalid`.
 2. **Files the app does not see**: `no_templates`, `library_subfolder_given`,
    `folder_name_case`, `template_misplaced`, `template_in_subdirectory`,
    `file_ignored`, `id_filename_mismatch`, `duplicate_id_version`,
@@ -129,7 +130,7 @@ can be legitimate in a finished change; say why in your report when one does.
 | `parse_failed` | error | Invalid YAML: indentation, an unclosed quote, a tab. Fix the syntax. |
 | `kind_unknown` | error | `kind:` must be `dta_creation_template`, `dta_dataset_template`, `dta_party_profile` or `dta_vocabulary`. A warning only for a file named on its own without a template suffix. |
 | `kind_suffix_mismatch` | error | The file name's suffix and `kind:` disagree; the app reads the kind from the name. Rename the file or correct `kind:`. |
-| `id_missing`, `version_missing` | error | Add a non-empty `id` / a quoted `version`; the app leaves such a file out of its lists. A warning only for a file named on its own without a template suffix. |
+| `id_missing`, `version_missing` | error | Add a non-empty `id` / a quoted `version`; the app does not offer such a file, and only names it among the files it skipped. A warning only for a file named on its own without a template suffix. |
 | `version_unquoted` | error | Quote it: `version: "1.10"`. Check the intended text; YAML may already have turned `1.10` into `1.1`. |
 | `version_unparseable` | warning | Use digits and dots: `"1.0"`. Such a version is never chosen as latest. |
 | `duplicate_id_version` | warning | Two files with one kind, id and version. Usually a frozen copy whose head was not bumped: bump the head. |

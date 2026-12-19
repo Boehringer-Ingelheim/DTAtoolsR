@@ -68,9 +68,10 @@ requirements:
     covers: [validate_template]
     source: R/validateTemplate.R (.dta_template_check_file)
     notes: >
-      The app leaves a file whose header it cannot use out of its lists
-      without a word, so for a file it means to load that is a loss and not a
-      courtesy field missing; validate_template(strict = TRUE) therefore
+      The app does not offer a file whose header it cannot use: it sets it
+      aside and the template picker only names it among the skipped files, so
+      for a file it means to load that is a loss and not a courtesy field
+      missing; validate_template(strict = TRUE) therefore
       aborts on it. A directory scan only ever checks suffixed files, so the
       warning is reached through a single named file.
 
@@ -1688,7 +1689,10 @@ requirements:
       "unchanged" without a row saying why it was not compared. The document
       of a template shall list the problem rows of every file the template
       builds on or uses, whatever follows the id in that file's name
-      (`<id>.<suffix>`, `<id>_<qualifier>.<suffix>`, `<id>-...`, `<id>@...`).
+      (`<id>.<suffix>`, `<id>_<qualifier>.<suffix>`, `<id>-...`, `<id>@...`),
+      and only of the version of each that the template references: a broken
+      file of another version of a referenced id is not a problem of this
+      template.
     risk: medium
     category: functional
     covers: [write_template_guide]
@@ -2046,7 +2050,8 @@ requirements:
       the reader's own and names the profile and how many contacts it drops;
       the profile shall then still count as read, so no party_profile_invalid
       row is added for it, and validate_template() shall not itself signal
-      the reader's warning.
+      the reader's warning, also for a profile that a creation template builds
+      with and that its dry builds therefore read again.
     risk: medium
     category: functional
     covers: [validate_template]

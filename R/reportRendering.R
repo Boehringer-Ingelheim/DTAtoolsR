@@ -414,9 +414,11 @@
 #' table -- with the delivered file(s) a streamed Arrow dataset scans and the
 #' content-hash stamp an in-memory table carries -- and for a file dataset,
 #' every delivered path. The `Kind` of a table is `streamed` (an Arrow
-#' dataset), `lazy query` (an Arrow query over one, named by the dataset's
-#' files), `one-shot stream` (a record batch reader: nothing to name, nothing
-#' to hash) or `in memory`. Sizes and modification times are read from the file
+#' dataset), `lazy query` (an Arrow query: over a dataset it is named by that
+#' dataset's files, over an Arrow Table held in memory it has no source file;
+#' either way it carries no hash stamp), `one-shot stream` (a record batch
+#' reader: nothing to name, nothing to hash) or `in memory`. Sizes and
+#' modification times are read from the file
 #' system; nothing is hashed here, because a delivery can be tens of gigabytes
 #' and the report must not re-read it.
 #' @param x A DTA object.
@@ -892,6 +894,13 @@
   )
 }
 
+# The column-spec keywords whose "actual" text names what was found without
+# reading any value: the column is absent, undeclared, unchecked, or the header
+# field of a matrix is empty or missing.
+.report_columnspec_keywords_without_value <- c(
+  "required", "additionalProperties", "dta_check_not_run", "rowLabelHeader"
+)
+
 #' @keywords internal
 #' @title The Actual Offending Value for a Column Spec Violation
 #' @param row1 A one-row data.frame: the first row of one message's
@@ -1200,10 +1209,13 @@
     if (is.na(val) || is.null(val)) {
       next
     }
+    # A row number or a count past 99999 is a double, which as.character()
+    # writes as 1e+05: plain digits, as everywhere else in the report.
+    shown <- if (is.numeric(val)) dta_numeric_text(val) else as.character(val)
     kv_rows <- c(kv_rows, sprintf(
       "<tr><td>%s</td><td>%s</td></tr>",
       .report_html_escape(col_name),
-      .report_html_escape(as.character(val))
+      .report_html_escape(shown)
     ))
   }
 

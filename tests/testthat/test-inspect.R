@@ -196,9 +196,9 @@ inspect_stream_as_char <- function(df) {
   as.data.frame(lapply(df, as.character), stringsAsFactors = FALSE)
 }
 
-inspect_stream_dataset <- function(path, stream) {
+inspect_stream_dataset <- function(path, stream, id = "d") {
   ds <- DTADataSetTabular(
-    id = "d",
+    id = id,
     specs = inspect_stream_specs(),
     files = list(DTAFileCSV(filename = basename(path)))
   )
@@ -449,7 +449,107 @@ test_that("explain_messages() does not call a value missing when the detail of a
   expect_gt(nrow(cols), 0L)
   # The values are there; it is the reading of them that failed.
   expect_false(any(grepl("missing / not present", cols$actual, fixed = TRUE)))
+  keyword <- messages(dta, as_tibble = FALSE)$keyword[match(cols$id, messages(dta, as_tibble = FALSE)$id)]
+  shows_value <- !keyword %in% c("required", "additionalProperties", "dta_check_not_run", "rowLabelHeader")
+  expect_true(any(shows_value))
   expect_true(all(
-    cols$actual == "The offending value could not be read: simulated failure {not interpolated}"
+    cols$actual[shows_value] == "The offending value could not be read: simulated failure {not interpolated}"
   ))
+})
+
+test_that("explain_messages() does not call the value of an import finding missing when it could not be read", {
+  # inspect_stream_csv() holds one import error: AGE "abc" in a SAS Num column.
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "inspect_stream.csv")
+  inspect_stream_csv(path)
+  for (stream in c("never", "always")) {
+    ds <- inspect_stream_dataset(path, stream = stream)
+    imports <- messages(ds, as_tibble = FALSE)
+    expect_true(any(imports$source == "import"), info = stream)
+
+    # With a working inspect() the finding shows the value that failed.
+    fine <- suppressMessages(explain_messages(ds, n = Inf))
+    expect_identical(fine$actual[fine$source == "import"], "abc", info = stream)
+
+    broken <- testthat::with_mocked_bindings(
+      suppressMessages(explain_messages(ds, n = Inf)),
+      inspect = function(x, id = NULL, ...) cli::cli_abort("simulated failure {{not interpolated}}"),
+      .package = "DTAtools"
+    )
+    expect_identical(
+      broken$actual[broken$source == "import"],
+      "The offending value could not be read: simulated failure {not interpolated}",
+      info = stream
+    )
+  }
+})
+
+test_that("a finding that shows no value says what it is when inspect() failed, not that its value could not be read", {
+  finding <- function(keyword, column = "COL") {
+    data.frame(
+      id = 1L, dataset = "d", target = "COL", source = "columnspec", row = NA_real_, column = column,
+      message = "m", keyword = keyword, rule_id = NA_character_, stringsAsFactors = FALSE
+    )
+  }
+  actual_of <- function(keyword) {
+    msg <- finding(keyword)
+    suppressMessages(dta_explain_one(msg, msg, NULL, unreadable = "boom"))$actual
+  }
+  # What each says when nothing went wrong with the reading: no value is read.
+  expect_identical(actual_of("required"), "(missing / not present)")
+  expect_identical(actual_of("additionalProperties"), "(an undeclared column)")
+  expect_identical(actual_of("dta_check_not_run"), "(no check was run on this column)")
+  expect_identical(actual_of("rowLabelHeader"), "(an empty field, or no field)")
+  # while a keyword that shows the offending value cannot say it
+  for (keyword in c("enum", "pattern", "maxLength", "type", "nullable")) {
+    expect_identical(actual_of(keyword), "The offending value could not be read: boom", info = keyword)
+  }
+})
+
+test_that("a column that is absent reads absent in explain_messages() whether or not inspect() works", {
+  ds <- unanswerable_dataset("never")
+  fine <- suppressMessages(explain_messages(ds, n = Inf))
+  missing_cols <- fine[fine$source == "columnspec", , drop = FALSE]
+  expect_gt(nrow(missing_cols), 0L)
+
+  testthat::local_mocked_bindings(
+    inspect = function(x, id = NULL, ...) cli::cli_abort("simulated failure"),
+    .package = "DTAtools"
+  )
+  broken <- suppressMessages(explain_messages(ds, n = Inf))
+  expect_identical(broken$actual[broken$source == "columnspec"], missing_cols$actual)
+  expect_identical(unique(missing_cols$actual), "(missing / not present)")
+})
+
+test_that("explain_messages() tells a dataset it could not read only what is wrong with its own file", {
+  dir <- withr::local_tempdir()
+  good_path <- file.path(dir, "good.csv")
+  bad_path <- file.path(dir, "bad.csv")
+  inspect_stream_csv(good_path)
+  inspect_stream_csv(bad_path)
+  dta <- DTA(
+    datasets = list(
+      good = inspect_stream_dataset(good_path, stream = "always", id = "good"),
+      bad = inspect_stream_dataset(bad_path, stream = "always", id = "bad")
+    ),
+    metadata = DTAMetaData(title = "T", version = "1")
+  )
+  dta <- check(dta, persist = FALSE, quiet = TRUE)
+  # The delivery of one dataset disappears after it was checked.
+  unlink(bad_path)
+
+  explained <- suppressWarnings(suppressMessages(explain_messages(dta, n = Inf)))
+  good <- explained[explained$dataset == "good", , drop = FALSE]
+  bad <- explained[explained$dataset == "bad", , drop = FALSE]
+  expect_gt(nrow(good), 0L)
+  expect_gt(nrow(bad), 0L)
+  # The healthy dataset still shows what offended (the import finding's value,
+  # and its rule's rows), whatever happened to the other one.
+  expect_false(any(grepl("could not be read", good$actual, fixed = TRUE)))
+  expect_identical(good$actual[good$source == "import"], "abc")
+  # The other says it could not read its rows, and why, without the trailing
+  # line break of the reader's message.
+  unreadable <- bad$actual[grepl("could not be read", bad$actual, fixed = TRUE)]
+  expect_gt(length(unreadable), 0L)
+  expect_false(any(grepl("[[:space:]]$", unreadable)))
 })

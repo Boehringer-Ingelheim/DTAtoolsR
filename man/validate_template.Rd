@@ -112,9 +112,10 @@ declared \verb{kind:} disagree; the app takes the kind from the name),
 for instance an unknown \verb{role:}; it never appears in the party picker; it
 may accompany \code{id_missing} or \code{version_missing}), \code{kind_unknown},
 \code{id_missing} and \code{version_missing} for a file whose name carries a template
-suffix (the app means to load it and, without a usable header, leaves it out
-of its lists without a word; for a file named explicitly without such a
-suffix they are warnings, see below), the app-configuration
+suffix (the app means to load it and, without a usable header, does not
+offer it: it only names the file among those it skipped; for a file named
+explicitly without such a suffix they are warnings, see below), the
+app-configuration
 errors \code{app_config_invalid} (a bad value in \code{dta-app.yaml}, or a missing
 logo or Word template it names), \code{app_config_duplicate} (both
 \code{dta-app.yaml} and \code{dta-app.yml} in the repository root) and

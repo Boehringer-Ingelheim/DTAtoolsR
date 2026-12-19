@@ -36,6 +36,26 @@ test_that(".format_scalar_value writes a number in plain digits, never in an exp
   expect_equal(.format_scalar_value(c(100000, 0.5)), "100000, 0.5")
 })
 
+test_that(".format_scalar_value never cuts a number to a different value", {
+  # 1e-300 in plain digits is "0." and 299 zeros and a 1: cut at 77 characters
+  # it read as zero. Past 25 characters a number keeps its exponent form.
+  expect_identical(.format_scalar_value(1e-300), "1e-300")
+  expect_identical(.format_scalar_value(1e-24), "1e-24")
+  expect_identical(.format_scalar_value(1e25), "1e+25")
+  expect_identical(.format_scalar_value(1e40), "1e+40")
+  expect_identical(.format_scalar_value(c(100000, 1e-300)), "100000, 1e-300")
+  expect_identical(.format_scalar_value(1e-300, truncate = FALSE), "1e-300")
+  # at 25 characters or fewer the digits are written out
+  expect_identical(.format_scalar_value(1e-5), "0.00001")
+  expect_identical(.format_scalar_value(1e22), "10000000000000000000000")
+  expect_identical(.format_scalar_value(1.5e-20), "0.000000000000000000015")
+  # and no number of any size reads as zero
+  for (x in c(1e-300, 5e-324, 1.234e-100, -1e-150, 9e99)) {
+    shown <- .format_scalar_value(x)
+    expect_equal(as.numeric(shown), x, info = shown)
+  }
+})
+
 test_that(".format_scalar_value renders a vector element by element", {
   # A logical vector used to read "No" whatever it held, and a missing element
   # of a vector was spelled "NA".

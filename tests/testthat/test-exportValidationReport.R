@@ -1152,6 +1152,36 @@ test_that("the summary and the messages table write counts and rows in plain dig
   expect_false(grepl("3e+09", table_html, fixed = TRUE))
 })
 
+test_that("the technical detail of a finding at row 100000 of a streamed file writes the row in plain digits", {
+  # A row number past 99999 reaches the report as a double from a streamed
+  # file, and as.character() writes it as 1e+05.
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "big.csv")
+  n <- 100000L
+  status <- rep("OK", n)
+  status[c(n, n - 1L)] <- "WRONG" # rows 100000 and 99999 of the data
+  writeLines(c("ID,STATUS", paste0("s", seq_len(n), ",", status)), path)
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = FALSE),
+    STATUS = DTAColumnSpec(id = "STATUS", type = "SAS Char", nullable = FALSE, values = c("OK", "BAD"))
+  ))
+  ds <- DTADataSetTabular(id = "big", specs = specs, files = list(DTAFileCSV(filename = "big.csv")))
+  ds <- load_file(ds, file = path, handler_index = 1, stream = "always")
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_true(dta_table_is_lazy(tables(ds)[["big"]]))
+  msgs <- messages(ds, as_tibble = FALSE)
+  expect_setequal(msgs$row, c(99999, 100000))
+
+  out <- withr::local_tempfile(fileext = ".html")
+  dta <- DTA(datasets = list(big = ds), metadata = DTAMetaData(title = "T", version = "1"))
+  write_validation_report(dta, out, quiet = TRUE)
+  html <- paste(readLines(out, warn = FALSE), collapse = "\n")
+  expect_match(html, "<td>context_.row</td><td>100000</td>", fixed = TRUE)
+  expect_match(html, "<td>context_.row</td><td>99999</td>", fixed = TRUE)
+  expect_false(grepl("1e+05", html, fixed = TRUE))
+  expect_false(grepl("[0-9]e[+][0-9]", html))
+})
+
 test_that("the Inputs section names a lazy query and a one-shot stream for what they are", {
   dir <- withr::local_tempdir()
   csv <- file.path(dir, "dm.csv")

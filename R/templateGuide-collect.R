@@ -29,6 +29,17 @@
 #' @keywords internal
 #' @noRd
 .template_guide_collect <- function(path, templates = NULL) {
+  # Every build of the guide reads the party profiles it uses, and the reader
+  # warns about a contact it drops. That is validate_template()'s finding
+  # (party_contact_dropped), reported once against the profile file; the guide
+  # does not signal it again for each build.
+  withCallingHandlers(
+    .template_guide_collect_read(path, templates),
+    dta_party_contact_dropped = function(w) invokeRestart("muffleWarning")
+  )
+}
+
+.template_guide_collect_read <- function(path, templates = NULL) {
   g <- .dta_template_engine_get
   src <- .tgc_locate(path, g)
 

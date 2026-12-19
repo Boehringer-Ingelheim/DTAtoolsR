@@ -41,7 +41,7 @@ areas:
     min_tests: 58
   - area: STREAM
     title: Streaming validation and engine parity
-    min_tests: 36
+    min_tests: 38
   - area: META
     title: Transfer metadata
     min_tests: 28
@@ -53,7 +53,7 @@ areas:
     min_tests: 88
   - area: REPORT
     title: The standalone HTML validation report
-    min_tests: 21
+    min_tests: 22
   - area: APP
     title: The interactive application
     min_tests: 91

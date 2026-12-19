@@ -1802,9 +1802,9 @@ It also passes on the `lint_dta()` codes of the columns and rules it builds (`?v
 | Code | Severity | Meaning | Typical fix |
 | --- | --- | --- | --- |
 | `parse_failed` | error | The template file cannot be parsed or read as YAML. | Fix indentation, quoting, or invalid YAML syntax. |
-| `kind_unknown` | error | The `kind` is not one of the four recognized kinds, in a file whose name carries a template suffix (the app leaves it out of its lists). A warning for a file named on its own without a suffix. | Use the correct kind value and matching filename suffix. |
+| `kind_unknown` | error | The `kind` is not one of the four recognized kinds, in a file whose name carries a template suffix (the app does not offer it, and only names it among the files it skipped). A warning for a file named on its own without a suffix. | Use the correct kind value and matching filename suffix. |
 | `kind_suffix_mismatch` | error | The declared `kind` differs from the kind the file name's suffix says, so the app reads the file as the suffix says, or skips it. | Make `kind` and the suffix agree, renaming the file or correcting `kind`. |
-| `id_missing` | error | The file has no non-empty `id`, and its name carries a template suffix (the app leaves it out of its lists). A warning for a file named on its own without a suffix. | Add a stable identifier. |
+| `id_missing` | error | The file has no non-empty `id`, and its name carries a template suffix (the app does not offer it, and only names it among the files it skipped). A warning for a file named on its own without a suffix. | Add a stable identifier. |
 | `version_missing` | error | The file has no non-empty `version`, and its name carries a template suffix. A warning for a file named on its own without a suffix. | Add a quoted version string. |
 | `version_unquoted` | error | A numeric-looking version was not quoted and may have lost precision. | Quote it, for example `version: "1.10"`. |
 | `version_unparseable` | warning | The version does not parse as a `numeric_version`. | Use a numeric-version-compatible string such as `"1.0"`. |

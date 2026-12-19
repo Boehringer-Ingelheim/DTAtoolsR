@@ -457,13 +457,19 @@ requirements:
       table, explain_messages() shall give for each rule finding the text
       "The offending rows could not be read: " followed by the reason as it was
       given (braces in it shown as they are), and shall not say that no
-      offending rows were captured; for each column-spec or import finding it
-      shall give "The offending value could not be read: " and the reason, and
-      shall not call the value missing.
+      offending rows were captured; for each column-spec or import finding
+      that shows a value it shall give "The offending value could not be read:
+      " and the reason, and shall not call the value missing. A column-spec
+      finding that shows no value (the column is absent, undeclared or not
+      checked, or the header field of a matrix is empty) shall say what it is
+      as it does when inspect() works. The reason shall be the one given for
+      the dataset of the finding, without its trailing line break: a dataset
+      that could be read shall not be told of another's failure.
     risk: medium
     category: integrity
     covers: [explain_messages, inspect]
     source: R/validationReporting.R (explain_messages)
     notes: >
       A rule finding whose rows cannot be read used to read as one that had no
-      offending rows, which is the opposite of what is known.
+      offending rows, which is the opposite of what is known. The batched
+      inspect() is retried once per dataset, as the report's is.

@@ -163,8 +163,9 @@ test_that("kind_unknown fires for a kind that is not one of the four known value
     lib_file(dir, "bad_kind.dta-template.yaml")
   )
 
-  # The name carries a template suffix, so the app means to load the file; an
-  # unreadable header leaves it out of its lists without a word (decision E2).
+  # The name carries a template suffix, so the app means to load the file; with
+  # an unreadable header the app does not offer it, and only names it among the
+  # skipped files (decision E2).
   result <- validate_template(dir)
   expect_code_row(result, "kind_unknown", "error")
   expect_error(validate_template(dir, strict = TRUE), regexp = "kind_unknown", class = "rlang_error")
@@ -2059,6 +2060,30 @@ test_that("party_contact_dropped names the malformed contacts the reader silentl
     lib_file(dir, "lossy_party.dta-party.yaml")
   )
   expect_equal(nrow(validate_template(dir)), 0)
+})
+
+test_that("a dropped contact of a profile a template builds with is reported once and is not also signalled by the builds", {
+  # The bundled library: the biomarker templates build with supplier_acme, so
+  # every dry build reads it again.
+  dir <- withr::local_tempdir()
+  lib <- system.file("extdata", "library", package = "DTAtools")
+  expect_true(all(file.copy(list.files(lib, full.names = TRUE), dir, recursive = TRUE)))
+  profile <- file.path(dir, "parties", "supplier_acme.dta-party.yaml")
+  lines <- readLines(profile)
+  at <- which(lines == "contacts:")
+  expect_length(at, 1L)
+  writeLines(append(lines, "  - Jane Bare", after = at), profile)
+
+  expect_no_warning(result <- validate_template(dir))
+  rows <- result[result$code == "party_contact_dropped", , drop = FALSE]
+  expect_equal(nrow(rows), 1L)
+  expect_equal(basename(rows$file), "supplier_acme.dta-party.yaml")
+  expect_match(rows$message, "dropping 1 malformed contact", fixed = TRUE)
+
+  # lint_template_repo() runs the same validation
+  expect_no_warning(suppressMessages(lint_template_repo(dir, fail_on = "none")))
+  # and so does the guide, whose builds read the profile too
+  expect_no_warning(suppressMessages(.template_guide_collect(dir)))
 })
 
 # ---- The scaffold validates under the same layout --------------------------

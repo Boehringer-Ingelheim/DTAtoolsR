@@ -617,20 +617,32 @@ test_that("OQ-REPORT-019 | a lazy query and a one-shot stream are named for what
   query <- dplyr::filter(arrow::open_dataset(csv, format = "csv"), SEX == "M")
   reader <- arrow::as_record_batch_reader(arrow::arrow_table(ID = "A001", SEX = "M"))
   ds@tables <- list(q = query, r = reader)
-  dta <- DTA(datasets = list(lazy = ds), metadata = DTAMetaData(title = "Lazy"))
+  # An in-memory table in the same document: the control that the hash cell
+  # is the one that is looked at, and that it is filled where a stamp exists.
+  mem <- qrpt_clean_dataset(dir, "mem")
+  dta <- DTA(datasets = list(lazy = ds, mem = mem), metadata = DTAMetaData(title = "Lazy"))
 
   out <- file.path(dir, "lazy.html")
   suppressWarnings(write_validation_report(dta, out, quiet = TRUE))
   doc <- xml2::read_html(out)
-  rows <- xml2::xml_find_all(doc, "//section[contains(@class,'report-inputs')]//tr")
+  inputs <- xml2::xml_find_first(doc, "//section[contains(@class,'report-inputs')]")
+  header <- xml2::xml_text(xml2::xml_find_all(inputs, ".//th"), trim = TRUE)
+  rows <- xml2::xml_find_all(inputs, ".//tr[td]")
   cells <- lapply(rows, function(row) xml2::xml_text(xml2::xml_find_all(row, "./td"), trim = TRUE))
-  lazy_row <- Filter(function(cl) "q" %in% cl, cells)[[1]]
-  stream_row <- Filter(function(cl) "r" %in% cl, cells)[[1]]
+  table_col <- match("Table", header)
+  hash_col <- match("Content hash", header)
+  qa_check("the inputs table has a Table and a Content hash column", !anyNA(c(table_col, hash_col)))
+  row_of <- function(table) Filter(function(cl) identical(cl[[table_col]], table), cells)[[1]]
+  lazy_row <- row_of("q")
+  stream_row <- row_of("r")
   qa_check("the query is of kind lazy query", "lazy query" %in% lazy_row)
   qa_check("and names the file it reads", any(grepl("lazy.csv", lazy_row, fixed = TRUE)))
   qa_check("the reader is of kind one-shot stream", "one-shot stream" %in% stream_row)
   qa_check("and names no file", !any(grepl("[.]csv", stream_row)))
-  qa_check("neither carries a content-hash stamp", !any(grepl("sha|md5|hash", c(lazy_row, stream_row), ignore.case = TRUE)))
+  qa_step("the query's Content hash cell is empty", "", lazy_row[[hash_col]])
+  qa_step("and so is the reader's", "", stream_row[[hash_col]])
+  stamp <- dta_table_hash_stamp(mem@tables[[1]])
+  qa_step("while the in-memory table's cell holds its stamp", stamp, row_of("mem")[[hash_col]])
 })
 
 test_that("OQ-REPORT-020 | a present empty string is shown as an empty string in the detail, not as missing | REQ-REPORT-018", {
@@ -645,15 +657,39 @@ test_that("OQ-REPORT-020 | a present empty string is shown as an empty string in
     "the two offending SEX values are named, the empty one as an empty string",
     c("(an empty string)", "X"), explained$actual[explained$column == "SEX"]
   )
+
+  # The report says the same in the Actual box of each finding.
+  out <- file.path(qa_tempdir(), "empty.html")
+  write_validation_report(dta, out, quiet = TRUE)
+  doc <- xml2::read_html(out)
+  boxes <- xml2::xml_text(
+    xml2::xml_find_all(doc, "//*[contains(@class,'inspect-actual')]//*[contains(@class,'inspect-box-body')]"),
+    trim = TRUE
+  )
+  qa_step(
+    "the report's Actual boxes name the two values, the empty one as an empty string",
+    c("(an empty string)", "X"), sort(boxes[boxes %in% c("(an empty string)", "X", "(missing / not present)")])
+  )
 })
 
-test_that("OQ-REPORT-021 | a report that lost the detail of a dataset warns, naming the dataset and the reason, whatever quiet says | REQ-REPORT-019 | tags: white-box", {
+test_that("OQ-REPORT-021 | a report that lost the detail of a dataset warns, naming the dataset and the reason, whatever quiet says, and keeps the detail of the others | REQ-REPORT-019 | tags: white-box", {
   dir <- qa_tempdir()
-  ds <- qrpt_dataset(dir, "dm", 3L)
-  dta <- DTA(datasets = list(dm = ds), metadata = DTAMetaData(title = "Detail"))
+  dta <- DTA(
+    datasets = list(dm = qrpt_dataset(dir, "dm", 3L), ae = qrpt_dataset(dir, "ae", 2L)),
+    metadata = DTAMetaData(title = "Detail")
+  )
+  msgs <- messages(dta, as_tibble = FALSE)
+  lost_ids <- msgs$id[msgs$dataset == "dm"]
+  kept_ids <- msgs$id[msgs$dataset == "ae"]
+  qa_check("both datasets have findings", length(lost_ids) > 0L && length(kept_ids) > 0L)
 
+  # inspect() fails whenever the request includes a finding of dm.
+  real_inspect <- inspect
   testthat::local_mocked_bindings(
-    inspect = function(x, id = NULL, ...) cli::cli_abort("simulated failure"),
+    inspect = function(x, id = NULL, ...) {
+      if (any(id %in% lost_ids)) cli::cli_abort("simulated failure")
+      real_inspect(x, id = id, ...)
+    },
     .package = "DTAtools"
   )
   out <- file.path(dir, "detail.html")
@@ -672,4 +708,49 @@ test_that("OQ-REPORT-021 | a report that lost the detail of a dataset warns, nam
       grepl("simulated failure", conditionMessage(caught), fixed = TRUE)
   )
   qa_check("and the report is still written", file.exists(out) && file.size(out) > 0)
+
+  # Read back: the lost dataset's findings have no detail, the other's have.
+  doc <- xml2::read_html(out)
+  badge_of <- function(id) {
+    xml2::xml_attr(
+      xml2::xml_find_first(doc, sprintf("//*[@id='inspect-panel-%d']//*[contains(@class,'inspect-badge')]", id)),
+      "class"
+    )
+  }
+  qa_check(
+    "every finding of the lost dataset has the panel of a finding without detail",
+    all(grepl("inspect-badge-unknown", vapply(lost_ids, badge_of, "")))
+  )
+  qa_check(
+    "every finding of the other dataset keeps the panel of its column-spec detail",
+    all(grepl("inspect-badge-columnspec", vapply(kept_ids, badge_of, "")))
+  )
+})
+
+test_that("OQ-REPORT-022 | a row number past 99999 in the technical detail of a finding is written in plain digits | REQ-REPORT-020", {
+  dir <- qa_tempdir()
+  n <- 100000L
+  sex <- rep("M", n)
+  sex[n] <- "X" # row 100000 of the data
+  path <- file.path(dir, "big.csv")
+  writeLines(c("ID,SEX", paste0("A", seq_len(n), ",", sex)), path)
+  # Only SEX is restricted, so that the one row with X is the one finding.
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = FALSE),
+    SEX = DTAColumnSpec(id = "SEX", type = "SAS Char", length = 1, nullable = FALSE, values = c("M", "F"))
+  ))
+  ds <- DTADataSetTabular(id = "big", specs = specs, files = list(DTAFileCSV(filename = "big.csv")))
+  ds <- load_file(ds, file = path, handler_index = 1, stream = "always")
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  dta <- DTA(datasets = list(big = ds), metadata = DTAMetaData(title = "Big"))
+  found <- messages(dta, as_tibble = FALSE)
+  qa_step("the one finding is in row 100000", "100000", format(found$row, scientific = FALSE))
+
+  out <- file.path(dir, "big.html")
+  write_validation_report(dta, out, quiet = TRUE)
+  doc <- xml2::read_html(out)
+  row_cells <- xml2::xml_text(xml2::xml_find_all(
+    doc, "//tr[td[1][normalize-space(.)='context_.row']]/td[2]"
+  ))
+  qa_step("its technical detail writes the row as 100000", "100000", row_cells)
 })

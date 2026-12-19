@@ -349,15 +349,29 @@ write_metadata <- function(file, table, write_to_file, quiet = FALSE) {
 # A value that holds the separator, or that the reader would strip of a pair of
 # quotes or trim (a quote or a space at either end), is written in double quotes
 # with a quote inside doubled, so what is read back is what was written. A line
-# break cannot sit on a tag line at all.
+# break cannot sit on a tag line at all, and a control character other than the
+# tab (a form feed, say) cannot be written into a Word document: both are
+# refused. A number is written in plain digits.
 dta_word_quote_values <- function(values, id) {
-  values <- as.character(values)
+  values <- if (is.numeric(values)) dta_numeric_text(values) else as.character(values)
   if (any(grepl("[\r\n]", values))) {
     cli::cli_abort(
       c(
         "A permitted value of column {.field {id}} holds a line break.",
         x = "A Word cell carries the values of a column on one line, so it cannot be written and read back.",
         i = "Remove the line break from the value."
+      ),
+      class = "dta_word_export_error"
+    )
+  }
+  control <- regmatches(values, regexpr("[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f]", values, perl = TRUE))
+  if (length(control) > 0L) {
+    code <- sprintf("U+%04X", utf8ToInt(control[[1L]]))
+    cli::cli_abort(
+      c(
+        "A permitted value of column {.field {id}} holds the control character {code}.",
+        x = "A Word document cannot hold it, so the value cannot be written and read back.",
+        i = "Remove the control character from the value."
       ),
       class = "dta_word_export_error"
     )
@@ -378,38 +392,54 @@ dta_word_quote_values <- function(values, id) {
 # quotes, as it always did. Like strsplit(), a separator at the very end adds no
 # empty token.
 dta_word_split_values <- function(line, sep = ";") {
-  # Without a double quote there is nothing to read as quoted: split once. The
-  # loop below copies the rest of the line for every token, which is fine for
-  # the few values that need quotes but slow for a long list of plain ones.
-  if (!grepl("\"", line, fixed = TRUE)) {
-    return(gsub("^[\"']|[\"']$", "", trimws(sub("^[[:space:]]+", "", strsplit(line, sep, fixed = TRUE)[[1]]))))
+  plain <- function(text) gsub("^[\"']|[\"']$", "", trimws(text))
+  pieces <- strsplit(line, sep, fixed = TRUE)[[1]]
+  lead <- sub("^[[:space:]]+", "", pieces)
+  tokens <- plain(lead)
+  # Without a double quote there is nothing to read as quoted.
+  opens <- which(startsWith(lead, "\""))
+  if (length(opens) == 0L) {
+    return(tokens)
   }
-  out <- character(0)
-  rest <- line
-  repeat {
-    rest <- sub("^[[:space:]]+", "", rest)
-    token <- NULL
-    ended <- FALSE # the token ran to the end of the text, not to a separator
-    hit <- regmatches(rest, regexec("^\"((?:[^\"]|\"\")*)\"[[:space:]]*", rest, perl = TRUE))[[1]]
-    if (length(hit) == 2L) {
-      after <- substring(rest, nchar(hit[[1]]) + 1L)
-      if (!nzchar(after) || startsWith(after, sep)) {
-        token <- gsub("\"\"", "\"", hit[[2]], fixed = TRUE)
-        ended <- !nzchar(after)
-        rest <- substring(after, nchar(sep) + 1L)
+  # A quoted token runs to the first quote that is not half of a doubled pair,
+  # which may lie in a later piece (the token holds the separator). Where that
+  # quote is, in every piece, is worked out once for all of them: a list of
+  # thousands of values with one quoted among them costs one pass, not a copy
+  # of the rest of the line per token.
+  run_open <- attr(regexpr("^\"(?:[^\"]|\"\")*", lead, perl = TRUE), "match.length")
+  run_in <- attr(regexpr("^(?:[^\"]|\"\")*", pieces, perl = TRUE), "match.length")
+  closing <- which(run_in < nchar(pieces))
+  keep <- rep(TRUE, length(pieces))
+  free_from <- 1L
+  for (k in opens) {
+    if (k < free_from) {
+      next
+    }
+    if (run_open[[k]] < nchar(lead[[k]])) {
+      last <- k
+      inner <- substr(lead[[k]], 2L, run_open[[k]])
+      after <- substring(lead[[k]], run_open[[k]] + 2L)
+    } else {
+      last <- closing[findInterval(k, closing) + 1L]
+      if (is.na(last)) {
+        next # never closed: the piece stays a plain token
       }
+      between <- if (last > k + 1L) pieces[(k + 1L):(last - 1L)] else character(0)
+      inner <- paste(
+        c(substring(lead[[k]], 2L), between, substr(pieces[[last]], 1L, run_in[[last]])),
+        collapse = sep
+      )
+      after <- substring(pieces[[last]], run_in[[last]] + 2L)
     }
-    if (is.null(token)) {
-      cut <- regexpr(sep, rest, fixed = TRUE)
-      ended <- cut < 0
-      text <- if (ended) rest else substr(rest, 1L, cut - 1L)
-      token <- gsub("^[\"']|[\"']$", "", trimws(text))
-      rest <- if (ended) "" else substring(rest, cut + nchar(sep))
-    }
-    out <- c(out, token)
-    if (ended || !nzchar(rest)) {
-      break
+    # The closing quote must end the token: only blanks may follow it, up to
+    # the next separator.
+    if (grepl("^[[:space:]]*$", after, perl = TRUE)) {
+      tokens[[k]] <- gsub("\"\"", "\"", inner, fixed = TRUE)
+      if (last > k) {
+        keep[(k + 1L):last] <- FALSE
+      }
+      free_from <- last + 1L
     }
   }
-  out
+  tokens[keep]
 }

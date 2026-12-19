@@ -10,63 +10,93 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - **`kind_unknown`, `id_missing` and `version_missing` are errors in
   `validate_template()` for a file whose name carries a template suffix.** They
-  were warnings, though the app leaves such a file out of its lists without a
-  word, so a library with one passed `validate_template(strict = TRUE)` and
-  `lint_template_repo()` at its default. They stay warnings for a single file
+  were warnings, though the app does not offer such a file (it only names it
+  among the files it skipped), so a library with one passed
+  `validate_template(strict = TRUE)` and `lint_template_repo()` at its
+  default. They stay warnings for a single file
   named on its own that has no template suffix. A library that lints clean
   today may fail on these after the update; the message names the file.
 - `validate_template()` reports a party profile contact that the reader drops
   (a bare string where a contact mapping belongs) as the new warning
   `party_contact_dropped`; it used to suppress the reader's own warning, so
   the profile was accepted and the contact was missing from the documents. Any
-  other warning of the reader is still muffled and is not a finding.
+  other warning of the reader is still muffled and is not a finding. The
+  validator reports it once, against the profile, and does not signal the
+  reader's warning itself either, though every dry build of a template that
+  uses the profile reads it again; `write_template_guide()` does not signal it
+  either.
 - `export_with_template()` warns that it fell back to the standard layout also
-  with `quiet = TRUE`. `quiet` still silences the progress message only; a
-  document in another layout than the template's is never delivered in silence.
+  with `quiet = TRUE`, with the class `dta_template_fallback`. `quiet` still
+  silences the progress message only; a document in another layout than the
+  template's is never delivered in silence.
 - `columns_specs_from_word()` reads the Nullable cell from two fixed lists:
   `yes`, `y` and `true` mean nullable, `no`, `n` and `false` not nullable, in
-  any letter case and with a qualification (set off by a space, a bracket or a
-  punctuation mark) after the word allowed. Any other text, `N/A` and `Y/N`
-  included, aborts with class `dta_word_import_error` and names the column and
-  the cell; before, anything but yes read as not nullable without a word.
+  any letter case. The word ends the cell, or is followed by white space (a
+  no-break space too), by one of `( [ , ; : ! ) ]`, by a full stop that ends
+  the cell or is followed by white space, or by a hyphen, en dash or em dash
+  that is followed by white space; what follows is a qualification
+  (`Yes (if consented)`, `Yes!`, `No. Not applicable`). Any other text aborts
+  with class `dta_word_import_error` and names the column and the cell: `N/A`,
+  `Y/N`, `1`, and a word that merely begins with a yes or no word and runs on
+  (`N-A`, `N.A.`, `y-axis`, `No-go`, `Nothing`). Before, anything but yes read
+  as not nullable without a word.
 
 ### Fixed
 
 - `columns_specs_from_word()` no longer drops a table row that has no id but
   other cells filled; it aborts with class `dta_word_import_error` naming the
   row (counted below the header row) and the table. Permitted values that
-  contain the separator `;`, a quotation mark, an empty string, white space of
-  any kind at the start or a space at the end survive the Word
-  table: `export_specs_table()` writes such a value quoted and the import reads
-  it back as it was. A value with a line break cannot be written on one line
-  and aborts with class `dta_word_export_error`.
+  contain the separator `;`, a quotation mark or a tab, an empty string, white
+  space of any kind at the start or a space at the end survive the Word table:
+  `export_specs_table()` writes such a value quoted where it has to be and the
+  import reads it back as it was (a tab inside a value used to be dropped). A
+  numeric value is written in plain digits (`100000`, not `1e+05`). A value
+  with a line break, or another control character a Word file cannot hold,
+  cannot be written on one line and aborts with class `dta_word_export_error`.
+  Reading a long list of values in which one is quoted no longer takes time
+  quadratic in its length.
 - A number in a document written by `write_dta()` or `write_dataset_metadata()`
   is written in plain digits (100000, not 1e+05), also as a permitted value or
   an example in the column table, and a vector is written element by element;
-  a logical vector used to read as a single Yes or No.
+  a logical vector used to read as a single Yes or No. A number whose plain
+  digits would take more than 25 characters (`1e-300`, `1e+40`) keeps its
+  exponent, so that no number is cut to another value.
 - `write_table_to_file()` writes UTF-8 bytes whatever the session's native
   encoding is. In a session whose locale is not UTF-8 it wrote the native
   encoding (a code page) or `<U+00FC>` escapes, which the readers then
-  refused or misread. A `fileEncoding` given in `...` is honoured as before.
+  refused or misread. `fileEncoding` is now an argument of its own: naming an
+  encoding writes that encoding in any session (latin1 holds the single byte
+  `E4` for a-umlaut in a UTF-8 session and in the C locale alike; naming it
+  used to give `<U+00E4>` in the C locale), and text it cannot hold, or a name
+  no system knows, aborts with class `dta_encoding_unwritable` and leaves no
+  file.
 - The HTML validation report and `explain_messages()` call a value that is
-  present and empty `(an empty string)`, not missing; write counts and row
-  numbers in plain digits; and list a lazy query or a one-shot stream in the
-  Inputs section as such, without the content-hash stamp of an in-memory
-  table. `explain_messages()` says that the offending rows of a rule finding
-  could not be read, and why, instead of saying none were captured, and does
-  the same for the value of a column-spec or import finding instead of calling
-  it missing.
+  present and empty `(an empty string)`, not missing; the report writes counts
+  and row numbers in plain digits, in the technical detail of a finding too
+  (a finding at row 100000 of a streamed file read `1e+05` there); and the
+  Inputs section lists a lazy query or a one-shot stream as such, where it
+  listed both as in memory. `explain_messages()` says that the offending rows
+  of a rule finding could not be read, and why, instead of saying none were
+  captured, and does the same for the value of a column-spec or import finding
+  that shows one instead of calling it missing; a finding that shows no value
+  (an absent or undeclared column, a check that was not run) says what it is as
+  before. The reason is that of the finding's own dataset, without the line
+  break the reader ends it with, so a dataset whose file is readable is not
+  told of another's.
   `write_validation_report()` warns with class `dta_report_detail_unavailable`,
   whatever `quiet` says, when it could not build the detail of one dataset's
   messages; the report is still written with the rest.
-- A LibreOffice conversion that wrote no PDF says what the converter printed
-  and the exit status it returned.
+- A LibreOffice conversion that wrote no PDF says what the converter printed,
+  a line to a bullet and the last twenty lines at most, and the exit status it
+  returned.
 - A bookmark inside a `{#DATASETS}` region of a Word template stays in the
   first repetition only; it was copied with the same name and id into every
   one.
 - `write_template_guide()` keeps the problem rows of a referenced file whose
   name has a qualifier after its id (`<id>_v2.<suffix>`, `<id>-…`, `<id>@…`);
-  only `<id>.<suffix>` was matched.
+  only `<id>.<suffix>` was matched. It lists them for the version of a file
+  that the template references only: a broken file of another version of a
+  referenced id is no problem of that template.
 
 ## [0.32.0] - 2026-12-16
 

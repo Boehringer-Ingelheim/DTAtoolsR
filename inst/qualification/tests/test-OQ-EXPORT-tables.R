@@ -490,19 +490,47 @@ test_that("OQ-EXPORT-085 | write_table_to_file writes UTF-8 bytes also in a sess
     bytes
   )
 
-  # A named file encoding is honoured: in a UTF-8 session, latin1 holds the
-  # single byte E4 for a-umlaut, where UTF-8 holds C3 A4.
-  skip_if_not(isTRUE(l10n_info()[["UTF-8"]]), "this step needs a UTF-8 session")
-  latin <- file.path(qa_tempdir(), "latin1.tsv")
-  write_table_to_file(
-    et_dataset(data.frame(x = "\u00e4", stringsAsFactors = FALSE)),
-    table = "t1", filename = latin, sep = "\t", overwrite = TRUE, quiet = TRUE,
-    arrange_by = NULL, fileEncoding = "latin1"
-  )
-  bytes <- readBin(latin, "raw", 20L)
-  qa_step(
-    "a named file encoding is the one written",
-    c(charToRaw("x"), as.raw(0xe4)),
+  # A named file encoding is honoured whatever the session's locale: latin1
+  # holds the single byte E4 for a-umlaut, where UTF-8 holds C3 A4. Both are
+  # written in this session and in the C locale, and none of them is the text
+  # written as "<U+00E4>".
+  umlaut <- et_dataset(data.frame(x = "\u00e4", stringsAsFactors = FALSE))
+  bytes_in <- function(encoding, locale = NULL) {
+    out <- file.path(qa_tempdir(), paste0(encoding, "-", length(locale), ".tsv"))
+    write <- function() {
+      write_table_to_file(
+        umlaut,
+        table = "t1", filename = out, sep = "\t", overwrite = TRUE, quiet = TRUE,
+        arrange_by = NULL, fileEncoding = encoding
+      )
+    }
+    if (is.null(locale)) write() else withr::with_locale(locale, write())
+    bytes <- readBin(out, "raw", 20L)
     bytes[!bytes %in% as.raw(c(0x0a, 0x0d))]
+  }
+  for (locale in list(NULL, c(LC_CTYPE = "C"))) {
+    where <- if (is.null(locale)) "in this session" else "in the C locale"
+    qa_step(
+      paste("latin1 is the single byte E4", where),
+      c(charToRaw("x"), as.raw(0xe4)), bytes_in("latin1", locale)
+    )
+    qa_step(
+      paste("UTF-8 is the two bytes C3 A4", where),
+      c(charToRaw("x"), as.raw(c(0xc3, 0xa4))), bytes_in("UTF-8", locale)
+    )
+  }
+
+  # Text the named encoding cannot hold (an emoji, in latin1) is refused, not
+  # written as a placeholder, and the file is not left behind.
+  refused <- file.path(qa_tempdir(), "refused.tsv")
+  cond <- tryCatch(
+    write_table_to_file(
+      et_dataset(data.frame(x = "\U0001F600", stringsAsFactors = FALSE)),
+      table = "t1", filename = refused, sep = "\t", overwrite = TRUE, quiet = TRUE,
+      arrange_by = NULL, fileEncoding = "latin1"
+    ),
+    error = function(e) e
   )
+  qa_check("text latin1 cannot hold aborts with class dta_encoding_unwritable", inherits(cond, "dta_encoding_unwritable"))
+  qa_check("and no file is written", !file.exists(refused))
 })

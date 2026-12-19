@@ -613,6 +613,16 @@ dta_find_dataset_specs <- function(x, dataset_name) {
 #' gives the validator's generic wording ("must be equal to one of the allowed
 #' values") and \code{\link{inspect}} a wide technical table, this names the
 #' allowed values and shows the offending one.
+#'
+#' When \code{inspect()} cannot read a dataset's detail (a streamed file that
+#' was moved or removed after \code{check()}, say), the messages of that dataset
+#' say so rather than claim that nothing offended or that a value is missing:
+#' \emph{"The offending value could not be read: <reason>"} for a column-spec
+#' or import finding that shows a value, and \emph{"The offending rows could not
+#' be read: <reason>"} for a rule. The reason is the one of that dataset only.
+#' A finding that shows no value (an absent or undeclared column, a check that
+#' was not run) says what it is as usual. A delivery that cannot be read at all
+#' aborts.
 #' @param x A checked \code{DTA} or \code{DTADataSet} (anything
 #'   \code{messages()} and \code{inspect()} accept).
 #' @param id Optional integer message id(s) as shown by \code{messages()}.
@@ -647,22 +657,14 @@ explain_messages <- function(x, id = NULL, n = 20) {
   msgs <- msgs[seq_len(min(nrow(msgs), n)), , drop = FALSE]
 
   # One batched call, as the report does: inspect() re-collects every message
-  # on each invocation. Failure falls back to the plain messages() row -- except
-  # a delivery that cannot be read back: without its rows the explanation would
-  # call a value that is there missing.
-  unreadable <- NULL
-  inspected <- tryCatch(
-    inspect(x, id = msgs$id, as_tibble = FALSE),
-    error = function(e) {
-      if (dta_is_read_refusal(e)) {
-        stop(e)
-      }
-      # Kept, so that a rule's offending rows are not called absent when they
-      # could not be read (see dta_explain_one()).
-      unreadable <<- conditionMessage(e)
-      NULL
-    }
-  )
+  # on each invocation. A failure is retried once per dataset, so that one
+  # dataset's trouble is not told of the others; a dataset that still fails
+  # falls back to the plain messages() row -- except a delivery that cannot be
+  # read back: without its rows the explanation would call a value that is
+  # there missing.
+  isolated <- dta_inspect_isolated(x, msgs)
+  inspected <- isolated$detail
+  unreadable <- isolated$failures # the reason of each dataset that failed
   by_id <- if (!is.null(inspected) && nrow(inspected) > 0) {
     split(seq_len(nrow(inspected)), inspected$id)
   }
@@ -678,8 +680,11 @@ explain_messages <- function(x, id = NULL, n = 20) {
     dta_explain_one(
       msg_row, detail, rule_def,
       specs = dta_find_dataset_specs(x, as.character(msg_row$dataset)),
-      # only a finding whose detail is the bare messages() row is unreadable
-      unreadable = if (is.null(idx)) unreadable
+      # only a finding whose detail is the bare messages() row is unreadable,
+      # and only for the reason its own dataset failed with
+      unreadable = if (is.null(idx) && dta_inspect_group(msg_row$dataset) %in% names(unreadable)) {
+        unreadable[[dta_inspect_group(msg_row$dataset)]]
+      }
     )
   })
 
@@ -688,6 +693,55 @@ explain_messages <- function(x, id = NULL, n = 20) {
   }
 
   invisible(do.call(rbind, rows))
+}
+
+# The key a message's dataset goes by when inspect() is retried per dataset: the
+# metadata's messages (no dataset) are a group of their own.
+dta_inspect_group <- function(dataset) {
+  ifelse(is.na(dataset), "\001metadata", as.character(dataset))
+}
+
+#' @keywords internal
+#' @title inspect() With One Dataset's Failure Kept Apart From the Others
+#' @description
+#' One batched `inspect()` for all of `msgs` -- the call re-collects every
+#' message, so one call per message would make a report quadratic. When it
+#' fails, it is retried once per dataset group (the metadata's messages on their
+#' own), so that a group that cannot be read loses only its own detail. A
+#' delivery that cannot be read back is not detail to lose quietly: that error
+#' is raised as it is.
+#' @param x A DTADataSetTabular or DTADataSetList.
+#' @param msgs The `messages()` rows to inspect.
+#' @return A list: `detail`, the `inspect()` rows of the groups that could be
+#'   read (`NULL` when none could), and `failures`, a named character vector
+#'   with the reason (its trailing white space trimmed) of each group that
+#'   could not, named by `dta_inspect_group()`.
+dta_inspect_isolated <- function(x, msgs) {
+  failures <- character(0)
+  detail <- tryCatch(
+    inspect(x, id = msgs$id, as_tibble = FALSE),
+    error = function(e) {
+      if (dta_is_read_refusal(e)) {
+        stop(e)
+      }
+      groups <- split(msgs$id, dta_inspect_group(msgs$dataset))
+      parts <- lapply(names(groups), function(group) {
+        tryCatch(
+          inspect(x, id = groups[[group]], as_tibble = FALSE),
+          error = function(e2) {
+            if (dta_is_read_refusal(e2)) {
+              stop(e2)
+            }
+            failures[[group]] <<- trimws(conditionMessage(e2))
+            NULL
+          }
+        )
+      })
+      parts <- Filter(function(p) is.data.frame(p) && nrow(p) > 0, parts)
+      if (length(parts) == 0) NULL else dta_rbind_fill(unname(parts))
+    }
+  )
+  list(detail = detail, failures = failures)
 }
 
 #' @keywords internal
@@ -809,7 +863,10 @@ dta_explain_one <- function(msg_row, detail, rule_def, specs = NULL, unreadable 
       row1[["columnspec_keyword"]] <- as.character(msg_row$keyword)
     }
     should_be <- .report_columnspec_expected_text(row1, html = FALSE)
-    actual <- if (is.null(unreadable)) {
+    # Only a finding that shows the offending value needs it read: an absent
+    # column, an undeclared one, a check that was not run have none to show,
+    # and say what they are without it.
+    actual <- if (is.null(unreadable) || row1[["columnspec_keyword"]] %in% .report_columnspec_keywords_without_value) {
       .report_columnspec_actual_text(row1, html = FALSE)
     } else {
       paste0("The offending value could not be read: ", unreadable)

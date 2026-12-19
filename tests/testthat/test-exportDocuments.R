@@ -1179,6 +1179,48 @@ test_that(".cli_escape neutralises braces so cli cannot reinterpret tool output"
   expect_identical(.cli_escape("{oops"), "{{oops")
 })
 
+test_that("a LibreOffice run that writes no PDF reports the status and each line it said, the last twenty at most", {
+  docx <- withr::local_tempfile(fileext = ".docx")
+  writeLines("x", docx)
+  # A stand-in for soffice that says `said`, writes no PDF and exits with `status`.
+  stand_in <- function(said, status) {
+    windows <- identical(.Platform$OS.type, "windows")
+    path <- withr::local_tempfile(fileext = if (windows) ".bat" else ".sh", .local_envir = parent.frame())
+    writeLines(
+      if (windows) {
+        c("@echo off", paste0("echo ", said), paste0("exit /b ", status))
+      } else {
+        c("#!/bin/sh", paste0("echo '", said, "'"), paste0("exit ", status))
+      },
+      path
+    )
+    Sys.chmod(path, "755")
+    path
+  }
+  fails_with <- function(said, status = 7L) {
+    soffice <- stand_in(said, status)
+    testthat::local_mocked_bindings(.find_soffice = function() soffice, .package = "DTAtools")
+    tryCatch(.soffice_docx_to_pdf(docx, withr::local_tempfile(fileext = ".pdf")), error = function(e) e)
+  }
+
+  err <- fails_with(c("line one {braces}", "line three"))
+  expect_s3_class(err, "rlang_error")
+  # One bullet per line, each with its own marker, in order; braces as they were.
+  expect_identical(
+    unname(err$body),
+    c("It exited with status 7.", "line one {braces}", "line three")
+  )
+  expect_identical(names(err$body), c("x", "x", "x"))
+  expect_match(err$message, "LibreOffice did not write a PDF", fixed = TRUE)
+
+  long <- fails_with(sprintf("log line %03d", 1:400))
+  shown <- unname(long$body)
+  expect_identical(shown[[1]], "It exited with status 7.")
+  expect_identical(shown[[2]], "380 earlier lines of its output left out.")
+  expect_identical(shown[-(1:2)], sprintf("log line %03d", 381:400))
+  expect_lt(nchar(conditionMessage(long)), 1000L)
+})
+
 test_that(".pandoc_pdf_engine and .find_soffice return scalar strings", {
   engine <- .pandoc_pdf_engine()
   expect_type(engine, "character")

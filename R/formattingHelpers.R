@@ -331,7 +331,10 @@ MISSING_VALUE_DISPLAY <- "(not specified)"
 #' Always returns a `character(1)`. Missing values -- `NULL`, `NA` of any type,
 #' and the empty string -- all render as `MISSING_VALUE_DISPLAY`
 #' (`"(not specified)"`). Set `truncate = FALSE` for complete agreement text
-#' instead of the default 80-character display summary.
+#' instead of the default 80-character display summary. A number is written in
+#' plain digits (`100000`, not `1e+05`) unless that takes more than 25
+#' characters (`1e-300`, `1e+40`), when it keeps `as.character()`'s rendering,
+#' so that a number is never cut to a different value.
 #' @keywords internal
 .format_scalar_value <- function(val, truncate = TRUE) {
   if (is.null(val) || length(val) == 0) {
@@ -360,7 +363,13 @@ MISSING_VALUE_DISPLAY <- "(not specified)"
   text <- if (is.logical(val)) {
     c("No", "Yes")[val + 1L]
   } else if (is.numeric(val)) {
-    dta_numeric_text(val)
+    plain <- dta_numeric_text(val)
+    # A number whose plain digits run past 25 characters (1e-300 is 302) keeps
+    # as.character()'s rendering, 1e-300: cut at the display width, the digits
+    # would read as zero.
+    long <- !is.na(plain) & nchar(plain) > 25L
+    plain[long] <- as.character(val)[long]
+    plain
   } else {
     as.character(val)
   }

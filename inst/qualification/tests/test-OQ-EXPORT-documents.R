@@ -921,12 +921,12 @@ test_that("OQ-EXPORT-024 | export_with_template falls back to the standard layou
     withCallingHandlers(
       export_with_template(et_dta(), bad_template, out, quiet = quiet, overwrite = TRUE),
       warning = function(w) {
-        warned_by_quiet[[as.character(quiet)]] <<- TRUE
+        warned_by_quiet[[as.character(quiet)]] <<- inherits(w, "dta_template_fallback")
         invokeRestart("muffleWarning")
       }
     )
   }
-  qa_check("a warning was raised for the unreadable template", warned_by_quiet[["FALSE"]])
+  qa_check("a warning of class dta_template_fallback was raised for the unreadable template", warned_by_quiet[["FALSE"]])
   qa_check("and also when quiet = TRUE", warned_by_quiet[["TRUE"]])
   qa_step(
     "the output falls back to the standard write_dta layout",
@@ -2930,7 +2930,27 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
     unname(vapply(back@columns, function(col) col@nullable, logical(1)))
   )
 
-  for (bad in c("maybe", "Ja", "1", "Yesterday", "N/A")) {
+  # The word ends the cell, or is followed by white space (a no-break space
+  # too), a bracket, a comma, a semicolon, a colon, an exclamation mark, a full
+  # stop that ends the cell or is followed by white space, or a dash that is
+  # followed by white space; what follows is a qualification.
+  qualified <- c(
+    "Yes!", "Yes. If consented", "Yes.", "Yes[optional]", "Yes)", "Y, if consented", "True; always",
+    "Yes: see note", "Yes- confirmed", "Yes \u2013 confirmed", "Yes\u2014 confirmed", "Yes\u00a0(default)",
+    "No!", "No. Not applicable", "No[none]", "N: none", "False, never", "No\u00a0(default)", "no \u2014 never"
+  )
+  back_q <- columns_specs_from_word(
+    et_word_table(et_word_frame(paste0("Q", seq_along(qualified)), qualified), file.path(dir, "qualified.docx")),
+    colnames = cols
+  )
+  qa_step(
+    "a qualified yes reads as nullable and a qualified no as not nullable",
+    c(rep(TRUE, 12L), rep(FALSE, 7L)),
+    unname(vapply(back_q@columns, function(col) col@nullable, logical(1)))
+  )
+
+  # A word that runs on into another word or a code is on neither list.
+  for (bad in c("maybe", "Ja", "1", "Yesterday", "N/A", "N-A", "N.A.", "y-axis", "No-go", "Y/N", "Nothing")) {
     path <- et_word_table(et_word_frame("X1", bad), file.path(dir, paste0("bad_", gsub("[^A-Za-z0-9]", "_", bad), ".docx")))
     cond <- tryCatch(columns_specs_from_word(path, colnames = cols), error = function(e) e)
     qa_check(
@@ -2953,9 +2973,12 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
   qa_check("and the message names row 2 below the header", grepl("Row 2 below the header of table", conditionMessage(cond), fixed = TRUE))
 })
 
-test_that("OQ-EXPORT-084 | permitted values with a separator, a quotation mark, an empty string or edge spaces survive the Word table, and a line break in a value is refused | REQ-EXPORT-019", {
+test_that("OQ-EXPORT-084 | permitted values with a separator, a quotation mark, an empty string, edge white space or a tab survive the Word table, and a line break or control character in a value is refused | REQ-EXPORT-019", {
   dir <- qa_tempdir()
-  values <- c("a; b", "say \"hi\"", "", " padded ", "plain", "\u2003em space")
+  values <- c(
+    "a; b", "say \"hi\"", "", " padded ", "plain", "\u2003em space",
+    "c\td", "\tleading tab", "trailing tab\t", "\u00a0no-break"
+  )
   specs <- DTAColumnSpecCollection(columns = list(
     V = DTAColumnSpec(id = "V", type = "SAS Char", length = 20, nullable = TRUE, values = values)
   ))
@@ -2963,9 +2986,35 @@ test_that("OQ-EXPORT-084 | permitted values with a separator, a quotation mark, 
   export_specs_table(specs, file = path, quiet = TRUE)
   back <- columns_specs_from_word(path)
   qa_step(
-    "the six values come back exactly as written, in order",
+    "the ten values, tabs among them, come back exactly as written, in order",
     values, unlist(back@columns$V@values, use.names = FALSE)
   )
+
+  numbers <- DTAColumnSpecCollection(columns = list(
+    N = DTAColumnSpec(id = "N", type = "SAS Num", nullable = TRUE, values = c(100000, 250000, 3.5, 1e15))
+  ))
+  path_n <- file.path(dir, "numbers.docx")
+  export_specs_table(numbers, file = path_n, quiet = TRUE)
+  qa_step(
+    "numeric values are written in plain digits, never as 1e+05",
+    c("100000", "250000", "3.5", "1000000000000000"),
+    unlist(columns_specs_from_word(path_n)@columns$N@values, use.names = FALSE)
+  )
+
+  # A control character no Word document can hold is refused, as a line break is.
+  for (control in c("\f", "\v", "\001")) {
+    ctl <- DTAColumnSpecCollection(columns = list(
+      V = DTAColumnSpec(id = "V", type = "SAS Char", length = 20, nullable = TRUE, values = c("one", paste0("x", control, "y")))
+    ))
+    cond_ctl <- tryCatch(
+      export_specs_table(ctl, file = file.path(dir, "control.docx"), quiet = TRUE),
+      error = function(e) e
+    )
+    qa_check(
+      sprintf("a value holding the control character U+%04X aborts with class dta_word_export_error", utf8ToInt(control)),
+      inherits(cond_ctl, "dta_word_export_error")
+    )
+  }
 
   broken <- DTAColumnSpecCollection(columns = list(
     V = DTAColumnSpec(id = "V", type = "SAS Char", length = 20, nullable = TRUE, values = c("one", "two\nlines"))
@@ -2991,6 +3040,10 @@ test_that("OQ-EXPORT-088 | a number is written in plain digits and a vector elem
     DOSE = DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(100000, 7)),
     AMT = DTAColumnSpec(id = "AMT", type = "SAS Num", examples = c(2500000))
   )))
+  # A number whose plain digits would run past 25 characters keeps its exponent,
+  # so that no digit is cut: 1e-300 would otherwise end in "..." as 0.000...
+  qa_step("a number of 302 plain digits keeps its exponent", "1e-300", .format_scalar_value(1e-300))
+  qa_step("a very large number keeps its exponent", "1e+40", .format_scalar_value(1e40))
   qa_step("a numeric permitted value in the column table", "100000, 7", table[["Allowed Values / Pattern"]][1])
   qa_step("a numeric example in the column table", "Examples: 2500000", table[["Description"]][2])
 })

@@ -326,4 +326,24 @@ test_that("OQ-EXPORT-087 | a LibreOffice conversion that writes no PDF names the
   )
   qa_check("and its exit status", grepl("status 3", conditionMessage(cond), fixed = TRUE))
   qa_check("no PDF was left behind", !file.exists(pdf))
+
+  # A converter that prints thirty lines: each is a line of its own in the
+  # message, and only the last twenty are kept, the ten before them counted.
+  chatty <- if (.Platform$OS.type == "windows") {
+    path <- file.path(dir, "chatty-soffice.bat")
+    writeLines(c("@echo off", "for /l %%i in (1,1,30) do echo converter line %%i", "exit /b 3"), path)
+    path
+  } else {
+    path <- file.path(dir, "chatty-soffice.sh")
+    writeLines(c("#!/bin/sh", "i=1", "while [ $i -le 30 ]; do echo \"converter line $i\"; i=$((i+1)); done", "exit 3"), path)
+    Sys.chmod(path, "755")
+    path
+  }
+  testthat::local_mocked_bindings(.find_soffice = function() chatty)
+  cond_long <- tryCatch(.soffice_docx_to_pdf(docx, pdf), error = function(e) e)
+  qa_step(
+    "the message says what the converter printed, one line to a bullet, its last twenty lines",
+    c("It exited with status 3.", "10 earlier lines of its output left out.", paste("converter line", 11:30)),
+    unname(cond_long$body)
+  )
 })

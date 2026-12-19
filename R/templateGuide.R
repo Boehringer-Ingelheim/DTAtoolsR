@@ -872,10 +872,13 @@ write_template_guide <- function(
 }
 
 # The rows of the guide's problem list that belong to one template: those of its
-# own file, and of every file that carries an id the template builds on or uses.
-# A file is found through the guide's entries, which record the file each id and
-# version was read from, and not through its name: the library lint accepts
-# `<id>.<suffix>` and also `<id>_<qualifier>.<suffix>`, `<id>-...` and `<id>@...`.
+# own file, and of every file read for an id AND version the template builds on
+# or uses. A file is found through the guide's entries, which record the file each
+# id and version was read from, and not through its name: the library lint
+# accepts `<id>.<suffix>` and also `<id>_<qualifier>.<suffix>`, `<id>-...` and
+# `<id>@...`; and another version of a referenced id, which nothing refers to, is
+# no concern of this template. A file that could not be read has no entry, and
+# the template that needs it is told by its own row ("Could not resolve ...").
 # The document prints exactly these, and write_template_guide() warns when there
 # are any.
 .tg_entry_problems <- function(guide, e) {
@@ -884,18 +887,16 @@ write_template_guide <- function(
     return(data.frame(File = character(0), Problem = character(0), stringsAsFactors = FALSE))
   }
   refs <- e[["refs"]]
+  key <- function(id, version) paste(as.character(id), as.character(version), sep = "@")
+  of_frame <- function(x) key(x[["id"]], x[["version"]])
   involved <- c(
-    e[["id"]], e[["lineage"]][["id"]], e[["mixins"]][["id"]],
-    refs[["dataset_templates"]][["id"]], refs[["vocabularies"]][["id"]], refs[["parties"]][["id"]]
+    key(e[["id"]], e[["version"]]), of_frame(e[["lineage"]]), of_frame(e[["mixins"]]),
+    of_frame(refs[["dataset_templates"]]), of_frame(refs[["vocabularies"]]), of_frame(refs[["parties"]])
   )
   entries <- c(guide[["creation"]], guide[["datasets"]], guide[["vocabularies"]], guide[["parties"]])
-  entries <- Filter(function(x) .tg_chr(x[["id"]]) %in% involved, entries)
+  entries <- Filter(function(x) key(x[["id"]], x[["version"]]) %in% involved, entries)
   files <- c(.tg_chr(e[["file"]]), vapply(entries, function(x) .tg_chr(x[["file"]]), character(1)))
-  # A file that could not be read has no entry, so it is found by its name
-  # `<id>.<suffix>`, which the entries cannot say.
-  hit <- pr[["File"]] %in% files |
-    vapply(pr[["File"]], function(f) any(startsWith(f, paste0(involved, "."))), logical(1))
-  pr[hit, , drop = FALSE]
+  pr[pr[["File"]] %in% files, , drop = FALSE]
 }
 
 # ---- cover and furniture ----------------------------------------------------

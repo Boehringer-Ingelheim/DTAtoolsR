@@ -209,7 +209,7 @@ test_that("OQ-STREAM-035 | the summary of a capped scan is the summary of every 
   }
 })
 
-test_that("OQ-STREAM-036 | explain_messages() says that the rows of a rule finding and the value of a column-spec finding could not be read, and why, instead of saying none offended or the value is missing | REQ-STREAM-029 | tags: white-box", {
+test_that("OQ-STREAM-036 | explain_messages() says that the rows of a rule finding and the value of a column-spec or import finding could not be read, and why, instead of saying none offended or the value is missing | REQ-STREAM-029 | tags: white-box", {
   dir <- qa_tempdir()
   specs <- DTAColumnSpecCollection(
     columns = list(
@@ -219,10 +219,16 @@ test_that("OQ-STREAM-036 | explain_messages() says that the rows of a rule findi
     rules = list(DTARuleFactory("r_range", "col_range", columns = "AGE", min = 18, max = 65))
   )
   # AGE 70 is outside 18 to 65 (one rule finding); the third AGE is empty, in a
-  # column that may not be (one column-spec finding).
-  ds <- ip2_run(dir, specs, c("ID,AGE", "a,30", "b,70", "c,"), "never", name = "unreadable.csv")
+  # column that may not be (one column-spec finding); "abc" is no number (one
+  # import finding).
+  ds <- ip2_run(dir, specs, c("ID,AGE", "a,30", "b,70", "c,", "d,abc"), "never", name = "unreadable.csv")
   qa_check("the table has one rule finding", sum(messages(ds, as_tibble = FALSE)$source == "rule") == 1L)
   qa_check("the table has a column-spec finding", any(messages(ds, as_tibble = FALSE)$source == "columnspec"))
+  qa_check("the table has one import finding", sum(messages(ds, as_tibble = FALSE)$source == "import") == 1L)
+
+  # While inspect() works, the import finding shows the value that was no number.
+  working <- suppressMessages(explain_messages(ds, n = Inf))
+  qa_step("the import finding shows the offending value", "abc", working$actual[working$source == "import"])
 
   # Not a refusal to read: any other reason inspect() may fail for.
   testthat::local_mocked_bindings(
@@ -240,4 +246,72 @@ test_that("OQ-STREAM-036 | explain_messages() says that the rows of a rule findi
     "The offending value could not be read: simulated failure {not interpolated}",
     unique(explained$actual[explained$source == "columnspec"])
   )
+  qa_step(
+    "the import finding says that its value could not be read, with the reason as given",
+    "The offending value could not be read: simulated failure {not interpolated}",
+    explained$actual[explained$source == "import"]
+  )
+})
+
+test_that("OQ-STREAM-037 | explain_messages() keeps what a finding that shows no value is, and tells a dataset only the failure of its own file | REQ-STREAM-029 | tags: white-box", {
+  dir <- qa_tempdir()
+
+  # AGE is declared and not delivered: the finding is about an absent column.
+  absent <- ip2_run(
+    dir,
+    DTAColumnSpecCollection(columns = list(ID = ip2_chr("ID"), AGE = ip2_num("AGE"))),
+    c("ID", "a", "b"), "never",
+    name = "absent.csv"
+  )
+  found <- messages(absent, as_tibble = FALSE)
+  qa_check("the table has findings about the absent column", any(found$keyword == "required"))
+  working <- suppressMessages(explain_messages(absent, n = Inf))
+  qa_step(
+    "an absent column is called absent while inspect() works", "(missing / not present)",
+    unique(working$actual[working$source == "columnspec"])
+  )
+  testthat::local_mocked_bindings(
+    inspect = function(x, id = NULL, ...) cli::cli_abort("simulated failure"),
+    .package = "DTAtools"
+  )
+  broken <- suppressMessages(explain_messages(absent, n = Inf))
+  qa_step(
+    "an absent column is still called absent when the detail could not be read",
+    "(missing / not present)", unique(broken$actual[broken$source == "columnspec"])
+  )
+})
+
+test_that("OQ-STREAM-038 | explain_messages() tells a dataset only the failure of its own file, without the line break of the reader's message | REQ-STREAM-029", {
+  dir <- qa_tempdir()
+  specs <- DTAColumnSpecCollection(columns = list(ID = ip2_chr("ID"), AGE = ip2_num("AGE")))
+  delivered <- function(id) {
+    path <- file.path(dir, paste0(id, ".csv"))
+    writeLines(c("ID,AGE", "a,30", "b,xyz"), path)
+    ds <- DTADataSetTabular(id = id, specs = specs, files = list(DTAFileCSV(filename = basename(path))))
+    ds <- load_file(ds, file = path, handler_index = 1, stream = "always")
+    check(ds, persist = FALSE, quiet = TRUE)
+  }
+  dta <- DTA(
+    datasets = list(good = delivered("good"), bad = delivered("bad")),
+    metadata = DTAMetaData(title = "Two deliveries", version = "1")
+  )
+  dta <- check(dta, persist = FALSE, quiet = TRUE)
+  # One delivery disappears after it was checked.
+  unlink(file.path(dir, "bad.csv"))
+
+  explained <- suppressWarnings(suppressMessages(explain_messages(dta, n = Inf)))
+  good <- explained[explained$dataset == "good", , drop = FALSE]
+  bad <- explained[explained$dataset == "bad", , drop = FALSE]
+  qa_check("both datasets have a finding", nrow(good) > 0L && nrow(bad) > 0L)
+  qa_step(
+    "the dataset whose file is still there shows its offending value", "xyz",
+    good$actual[good$source == "import"]
+  )
+  qa_check(
+    "and is not told that anything could not be read",
+    !any(grepl("could not be read", good$actual, fixed = TRUE))
+  )
+  unread <- bad$actual[bad$source == "import"]
+  qa_check("the dataset whose file is gone says its value could not be read", startsWith(unread, "The offending value could not be read: "))
+  qa_check("and the reason ends with the last character of the reader's message", !grepl("[[:space:]]$", unread))
 })

@@ -220,17 +220,20 @@ requirements:
   - id: REQ-REPORT-017
     text: >
       The document's inputs shall name a table that is a lazy query as kind
-      "lazy query", with the delivered file or files it reads, and a table
-      that is a one-shot stream as kind "one-shot stream", with no file and
-      no content hash, since neither can be hashed or read a second time.
+      "lazy query", with the delivered file or files it reads when it is a
+      query over a dataset, and a table that is a one-shot stream as kind
+      "one-shot stream", with no file; neither shall carry a content hash
+      (the cell is empty).
     risk: medium
     category: integrity
     covers: [write_validation_report]
     source: R/reportRendering.R (.report_inputs_df)
     notes: >
-      Before this a lazy query or a stream was listed as an in-memory table
-      with a content-hash stamp, which says something about its data that
-      the report cannot know.
+      Before this a lazy query and a stream were listed under the kind "in
+      memory", which says something about the data that the report cannot
+      know. Neither ever carried a hash stamp, and the requirement keeps it
+      so: a stream is read once, a query is not hashed because the report
+      re-reads nothing.
 
   - id: REQ-REPORT-018
     text: >
@@ -258,3 +261,18 @@ requirements:
       A failure that leaves the report with less detail than it seems to have
       is a finding in its own right; the report used to swallow it. The
       companion rule for explain_messages() is REQ-STREAM-029.
+
+  - id: REQ-REPORT-020
+    text: >
+      A row number or a count in the technical detail of a finding in the
+      report shall be written in plain digits (100000, not 1e+05), also where
+      it is held as a floating-point number, as the row of a finding in a
+      streamed file is.
+    risk: low
+    category: functional
+    covers: [write_validation_report]
+    source: R/reportRendering.R (.report_inspect_panel_html)
+    notes: >
+      The summary and the messages table wrote plain digits, and a row number
+      past 99999 in the technical detail of the panel did not: the same table
+      showed 1e+05 for a finding that its message table placed at row 100000.

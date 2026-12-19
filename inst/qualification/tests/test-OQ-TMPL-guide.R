@@ -451,7 +451,7 @@ test_that("OQ-TMPL-182 | the guide explains a study token in a date-masked conta
   qa_check("the raw study token is not shown", !grepl("${study.id_underscore}", text, fixed = TRUE))
 })
 
-test_that("OQ-TMPL-189 | the problem of a dataset template whose file name carries a qualifier after its id is listed in the guide as a problem of that file | REQ-TMPL-070", {
+test_that("OQ-TMPL-189 | the problem of a dataset template whose file name carries a qualifier after its id is listed in the guide as a problem of that file, and one of a version nothing references is not | REQ-TMPL-070", {
   # The library lint accepts `<id>_<qualifier>.<suffix>` as a file name; the
   # row of a file named that way must not be dropped for not starting `<id>.`.
   lib <- guide_scratch_library(list(
@@ -461,6 +461,14 @@ test_that("OQ-TMPL-189 | the problem of a dataset template whose file name carri
       "  files:", "    filename: bad.csv", "    type: csv",
       "  columns:",
       "    - {id: A, type: SAS Char, format: SAS $9., nullble: true}"
+    ),
+    # another version of the same id, broken too, which bad_ct does not reference
+    "bad_dt_v2.dta-dataset-template.yaml" = c(
+      "kind: dta_dataset_template", "id: bad_dt", "version: '2.0'", "label: Bad 2",
+      "dataset:", "  id: bad", "  name: Bad", "  type: tabular",
+      "  files:", "    filename: bad.csv", "    type: csv",
+      "  columns:",
+      "    - {id: A, type: SAS Char, format: SAS $9., otherkey: true}"
     ),
     "bad_ct.dta-template.yaml" = c(
       "kind: dta_creation_template", "id: bad_ct", "version: '1.0'", "label: Bad CT",
@@ -477,5 +485,9 @@ test_that("OQ-TMPL-189 | the problem of a dataset template whose file name carri
   qa_check(
     "and that row names the key the reader refused",
     any(vapply(own_rows, function(r) any(grepl("nullble", r, fixed = TRUE)), logical(1)))
+  )
+  qa_check(
+    "no row is listed for the file of the version the template does not reference",
+    !any(vapply(rows, function(r) any(grepl("bad_dt_v2", r, fixed = TRUE) | grepl("otherkey", r, fixed = TRUE)), logical(1)))
   )
 })

@@ -19,6 +19,7 @@ write_table_to_file(
   get_md5sum = TRUE,
   write_md5sum_to_file = TRUE,
   quiet = FALSE,
+  fileEncoding = "UTF-8",
   ...
 )
 }
@@ -61,9 +62,14 @@ the output. Only consulted when \code{get_md5sum = TRUE}. Default is TRUE.}
 
 \item{quiet}{Logical. If TRUE, suppresses console output. Default is FALSE.}
 
-\item{...}{Additional arguments passed to write.table. The file holds UTF-8
-bytes whatever the session's locale; name another encoding with
-\code{fileEncoding} to have it written instead.}
+\item{fileEncoding}{Character. The encoding of the file. Default
+\code{"UTF-8"}: the file holds UTF-8 bytes whatever the session's locale,
+which the readers expect. Any other encoding \code{\link[base]{iconv}}
+knows (\code{"latin1"}, say) is written by converting the finished UTF-8
+file; text the encoding cannot represent aborts the write with a
+\code{dta_encoding_unwritable} error, and an unknown name does too.}
+
+\item{...}{Additional arguments passed to write.table.}
 }
 \value{
 Invisibly, a list with \code{tables} (the data as written),

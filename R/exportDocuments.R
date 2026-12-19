@@ -1099,10 +1099,18 @@ dta_pdf_backend <- function() {
   )
   if (!file.exists(produced)) {
     status <- attr(out, "status")
+    # What the converter said, a line to a bullet (a line break inside one
+    # bullet is re-wrapped into a single paragraph), and only the last of it:
+    # a converter that is chatty before it fails can run to hundreds of lines.
+    said <- trimws(as.character(out), which = "right")
+    said <- said[nzchar(said)]
+    shown <- utils::tail(said, 20L)
+    left_out <- length(said) - length(shown)
     cli::cli_abort(c(
       "LibreOffice did not write a PDF for {.file {docx_file}}.",
-      x = if (!is.null(status)) paste0("It exited with status ", status, "."),
-      x = if (length(out) > 0) paste(.cli_escape(out), collapse = "\n")
+      if (!is.null(status)) c(x = paste0("It exited with status ", status, ".")),
+      if (left_out > 0L) c(i = paste0(left_out, " earlier line", if (left_out > 1L) "s", " of its output left out.")),
+      stats::setNames(.cli_escape(shown), rep("x", length(shown)))
     ))
   }
   if (!file.copy(produced, pdf_file, overwrite = TRUE)) {

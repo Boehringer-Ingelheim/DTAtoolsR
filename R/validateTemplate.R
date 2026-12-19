@@ -535,9 +535,11 @@
     all_kinds, function(k) grepl(kind_pattern(k), basename(path), ignore.case = TRUE), logical(1)
   )]
   # A file that carries a template suffix is one the app means to load. If its
-  # header cannot be trusted (an unknown kind, no id, no version) the app leaves
-  # it out of its lists without a word, so that is an error; a file with no such
-  # suffix is only a warning, as it is never offered anyway.
+  # header cannot be trusted (an unknown kind, no id, no version) the app does
+  # not offer it: build_template_index() sets it aside and the picker names it
+  # among the skipped files, so a template its author wrote is not there to
+  # choose, and that is an error; a file with no such suffix is only a warning,
+  # as it is never offered anyway.
   header_severity <- if (length(by_name) > 0L) "error" else "warning"
 
   if (!kind_known) {
@@ -1135,16 +1137,23 @@
 # what it finds, each as c(severity, code, message).
 .dta_template_dry_build <- function(def, path, selections, index_df) {
   dry_study <- .dta_template_engine_get("dta_template_dry_study")(def)
-  build_res <- .dta_template_engine_get("create_dta_from_template")(
-    def, path, selections = selections,
-    index = index_df,
-    vocab_selections = .dta_template_vocab_dry_selections(def, index_df),
-    # Nobody answers the study identity in a dry run, so a dataset body
-    # using ${study.id} / ${study.protocol_id} would fail on the
-    # unanswered question rather than on anything wrong with it.
-    study_fallback = dry_study,
-    # The one stand-in the guide, the history and a rebase use too.
-    party_selections = .dta_template_engine_get("dta_template_party_dry_selections")(def, index_df)
+  # The build reads every party profile it uses, and the reader warns about a
+  # contact it drops. That is reported once, as party_contact_dropped, against
+  # the profile file (.dta_template_check_party()); the validator does not also
+  # signal it here, once more for each template that builds with the profile.
+  build_res <- withCallingHandlers(
+    .dta_template_engine_get("create_dta_from_template")(
+      def, path, selections = selections,
+      index = index_df,
+      vocab_selections = .dta_template_vocab_dry_selections(def, index_df),
+      # Nobody answers the study identity in a dry run, so a dataset body
+      # using ${study.id} / ${study.protocol_id} would fail on the
+      # unanswered question rather than on anything wrong with it.
+      study_fallback = dry_study,
+      # The one stand-in the guide, the history and a rebase use too.
+      party_selections = .dta_template_engine_get("dta_template_party_dry_selections")(def, index_df)
+    ),
+    dta_party_contact_dropped = function(w) invokeRestart("muffleWarning")
   )
   study_used <- .dta_template_study_tokens_used(def, index_df)
   if (!isTRUE(build_res$ok)) {
@@ -2199,9 +2208,10 @@
 #' for instance an unknown `role:`; it never appears in the party picker; it
 #' may accompany `id_missing` or `version_missing`), `kind_unknown`,
 #' `id_missing` and `version_missing` for a file whose name carries a template
-#' suffix (the app means to load it and, without a usable header, leaves it out
-#' of its lists without a word; for a file named explicitly without such a
-#' suffix they are warnings, see below), the app-configuration
+#' suffix (the app means to load it and, without a usable header, does not
+#' offer it: it only names the file among those it skipped; for a file named
+#' explicitly without such a suffix they are warnings, see below), the
+#' app-configuration
 #' errors `app_config_invalid` (a bad value in `dta-app.yaml`, or a missing
 #' logo or Word template it names), `app_config_duplicate` (both
 #' `dta-app.yaml` and `dta-app.yml` in the repository root) and

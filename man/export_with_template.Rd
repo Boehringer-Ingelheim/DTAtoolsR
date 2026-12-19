@@ -35,10 +35,10 @@ the leftover \code{tokens}. Default: \code{FALSE}.}
 
 \item{fallback}{Logical. If \code{TRUE} (default) and template processing fails,
 fall back to the standard programmatic document produced by \code{\link[=write_dta]{write_dta()}}.
-The substitution is signalled as a \strong{warning} condition, whatever \code{quiet}
-says, so it can be trapped programmatically with
-\code{withCallingHandlers(warning = )}. If \code{FALSE}, a failure is raised as an
-error.}
+The substitution is signalled as a \strong{warning} condition of class
+\code{dta_template_fallback}, whatever \code{quiet} says, so it can be trapped
+programmatically with \code{withCallingHandlers(dta_template_fallback = )}. If
+\code{FALSE}, a failure is raised as an error.}
 
 \item{overwrite}{Logical. Whether to replace an existing \code{output} file.
 Default: \code{FALSE}, so a call against an existing path aborts.}

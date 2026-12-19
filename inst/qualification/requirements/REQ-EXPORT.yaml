@@ -254,8 +254,9 @@ requirements:
   - id: REQ-EXPORT-017
     text: >
       export_with_template(fallback = TRUE) shall, when the template cannot be
-      processed, warn naming the failure, whatever quiet is, and fall back to
-      the standard write_dta() layout rather than raising an error;
+      processed, warn naming the failure with a warning of class
+      dta_template_fallback, whatever quiet is, and fall back to the standard
+      write_dta() layout rather than raising an error;
       fallback = FALSE shall raise the error instead.
     risk: medium
     category: functional
@@ -285,11 +286,18 @@ requirements:
       break, a tab, a vertical tab or form feed, a thin or ideographic space)
       is deleted rather than read as a space (a cell holding SUB, a line break
       and JID reads as SUBJID). A nullable cell shall be read from two fixed
-      lists, without regard to letter case and ignoring a qualification after
-      the word ("No (default)" is no): yes, y and true read as nullable, no, n
-      and false as not nullable; a cell that is on neither list ("N/A" and
-      "Y/N" included) shall abort
-      with class dta_word_import_error naming the column and the cell. A table
+      lists, without regard to letter case: yes, y and true read as nullable,
+      no, n and false as not nullable. The word shall end the cell, or be
+      followed by white space (a no-break space included), by one of the
+      characters ( [ , ; : ! ) ], by a full stop that ends the cell or is
+      followed by white space, or by a hyphen, en dash or em dash that is
+      followed by white space; whatever follows is a qualification and is
+      ignored ("No (default)", "Yes!" and "Yes. If consented" read as the word
+      says). A nullable cell that is empty leaves nullable unset. Any other
+      cell shall abort with class dta_word_import_error naming the column and
+      the cell: "N/A", "Y/N", "1", and every word that merely begins with a yes
+      or no word and runs on ("N-A", "N.A.", "y-axis", "No-go", "Nothing")
+      included. A table
       row that has no id but other cells filled shall abort with the same class
       and name the row and the table, rather than be dropped.
     risk: high
@@ -311,12 +319,16 @@ requirements:
     text: >
       columns_specs_from_word() shall reconstruct a DTAColumnSpecCollection
       from the very Word table export_specs_table() writes for the same
-      collection, whatever the permitted values are: a value that is empty,
-      that has white space of any kind at its start, a space at its end, that
-      contains the separator ";" or
-      a quotation mark is written quoted (a quotation mark inside it doubled)
-      and read back as it was. A value that holds a line break cannot be
-      written on one line and shall abort the export with class
+      collection, whatever the permitted values are, as read from the Word
+      file itself: a value that is empty, that has white space of any kind (a
+      tab, an em space, a no-break space) at its start, a space at its end,
+      that contains the separator ";" or a quotation mark is written quoted (a
+      quotation mark inside it doubled), a value that holds a tab inside is
+      written as it is, and each is read back as it was. A numeric permitted
+      value shall be written in plain digits (100000, not 1e+05). A value that
+      holds a line break, or another control character that a Word document
+      cannot hold (U+0001 to U+0008, U+000B, U+000C, U+000E to U+001F), cannot
+      be written on one line and shall abort the export with class
       dta_word_export_error.
     risk: medium
     category: integrity
@@ -343,7 +355,10 @@ requirements:
       so that a value with a non-ASCII character reads back the same from a
       session in the C locale as from a UTF-8 one. When the caller names an
       encoding with fileEncoding, the file shall hold the bytes of that
-      encoding instead, converted once.
+      encoding instead, whatever the session's locale (latin1 holds the single
+      byte E4 for a-umlaut in a UTF-8 session and in the C locale alike), and
+      text that encoding cannot represent shall abort the write with class
+      dta_encoding_unwritable and leave no file.
     risk: high
     category: functional
     covers: [write_table_to_file]
@@ -1017,8 +1032,9 @@ requirements:
     text: >
       When a LibreOffice conversion of a Word document to PDF writes no PDF,
       the failure shall name the converter's exit status, when it has one, and
-      what the converter printed, so that the cause can be found without
-      running the converter again.
+      what the converter printed, one line to a bullet and the last twenty
+      lines at most (the earlier ones counted), so that the cause can be found
+      without running the converter again.
     risk: low
     category: functional
     covers: [write_dta, write_dataset_metadata]
@@ -1035,7 +1051,9 @@ requirements:
       value of one hundred thousand as 100000), also as a permitted value or an
       example of a column in the table of column specifications, and a vector shall be written
       element by element: a logical element as Yes or No, a missing element as
-      "(not specified)", the elements joined by a comma and a space.
+      "(not specified)", the elements joined by a comma and a space. A number
+      whose plain digits would take more than 25 characters (1e-300, 1e+40)
+      shall keep its exponent, so that no number is cut to another value.
     risk: low
     category: functional
     covers: [write_dta, write_dataset_metadata]

@@ -650,7 +650,8 @@ test_that("export_with_template falls back to the standard layout on failure", {
   # the template, and that is announced whatever quiet says.
   expect_warning(
     export_with_template(dta, bad_template, out, quiet = TRUE, fallback = TRUE),
-    "Falling back to the standard document format"
+    "Falling back to the standard document format",
+    class = "dta_template_fallback"
   )
   expect_true(file.exists(out))
   expect_s3_class(officer::read_docx(out), "rdocx")
@@ -749,6 +750,7 @@ test_that("the template fallback is detectable programmatically", {
 
   expect_s3_class(caught, "warning")
   expect_s3_class(caught, "rlang_warning")
+  expect_s3_class(caught, "dta_template_fallback")
   expect_match(conditionMessage(caught), "Falling back to the standard document format")
 
   # tryCatch(warning = ) sees it too, which is what a Shiny observer uses.
@@ -767,6 +769,7 @@ test_that("the template fallback is detectable programmatically", {
     warning = function(w) w
   )
   expect_s3_class(trapped_quiet, "rlang_warning")
+  expect_s3_class(trapped_quiet, "dta_template_fallback")
   expect_match(conditionMessage(trapped_quiet), "Falling back to the standard document format")
   # ... and the message names the failure, so a reader can tell what to fix
   expect_match(conditionMessage(trapped_quiet), "Template processing failed")

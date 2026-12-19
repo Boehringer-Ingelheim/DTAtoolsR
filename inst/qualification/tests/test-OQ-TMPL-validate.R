@@ -2159,4 +2159,30 @@ test_that("OQ-TMPL-188 | a party profile contact the reader drops is party_conta
     "the profile whose contacts are all well formed has no row of any code",
     0L, sum(basename(result$file) == "whole_co.dta-party.yaml")
   )
+
+  # A profile a creation template builds with is read again by every dry build
+  # of it: the bundled library, with a bare string among the contacts of
+  # supplier_acme, which the biomarker templates use.
+  lib <- file.path(qa_tempdir(), "library")
+  dir.create(lib)
+  qa_check(
+    "the bundled library is copied",
+    all(file.copy(list.files(system.file("extdata", "library", package = "DTAtools"), full.names = TRUE), lib, recursive = TRUE))
+  )
+  profile <- file.path(lib, "parties", "supplier_acme.dta-party.yaml")
+  lines <- readLines(profile)
+  writeLines(append(lines, "  - Jane Bare", after = which(lines == "contacts:")), profile)
+  warned_used <- 0L
+  result_used <- withCallingHandlers(
+    validate_template(lib),
+    warning = function(w) {
+      warned_used <<- warned_used + 1L
+      invokeRestart("muffleWarning")
+    }
+  )
+  qa_step("validating the library that uses the profile signals no warning of the reader's", 0L, warned_used)
+  qa_step(
+    "and reports the dropped contact once, against the profile",
+    "supplier_acme.dta-party.yaml", basename(result_used$file[result_used$code == "party_contact_dropped"])
+  )
 })

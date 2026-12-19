@@ -49,12 +49,19 @@ written in double quotes with any quote inside doubled (\verb{"say ""hi"""}), an
 read back as typed; \code{export_specs_table()} refuses a value with a line break,
 which a one-line marker cannot carry.
 
-The Nullable cell reads as yes when its first word is \code{Yes}, \code{Y} or \code{True},
-and as no when it is \code{No}, \code{N} or \code{False} (any case; a qualifier set off by a
-space, a bracket or a punctuation mark may follow, as in \verb{Yes (if consented)}). An empty cell leaves it unset; any other text, \code{N/A} and \code{Y/N}
-included, aborts with a \code{dta_word_import_error} naming the column. A row
+The Nullable cell reads as yes when it starts with \code{Yes}, \code{Y} or \code{True}, and
+as no when it starts with \code{No}, \code{N} or \code{False} (any case), and that word
+ends the cell, or is followed by white space (a no-break space included), by
+one of \verb{( [ , ; : ! ) ]}, by a full stop that ends the cell or is followed
+by white space, or by a hyphen, en dash or em dash that is followed by white
+space; whatever comes after is a qualifier and is ignored, as in \verb{Yes (if consented)}, \verb{Yes!} or \verb{No. Not applicable}. An empty cell leaves it unset;
+any other text aborts with a \code{dta_word_import_error} naming the column. That
+includes \code{N/A}, \code{Y/N}, \code{1}, and the words that merely begin with a yes or a
+no word and run on: \code{N-A}, \code{N.A.}, \code{y-axis}, \code{No-go}, \code{Nothing}. A row
 whose id cell is empty but that has other cells filled aborts the same way,
 naming its position below the header row; a wholly empty row is skipped.
+
+[ , ; : ! ) ]: R:\%20,\%20;\%20:\%20!\%20)\%20
 }
 \examples{
 specs <- DTAColumnSpecCollection(columns = list(

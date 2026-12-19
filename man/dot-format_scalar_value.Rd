@@ -10,6 +10,9 @@
 Always returns a \code{character(1)}. Missing values -- \code{NULL}, \code{NA} of any type,
 and the empty string -- all render as \code{MISSING_VALUE_DISPLAY}
 (\code{"(not specified)"}). Set \code{truncate = FALSE} for complete agreement text
-instead of the default 80-character display summary.
+instead of the default 80-character display summary. A number is written in
+plain digits (\code{100000}, not \code{1e+05}) unless that takes more than 25
+characters (\code{1e-300}, \code{1e+40}), when it keeps \code{as.character()}'s rendering,
+so that a number is never cut to a different value.
 }
 \keyword{internal}

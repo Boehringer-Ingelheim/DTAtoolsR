@@ -459,8 +459,32 @@ test_that("nullable reads a fixed list of yes words and of no words, qualified o
   )
 })
 
+test_that("a qualifier after the nullable word may follow a bracket, a punctuation mark, a no-break space or a spaced dash", {
+  cells <- c(
+    # yes
+    "Yes!", "Yes. If consented", "Yes.", "Yes[optional]", "Yes)", "Y, if consented", "True; always",
+    "Yes: see note", "YES- confirmed", "Yes \u2013 confirmed", "Yes\u2014 confirmed", "Yes\u00a0(default)", "y\u2003x",
+    # no
+    "No!", "No. Not applicable", "No[none]", "N: none", "False, never", "No\u00a0(default)", "N - A", "no \u2014 never"
+  )
+  path <- wd_docx(data.frame(
+    id = paste0("C", seq_along(cells)),
+    label = "x", type = "SAS Char", length = "1", format = "SAS $1.",
+    nullable = cells, description = "d", stringsAsFactors = FALSE
+  ))
+  back <- columns_specs_from_word(path)
+  expect_identical(
+    unname(vapply(back@columns, function(s) s@nullable, NA)),
+    c(rep(TRUE, 13L), rep(FALSE, 8L)),
+    info = paste(cells, collapse = " | ")
+  )
+})
+
 test_that("a nullable cell that is neither a yes word nor a no word aborts naming the column and the cell", {
-  for (word in c("T", "Ja", "Nein", "1", "0", "maybe", "Yesterday", "Nothing", "N/A", "n.a.", "Y/N")) {
+  for (word in c(
+    "T", "Ja", "Nein", "1", "0", "maybe", "Yesterday", "Nothing", "N/A", "n.a.", "N.A.", "Y/N",
+    "N-A", "y-axis", "No-go", "Yes-", "Yes\u2013no", "Y.N", "T/F", "Yes?", "No|Yes"
+  )) {
     path <- wd_docx(wd_fixture(id = "CONSENT", nullable = word))
     err <- tryCatch(columns_specs_from_word(path), error = function(e) e)
     expect_s3_class(err, "dta_word_import_error")
@@ -527,12 +551,47 @@ test_that("a permitted value with a line break is refused on export rather than 
   expect_false(file.exists(f))
 })
 
-test_that("a permitted value that starts with any kind of white space survives the value tag line", {
-  # The reader drops white space of every kind before a token; a value that
-  # starts with it has to be quoted to come back as it was.
-  values <- c("\u2003em space", "\u3000ideographic", "\fform feed", " plain space", "x\u2003", "a;b", "")
-  line <- paste(dta_word_quote_values(values, "ID"), collapse = "; ")
-  expect_identical(dta_word_split_values(line, ";"), values)
+# One column holding `values`, exported to a Word table and read back.
+word_values_round_trip <- function(values, id = "ANS") {
+  spec <- DTAColumnSpecCollection(columns = list(
+    ANS = DTAColumnSpec(
+      id = id, label = "Answer", type = "SAS Char", length = 20,
+      nullable = FALSE, values = values
+    )
+  ))
+  f <- withr::local_tempfile(fileext = ".docx", .local_envir = parent.frame())
+  export_specs_table(spec, file = f, quiet = TRUE)
+  unlist(columns_specs_from_word(f)@columns[[id]]@values, use.names = FALSE)
+}
+
+test_that("a permitted value with white space at its start or end, or a tab inside it, comes back from a real Word file as it was", {
+  values <- c(
+    "\u2003em space", "\u3000ideographic", " plain space", "x\u2003", "\u00a0no-break",
+    "c\td", "\tleading tab", "trailing tab\t", "two\t\ttabs", "a;b", ""
+  )
+  expect_identical(word_values_round_trip(values), values)
+})
+
+test_that("a permitted value holding a character a Word file cannot hold is refused on export, whichever it is", {
+  for (bad in c("\f", "\v", "\001", "\b", "\037", "\016")) {
+    spec <- DTAColumnSpecCollection(columns = list(
+      ANS = DTAColumnSpec(
+        id = "ANS", label = "Answer", type = "SAS Char", length = 20,
+        nullable = FALSE, values = c("fine", paste0("x", bad, "y"))
+      )
+    ))
+    f <- withr::local_tempfile(fileext = ".docx")
+    err <- tryCatch(export_specs_table(spec, file = f, quiet = TRUE), error = function(e) e)
+    expect_s3_class(err, "dta_word_export_error")
+    expect_match(conditionMessage(err), "ANS", fixed = TRUE)
+    expect_match(conditionMessage(err), "control character", fixed = TRUE)
+    expect_false(file.exists(f))
+  }
+})
+
+test_that("numeric permitted values are written in plain digits, as in the document table", {
+  expect_identical(word_values_round_trip(c(1e5, 250000, 3.5, 1e15, 1e-5)), c("100000", "250000", "3.5", "1000000000000000", "0.00001"))
+  expect_identical(word_values_round_trip(c(1L, 20L)), c("1", "20"))
 })
 
 test_that("splitting a long value tag line takes no longer than reading it", {
@@ -542,4 +601,26 @@ test_that("splitting a long value tag line takes no longer than reading it", {
   elapsed <- system.time(got <- dta_word_split_values(line, ";"))[["elapsed"]]
   expect_identical(got, values)
   expect_lt(elapsed, 10)
+})
+
+test_that("one quoted value among thousands does not make the split slow", {
+  # The quoted token used to send the whole line down a path that copied the
+  # rest of it for every token: 10 000 values took 17 s.
+  values <- c(sprintf("code%05d", 1:5000), "a;b \"c\"", sprintf("more%05d", 1:5000), " lead")
+  line <- paste(dta_word_quote_values(values, "ID"), collapse = "; ")
+  elapsed <- system.time(got <- dta_word_split_values(line, ";"))[["elapsed"]]
+  expect_identical(got, values)
+  expect_lt(elapsed, 3)
+})
+
+test_that("the value splitter keeps reading around a quote that does not close or does not end its token", {
+  split <- function(line) dta_word_split_values(line, ";")
+  # a quote that never closes: the piece stays plain, the next token is read on
+  expect_identical(split("\"open; b; c"), c("open", "b", "c"))
+  # a closing quote followed by more text is not a close
+  expect_identical(split("\"a\" b; c"), c("a\" b", "c"))
+  # two quoted tokens in a row, the first holding the separator
+  expect_identical(split("\"a;b\"; \"c;d\""), c("a;b", "c;d"))
+  # a doubled quote inside, and a quoted empty value
+  expect_identical(split("\"say \"\"hi\"\"\"; \"\""), c("say \"hi\"", ""))
 })
