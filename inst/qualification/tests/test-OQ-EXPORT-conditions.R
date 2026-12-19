@@ -346,4 +346,23 @@ test_that("OQ-EXPORT-087 | a LibreOffice conversion that writes no PDF names the
     c("It exited with status 3.", "10 earlier lines of its output left out.", paste("converter line", 11:30)),
     unname(cond_long$body)
   )
+
+  # A line of a thousand characters is cut at 300, with "..." where it was cut.
+  wide <- file.path(dir, if (.Platform$OS.type == "windows") "wide-soffice.bat" else "wide-soffice.sh")
+  writeLines(
+    if (.Platform$OS.type == "windows") {
+      c("@echo off", paste("echo", strrep("x", 1000L)), "exit /b 3")
+    } else {
+      c("#!/bin/sh", paste0("echo ", strrep("x", 1000L)), "exit 3")
+    },
+    wide
+  )
+  Sys.chmod(wide, "755")
+  testthat::local_mocked_bindings(.find_soffice = function() wide)
+  cond_wide <- tryCatch(.soffice_docx_to_pdf(docx, pdf), error = function(e) e)
+  qa_step(
+    "a line of 1000 characters is cut at 300 with an ellipsis marker",
+    c("It exited with status 3.", paste0(strrep("x", 300L), "...")),
+    unname(cond_wide$body)
+  )
 })

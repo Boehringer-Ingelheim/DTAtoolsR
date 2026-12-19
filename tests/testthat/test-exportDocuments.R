@@ -1219,6 +1219,10 @@ test_that("a LibreOffice run that writes no PDF reports the status and each line
   expect_identical(shown[[2]], "380 earlier lines of its output left out.")
   expect_identical(shown[-(1:2)], sprintf("log line %03d", 381:400))
   expect_lt(nchar(conditionMessage(long)), 1000L)
+
+  # a line of a thousand characters is cut at 300, with a marker saying so
+  wide <- fails_with(c("short", strrep("x", 1000L)))
+  expect_identical(unname(wide$body), c("It exited with status 7.", "short", paste0(strrep("x", 300L), "...")))
 })
 
 test_that(".pandoc_pdf_engine and .find_soffice return scalar strings", {

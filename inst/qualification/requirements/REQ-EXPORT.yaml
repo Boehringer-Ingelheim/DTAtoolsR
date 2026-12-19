@@ -1043,7 +1043,8 @@ requirements:
       When a LibreOffice conversion of a Word document to PDF writes no PDF,
       the failure shall name the converter's exit status, when it has one, and
       what the converter printed, one line to a bullet and the last twenty
-      lines at most (the earlier ones counted), so that the cause can be found
+      lines at most (the earlier ones counted), each line cut at 300
+      characters with "..." where it was cut, so that the cause can be found
       without running the converter again.
     risk: low
     category: functional

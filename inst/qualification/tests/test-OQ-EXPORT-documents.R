@@ -916,18 +916,22 @@ test_that("OQ-EXPORT-024 | export_with_template falls back to the standard layou
   out <- file.path(dir, "fallback.docx")
 
   # The warning is signalled whatever quiet says (REQ-EXPORT-017).
-  warned_by_quiet <- c(`FALSE` = FALSE, `TRUE` = FALSE)
+  # Every warning is collected, so that a later one cannot hide the class.
+  classes_by_quiet <- list(`FALSE` = character(0), `TRUE` = character(0))
   for (quiet in c(FALSE, TRUE)) {
     withCallingHandlers(
       export_with_template(et_dta(), bad_template, out, quiet = quiet, overwrite = TRUE),
       warning = function(w) {
-        warned_by_quiet[[as.character(quiet)]] <<- inherits(w, "dta_template_fallback")
+        classes_by_quiet[[as.character(quiet)]] <<- c(classes_by_quiet[[as.character(quiet)]], class(w))
         invokeRestart("muffleWarning")
       }
     )
   }
-  qa_check("a warning of class dta_template_fallback was raised for the unreadable template", warned_by_quiet[["FALSE"]])
-  qa_check("and also when quiet = TRUE", warned_by_quiet[["TRUE"]])
+  qa_check(
+    "a warning of class dta_template_fallback was raised for the unreadable template",
+    "dta_template_fallback" %in% classes_by_quiet[["FALSE"]]
+  )
+  qa_check("and also when quiet = TRUE", "dta_template_fallback" %in% classes_by_quiet[["TRUE"]])
   qa_step(
     "the output falls back to the standard write_dta layout",
     TRUE, grepl("Data Transfer Agreement", qa_docx_text(out), fixed = TRUE)
@@ -3059,6 +3063,7 @@ test_that("OQ-EXPORT-088 | a number is written in plain digits, or with its expo
   # them with certainty); 1e-300 and 1e+40 would take 302 and 41 digits.
   wide <- DTAColumnSpecCollection(columns = list(
     DOSE = DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(7, 1e-300, 2^70, 1e22)),
+    LIM = DTAColumnSpec(id = "LIM", type = "SAS Num", values = c(1e-300, 1e40, 1e23, 100000, 1)),
     AMT = DTAColumnSpec(id = "AMT", type = "SAS Num", examples = 1e40)
   ))
   dir <- qa_tempdir()
@@ -3071,11 +3076,21 @@ test_that("OQ-EXPORT-088 | a number is written in plain digits, or with its expo
     TRUE, "7, 1e-300, 1.18059162071741e+21, 10000000000000000000000" %in% cells
   )
   qa_step("and the example", TRUE, "Examples: 1e+40" %in% cells)
+  # 1e23 has one significant digit and 24 plain digits: written as a 1 and 23 zeros
+  qa_step(
+    "a column of 1e-300, 1e40, 1e23, 100000 and 1 reads so in the real table",
+    TRUE, "1e-300, 1e+40, 100000000000000000000000, 100000, 1" %in% cells
+  )
   spec_file <- file.path(dir, "wide-specs.docx")
   export_specs_table(wide, file = spec_file, quiet = TRUE)
   qa_step(
     "the exported specifications table, read back, carries the same permitted values",
     c("7", "1e-300", "1.18059162071741e+21", "10000000000000000000000"),
     unlist(columns_specs_from_word(spec_file)@columns$DOSE@values, use.names = FALSE)
+  )
+  qa_step(
+    "and so does the column of 1e-300, 1e40, 1e23, 100000 and 1",
+    c("1e-300", "1e+40", "100000000000000000000000", "100000", "1"),
+    unlist(columns_specs_from_word(spec_file)@columns$LIM@values, use.names = FALSE)
   )
 })

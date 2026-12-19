@@ -19,8 +19,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - `validate_template()` reports a party profile contact that the reader drops
   (a bare string where a contact mapping belongs) as the new warning
   `party_contact_dropped`; it used to suppress the reader's own warning, so
-  the profile was accepted and the contact was missing from the documents. Any
-  other warning of the reader is still muffled and is not a finding. The
+  the profile was accepted and the contact was missing from the documents. In
+  that check any other warning of the reader (an incomplete last line, say) is
+  still muffled and is not a finding. The
   validator reports it once, against the profile, and does not signal the
   reader's warning itself either, though every dry build of a template that
   uses the profile reads it again; `write_template_guide()` does not signal it
@@ -121,8 +122,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   whatever `quiet` says, when it could not build the detail of one dataset's
   messages; the report is still written with the rest.
 - A LibreOffice conversion that wrote no PDF says what the converter printed,
-  a line to a bullet and the last twenty lines at most, and the exit status it
-  returned.
+  a line to a bullet and the last twenty lines at most, each cut at 300
+  characters with `...`, and the exit status it returned.
 - A bookmark inside a `{#DATASETS}` region of a Word template stays in the
   first repetition only; it was copied with the same name and id into every
   one.

@@ -1106,6 +1106,10 @@ dta_pdf_backend <- function() {
     said <- said[nzchar(said)]
     shown <- utils::tail(said, 20L)
     left_out <- length(said) - length(shown)
+    # and no line longer than 300 characters: a progress bar or a dump on one
+    # line would otherwise fill the message.
+    too_long <- nchar(shown) > 300L
+    shown[too_long] <- paste0(substr(shown[too_long], 1L, 300L), "...")
     cli::cli_abort(c(
       "LibreOffice did not write a PDF for {.file {docx_file}}.",
       if (!is.null(status)) c(x = paste0("It exited with status ", status, ".")),

@@ -75,6 +75,8 @@ test_that("dta_display_number writes plain digits only for at most 15 significan
   # a plain-text rendering of 1e24 must not carry the digits the double happens
   # to hold (999999999999999983222784): it is 1 followed by 24 zeros
   expect_identical(dta_display_number(1e24), "1000000000000000000000000")
+  # 1e23 is not exactly representable: the double holds 99999999999999991611392
+  expect_identical(dta_display_number(1e23), "100000000000000000000000")
   expect_identical(dta_display_number(c(NA, Inf, -Inf)), c(NA, "Inf", "-Inf"))
   expect_identical(dta_display_number(c(5L, NA)), c("5", NA))
   expect_identical(dta_display_number(0.1 + 0.2), "0.3")
