@@ -1186,7 +1186,7 @@ test_that("the technical detail of a finding writes a count in plain digits and 
   # 100000 rows fail the range rule: the count of failing rows is 100000, and
   # the first of them holds a value that plain digits would write as 300 zeros.
   n <- 100000L
-  x <- c(1e-300, rep(0, n - 1L))
+  x <- c(exact_double("1e-300"), rep(0, n - 1L))
   specs <- DTAColumnSpecCollection(
     columns = list(
       ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = TRUE),

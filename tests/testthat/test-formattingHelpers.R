@@ -39,18 +39,18 @@ test_that(".format_scalar_value writes a number in plain digits, never in an exp
 test_that(".format_scalar_value never cuts a number to a different value", {
   # 1e-300 in plain digits is "0." and 299 zeros and a 1: cut at 77 characters
   # it read as zero. Past 25 characters a number keeps its exponent form.
-  expect_identical(.format_scalar_value(1e-300), "1e-300")
-  expect_identical(.format_scalar_value(1e-24), "1e-24")
-  expect_identical(.format_scalar_value(1e25), "1e+25")
-  expect_identical(.format_scalar_value(1e40), "1e+40")
-  expect_identical(.format_scalar_value(c(100000, 1e-300)), "100000, 1e-300")
-  expect_identical(.format_scalar_value(1e-300, truncate = FALSE), "1e-300")
+  expect_identical(.format_scalar_value(exact_double("1e-300")), "1e-300")
+  expect_identical(.format_scalar_value(exact_double("1e-24")), "1e-24")
+  expect_identical(.format_scalar_value(exact_double("1e25")), "1e+25")
+  expect_identical(.format_scalar_value(exact_double("1e40")), "1e+40")
+  expect_identical(.format_scalar_value(c(100000, exact_double("1e-300"))), "100000, 1e-300")
+  expect_identical(.format_scalar_value(exact_double("1e-300"), truncate = FALSE), "1e-300")
   # at 25 characters or fewer the digits are written out
   expect_identical(.format_scalar_value(1e-5), "0.00001")
   expect_identical(.format_scalar_value(1e22), "10000000000000000000000")
   expect_identical(.format_scalar_value(1.5e-20), "0.000000000000000000015")
   # and no number of any size reads as zero
-  for (x in c(1e-300, 5e-324, 1.234e-100, -1e-150, 9e99)) {
+  for (x in c(exact_double("1e-300"), exact_double("5e-324"), exact_double("1.234e-100"), -exact_double("1e-150"), exact_double("9e99"))) {
     shown <- .format_scalar_value(x)
     expect_equal(as.numeric(shown), x, info = shown)
   }
@@ -60,10 +60,10 @@ test_that("dta_display_number writes plain digits only for at most 15 significan
   # hand-derived: 2^70 is 1180591620717411303424, which has 22 significant
   # digits; a double holds 15 of them with certainty.
   expect_identical(dta_display_number(2^70), "1.18059162071741e+21")
-  expect_identical(dta_display_number(1e40), "1e+40")
-  expect_identical(dta_display_number(1e25), "1e+25")
-  expect_identical(dta_display_number(1e-300), "1e-300")
-  expect_identical(dta_display_number(1e-24), "1e-24")
+  expect_identical(dta_display_number(exact_double("1e40")), "1e+40")
+  expect_identical(dta_display_number(exact_double("1e25")), "1e+25")
+  expect_identical(dta_display_number(exact_double("1e-300")), "1e-300")
+  expect_identical(dta_display_number(exact_double("1e-24")), "1e-24")
   # up to 25 characters and 15 significant digits: plain, from the digits written
   expect_identical(
     dta_display_number(c(100000, 250, 3.5, 1e15, 1e22, 1.2345e22, -1e22, 1e-5, 1.5e-20)),
@@ -74,9 +74,9 @@ test_that("dta_display_number writes plain digits only for at most 15 significan
   )
   # a plain-text rendering of 1e24 must not carry the digits the double happens
   # to hold (999999999999999983222784): it is 1 followed by 24 zeros
-  expect_identical(dta_display_number(1e24), "1000000000000000000000000")
+  expect_identical(dta_display_number(exact_double("1e24")), "1000000000000000000000000")
   # 1e23 is not exactly representable: the double holds 99999999999999991611392
-  expect_identical(dta_display_number(1e23), "100000000000000000000000")
+  expect_identical(dta_display_number(exact_double("1e23")), "100000000000000000000000")
   expect_identical(dta_display_number(c(NA, Inf, -Inf)), c(NA, "Inf", "-Inf"))
   expect_identical(dta_display_number(c(5L, NA)), c("5", NA))
   expect_identical(dta_display_number(0.1 + 0.2), "0.3")

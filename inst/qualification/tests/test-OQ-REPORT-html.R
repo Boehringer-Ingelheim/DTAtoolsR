@@ -772,7 +772,7 @@ test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical d
   ds_range <- DTADataSetTabular(
     id = "wide", specs = specs_range, files = list(DTAFileCSV(filename = "wide.csv")),
     tables = list(t1 = data.frame(
-      ID = as.character(seq_len(n_fail)), X = c(1e-300, rep(0, n_fail - 1L)), stringsAsFactors = FALSE
+      ID = as.character(seq_len(n_fail)), X = c(qa_exact_double("1e-300"), rep(0, n_fail - 1L)), stringsAsFactors = FALSE
     ))
   )
   ds_range <- check(ds_range, persist = FALSE, quiet = TRUE)

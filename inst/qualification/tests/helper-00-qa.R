@@ -390,3 +390,11 @@ qa_counts <- function(x, ...) {
   rownames(out) <- NULL
   out
 }
+
+# A double read with a correctly rounded parser (jsonlite, the C library's
+# strtod). R's own literals and as.numeric() misround beyond 1e22 and below
+# 1e-22 on macOS arm64, where the literal 1e-300 is 9.99999999999999e-301; a
+# step that means "the number 1e-300" takes it from here.
+qa_exact_double <- function(text) {
+  vapply(jsonlite::parse_json(paste0("[", paste(text, collapse = ","), "]")), as.double, numeric(1))
+}

@@ -631,9 +631,9 @@ test_that("the Word tables are built from the data builders", {
 
 test_that(".column_specs_df keeps the exponent of a number that plain digits could not write truly", {
   specs <- DTAColumnSpecCollection(columns = list(
-    DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(7, 1e-300, 2^70, 1e22)),
-    DTAColumnSpec(id = "AMT", type = "SAS Num", examples = 1e40),
-    DTAColumnSpec(id = "LIM", type = "SAS Num", values = c(1e-300, 1e40, 1e23, 100000, 1))
+    DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(7, exact_double("1e-300"), 2^70, 1e22)),
+    DTAColumnSpec(id = "AMT", type = "SAS Num", examples = exact_double("1e40")),
+    DTAColumnSpec(id = "LIM", type = "SAS Num", values = c(exact_double("1e-300"), exact_double("1e40"), exact_double("1e23"), 100000, 1))
   ))
   df <- .column_specs_df(specs)
   # 1e23 is a 1 and 23 zeros, not the 99999999999999991611392 the double holds

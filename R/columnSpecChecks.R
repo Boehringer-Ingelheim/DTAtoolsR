@@ -488,9 +488,13 @@ dta_display_number <- function(x) {
     return(plain)
   }
   fine <- is.finite(x)
-  # At most 15 significant digits: the 15-digit text reads back as the same double.
+  # At most 15 significant digits: the 15-digit text reads back as the same
+  # double. It is read by jsonlite (the C library's strtod), not as.numeric():
+  # R's own parser misrounds beyond 1e22 on macOS arm64, and the answer must
+  # not depend on the platform.
   digits_ok <- fine
-  digits_ok[fine] <- as.numeric(sprintf("%.15g", x[fine])) == x[fine]
+  read <- jsonlite::parse_json(paste0("[", paste(sprintf("%.15g", x[fine]), collapse = ","), "]"))
+  digits_ok[fine] <- vapply(read, as.double, numeric(1)) == x[fine]
   # 1e15 and more: the 15 significant digits, then zeros ("%.14e" is d.dddddddddddddde+XX).
   big <- which(digits_ok & abs(x) >= 1e15)
   if (length(big) > 0L) {

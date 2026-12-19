@@ -3052,8 +3052,8 @@ test_that("OQ-EXPORT-088 | a number is written in plain digits, or with its expo
   )))
   # A number whose plain digits would run past 25 characters keeps its exponent,
   # so that no digit is cut: 1e-300 would otherwise end in "..." as 0.000...
-  qa_step("a number of 302 plain digits keeps its exponent", "1e-300", .format_scalar_value(1e-300))
-  qa_step("a very large number keeps its exponent", "1e+40", .format_scalar_value(1e40))
+  qa_step("a number of 302 plain digits keeps its exponent", "1e-300", .format_scalar_value(qa_exact_double("1e-300")))
+  qa_step("a very large number keeps its exponent", "1e+40", .format_scalar_value(qa_exact_double("1e40")))
   qa_step("a numeric permitted value in the column table", "100000, 7", table[["Allowed Values / Pattern"]][1])
   qa_step("a numeric example in the column table", "Examples: 2500000", table[["Description"]][2])
 
@@ -3062,9 +3062,9 @@ test_that("OQ-EXPORT-088 | a number is written in plain digits, or with its expo
   # exponent: 2^70 is 1180591620717411303424 (22 digits, a double holds 15 of
   # them with certainty); 1e-300 and 1e+40 would take 302 and 41 digits.
   wide <- DTAColumnSpecCollection(columns = list(
-    DOSE = DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(7, 1e-300, 2^70, 1e22)),
-    LIM = DTAColumnSpec(id = "LIM", type = "SAS Num", values = c(1e-300, 1e40, 1e23, 100000, 1)),
-    AMT = DTAColumnSpec(id = "AMT", type = "SAS Num", examples = 1e40)
+    DOSE = DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(7, qa_exact_double("1e-300"), 2^70, 1e22)),
+    LIM = DTAColumnSpec(id = "LIM", type = "SAS Num", values = c(qa_exact_double("1e-300"), qa_exact_double("1e40"), qa_exact_double("1e23"), 100000, 1)),
+    AMT = DTAColumnSpec(id = "AMT", type = "SAS Num", examples = qa_exact_double("1e40"))
   ))
   dir <- qa_tempdir()
   ds <- DTADataSetTabular(id = "wide", specs = wide, files = list(DTAFileCSV(filename = "wide.csv")))
