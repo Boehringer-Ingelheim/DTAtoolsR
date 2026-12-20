@@ -1084,6 +1084,15 @@ test_that("OQ-EXPORT-026 | columns_specs_from_word reads back the table export_s
     "every column's type, format, length, nullability, values and pattern survive the round trip",
     facts(coll), facts(back)
   )
+  # REQ-EXPORT-019: a Length is written in plain digits, so 1000 is not "1,000";
+  # the reader takes any text as.numeric() reads, so only the cells show it
+  cells <- et_docx_table(path, "Variable Name")
+  length_col <- which(unlist(cells[1, ], use.names = FALSE) == "Length")
+  qa_step(
+    "the Length cells of STUDYID, COMMENT and NOTES are 10, 1000 and 32767, in plain digits",
+    c("10", "1000", "32767"),
+    cells[[length_col]][match(c("STUDYID", "COMMENT", "NOTES"), cells[[1]])]
+  )
 
   # REQ-EXPORT-019, last sentence: an id with spaces is written as it is and
   # read back as it was written (it used to come back with the spaces removed).
@@ -3039,7 +3048,7 @@ test_that("OQ-EXPORT-084 | permitted values with a separator, a quotation mark, 
   qa_check("a value holding a line break aborts with class dta_word_export_error", inherits(cond, "dta_word_export_error"))
 })
 
-test_that("OQ-EXPORT-088 | a number is written as the shortest text of 15, 16 or 17 significant digits that reads back as the same number, in plain digits up to 25 characters, and a vector element by element | REQ-EXPORT-052 REQ-EXPORT-019 | tags: white-box", {
+test_that("OQ-EXPORT-088 | a number is written as the first of its roundings to 15, 16 and 17 significant digits that reads back as exactly the same double, in plain digits up to 25 characters, and a vector element by element | REQ-EXPORT-052 REQ-EXPORT-019 | tags: white-box", {
   qa_step("one hundred thousand", "100000", .format_scalar_value(1e5))
   qa_step("a number above 1e14", "1000000000000000", .format_scalar_value(1e15))
   qa_step("a fraction", "0.25", .format_scalar_value(0.25))
@@ -3058,9 +3067,9 @@ test_that("OQ-EXPORT-088 | a number is written as the shortest text of 15, 16 or
   qa_step("a number of 302 plain digits keeps its exponent", "1e-300", .format_scalar_value(qa_exact_double("1e-300")))
   qa_step("a very large number keeps its exponent", "1e+40", .format_scalar_value(qa_exact_double("1e40")))
   # 12345678901234567890 is not a double; the double nearest to it is
-  # 12345678901234567168, spaced 2048 from its neighbours. The shortest text of
-  # 15, 16 or 17 digits that reads back as that double is its 17 digits
-  # 1.2345678901234567e19: 16
+  # 12345678901234567168, spaced 2048 from its neighbours. The first of the
+  # 15-, 16- and 17-digit texts that reads back as that double is the 17-digit
+  # one, 1.2345678901234567e19: 16
   # digits (1.234567890123457e19, 2832 away) lie closer to the neighbour.
   qa_step(
     "a whole number of 20 digits is written with the 17 digits that read back as its double",
@@ -3069,6 +3078,18 @@ test_that("OQ-EXPORT-088 | a number is written as the shortest text of 15, 16 or
   # 9999999999999998 is exactly a double (below 2^54 the doubles are 2 apart),
   # so its 16 digits are the text; 15 digits (1e16) would be another number.
   qa_step("a whole number of 16 digits stays", "9999999999999998", .format_scalar_value(qa_exact_double("9999999999999998")))
+  # Whole numbers from 1e15 up are written by the same rule, not with every digit
+  # the double holds. 2^60 is 1152921504606846976 (its neighbours are 128 below
+  # and 256 above): 15 digits (1.15292150460685e18, 3024 away) do not read back as
+  # it, 16 digits (1.152921504606847e18, 24 away) do. The double nearest to
+  # 123456789012345678 is 123456789012345680 (spaced 16): 16 digits
+  # (1.234567890123457e17, 20 away) are closer to its neighbour 123456789012345696,
+  # 17 digits are the double itself.
+  qa_step("a whole number of 19 digits is written with the 16 that read back as it, and zeros", "1152921504606847000", .format_scalar_value(2^60))
+  qa_step(
+    "a whole number of 18 digits is written with the 17 that read back as its double",
+    "123456789012345680", .format_scalar_value(qa_exact_double("123456789012345678"))
+  )
   # 0.1 + 0.2 is the double 0.3000000000000000444, not the double 0.3: 15 digits
   # (0.3) read back as the other one, 16 (0.3000000000000000) as well, 17 do not.
   qa_step("0.1 + 0.2 is not written as 0.3", "0.30000000000000004", .format_scalar_value(0.1 + 0.2))
@@ -3148,9 +3169,10 @@ test_that("OQ-EXPORT-088 | a number is written as the shortest text of 15, 16 or
     unlist(columns_specs_from_word(spec_file)@columns$BIG@values, use.names = FALSE)
   )
 
-  # The round trip through the Word table is exact: data holding the very
-  # numbers a specification permits shows no finding against the specification
-  # read back, however the numbers are spelt (REQ-EXPORT-019).
+  # The writer. Each of these numbers, the exotic ones too (1e23 is not exactly
+  # representable, 1e25 and 1e-300 lie beyond what some parsers read), is written
+  # as a text that a correctly rounded reader (arrow's) reads back as exactly the
+  # number, whatever R's own parser would make of the text on the platform.
   exact <- c(
     qa_exact_double("9999999999999998"), 2^70, qa_exact_double("1e23"), 0.1 + 0.2, 1 / 3,
     qa_exact_double("12345678901234567890"), qa_exact_double("1e25"), qa_exact_double("1e-300")
@@ -3160,73 +3182,124 @@ test_that("OQ-EXPORT-088 | a number is written as the shortest text of 15, 16 or
   ))
   exact_file <- file.path(dir, "exact-specs.docx")
   export_specs_table(exact_specs, file = exact_file, quiet = TRUE)
-  exact_ds <- DTADataSetTabular(
-    id = "exact", specs = columns_specs_from_word(exact_file), files = list(DTAFileCSV(filename = "exact.csv")),
-    tables = list(t1 = data.frame(X = exact))
-  )
-  exact_ds <- check(exact_ds, persist = FALSE, quiet = TRUE)
   qa_step(
-    "data holding exactly the permitted numbers shows no finding against the table read back",
-    0L, NROW(messages(exact_ds, as_tibble = FALSE))
+    "every number the table carries, read by a correctly rounded reader, is exactly the number written",
+    exact, qa_exact_double(unlist(columns_specs_from_word(exact_file)@columns$X@values, use.names = FALSE))
   )
-  # Values next to a power of two, built by arithmetic so that no parser (R's,
-  # the C library's or a package's) stands between the number and the
-  # expectation: a double just below 2^652, 2^-506 or 2^594 is half as far from
-  # the power as the double above it, and a 15- or 16-digit text can land on the
-  # power and read back as it. 2^594 itself is written with 17 digits: its 16
-  # correctly rounded digits, 6.483618076376552e+178, lie above it and read
-  # back as it, but 6.483618076376551e+178 is the double below it. The expected
-  # texts are CPython's: the first of the %.14e, %.15e and %.16e of the exact
-  # value (fed as its hexadecimal) that float() reads back as that value.
+  # Values at and next to a power of two, built by arithmetic so that no parser
+  # (R's, the C library's or a package's) stands between the number and the
+  # expectation. The doubles just below a power of two lie half as far apart as
+  # the doubles above it, so a 15- or 16-digit text can land on the power and
+  # read back as it instead of as the double below. 2^594 is written with 17
+  # digits: its 16-digit rounding, 6.483618076376551e+178 (the exact value is
+  # 6.48361807637655149767e+178), is the double just below it, and the rule takes
+  # the first rounding that reads back; the 16-digit text 6.483618076376552e+178
+  # reads back as 2^594 too, but is not that rounding. The expected texts are
+  # CPython's: the first of the %.14e, %.15e and %.16e of the exact value (fed as
+  # its hexadecimal) that float() reads back as that value.
   edge <- c(
     (2 - 2^-52) * 2^651, (2 - 2^-52) * 2^-507, (2 - 2^-52) * 2^593, 2^594,
     (2 - 17 * 2^-52) * 2^-572
+  )
+  edge_name <- c(
+    "the double just below 2^652", "the double just below 2^-506", "the double just below 2^594",
+    "the power 2^594 itself", "the double 17 steps below 2^-571"
   )
   edge_text <- c(
     "1.868775676978051e+196", "4.773338067968132e-153", "6.483618076376551e+178",
     "6.4836180763765515e+178", "1.2938158758247e-172"
   )
   for (i in seq_along(edge)) {
-    qa_step(sprintf("the value %d next to a power of two is written as the text that reads back as it", i), edge_text[i], .format_scalar_value(edge[i]))
+    qa_step(sprintf("%s is written as the text that reads back as it", edge_name[i]), edge_text[i], .format_scalar_value(edge[i]))
   }
   edge_specs <- DTAColumnSpecCollection(columns = list(
     X = DTAColumnSpec(id = "X", label = "x", type = "SAS Num", length = 8, nullable = FALSE, values = edge)
   ))
   edge_file <- file.path(dir, "edge-specs.docx")
   export_specs_table(edge_specs, file = edge_file, quiet = TRUE)
+  edge_cells <- unlist(columns_specs_from_word(edge_file)@columns$X@values, use.names = FALSE)
+  qa_step("the exported specifications table carries them as those texts", edge_text, edge_cells)
   qa_step(
-    "the exported specifications table carries them as those texts",
-    edge_text, unlist(columns_specs_from_word(edge_file)@columns$X@values, use.names = FALSE)
+    "and a correctly rounded reader reads those texts back as exactly those doubles",
+    edge, qa_exact_double(edge_cells)
   )
-  edge_ds <- DTADataSetTabular(
-    id = "edge", specs = columns_specs_from_word(edge_file), files = list(DTAFileCSV(filename = "edge.csv")),
-    tables = list(t1 = data.frame(X = edge))
+
+  # The round trip through the Word table. A SAS Num column reads a permitted
+  # value with R's as.numeric(), the reader of every number the package reads
+  # from text, so only numbers that parser reads exactly on every platform go
+  # through it here: nothing beyond 1e22 or below 1e-22, nothing next to a power
+  # of two (a few such texts are misread by R's parser, which rounds twice, and
+  # far-out numbers by the parser of macOS on arm64; that is a limit of the
+  # parser, not of the table). Data holding the very numbers a specification
+  # permits shows no finding against the specification read back.
+  safe <- c(
+    qa_exact_double("9999999999999998"), 2^70, 0.1 + 0.2, 1 / 3,
+    qa_exact_double("12345678901234567890"), 100000, qa_exact_double("0.00001")
   )
-  edge_ds <- check(edge_ds, persist = FALSE, quiet = TRUE)
+  safe_specs <- DTAColumnSpecCollection(columns = list(
+    X = DTAColumnSpec(id = "X", label = "x", type = "SAS Num", length = 8, nullable = FALSE, values = safe)
+  ))
+  safe_file <- file.path(dir, "safe-specs.docx")
+  export_specs_table(safe_specs, file = safe_file, quiet = TRUE)
+  safe_ds <- DTADataSetTabular(
+    id = "safe", specs = columns_specs_from_word(safe_file), files = list(DTAFileCSV(filename = "safe.csv")),
+    tables = list(t1 = data.frame(X = safe))
+  )
+  safe_ds <- check(safe_ds, persist = FALSE, quiet = TRUE)
   qa_step(
-    "data holding exactly those values shows no finding against the table read back",
-    0L, NROW(messages(edge_ds, as_tibble = FALSE))
+    "data holding exactly the permitted numbers shows no finding against the table read back",
+    0L, NROW(messages(safe_ds, as_tibble = FALSE))
   )
-  # the control: the double just below the first value is not permitted
-  below_ds <- DTADataSetTabular(
-    id = "below", specs = columns_specs_from_word(edge_file), files = list(DTAFileCSV(filename = "below.csv")),
-    tables = list(t1 = data.frame(X = c(edge[-1], (2 - 2^-51) * 2^651)))
-  )
-  below_ds <- check(below_ds, persist = FALSE, quiet = TRUE)
-  below_found <- messages(below_ds, as_tibble = FALSE)
-  qa_step(
-    "and the double below the first one is a finding, in the row that holds it",
-    c("1", "5"), c(as.character(NROW(below_found)), as.character(below_found$row))
-  )
-  # and the control: a neighbour of one permitted number is a finding
+  # the control: a neighbour of one permitted number is a finding
   neighbour_ds <- DTADataSetTabular(
-    id = "neighbour", specs = columns_specs_from_word(exact_file), files = list(DTAFileCSV(filename = "neighbour.csv")),
-    tables = list(t1 = data.frame(X = c(exact[1:4], 0.3)))
+    id = "neighbour", specs = columns_specs_from_word(safe_file), files = list(DTAFileCSV(filename = "neighbour.csv")),
+    tables = list(t1 = data.frame(X = c(safe[1:4], 0.3)))
   )
   neighbour_ds <- check(neighbour_ds, persist = FALSE, quiet = TRUE)
   neighbour_found <- messages(neighbour_ds, as_tibble = FALSE)
   qa_step(
     "a value that is 0.3 and not 0.1 + 0.2 is a finding, in the row that holds it",
     c("1", "5"), c(as.character(NROW(neighbour_found)), as.character(neighbour_found$row))
+  )
+
+  # Same text, same number (REQ-EXPORT-019): a permitted decimal typed into the
+  # table and the same text in a data file are one number, because both are read
+  # by as.numeric(). The decimals are the texts of the table; their doubles are
+  # the correctly rounded readings (arrow's), which the writer writes back as
+  # these very texts (8.590808 has 7 significant digits, 1.2938158758247e-172 is
+  # 15 with the trailing zero left off, 1234.56789012345 is 15). A reader that
+  # takes the table's texts by another parser than the data file's can differ
+  # from it by one step on some texts, and then a delivery holding exactly the
+  # permitted decimals gets a finding.
+  decimals <- c("8.590808", "5.763849", "6.701349", "1.2938158758247e-172", "1234.56789012345")
+  decimal_specs <- DTAColumnSpecCollection(columns = list(
+    X = DTAColumnSpec(id = "X", label = "x", type = "SAS Num", length = 8, nullable = FALSE, values = qa_exact_double(decimals))
+  ))
+  decimal_file <- file.path(dir, "decimal-specs.docx")
+  export_specs_table(decimal_specs, file = decimal_file, quiet = TRUE)
+  qa_step(
+    "the table carries the decimals as the texts they are",
+    decimals, unlist(columns_specs_from_word(decimal_file)@columns$X@values, use.names = FALSE)
+  )
+  csv_findings <- function(texts, stream) {
+    path <- file.path(dir, sprintf("decimals-%s-%d.csv", stream, length(texts)))
+    writeLines(c("X", texts), path)
+    delivered <- DTADataSetTabular(
+      id = "decimals", specs = columns_specs_from_word(decimal_file), files = list(DTAFileCSV(filename = basename(path)))
+    )
+    delivered <- load_file(delivered, file = path, handler_index = 1, stream = stream)
+    messages(check(delivered, persist = FALSE, quiet = TRUE), as_tibble = FALSE)
+  }
+  for (stream in c("never", "always")) {
+    qa_step(
+      sprintf("a CSV file (stream = \"%s\") holding the same texts shows no finding against the table: same text, same number", stream),
+      0L, NROW(csv_findings(decimals, stream))
+    )
+  }
+  # the control: the next decimal is a finding, in the row that holds it
+  next_found <- csv_findings(c(decimals[1:3], "8.590809"), "never")
+  qa_step(
+    "and a decimal the table does not permit is a finding, in the row that holds it",
+    c("1", "4"), c(as.character(NROW(next_found)), as.character(next_found$row))
   )
 })

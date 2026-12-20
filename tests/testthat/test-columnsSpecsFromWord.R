@@ -602,10 +602,10 @@ test_that("a permitted value holding a character a Word file cannot hold is refu
 test_that("numeric permitted values are written in plain digits, as in the document table", {
   expect_identical(word_values_round_trip(c(1e5, 250000, 3.5, 1e15, 1e-5)), c("100000", "250000", "3.5", "1000000000000000", "0.00001"))
   expect_identical(word_values_round_trip(c(1L, 20L)), c("1", "20"))
-  # the rule of the column table: the shortest text of 15, 16 or 17 digits that
-  # reads back as the same number, plain up to 25 characters (2^70 is
-  # 1180591620717411303424, whose 17
-  # digits are 1.1805916207174113e21; 1e40 and 1e-300 would take more than 25)
+  # the rule of the column table: the first of the roundings to 15, 16 and 17
+  # digits that reads back as the same double, plain up to 25 characters (2^70 is
+  # 1180591620717411303424, whose 17 digits are 1.1805916207174113e21; 1e40 and
+  # 1e-300 would take more than 25)
   expect_identical(
     word_values_round_trip(c(exact_double("1e-300"), 2^70, exact_double("1e40"), exact_double("12345678901234567890")), length = 30),
     c("1e-300", "1180591620717411300000", "1e+40", "12345678901234567000")
@@ -660,62 +660,46 @@ word_round_trip_findings <- function(values) {
   list(back = unlist(back@columns$X@values, use.names = FALSE), findings = NROW(messages(ds, as_tibble = FALSE)))
 }
 
-test_that("a number written into the specifications table reads back as the same number, so the data it permits passes", {
+test_that("a number is written into the specifications table as the text that reads back as exactly that number", {
   # 9999999999999998 has 16 digits, 2^70 22, 1e23 is not exactly representable
   # (its double is 99999999999999991611392), 0.1 + 0.2 is not 0.3, and 1/3 takes
-  # 16 digits: each is written as the text that reads back as that very double
+  # 16 digits: each is written as a text that a correctly rounded reader (arrow's)
+  # reads back as that very double, whatever R's own parser makes of the text
   values <- c(
     exact_double("9999999999999998"), 2^70, exact_double("1e23"), 0.1 + 0.2, 1 / 3,
     exact_double("12345678901234567890"), exact_double("1e25"), exact_double("1e-300"), 100000, 1e-5
   )
-  got <- word_round_trip_findings(values)
+  texts <- word_values_round_trip(values, length = 30)
   expect_identical(
-    got$back,
+    texts,
     c(
       "9999999999999998", "1180591620717411300000", "100000000000000000000000",
       "0.30000000000000004", "0.3333333333333333", "12345678901234567000", "1e+25",
       "1e-300", "100000", "0.00001"
     )
   )
-  expect_identical(got$findings, 0L)
+  expect_identical(exact_double(texts), values)
 })
 
-test_that("the text of a permitted number is read by the correctly rounded reader, whatever the platform's parser does", {
-  # a JSON number is read exactly; the rest keeps as.numeric()'s reading
-  expect_identical(dta_text_to_double("1e-300"), exact_double("1e-300"))
-  expect_identical(dta_text_to_double("0.30000000000000004"), 0.1 + 0.2)
-  expect_identical(dta_text_to_double("12345678901234567000"), exact_double("12345678901234567890"))
-  expect_identical(dta_text_to_double(c("1", "-2.5", "1E3", "007", " 5", "0x1F", NA)), c(1, -2.5, 1000, 7, 5, 31, NA))
-  # text that is not one number is not handed to the reader of numbers: it is
-  # NA, with the coercion warning of as.numeric() (no text of it is asserted)
-  got <- NULL
-  expect_warning(got <- dta_text_to_double(c("1,2", "true")), class = "warning")
-  expect_identical(got, c(NA_real_, NA_real_))
-  # a text as.numeric() reads wrongly on Windows: 1.29381587582470e-172 is
-  # (2 - 17 * 2^-52) * 2^-572, 0x1.fffffffffffefp-572, which a naive reader
-  # takes for its neighbour 0x1.ffffffffffffp-572
-  expect_identical(dta_text_to_double("1.2938158758247e-172"), (2 - 17 * 2^-52) * 2^-572)
-  expect_identical(dta_text_to_double("1.868775676978051e+196"), (2 - 2^-52) * 2^651)
-})
-
-test_that("a permitted number next to a power of two reads back as itself through the Word table, and its neighbour is a finding", {
-  # Built by arithmetic, not by a parser: the doubles just below 2^652, 2^-506
-  # and 2^594 (whose 15-digit and 16-digit texts read as the power on some
-  # readers), the power 2^594 and the doubles of the hand list
+test_that("data holding the permitted numbers passes against the table read back, and a neighbour is a finding", {
+  # Only numbers R's own parser reads exactly on every platform go through the
+  # round trip (nothing beyond 1e22 or below 1e-22, nothing next to a power of
+  # two): a SAS Num column reads a permitted value with as.numeric(), like every
+  # number the package reads from text
   values <- c(
-    (2 - 2^-52) * 2^651, (2 - 2^-52) * 2^-507, (2 - 2^-52) * 2^593, 2^594,
-    (2 - 17 * 2^-52) * 2^-572, 2^-594
+    exact_double("9999999999999998"), 2^70, 0.1 + 0.2, 1 / 3,
+    exact_double("12345678901234567890"), 100000, exact_double("0.00001")
   )
   got <- word_round_trip_findings(values)
   expect_identical(
     got$back,
     c(
-      "1.868775676978051e+196", "4.773338067968132e-153", "6.483618076376551e+178",
-      "6.4836180763765515e+178", "1.2938158758247e-172", "1.542348713665846e-179"
+      "9999999999999998", "1180591620717411300000", "0.30000000000000004",
+      "0.3333333333333333", "12345678901234567000", "100000", "0.00001"
     )
   )
   expect_identical(got$findings, 0L)
-  # the control: the double below the first value is not permitted
+  # the control: 0.3 is not the permitted 0.1 + 0.2, in the row that holds it
   spec <- DTAColumnSpecCollection(columns = list(
     X = DTAColumnSpec(id = "X", label = "x", type = "SAS Num", length = 8, nullable = FALSE, values = values)
   ))
@@ -723,10 +707,64 @@ test_that("a permitted number next to a power of two reads back as itself throug
   export_specs_table(spec, file = f, quiet = TRUE)
   ds <- DTADataSetTabular(
     id = "d", specs = columns_specs_from_word(f), files = list(DTAFileCSV(filename = "d.csv")),
-    tables = list(t1 = data.frame(X = c(values[-1], (2 - 2^-51) * 2^651)))
+    tables = list(t1 = data.frame(X = c(values[1:2], 0.3, values[4])))
   )
-  ds <- check(ds, persist = FALSE, quiet = TRUE)
-  expect_identical(NROW(messages(ds, as_tibble = FALSE)), 1L)
+  found <- messages(check(ds, persist = FALSE, quiet = TRUE), as_tibble = FALSE)
+  expect_identical(as.integer(found$row), 3L)
+})
+
+test_that("a number next to a power of two is written as the text that a correctly rounded reader reads back as it", {
+  # Built by arithmetic, not by a parser: the doubles just below 2^652, 2^-506
+  # and 2^594 (whose 15-digit and 16-digit texts read as the power on some
+  # readers), the power 2^594 and the doubles of the hand list. R's own parser
+  # misreads some of these texts (it rounds twice, and far-out numbers on macOS
+  # arm64), so they are not sent through the data check here: the writer is the
+  # subject, and the reader is arrow's
+  values <- c(
+    (2 - 2^-52) * 2^651, (2 - 2^-52) * 2^-507, (2 - 2^-52) * 2^593, 2^594,
+    (2 - 17 * 2^-52) * 2^-572, 2^-594
+  )
+  texts <- word_values_round_trip(values, length = 30)
+  expect_identical(
+    texts,
+    c(
+      "1.868775676978051e+196", "4.773338067968132e-153", "6.483618076376551e+178",
+      "6.4836180763765515e+178", "1.2938158758247e-172", "1.542348713665846e-179"
+    )
+  )
+  expect_identical(exact_double(texts), values)
+})
+
+test_that("a decimal permitted in the table and the same text in a data file are the same number", {
+  # R's parser rounds twice and misreads about one seven-digit decimal in five
+  # thousand on Windows (8.590808, 5.763849 and 6.701349 are three), so a
+  # schema that read the table's texts by another parser than the data file's
+  # would call a delivery holding exactly the permitted decimals a finding.
+  # Both sides read by as.numeric(): the same text is the same number, whichever
+  # way R's parser reads it. The decimals are the texts of the table: their
+  # doubles are the correctly rounded readings, which are written back as these
+  # very texts (1.2938158758247e-172 is 15 digits with the zero left off).
+  decimals <- c("8.590808", "5.763849", "6.701349", "1.2938158758247e-172", "1234.56789012345")
+  spec <- DTAColumnSpecCollection(columns = list(
+    X = DTAColumnSpec(id = "X", label = "x", type = "SAS Num", length = 8, nullable = FALSE, values = exact_double(decimals))
+  ))
+  f <- withr::local_tempfile(fileext = ".docx")
+  export_specs_table(spec, file = f, quiet = TRUE)
+  back <- columns_specs_from_word(f)
+  expect_identical(unlist(back@columns$X@values, use.names = FALSE), decimals)
+  delivered <- function(texts, stream) {
+    path <- withr::local_tempfile(fileext = ".csv", .local_envir = parent.frame())
+    writeLines(c("X", texts), path)
+    ds <- DTADataSetTabular(id = "d", specs = back, files = list(DTAFileCSV(filename = basename(path))))
+    ds <- load_file(ds, file = path, handler_index = 1, stream = stream)
+    messages(check(ds, persist = FALSE, quiet = TRUE), as_tibble = FALSE)
+  }
+  for (stream in c("never", "always")) {
+    expect_identical(NROW(delivered(decimals, stream)), 0L, info = stream)
+  }
+  # the control: the next decimal is not permitted, in the row that holds it
+  found <- delivered(c(decimals[1:3], "8.590809"), "never")
+  expect_identical(as.integer(found$row), 4L)
 })
 
 test_that("a length of a thousand or more is written without a big mark and read back as it was", {

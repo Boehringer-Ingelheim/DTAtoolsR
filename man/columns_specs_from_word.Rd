@@ -48,12 +48,17 @@ value that holds the separator, or a quote or a space at either end, is
 written in double quotes with any quote inside doubled (\verb{"say ""hi"""}), and
 read back as typed; \code{export_specs_table()} refuses a value with a line break,
 which a one-line marker cannot carry. A permitted value that is a number is
-written as the shortest text of 15, 16 or 17 significant digits that reads
-back as the same number (\code{0.1 + 0.2} as
-\code{0.30000000000000004}, which is not the number \code{0.3}) and a \verb{SAS Num}
-column reads it with the correctly rounded reader of \code{arrow} (R's own
-conversion misrounds on some platforms), so data holding the numbers that
-were written passes the check against the specification read back.
+written as the first of its roundings to 15, 16 and 17 significant digits
+that reads back as exactly the same double (\code{0.1 + 0.2} as
+\code{0.30000000000000004}, which is not the number \code{0.3}; not always the
+shortest text that reads back), so the text is the number. A \verb{SAS Num}
+column reads a permitted value with R's \code{as.numeric()}, the reader the package
+uses for every number it reads from text (a data file, a YAML
+specification), so a number typed into the table and the same text in a data
+file are the same number. Where R's parser misreads a text (it rounds twice:
+a few texts next to a power of two on Windows, far-out numbers on macOS on
+arm64) the number read back can be a neighbour of the one written, exactly as
+for that text anywhere else; that is a limit of R's parser, not of the table.
 
 The Nullable cell reads as yes when it starts with \code{Yes}, \code{Y} or \code{True}, and
 as no when it starts with \code{No}, \code{N} or \code{False} (any case), and that word

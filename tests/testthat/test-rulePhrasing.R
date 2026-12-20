@@ -20,18 +20,14 @@ cond_rule <- function(condition, then, id = "r1", description = NULL) {
 first_line <- function(rule) strsplit(.rule_text(rule), "\n", fixed = TRUE)[[1]][[1]]
 
 # R's own parser is not correctly rounded on every platform (macOS arm64 reads
-# the literal 5e300 as a neighbouring double), so numbers that matter here are
-# read through the C library's strtod via jsonlite, which is.
-exact <- function(s) {
-  as.double(jsonlite::parse_json(
-    paste0("[", paste(s, collapse = ","), "]"),
-    simplifyVector = TRUE
-  ))
-}
+# the literal 5e300 as a neighbouring double), and the strtod behind jsonlite
+# misreads some texts next to a power of two on Windows, so numbers that matter
+# here are read with arrow's parser, which rounds correctly.
+exact <- function(s) exact_double(s)
 
 # --- Notation ---------------------------------------------------------------
 
-test_that(".rule_number gives the shortest exact decimal form", {
+test_that(".rule_number gives the first rounding to 15, 16 or 17 digits that reads back exactly", {
   expect_identical(.rule_number(0.1), "0.1")
   expect_identical(.rule_number(1 / 3), "0.3333333333333333")
   expect_identical(.rule_number(0.1 + 0.2), "0.30000000000000004")
@@ -74,11 +70,21 @@ test_that(".rule_number checks the read-back with a correctly rounded parser", {
   x <- exact("1.00000000000000011102230246251565404236316680908203126")
   expect_identical(.rule_number(x), "1.0000000000000002")
 
-  # A value whose shortest exact form is 15 digits, but which R's own parser
+  # A value whose 15-digit text reads back as it, but which R's own parser
   # (at least on Windows x86_64) reads back as a different double. Checking the
   # 15-digit candidate with as.numeric() rejects it and prints 17 digits.
   big <- exact("3.71221702484612e177")
   expect_identical(.rule_number(big), "3.71221702484612 times 10 to the power of 177")
+})
+
+test_that(".rule_number writes the double 2^594 as itself, not as the double just below it", {
+  # 2^594 is 6.48361807637655149767e178 (exact value, 21 digits). Its 16-digit
+  # rounding, 6.483618076376551e178, is the double just below it, so a reader that
+  # takes that text for 2^594 (the strtod behind jsonlite does, on Windows)
+  # phrases the bound as another number. Built by arithmetic: no parser stands
+  # between the number and the expectation.
+  expect_identical(.rule_number(2^594), "6.4836180763765515 times 10 to the power of 178")
+  expect_identical(.rule_number((2 - 2^-52) * 2^593), "6.483618076376551 times 10 to the power of 178")
 })
 
 test_that(".rule_value distinguishes text, numbers, logicals and missing", {

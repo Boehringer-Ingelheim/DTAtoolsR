@@ -270,13 +270,16 @@ requirements:
       it is held as a floating-point number, as the row of a finding in a
       streamed file is. Any other number of a finding (the offending data
       value, shown in its Actual box and in the columnspec_data row of the
-      technical detail, and the other numbers of that detail) follows the rule
-      of REQ-EXPORT-052: the shortest text of 15, 16 or 17 significant digits
-      that reads back as the same number, without an exponent up to 25
-      characters and with one beyond (1e-300; 2^70
-      written 1180591620717411300000; 0.1 + 0.2 written 0.30000000000000004,
-      not 0.3). The requirement covers a finding, not the table of failing
-      rows.
+      technical detail; the permitted values, the constant and the bounds of
+      the specification, shown in its Should-be box and in the
+      columnspec_columnspec row; and the other numbers of that detail) follows
+      the rule of REQ-EXPORT-052: the first of its roundings to 15, 16 and 17
+      significant digits that reads back as exactly the same double, without an
+      exponent up to 25 characters and with one beyond (1e-300; 2^70 written
+      1180591620717411300000; 0.1 + 0.2 written 0.30000000000000004, not 0.3;
+      the permitted values 100000 and 0.1 + 0.2 written 100000 and
+      0.30000000000000004, not 1e+05 and 0.3). The requirement covers a
+      finding, not the table of failing rows.
     risk: low
     category: functional
     covers: [write_validation_report]

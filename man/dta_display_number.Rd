@@ -14,18 +14,30 @@ A character vector, \code{NA} where \code{x} is \code{NA}.
 }
 \description{
 The rule by which a number is written where a reader meets it. A double is
-written as the shortest text of 15, 16 or 17 significant digits that reads
-back as exactly the same double, so the text is always the number and never
-a neighbour of it: \code{0.1 + 0.2} is \code{0.30000000000000004} (it is not the
-number \code{0.3}), \code{1/3} is \code{0.3333333333333333}, \code{9999999999999998} stays
-\code{9999999999999998}; the 15 digits are the least written, so a subnormal such
-as \code{5e-324} is \code{4.94065645841247e-324}. The read-back is done by the reader of \code{arrow}
-(\code{arrow::float64()} cast of the text, its own correctly rounded parser), not
-with \code{as.numeric()}, \code{as.character()} or \code{jsonlite}: R's own parser misrounds
-on platforms without an extended long double, and the \code{strtod} \code{jsonlite}
-uses misreads some texts next to a power of two on Windows. The text is
-always read back by that same reader on the import side
-(\code{columns_specs_from_word()}), so it is the number on every platform.
+written as the first of its roundings to 15, 16 and 17 significant digits
+(the \verb{\%.14e}, \verb{\%.15e} and \verb{\%.16e} texts) that reads back as exactly the same
+double, so the text denotes the number and never a neighbour of it: \code{0.1 + 0.2} is
+\code{0.30000000000000004} (it is not the number \code{0.3}), \code{1/3} is
+\code{0.3333333333333333}, \code{9999999999999998} stays \code{9999999999999998}; the 15
+digits are the least written, so a subnormal such as \code{5e-324} is
+\code{4.94065645841247e-324}. That is not always the shortest text that reads
+back: \code{2^594} is written with 17 digits, \code{6.4836180763765515e+178}, because
+its 16-digit rounding, \code{6.483618076376551e+178}, is the double just below it;
+the 16-digit text \code{6.483618076376552e+178} reads back as \code{2^594} but is not
+that rounding. The last digit of a 16- or 17-digit text can differ by one
+between platforms, because not every C library rounds that digit correctly;
+each text is checked by the read-back on the platform that writes it.
+
+The read-back that picks the text is done by the reader of \code{arrow} (the
+\code{arrow::float64()} cast of the text, a correctly rounded parser), not with
+\code{as.numeric()}, \code{as.character()} or \code{jsonlite}: R's own parser rounds twice
+and misreads a few texts on every platform (a few next to a power of two on
+Windows, whose \verb{long double} is 80 bits wide; far-out numbers on macOS on
+arm64, which has none), and the \code{strtod} that \code{jsonlite} uses misreads some
+texts next to a power of two on Windows. A reader that reads the text with
+\code{as.numeric()} (as \code{columns_specs_from_word()} does, like every other number
+the package reads from text) gets the number back, except for such a text,
+where it gets a neighbour of it, exactly as for that text anywhere else.
 
 If that text without an exponent has at most 25 characters (a sign and a
 decimal point counted) it is written so, never as \code{1e+05}: \code{100000},
@@ -39,10 +51,10 @@ It is the text of a number in the metadata and agreement text
 (\code{.format_scalar_value()}), in the column table of a document (permitted
 values and examples), in the table \code{export_specs_table()} writes (a
 permitted value that is a number, and the Length), and in the technical
-detail of a finding in the validation report
-(the offending data value, the other values of the row, the row numbers and
-the counts there). The table of failing rows of that report is not written
-by it. \code{\link[=dta_numeric_text]{dta_numeric_text()}} is the text a value is \emph{matched} as and keeps
-its own rules.
+detail of a finding in the validation report (the offending data value, the
+other values of the row, the permitted values, the constant and the bounds
+of the specification, the row numbers and the counts there). The table of
+failing rows of that report is not written by it. \code{\link[=dta_numeric_text]{dta_numeric_text()}} is the
+text a value is \emph{matched} as and keeps its own rules.
 }
 \keyword{internal}

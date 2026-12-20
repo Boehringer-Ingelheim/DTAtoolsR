@@ -132,6 +132,9 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
   # detail and the "Actual" box read it): as.character() would show 0.1 + 0.2 as
   # 0.3 and 100000 as 1e+05.
   as_text <- function(idx) if (is.numeric(x)) dta_display_number(x[idx]) else as.character(x[idx])
+  # The same for what the specification holds (the permitted values, the
+  # constant, a bound): a number by the rule, anything else as it is.
+  shown <- function(v) if (is.numeric(v)) dta_display_number(v) else v
   text_column <- NULL
   string_text <- function() {
     if (is.null(text_column)) {
@@ -239,7 +242,7 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
       bad, column_name, "enum",
       "must be equal to one of the allowed values",
-      paste(allowed_values, collapse = "; "),
+      paste(shown(allowed_values), collapse = "; "),
       as_text(bad)
     )
   } else if (!is.null(col_spec$const)) {
@@ -249,7 +252,7 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
       bad, column_name, "const",
       "must be equal to constant",
-      as.character(const_value),
+      as.character(shown(const_value)),
       as_text(bad)
     )
   }
@@ -398,7 +401,7 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
         outside <- outside & !inf
       }
       bad <- which(outside)
-      bound_text <- dta_numeric_text(as.numeric(bound))
+      bound_text <- dta_display_number(as.numeric(bound))
       parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
         bad, column_name, kw,
         paste0(if (kw == "minimum") "must be >= " else "must be <= ", bound_text),
@@ -472,18 +475,30 @@ dta_numeric_text <- function(x) {
 #' @title Text of a Number for a Document or a Report
 #' @description
 #' The rule by which a number is written where a reader meets it. A double is
-#' written as the shortest text of 15, 16 or 17 significant digits that reads
-#' back as exactly the same double, so the text is always the number and never
-#' a neighbour of it: `0.1 + 0.2` is `0.30000000000000004` (it is not the
-#' number `0.3`), `1/3` is `0.3333333333333333`, `9999999999999998` stays
-#' `9999999999999998`; the 15 digits are the least written, so a subnormal such
-#' as `5e-324` is `4.94065645841247e-324`. The read-back is done by the reader of `arrow`
-#' (`arrow::float64()` cast of the text, its own correctly rounded parser), not
-#' with `as.numeric()`, `as.character()` or `jsonlite`: R's own parser misrounds
-#' on platforms without an extended long double, and the `strtod` `jsonlite`
-#' uses misreads some texts next to a power of two on Windows. The text is
-#' always read back by that same reader on the import side
-#' (`columns_specs_from_word()`), so it is the number on every platform.
+#' written as the first of its roundings to 15, 16 and 17 significant digits
+#' (the `%.14e`, `%.15e` and `%.16e` texts) that reads back as exactly the same
+#' double, so the text denotes the number and never a neighbour of it: `0.1 + 0.2` is
+#' `0.30000000000000004` (it is not the number `0.3`), `1/3` is
+#' `0.3333333333333333`, `9999999999999998` stays `9999999999999998`; the 15
+#' digits are the least written, so a subnormal such as `5e-324` is
+#' `4.94065645841247e-324`. That is not always the shortest text that reads
+#' back: `2^594` is written with 17 digits, `6.4836180763765515e+178`, because
+#' its 16-digit rounding, `6.483618076376551e+178`, is the double just below it;
+#' the 16-digit text `6.483618076376552e+178` reads back as `2^594` but is not
+#' that rounding. The last digit of a 16- or 17-digit text can differ by one
+#' between platforms, because not every C library rounds that digit correctly;
+#' each text is checked by the read-back on the platform that writes it.
+#'
+#' The read-back that picks the text is done by the reader of `arrow` (the
+#' `arrow::float64()` cast of the text, a correctly rounded parser), not with
+#' `as.numeric()`, `as.character()` or `jsonlite`: R's own parser rounds twice
+#' and misreads a few texts on every platform (a few next to a power of two on
+#' Windows, whose `long double` is 80 bits wide; far-out numbers on macOS on
+#' arm64, which has none), and the `strtod` that `jsonlite` uses misreads some
+#' texts next to a power of two on Windows. A reader that reads the text with
+#' `as.numeric()` (as `columns_specs_from_word()` does, like every other number
+#' the package reads from text) gets the number back, except for such a text,
+#' where it gets a neighbour of it, exactly as for that text anywhere else.
 #'
 #' If that text without an exponent has at most 25 characters (a sign and a
 #' decimal point counted) it is written so, never as `1e+05`: `100000`,
@@ -497,11 +512,11 @@ dta_numeric_text <- function(x) {
 #' (`.format_scalar_value()`), in the column table of a document (permitted
 #' values and examples), in the table `export_specs_table()` writes (a
 #' permitted value that is a number, and the Length), and in the technical
-#' detail of a finding in the validation report
-#' (the offending data value, the other values of the row, the row numbers and
-#' the counts there). The table of failing rows of that report is not written
-#' by it. [dta_numeric_text()] is the text a value is *matched* as and keeps
-#' its own rules.
+#' detail of a finding in the validation report (the offending data value, the
+#' other values of the row, the permitted values, the constant and the bounds
+#' of the specification, the row numbers and the counts there). The table of
+#' failing rows of that report is not written by it. [dta_numeric_text()] is the
+#' text a value is *matched* as and keeps its own rules.
 #' @param x A numeric vector.
 #' @return A character vector, `NA` where `x` is `NA`.
 #' @keywords internal
@@ -527,22 +542,24 @@ dta_display_number <- function(x) {
   # rest takes the exponent form and is laid out below.
   middle <- abs(distinct) >= 1e-4 & abs(distinct) < 1e15
   text <- character(length(distinct))
-  text[middle] <- dta_shortest_reading(distinct[middle], "g")
+  text[middle] <- dta_first_reading(distinct[middle], "g")
   if (!all(middle)) {
-    text[!middle] <- dta_display_exponent(dta_shortest_reading(distinct[!middle], "e"))
+    text[!middle] <- dta_display_exponent(dta_first_reading(distinct[!middle], "e"))
   }
   out[todo] <- text[match(v, distinct)]
   out
 }
 
-# The first of 15, 16 and 17 significant digits whose text reads back as the
-# very double, by the reader the import side uses (dta_read_doubles()); kind is
+# The first of the roundings to 15, 16 and 17 significant digits whose text
+# reads back as the very double, by a correctly rounded reader
+# (dta_read_doubles(), arrow's parser); not always the shortest text that reads
+# back (2^594 takes 17 digits, see dta_display_number()); kind is
 # "g" (the digits of "%g", plain in the range it is used for) or "e". Seventeen
 # correctly rounded digits always read back (DBL_DECIMAL_DIG), so the loop ends
 # with a text for every value; the 17-digit text after it is the one kept
 # should a platform's printf round its last digit wrongly and none of the three
 # read back.
-dta_shortest_reading <- function(v, kind) {
+dta_first_reading <- function(v, kind) {
   format <- if (kind == "g") "%.*g" else "%.*e"
   text <- rep(NA_character_, length(v))
   for (digits in 15:17) {
@@ -586,24 +603,10 @@ dta_display_exponent <- function(sci) {
   ifelse(nchar(plain) <= 25L, plain, with_exponent)
 }
 
-# Text read as numbers the way as.numeric() reads it, but a text that is a JSON
-# number is read by arrow's parser (correctly rounded): R's own parser
-# misrounds a long or a far-out number on platforms without an extended long
-# double (macOS arm64), and jsonlite's strtod misreads some texts next to a
-# power of two on Windows, so a number written by dta_display_number() could
-# come back as its neighbour. Only a text of that grammar goes to arrow (it
-# would read `0x1F` or `Inf` too, which as.numeric() reads its own way); the
-# rest (`0x1F`, `007`, ` 5`, `NA`, `1,2`) goes to as.numeric(), with its
-# warning where it gives one.
-dta_text_to_double <- function(text) {
-  out <- numeric(length(text))
-  plain <- grepl("^-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?$", text)
-  out[plain] <- dta_read_doubles(text[plain])
-  out[!plain] <- as.numeric(text[!plain])
-  out
-}
-
-# Decimal texts read by arrow's parser (a cast of the strings to float64);
+# Decimal texts read by arrow's parser (a cast of the strings to float64), which
+# rounds correctly. Only the writer, dta_display_number(), uses it, to check
+# that a text reads back as its number; a text read from a file or a table goes
+# through as.numeric(), like every other number the package reads from text.
 # NA where a text cannot be read. arrow fails the whole batch on one text it
 # cannot read, so that batch is read one by one.
 dta_read_doubles <- function(text) {

@@ -66,7 +66,7 @@ test_that(".format_scalar_value writes a number as the text that reads back as i
   }
 })
 
-test_that("dta_display_number writes the shortest text of 15, 16 or 17 digits that reads back as the same number", {
+test_that("dta_display_number writes the first of its roundings to 15, 16 and 17 digits that reads back as the same number", {
   # hand-derived: 2^70 is 1180591620717411303424; its 17 significant digits
   # 1.1805916207174113e21 read back as it (the neighbours of 2^70 are 131072
   # and 262144 away, and 1180591620717411300000 is 3424 away), 16 digits do not.
@@ -82,6 +82,12 @@ test_that("dta_display_number writes the shortest text of 15, 16 or 17 digits th
   # 1.2345678901234567e19 (16 digits, 1.234567890123457e19, are 2832 away: the
   # neighbours are 2048 apart)
   expect_identical(dta_display_number(exact_double("12345678901234567890")), "12345678901234567000")
+  # a whole number from 1e15 up is no exception: 2^60 is 1152921504606846976
+  # (128 below, 256 above), 16 digits (1.152921504606847e18, 24 away) read back
+  # as it and 15 do not; 123456789012345678 is the double 123456789012345680
+  # (spaced 16), whose 16 digits (...700) read back as its neighbour ...696
+  expect_identical(dta_display_number(2^60), "1152921504606847000")
+  expect_identical(dta_display_number(exact_double("123456789012345678")), "123456789012345680")
   expect_identical(dta_display_number(0.1 + 0.2), "0.30000000000000004")
   expect_identical(dta_display_number(1 / 3), "0.3333333333333333")
   expect_identical(dta_display_number(c(0.1, 0.3, 3.5)), c("0.1", "0.3", "3.5"))
@@ -122,17 +128,20 @@ test_that("dta_display_number writes a value next to a power of two as the text 
     dta_display_number(below),
     c("1.868775676978051e+196", "4.773338067968132e-153", "6.483618076376551e+178", "1.5423487136658457e-179")
   )
-  # 2^594 is not the number 6.483618076376551e+178 (that is the double below it,
-  # which CPython's repr writes with 16 digits) and 16 digits that read back as
-  # 2^594 are not the correctly rounded ones, so 2^594 takes 17
+  # 2^594 is 6.48361807637655149767e+178: its 16-digit rounding,
+  # 6.483618076376551e+178, is the double just below it, so the rule takes 17
+  # digits. The 16-digit text 6.483618076376552e+178 reads back as 2^594 too, but
+  # it is not that rounding: the rule is the first rounding that reads back, not
+  # the shortest text that does.
   expect_identical(dta_display_number(2^594), "6.4836180763765515e+178")
   expect_identical(dta_display_number(2^-594), "1.542348713665846e-179")
   # 15 digits are enough where they land inside the gap: the 14 digits of this
   # value, 1.2938158758247e-172, with the trailing zero of 15 left off
   expect_identical(dta_display_number((2 - 17 * 2^-52) * 2^-572), "1.2938158758247e-172")
-  # and every one of them is read back as itself by the reader of the import
+  # and a correctly rounded reader (arrow's) reads every one of them back as
+  # itself, which R's own parser does not do for every one on every platform
   values <- c(below, 2^594, 2^-594, (2 - 17 * 2^-52) * 2^-572)
-  expect_identical(dta_text_to_double(dta_display_number(values)), values)
+  expect_identical(exact_double(dta_display_number(values)), values)
 })
 
 test_that("the digits of %g, the whole numbers and the exponent layout write the same text between 1e-4 and 1e15", {
@@ -146,7 +155,7 @@ test_that("the digits of %g, the whole numbers and the exponent layout write the
     1, 7, 100000, -3, -250000, 2^40, 123456789012345, 999999999999999,
     10^runif(200, -4, 14.9) * sample(c(-1, 1), 200, replace = TRUE)
   )
-  expect_identical(dta_display_number(v), dta_display_exponent(dta_shortest_reading(v, "e")))
+  expect_identical(dta_display_number(v), dta_display_exponent(dta_first_reading(v, "e")))
   expect_false(any(grepl("e", dta_display_number(v), fixed = TRUE)))
 })
 

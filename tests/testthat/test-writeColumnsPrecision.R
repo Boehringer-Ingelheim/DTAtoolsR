@@ -16,7 +16,8 @@
 #   hand: each value has at most 15 significant digits, so its decimal text is
 #   the digits as written, with no padding and no exponent.
 # * The text is then read back with jsonlite::parse_json(), which uses the C
-#   library's correctly rounded strtod, and compared bit for bit.
+#   library's strtod, and compared bit for bit. That strtod misreads some texts
+#   next to a power of two on Windows; the texts here are not such texts.
 
 pr_values <- list(
   list(text = "0.123456789012345", value = 123456789012345 / 1e15), # 15 digits
@@ -87,7 +88,7 @@ test_that("a written JSON specification imports with the bounds it was written w
   back <- import_specs_from_json(f)
 
   # The values and the bounds were built by integer division; the import reads
-  # them with jsonlite, which is correctly rounded.
+  # them with jsonlite (the C library's strtod, which reads these texts exactly).
   expect_identical(back@columns$V@values, c(pr_values[[1]]$value, pr_values[[2]]$value))
   expect_identical(c(back@rules[[1]]@min, back@rules[[1]]@max), c(pr_values[[3]]$value, pr_values[[4]]$value))
 })

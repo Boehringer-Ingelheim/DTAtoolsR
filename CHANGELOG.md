@@ -85,30 +85,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   is written in plain digits (100000, not 1e+05), also as a permitted value or
   an example in the column table, and a vector is written element by element;
   a logical vector used to read as a single Yes or No. A double is written as
-  the shortest text of 15, 16 or 17 significant digits that reads back as
-  exactly the same double (`9999999999999998` stays as it is, `2^70`, which is
-  1180591620717411303424, is `1180591620717411300000`, `12345678901234567890`
-  is `12345678901234567000`, and `0.1 + 0.2` is `0.30000000000000004`, which is
-  not the number `0.3`), without an exponent if that has at most 25 characters
-  (`1e23` as a 1 and 23 zeros) and with one beyond (`1e+25`, `1e-300`). The
-  digits written are no longer those the double happens to hold (a whole number
-  of 20 digits used to be written `12345678901234567168`), and the text of a
-  permitted value that is a number, written into the table
-  `export_specs_table()` writes, reads back as the same number: data holding
-  exactly the permitted numbers passes the check against the table
-  `columns_specs_from_word()` reads. A Length of 1000 or more is written in
-  plain digits there (it was `1,000`, which the reader refused). An integer, a
-  64-bit integer included, keeps all its digits. The rule holds for the column
-  table of a document, for the permitted values of that table and for the
-  technical detail of a finding in the validation report (not for the table of
-  failing rows). The technical
-  detail of a finding shows the offending data value by the same rule (it
-  showed `0.1 + 0.2` as `0.3`, `100000` as `1e+05`). Permitted values read
-  from a Word table as text, and the read-back by which the text is chosen, use
-  the correctly rounded reader of `arrow`, so a number does not come back as
-  its neighbour where R's own conversion rounds a long or a far-out number
-  inexactly (macOS on arm64) or where the C library's `strtod` that `jsonlite`
-  uses misreads a value next to a power of two (Windows).
+  the first of its roundings to 15, 16 and 17 significant digits that reads back
+  as exactly the same double (`9999999999999998` stays as it is, `2^70`, which
+  is 1180591620717411303424, is `1180591620717411300000`,
+  `12345678901234567890` is `12345678901234567000`, and `0.1 + 0.2` is
+  `0.30000000000000004`, which is not the number `0.3`), so the text denotes the
+  number and not a neighbour of it; that is not always the shortest text that
+  reads back (`2^594` takes 17 digits, because its 16-digit rounding is the
+  double just below it). The text has no exponent if it has at most 25
+  characters (`1e23` as a 1 and 23 zeros) and one beyond (`1e+25`, `1e-300`).
+  The digits written are no longer those the double happens to hold (a whole
+  number of 20 digits used to be written `12345678901234567168`). The read-back
+  by which the text is chosen uses the correctly rounded reader of `arrow`, not
+  R's own conversion (it rounds twice and misreads a few texts on every
+  platform, and far-out numbers on macOS on arm64) and not the `strtod` that
+  `jsonlite` uses (it misreads some texts next to a power of two on Windows).
+  `columns_specs_from_word()` reads a permitted value of a numeric column with
+  R's `as.numeric()`, like every number the package reads from text (a data
+  file, a YAML specification), so a number typed into the table and the same
+  text in a data file are the same number; where R's parser misreads a text the
+  number read back can be a neighbour of the one written, exactly as for that
+  text anywhere else. A Length of 1000 or more is written in plain digits in
+  that table (it was `1,000`, which the reader refused). An integer, a 64-bit
+  integer included, keeps all its digits. The rule holds for the column table of
+  a document, for the permitted values of that table and for the technical
+  detail of a finding in the validation report: the offending value, the
+  permitted values, the constant and the bounds of the specification (not the
+  table of failing rows). The technical detail of a finding showed `0.1 + 0.2` as
+  `0.3`, `100000` as `1e+05`, and a bound of `2^70` as `1180591620717411303444`.
+  The rule descriptions in the documents read a bound back with the same reader
+  (a bound of `2^594` was phrased as the double just below it).
 - `write_table_to_file()` writes UTF-8 bytes whatever the session's native
   encoding is. In a session whose locale is not UTF-8 it wrote the native
   encoding (a code page) or `<U+00FC>` escapes, which the readers then

@@ -335,10 +335,18 @@ requirements:
       hold (a control character, U+0001 to U+0008, U+000B, U+000C, U+000E to
       U+001F, or U+FFFE or U+FFFF), cannot be written on one line and shall
       abort the export with class dta_word_export_error. A number shall follow
-      the rule of REQ-EXPORT-052, so that a permitted number read back is the
-      number written (read by a correctly rounded conversion, on every
-      platform) and data holding exactly the permitted numbers shows no
-      finding against the specification read back.
+      the rule of REQ-EXPORT-052, so that the text written is the number (read
+      through a correctly rounded reader it is exactly that double).
+      columns_specs_from_word() shall read a permitted value of a numeric
+      column with R's as.numeric(), the reader the package uses for every
+      number it reads from text (a data file, a YAML specification), so that a
+      number typed into the table and the same text in a data file are the same
+      number, and a data file holding the texts of the permitted numbers shows
+      no finding against the specification read back. Where R's parser
+      misreads a text (it rounds twice, so a few texts next to a power of two
+      on Windows; far-out numbers on macOS on arm64) the number read back is a
+      neighbour of the number written, exactly as for that text anywhere else:
+      a limit of R's parser, not of the table.
     risk: medium
     category: integrity
     covers: [columns_specs_from_word, export_specs_table]
@@ -351,7 +359,10 @@ requirements:
       prefix, takes the backend from the same row's Type cell. A blank Length
       cell reads back as no length. Closes DEV-014. A column id with spaces
       ("Subject ID") is written in its id cell as it is and read back as it
-      was written.
+      was written. The doubles of the round trip steps are those R's parser
+      reads exactly on every platform (nothing beyond 1e22 or below 1e-22,
+      nothing next to a power of two); the writer steps keep the exotic values,
+      and read the written text with arrow's correctly rounded reader.
 
   # ---- write_table_to_file() --------------------------------------------------
 
@@ -1041,7 +1052,9 @@ requirements:
       the largest double (yaml reads it as NA, jsonlite as Inf).
       The expected texts are written from the decimals, the doubles are built by
       dividing two exactly representable integers, and the text is read back
-      with jsonlite::parse_json(), never with R's own as.numeric().
+      with jsonlite::parse_json(), never with R's own as.numeric(). jsonlite
+      reads with the C library's strtod, which on Windows misreads some texts
+      next to a power of two; the texts of these tests are not such texts.
 
   - id: REQ-EXPORT-051
     text: >
@@ -1069,15 +1082,22 @@ requirements:
       specifications, and a vector shall be written
       element by element: a logical element as Yes or No, a missing element as
       "(not specified)", the elements joined by a comma and a space. A double
-      shall be written as the shortest text of 15, 16 or 17 significant digits
-      that a correctly rounded conversion of text to a double reads back as
-      exactly the same double, so that the text is always the number and never
-      a neighbour of it: 9999999999999998 stays 9999999999999998, 2^70 (which
-      is 1180591620717411303424) is written 1180591620717411300000,
-      12345678901234567890 is written 12345678901234567000, 0.1 + 0.2 is
-      written 0.30000000000000004, which is not the number 0.3, and 2^594 is
-      written with 17 digits, 6.4836180763765515e+178, because
-      6.483618076376551e+178 is the double just below it. That text shall be
+      shall be written as the first of its roundings to 15, 16 and 17
+      significant digits (the %.14e, %.15e and %.16e texts) that a correctly
+      rounded conversion of text to a double reads back as exactly the same
+      double, so that the text denotes the number and never a neighbour of it
+      (that is not always the shortest text that reads back): 9999999999999998
+      stays 9999999999999998, 2^70 (which is 1180591620717411303424) is written
+      1180591620717411300000, 12345678901234567890 is written
+      12345678901234567000, 0.1 + 0.2 is written 0.30000000000000004, which is
+      not the number 0.3, whole numbers from 1e15 up are no exception (2^60 is
+      written 1152921504606847000), and 2^594 is written with 17 digits,
+      6.4836180763765515e+178, because its 16-digit rounding,
+      6.483618076376551e+178, is the double just below it (the 16-digit text
+      6.483618076376552e+178 reads back as 2^594 too, but is not that
+      rounding). The last digit of a 16- or 17-digit text can differ by one
+      between platforms, because not every C library rounds it correctly; each
+      text is checked by the read-back where it is written. That text shall be
       written without an exponent if it has at most 25 characters (a sign and
       a decimal point counted; 1e23 as a 1 and 23 zeros, 1e24 as a 1 and 24
       zeros) and with an exponent otherwise (1e+25, 1e-300). An integer, a 64-bit integer

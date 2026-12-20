@@ -1191,3 +1191,29 @@ test_that("the data text of a numeric finding writes the number as it is, not in
   txt <- dta_check_column_spec("X", list(type = "string", enum = c("a", "b")), c("a", "1e+05"))
   expect_identical(txt$data, "1e+05")
 })
+
+test_that("the permitted values, the constant and the bounds of a finding are written by the same rule as the data", {
+  # by hand: c(100000, 0.1 + 0.2) is "100000; 0.30000000000000004" (as.character()
+  # gave "1e+05; 0.3", so the Should-be text and the Actual text of the data
+  # value 0.3 read alike); 2^70 is 1180591620717411303424 and reads
+  # 1180591620717411300000 as a bound
+  errs <- dta_check_column_spec("X", list(type = "number", enum = c(100000, 0.1 + 0.2)), 0.3)
+  expect_identical(errs$columnspec, "100000; 0.30000000000000004")
+  expect_identical(errs$data, "0.3")
+  # the missing value a nullable column appends is still spelt NA
+  nullable <- dta_check_column_spec("X", list(type = c("number", "null"), enum = c(100000, NA)), 5)
+  expect_identical(nullable$columnspec, "100000; NA")
+  expect_identical(dta_check_column_spec("X", list(type = "number", const = 100000), 5)$columnspec, "100000")
+  bounds <- dta_check_column_spec(
+    "X", list(type = "number", minimum = 100000, maximum = 2^70), c(5, 2^75)
+  )
+  expect_identical(bounds$columnspec, c("100000", "1180591620717411300000"))
+  expect_identical(bounds$message, c("must be >= 100000", "must be <= 1180591620717411300000"))
+  # what is not a number stays as it is: text, and an integer in its own digits
+  text <- dta_check_column_spec("X", list(type = "string", enum = c("a", "1e+05")), "b")
+  expect_identical(text$columnspec, "a; 1e+05")
+  expect_identical(
+    dta_check_column_spec("X", list(type = "integer", enum = c(100000L, 7L)), 1L)$columnspec,
+    "100000; 7"
+  )
+})

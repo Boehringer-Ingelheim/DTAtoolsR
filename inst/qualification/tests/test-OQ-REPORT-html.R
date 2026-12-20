@@ -732,7 +732,7 @@ test_that("OQ-REPORT-021 | a report that lost the detail of a dataset warns, nam
   )
 })
 
-test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical detail of a finding is written in plain digits, and a value is written as the shortest text of 15, 16 or 17 significant digits that reads back as the same number, with an exponent where that has more than 25 plain characters | REQ-REPORT-020", {
+test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical detail of a finding is written in plain digits, and a number (the value, the permitted values, the constant, a bound) is written as the first of its roundings to 15, 16 and 17 significant digits that reads back as exactly the same double, with an exponent where that has more than 25 plain characters | REQ-REPORT-020 | tags: white-box", {
   dir <- qa_tempdir()
   n <- 100000L
   sex <- rep("M", n)
@@ -844,5 +844,47 @@ test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical d
   qa_step(
     "and so does the columnspec_data row of the technical detail",
     wanted, sort(data_cells, method = "radix")
+  )
+
+  # The numbers of the specification itself, in the "Should be" box and in the
+  # technical detail, by the same rule: R prints c(100000, 0.1 + 0.2) as
+  # 1e+05, 0.3, and the bound 2^70 as 1.18059162071741e+21. 2^70 is
+  # 1180591620717411303424, its 17 digits 1.1805916207174113e21 read back as it.
+  # A bound is declared by a cell specification, which only a matrix has in
+  # the public interface; a tabular dataset can carry one all the same.
+  specs_spec <- DTAColumnSpecCollection(columns = list(
+    A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = FALSE, values = c(100000, 0.1 + 0.2)),
+    B = DTAtools:::DTAColumnSpecCell(id = "B", type = "SAS Num", nullable = FALSE, maximum = 2^70)
+  ))
+  ds_spec <- DTADataSetTabular(
+    id = "spec", specs = specs_spec, files = list(DTAFileCSV(filename = "spec.csv")),
+    tables = list(t1 = data.frame(A = 0.3, B = 2^75))
+  )
+  ds_spec <- check(ds_spec, persist = FALSE, quiet = TRUE)
+  out_spec <- file.path(dir, "spec.html")
+  write_validation_report(
+    DTA(datasets = list(spec = ds_spec), metadata = DTAMetaData(title = "Spec")), out_spec,
+    quiet = TRUE
+  )
+  doc_spec <- xml2::read_html(out_spec)
+  should_spec <- xml2::xml_text(
+    xml2::xml_find_all(doc_spec, "//*[contains(@class,'inspect-expected')]//*[contains(@class,'inspect-box-body')]"),
+    trim = TRUE
+  )
+  qa_step(
+    "the Should-be boxes name the permitted numbers and the bound as the numbers they are",
+    sort(c(
+      "Must be one of: 100000, 0.30000000000000004.",
+      "The value is above the declared maximum (1180591620717411300000)."
+    ), method = "radix"),
+    sort(should_spec, method = "radix")
+  )
+  spec_cells <- xml2::xml_text(xml2::xml_find_all(
+    doc_spec, "//tr[td[1][normalize-space(.)='columnspec_columnspec']]/td[2]"
+  ))
+  qa_step(
+    "and so does the columnspec_columnspec row of the technical detail",
+    sort(c("100000; 0.30000000000000004", "1180591620717411300000"), method = "radix"),
+    sort(spec_cells, method = "radix")
   )
 })
