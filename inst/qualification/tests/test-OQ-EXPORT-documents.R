@@ -3036,7 +3036,7 @@ test_that("OQ-EXPORT-084 | permitted values with a separator, a quotation mark, 
   qa_check("a value holding a line break aborts with class dta_word_export_error", inherits(cond, "dta_word_export_error"))
 })
 
-test_that("OQ-EXPORT-088 | a number is written in plain digits, or with its exponent where plain digits would not be true, and a vector element by element | REQ-EXPORT-052 | tags: white-box", {
+test_that("OQ-EXPORT-088 | a number is written as the shortest text that reads back as the same number, in plain digits up to 25 characters, and a vector element by element | REQ-EXPORT-052 | tags: white-box", {
   qa_step("one hundred thousand", "100000", .format_scalar_value(1e5))
   qa_step("a number above 1e14", "1000000000000000", .format_scalar_value(1e15))
   qa_step("a fraction", "0.25", .format_scalar_value(0.25))
@@ -3050,24 +3050,41 @@ test_that("OQ-EXPORT-088 | a number is written in plain digits, or with its expo
     DOSE = DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(100000, 7)),
     AMT = DTAColumnSpec(id = "AMT", type = "SAS Num", examples = c(2500000))
   )))
-  # A number whose plain digits would run past 25 characters keeps its exponent,
-  # so that no digit is cut: 1e-300 would otherwise end in "..." as 0.000...
+  # A number whose plain digits would run past 25 characters keeps its exponent:
+  # 1e-300 would otherwise end in "..." as 0.000...
   qa_step("a number of 302 plain digits keeps its exponent", "1e-300", .format_scalar_value(qa_exact_double("1e-300")))
   qa_step("a very large number keeps its exponent", "1e+40", .format_scalar_value(qa_exact_double("1e40")))
-  # 12345678901234567890 has 20 significant digits and no double holds them all
-  # (the double nearest to it is 12345678901234567168): it is written with the
-  # first 15 and an exponent, the sixteenth digit (6) rounding the fifteenth up.
+  # 12345678901234567890 is not a double; the double nearest to it is
+  # 12345678901234567168, spaced 2048 from its neighbours. The shortest text
+  # that reads back as that double is its 17 digits 1.2345678901234567e19: 16
+  # digits (1.234567890123457e19, 2832 away) lie closer to the neighbour.
   qa_step(
-    "a whole number of 20 digits is written with 15 significant digits",
-    "1.23456789012346e+19", .format_scalar_value(qa_exact_double("12345678901234567890"))
+    "a whole number of 20 digits is written as the shortest text that reads back as its double",
+    "12345678901234567000", .format_scalar_value(qa_exact_double("12345678901234567890"))
   )
+  # 9999999999999998 is exactly a double (below 2^54 the doubles are 2 apart),
+  # so its 16 digits are the text; 15 digits (1e16) would be another number.
+  qa_step("a whole number of 16 digits stays", "9999999999999998", .format_scalar_value(qa_exact_double("9999999999999998")))
+  # 0.1 + 0.2 is the double 0.3000000000000000444, not the double 0.3: 15 digits
+  # (0.3) read back as the other one, 16 (0.3000000000000000) as well, 17 do not.
+  qa_step("0.1 + 0.2 is not written as 0.3", "0.30000000000000004", .format_scalar_value(0.1 + 0.2))
+  qa_step("a third", "0.3333333333333333", .format_scalar_value(1 / 3))
+  qa_step("0.3 stays 0.3", "0.3", .format_scalar_value(0.3))
+  # The limit is 25 characters, a sign counted: 1e23 is a 1 and 23 zeros (24
+  # characters), 1e24 a 1 and 24 zeros (25), 1e25 would be 26 and keeps its
+  # exponent, and so does -1e24, which is 26 with its sign.
+  qa_step("a number of 24 plain characters is written plain", paste0("1", strrep("0", 23)), .format_scalar_value(qa_exact_double("1e23")))
+  qa_step("a number of 25 plain characters is written plain", paste0("1", strrep("0", 24)), .format_scalar_value(qa_exact_double("1e24")))
+  qa_step("a number of 26 plain characters keeps its exponent", "1e+25", .format_scalar_value(qa_exact_double("1e25")))
+  qa_step("and the sign counts as a character", "-1e+24", .format_scalar_value(-qa_exact_double("1e24")))
   qa_step("a numeric permitted value in the column table", "100000, 7", table[["Allowed Values / Pattern"]][1])
   qa_step("a numeric example in the column table", "Examples: 2500000", table[["Description"]][2])
 
-  # The same rule in the documents themselves. A number of more than 15
-  # significant digits or of more than 25 characters in plain digits keeps its
-  # exponent: 2^70 is 1180591620717411303424 (22 digits, a double holds 15 of
-  # them with certainty); 1e-300 and 1e+40 would take 302 and 41 digits.
+  # The same rule in the documents themselves. 2^70 is 1180591620717411303424;
+  # its 17 significant digits 1.1805916207174113e21 read back as it (the
+  # neighbouring doubles are 262144 away), so it is written
+  # 1180591620717411300000, 22 characters; 1e-300 and 1e+40 would take 302 and
+  # 41 digits and keep their exponent.
   wide <- DTAColumnSpecCollection(columns = list(
     DOSE = DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(7, qa_exact_double("1e-300"), 2^70, 1e22)),
     LIM = DTAColumnSpec(id = "LIM", type = "SAS Num", values = c(qa_exact_double("1e-300"), qa_exact_double("1e40"), qa_exact_double("1e23"), 100000, 1)),
@@ -3084,7 +3101,7 @@ test_that("OQ-EXPORT-088 | a number is written in plain digits, or with its expo
   cells <- unlist(et_docx_table(out, "Variable Name"), use.names = FALSE)
   qa_step(
     "the column table of a real document writes the permitted values as the rule says",
-    TRUE, "7, 1e-300, 1.18059162071741e+21, 10000000000000000000000" %in% cells
+    TRUE, "7, 1e-300, 1180591620717411300000, 10000000000000000000000" %in% cells
   )
   qa_step("and the example", TRUE, "Examples: 1e+40" %in% cells)
   # 1e23 has one significant digit and 24 plain digits: written as a 1 and 23 zeros
@@ -3092,17 +3109,18 @@ test_that("OQ-EXPORT-088 | a number is written in plain digits, or with its expo
     "a column of 1e-300, 1e40, 1e23, 100000 and 1 reads so in the real table",
     TRUE, "1e-300, 1e+40, 100000000000000000000000, 100000, 1" %in% cells
   )
-  # A whole number of 20 digits and one of 16 are written with 15 significant
-  # digits, not with the digits their double holds (12345678901234567168).
+  # A whole number of 20 digits is written with the 17 digits that read back as
+  # its double (not with the 12345678901234567168 the double holds), one of 16
+  # digits with its 16.
   qa_step(
-    "a column of a 20-digit and a 16-digit whole number reads with 15 digits in the real table",
-    TRUE, "1.23456789012346e+19, 1.23456789012346e+15, 7" %in% cells
+    "a column of a 20-digit and a 16-digit whole number reads so in the real table",
+    TRUE, "12345678901234567000, 1234567890123456, 7" %in% cells
   )
   spec_file <- file.path(dir, "wide-specs.docx")
   export_specs_table(wide, file = spec_file, quiet = TRUE)
   qa_step(
     "the exported specifications table, read back, carries the same permitted values",
-    c("7", "1e-300", "1.18059162071741e+21", "10000000000000000000000"),
+    c("7", "1e-300", "1180591620717411300000", "10000000000000000000000"),
     unlist(columns_specs_from_word(spec_file)@columns$DOSE@values, use.names = FALSE)
   )
   qa_step(
@@ -3112,7 +3130,39 @@ test_that("OQ-EXPORT-088 | a number is written in plain digits, or with its expo
   )
   qa_step(
     "and so does the column of a 20-digit and a 16-digit whole number",
-    c("1.23456789012346e+19", "1.23456789012346e+15", "7"),
+    c("12345678901234567000", "1234567890123456", "7"),
     unlist(columns_specs_from_word(spec_file)@columns$BIG@values, use.names = FALSE)
+  )
+
+  # The round trip through the Word table is exact: data holding the very
+  # numbers a specification permits shows no finding against the specification
+  # read back, however the numbers are spelt (REQ-EXPORT-019).
+  exact <- c(
+    qa_exact_double("9999999999999998"), 2^70, qa_exact_double("1e23"), 0.1 + 0.2, 1 / 3,
+    qa_exact_double("12345678901234567890"), qa_exact_double("1e25"), qa_exact_double("1e-300")
+  )
+  exact_specs <- DTAColumnSpecCollection(columns = list(
+    X = DTAColumnSpec(id = "X", label = "x", type = "SAS Num", length = 8, nullable = FALSE, values = exact)
+  ))
+  exact_file <- file.path(dir, "exact-specs.docx")
+  export_specs_table(exact_specs, file = exact_file, quiet = TRUE)
+  exact_ds <- DTADataSetTabular(
+    id = "exact", specs = columns_specs_from_word(exact_file), files = list(DTAFileCSV(filename = "exact.csv")),
+    tables = list(t1 = data.frame(X = exact))
+  )
+  exact_ds <- check(exact_ds, persist = FALSE, quiet = TRUE)
+  qa_step(
+    "data holding exactly the permitted numbers shows no finding against the table read back",
+    0L, NROW(messages(exact_ds, as_tibble = FALSE))
+  )
+  # and the control: a neighbour of one permitted number is a finding
+  neighbour_ds <- DTADataSetTabular(
+    id = "neighbour", specs = columns_specs_from_word(exact_file), files = list(DTAFileCSV(filename = "neighbour.csv")),
+    tables = list(t1 = data.frame(X = c(exact[1:4], 0.3)))
+  )
+  neighbour_ds <- check(neighbour_ds, persist = FALSE, quiet = TRUE)
+  qa_step(
+    "a value that is 0.3 and not 0.1 + 0.2 is a finding",
+    1L, NROW(messages(neighbour_ds, as_tibble = FALSE))
   )
 })

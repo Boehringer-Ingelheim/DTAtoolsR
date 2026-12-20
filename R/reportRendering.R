@@ -1210,8 +1210,10 @@
     if (is.na(val) || is.null(val)) {
       next
     }
-    # A row number or a count past 99999 is a double, which as.character()
-    # writes as 1e+05: plain digits, as everywhere else in the report.
+    # A row number, a count or a data value past 99999 is a double, which
+    # as.character() writes as 1e+05: dta_display_number() writes it in plain
+    # digits where that is at most 25 characters. (The table of failing rows is
+    # written elsewhere and does not use it.)
     shown <- if (is.numeric(val)) dta_display_number(val) else as.character(val)
     kv_rows <- c(kv_rows, sprintf(
       "<tr><td>%s</td><td>%s</td></tr>",

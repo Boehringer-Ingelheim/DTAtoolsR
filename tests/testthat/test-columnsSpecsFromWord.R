@@ -562,10 +562,10 @@ test_that("a permitted value with a line break is refused on export rather than 
 })
 
 # One column holding `values`, exported to a Word table and read back.
-word_values_round_trip <- function(values, id = "ANS") {
+word_values_round_trip <- function(values, id = "ANS", length = 20) {
   spec <- DTAColumnSpecCollection(columns = list(
     ANS = DTAColumnSpec(
-      id = id, label = "Answer", type = "SAS Char", length = 20,
+      id = id, label = "Answer", type = "SAS Char", length = length,
       nullable = FALSE, values = values
     )
   ))
@@ -602,10 +602,12 @@ test_that("a permitted value holding a character a Word file cannot hold is refu
 test_that("numeric permitted values are written in plain digits, as in the document table", {
   expect_identical(word_values_round_trip(c(1e5, 250000, 3.5, 1e15, 1e-5)), c("100000", "250000", "3.5", "1000000000000000", "0.00001"))
   expect_identical(word_values_round_trip(c(1L, 20L)), c("1", "20"))
-  # the rule of the column table: at most 15 significant digits and 25 characters
+  # the rule of the column table: the shortest text that reads back as the same
+  # number, plain up to 25 characters (2^70 is 1180591620717411303424, whose 17
+  # digits are 1.1805916207174113e21; 1e40 and 1e-300 would take more than 25)
   expect_identical(
-    word_values_round_trip(c(exact_double("1e-300"), 2^70, exact_double("1e40"), exact_double("12345678901234567890"))),
-    c("1e-300", "1.18059162071741e+21", "1e+40", "1.23456789012346e+19")
+    word_values_round_trip(c(exact_double("1e-300"), 2^70, exact_double("1e40"), exact_double("12345678901234567890")), length = 30),
+    c("1e-300", "1180591620717411300000", "1e+40", "12345678901234567000")
   )
 })
 
@@ -638,4 +640,51 @@ test_that("the value splitter keeps reading around a quote that does not close o
   expect_identical(split("\"a;b\"; \"c;d\""), c("a;b", "c;d"))
   # a doubled quote inside, and a quoted empty value
   expect_identical(split("\"say \"\"hi\"\"\"; \"\""), c("say \"hi\"", ""))
+})
+
+# One column of `values` through the Word table and back, then the data holding
+# exactly those values checked against what came back.
+word_round_trip_findings <- function(values) {
+  spec <- DTAColumnSpecCollection(columns = list(
+    X = DTAColumnSpec(id = "X", label = "x", type = "SAS Num", length = 8, nullable = FALSE, values = values)
+  ))
+  f <- withr::local_tempfile(fileext = ".docx")
+  export_specs_table(spec, file = f, quiet = TRUE)
+  back <- columns_specs_from_word(f)
+  ds <- DTADataSetTabular(
+    id = "d", specs = back, files = list(DTAFileCSV(filename = "d.csv")),
+    tables = list(t1 = data.frame(X = values))
+  )
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  list(back = unlist(back@columns$X@values, use.names = FALSE), findings = NROW(messages(ds, as_tibble = FALSE)))
+}
+
+test_that("a number written into the specifications table reads back as the same number, so the data it permits passes", {
+  # 9999999999999998 has 16 digits, 2^70 22, 1e23 is not exactly representable
+  # (its double is 99999999999999991611392), 0.1 + 0.2 is not 0.3, and 1/3 takes
+  # 16 digits: each is written as the text that reads back as that very double
+  values <- c(
+    exact_double("9999999999999998"), 2^70, exact_double("1e23"), 0.1 + 0.2, 1 / 3,
+    exact_double("12345678901234567890"), exact_double("1e25"), exact_double("1e-300"), 100000, 1e-5
+  )
+  got <- word_round_trip_findings(values)
+  expect_identical(
+    got$back,
+    c(
+      "9999999999999998", "1180591620717411300000", "100000000000000000000000",
+      "0.30000000000000004", "0.3333333333333333", "12345678901234567000", "1e+25",
+      "1e-300", "100000", "0.00001"
+    )
+  )
+  expect_identical(got$findings, 0L)
+})
+
+test_that("the text of a permitted number is read by the correctly rounded reader, whatever the platform's parser does", {
+  # a JSON number is read exactly; the rest keeps as.numeric()'s reading
+  expect_identical(dta_text_to_double("1e-300"), exact_double("1e-300"))
+  expect_identical(dta_text_to_double("0.30000000000000004"), 0.1 + 0.2)
+  expect_identical(dta_text_to_double("12345678901234567000"), exact_double("12345678901234567890"))
+  expect_identical(dta_text_to_double(c("1", "-2.5", "1E3", "007", " 5", "0x1F", NA)), c(1, -2.5, 1000, 7, 5, 31, NA))
+  # text that is not one number is not handed to the JSON reader
+  expect_warning(expect_identical(dta_text_to_double(c("1,2", "true")), c(NA_real_, NA_real_)), "NAs introduced")
 })

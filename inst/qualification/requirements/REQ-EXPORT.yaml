@@ -333,7 +333,9 @@ requirements:
       hold (a control character, U+0001 to U+0008, U+000B, U+000C, U+000E to
       U+001F, or U+FFFE or U+FFFF), cannot be written on one line and shall
       abort the export with class dta_word_export_error. A number shall follow
-      the rule of REQ-EXPORT-052.
+      the rule of REQ-EXPORT-052, so that a permitted number read back is the
+      number written and data holding exactly the permitted numbers shows no
+      finding against the specification read back.
     risk: medium
     category: integrity
     covers: [columns_specs_from_word, export_specs_table]
@@ -1063,18 +1065,19 @@ requirements:
       example of a column in the table of column specifications, and a vector shall be written
       element by element: a logical element as Yes or No, a missing element as
       "(not specified)", the elements joined by a comma and a space. A double
-      shall be written in plain digits only if it has at most 15 significant
-      digits and its plain form is at most 25 characters; any other double
-      shall be written with its first 15 significant digits, with an exponent
-      for a magnitude of 1e15 and more or below 1e-4 (1e-300, 1e+40, 2^70,
-      which is 1180591620717411303424, as 1.18059162071741e+21, and
-      12345678901234567890 as 1.23456789012346e+19), so that no digit is
-      written that the number does not carry; a number of more than 15
-      significant digits is rounded to 15 (0.1 + 0.2 is written 0.3). An
-      integer, a 64-bit integer included, is not a double and shall be written
-      with all its digits. The rule shall hold for the column table of a
-      document and for the table export_specs_table() writes as it does for a
-      scalar.
+      shall be written as the shortest text of 15, 16 or 17 significant digits
+      that reads back as exactly the same double, so that the text is always
+      the number and never a neighbour of it: 9999999999999998 stays
+      9999999999999998, 2^70 (which is 1180591620717411303424) is written
+      1180591620717411300000, 12345678901234567890 is written
+      12345678901234567000, and 0.1 + 0.2 is written 0.30000000000000004,
+      which is not the number 0.3. That text shall be written without an
+      exponent if it has at most 25 characters (a sign and a decimal point
+      counted; 1e23 as a 1 and 23 zeros, 1e24 as a 1 and 24 zeros) and with an
+      exponent otherwise (1e+25, 1e-300). An integer, a 64-bit integer
+      included, is not a double and shall be written with all its digits. The
+      rule shall hold for the column table of a document and for the table
+      export_specs_table() writes as it does for a scalar.
     risk: low
     category: functional
     covers: [write_dta, write_dataset_metadata]

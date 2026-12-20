@@ -617,7 +617,11 @@ dta_word_nullable_word <- function(text, words) {
 #' value that holds the separator, or a quote or a space at either end, is
 #' written in double quotes with any quote inside doubled (`"say ""hi"""`), and
 #' read back as typed; `export_specs_table()` refuses a value with a line break,
-#' which a one-line marker cannot carry.
+#' which a one-line marker cannot carry. A permitted number is written as the
+#' shortest text that reads back as the same number (`0.1 + 0.2` as
+#' `0.30000000000000004`, which is not the number `0.3`) and a `SAS Num`
+#' column reads it with a correctly rounded reader, so data holding the numbers
+#' that were written passes the check against the specification read back.
 #'
 #' The Nullable cell reads as yes when it starts with `Yes`, `Y` or `True`, and
 #' as no when it starts with `No`, `N` or `False` (any case), and that word

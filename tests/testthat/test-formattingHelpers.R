@@ -36,7 +36,7 @@ test_that(".format_scalar_value writes a number in plain digits, never in an exp
   expect_equal(.format_scalar_value(c(100000, 0.5)), "100000, 0.5")
 })
 
-test_that(".format_scalar_value never cuts a number to a different value", {
+test_that(".format_scalar_value writes a number as the text that reads back as it, in plain digits up to 25 characters", {
   # 1e-300 in plain digits is "0." and 299 zeros and a 1: cut at 77 characters
   # it read as zero. Past 25 characters a number keeps its exponent form.
   expect_identical(.format_scalar_value(exact_double("1e-300")), "1e-300")
@@ -49,29 +49,43 @@ test_that(".format_scalar_value never cuts a number to a different value", {
   expect_identical(.format_scalar_value(1e-5), "0.00001")
   expect_identical(.format_scalar_value(1e22), "10000000000000000000000")
   expect_identical(.format_scalar_value(1.5e-20), "0.000000000000000000015")
-  # and no number of any size reads as zero
-  for (x in c(exact_double("1e-300"), exact_double("5e-324"), exact_double("1.234e-100"), -exact_double("1e-150"), exact_double("9e99"))) {
+  # and the formatter itself, not the cut of the round-2 code (dta_numeric_text()
+  # and a 25-character cut), writes these: 1e23 is the double 99999999999999991611392
+  # and 2^70 is 1180591620717411303424, whose 17 digits 11805916207174113 read back
+  expect_identical(.format_scalar_value(exact_double("1e23")), "100000000000000000000000")
+  expect_identical(.format_scalar_value(2^70), "1180591620717411300000")
+  expect_identical(.format_scalar_value(c(0.1 + 0.2, 1 / 3)), "0.30000000000000004, 0.3333333333333333")
+  # every one of these is written as the text that reads back as exactly it
+  for (x in c(
+    exact_double("1e-300"), exact_double("5e-324"), exact_double("1.234e-100"), -exact_double("1e-150"),
+    exact_double("9e99"), 2^70, 0.1 + 0.2, 1 / 3, exact_double("9999999999999998"),
+    exact_double("12345678901234567890"), .Machine$double.xmax, .Machine$double.xmin, exact_double("1e23")
+  )) {
     shown <- .format_scalar_value(x)
-    expect_equal(as.numeric(shown), x, info = shown)
+    expect_identical(exact_double(shown), x, info = shown)
   }
 })
 
-test_that("dta_display_number writes plain digits only for at most 15 significant digits and 25 characters", {
-  # hand-derived: 2^70 is 1180591620717411303424, which has 22 significant
-  # digits; a double holds 15 of them with certainty.
-  expect_identical(dta_display_number(2^70), "1.18059162071741e+21")
+test_that("dta_display_number writes the shortest text that reads back as the same number", {
+  # hand-derived: 2^70 is 1180591620717411303424; its 17 significant digits
+  # 1.1805916207174113e21 read back as it (the neighbours of 2^70 are 131072
+  # and 262144 away, and 1180591620717411300000 is 3424 away), 16 digits do not.
+  expect_identical(dta_display_number(2^70), "1180591620717411300000")
   expect_identical(dta_display_number(exact_double("1e40")), "1e+40")
   expect_identical(dta_display_number(exact_double("1e25")), "1e+25")
   expect_identical(dta_display_number(exact_double("1e-300")), "1e-300")
   expect_identical(dta_display_number(exact_double("1e-24")), "1e-24")
-  # more than 15 significant digits: the first 15, never the digits the double
-  # holds (12345678901234567890 is the double 12345678901234567168; 16 digits of
-  # 1234567890123456 are 16 digits), and an exponent from 1e15 and more
-  expect_identical(dta_display_number(exact_double("12345678901234567890")), "1.23456789012346e+19")
-  expect_identical(dta_display_number(exact_double("1234567890123456")), "1.23456789012346e+15")
-  expect_identical(dta_display_number(exact_double("0.333333333333333333")), "0.333333333333333")
-  expect_identical(dta_display_number(exact_double("123456789012.123456")), "123456789012.123")
-  # up to 25 characters and 15 significant digits: plain, from the digits written
+  # 15, 16 or 17 digits, as many as it takes to read back as the same double
+  expect_identical(dta_display_number(exact_double("9999999999999998")), "9999999999999998")
+  expect_identical(dta_display_number(exact_double("1234567890123456")), "1234567890123456")
+  # 12345678901234567890 is the double 12345678901234567168, whose 17 digits are
+  # 1.2345678901234567e19 (16 digits, 1.234567890123457e19, are 2832 away: the
+  # neighbours are 2048 apart)
+  expect_identical(dta_display_number(exact_double("12345678901234567890")), "12345678901234567000")
+  expect_identical(dta_display_number(0.1 + 0.2), "0.30000000000000004")
+  expect_identical(dta_display_number(1 / 3), "0.3333333333333333")
+  expect_identical(dta_display_number(c(0.1, 0.3, 3.5)), c("0.1", "0.3", "3.5"))
+  # up to 25 characters, the sign counted: plain, never an exponent
   expect_identical(
     dta_display_number(c(100000, 250, 3.5, 1e15, 1e22, 1.2345e22, -1e22, 1e-5, 1.5e-20)),
     c(
@@ -79,18 +93,17 @@ test_that("dta_display_number writes plain digits only for at most 15 significan
       "12345000000000000000000", "-10000000000000000000000", "0.00001", "0.000000000000000000015"
     )
   )
-  # a plain-text rendering of 1e24 must not carry the digits the double happens
-  # to hold (999999999999999983222784): it is 1 followed by 24 zeros
-  expect_identical(dta_display_number(exact_double("1e24")), "1000000000000000000000000")
-  # 1e23 is not exactly representable: the double holds 99999999999999991611392
+  # 1e23 is 1 and 23 zeros (24 characters), 1e24 is 1 and 24 zeros (25), 1e25
+  # would be 26 characters and keeps its exponent; the sign counts: -1e24 is 26
   expect_identical(dta_display_number(exact_double("1e23")), "100000000000000000000000")
-  expect_identical(dta_display_number(c(NA, Inf, -Inf)), c(NA, "Inf", "-Inf"))
+  expect_identical(dta_display_number(exact_double("1e24")), "1000000000000000000000000")
+  expect_identical(dta_display_number(-exact_double("1e24")), "-1e+24")
+  expect_identical(dta_display_number(c(NA, Inf, -Inf, 0)), c(NA, "Inf", "-Inf", "0"))
   expect_identical(dta_display_number(c(5L, NA)), c("5", NA))
   # an integer is no double: it keeps all its digits, 64-bit integers too
   expect_identical(dta_display_number(2147483647L), "2147483647")
   skip_if_not_installed("bit64")
   expect_identical(dta_display_number(bit64::as.integer64("1234567890123456789")), "1234567890123456789")
-  expect_identical(dta_display_number(0.1 + 0.2), "0.3")
 })
 
 test_that(".format_scalar_value renders a vector element by element", {

@@ -84,18 +84,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - A number in a document written by `write_dta()` or `write_dataset_metadata()`
   is written in plain digits (100000, not 1e+05), also as a permitted value or
   an example in the column table, and a vector is written element by element;
-  a logical vector used to read as a single Yes or No. A double is written in
-  plain digits only if it has at most 15 significant digits and its plain form
-  is at most 25 characters; any other is written with its first 15 significant
-  digits (`1e-300`, `1e+40`, `2^70`, which is 1180591620717411303424, as
-  `1.18059162071741e+21`, and `12345678901234567890` as
-  `1.23456789012346e+19`; a whole number with 20 digits used to be written with
-  every digit the double holds, `12345678901234567168`), so that no digit is
-  written that the number does not carry. A number of more than 15 digits is
-  rounded to 15 (`0.1 + 0.2` is written `0.3`), and an integer, a 64-bit
+  a logical vector used to read as a single Yes or No. A double is written as
+  the shortest text of 15, 16 or 17 significant digits that reads back as
+  exactly the same double (`9999999999999998` stays as it is, `2^70`, which is
+  1180591620717411303424, is `1180591620717411300000`, `12345678901234567890`
+  is `12345678901234567000`, and `0.1 + 0.2` is `0.30000000000000004`, which is
+  not the number `0.3`), without an exponent if that has at most 25 characters
+  (`1e23` as a 1 and 23 zeros) and with one beyond (`1e+25`, `1e-300`). The
+  digits written are no longer those the double happens to hold (a whole number
+  of 20 digits used to be written `12345678901234567168`), and the text of a
+  number written into the table `export_specs_table()` writes reads back as the
+  same number: data holding exactly the permitted numbers passes the check
+  against the table `columns_specs_from_word()` reads. An integer, a 64-bit
   integer included, keeps all its digits. The rule holds for the column table
-  of a document, for the table `export_specs_table()` writes and for the
-  technical detail in the validation report.
+  of a document, for that table and for the technical detail of a finding in
+  the validation report (not for the table of failing rows). Permitted values
+  read from a Word table as text are read by a correctly rounded reader, so a
+  number does not come back as its neighbour on a platform whose own parser
+  rounds a long or a far-out number inexactly (macOS on arm64).
 - `write_table_to_file()` writes UTF-8 bytes whatever the session's native
   encoding is. In a session whose locale is not UTF-8 it wrote the native
   encoding (a code page) or `<U+00FC>` escapes, which the readers then

@@ -13,19 +13,30 @@ dta_display_number(x)
 A character vector, \code{NA} where \code{x} is \code{NA}.
 }
 \description{
-The one rule by which a number is written for a reader: a column table, a
-specification table, a report. A number is written in plain digits (never
-\code{1e+05}) only if it has at most 15 significant digits and its plain form is
-at most 25 characters. Any other double is written with its first 15
-significant digits (\code{sprintf("\%.15g")}, so with an exponent from 1e15 and
-below 1e-4): \code{1e-300}, \code{1e+40}, \code{2^70} as \code{1.18059162071741e+21} and
-\code{12345678901234567890} as \code{1.23456789012346e+19}, since a double holds no
-more than those digits of the number its author wrote; a number of more
-than 15 digits is rounded to 15 (\code{0.1 + 0.2} is \code{0.3}). A whole number of
-1e15 or more that passes is written from its 15 significant digits followed
-by zeros, never from the digits the double happens to hold, which a
-platform may render differently. An integer, \code{integer64} included, is not a
-double and is written with all its digits. \code{\link[=dta_numeric_text]{dta_numeric_text()}} is the text
-a value is \emph{matched} as and keeps its own rules.
+The rule by which a number is written where a reader meets it. A double is
+written as the shortest text of 15, 16 or 17 significant digits that reads
+back as exactly the same double, so the text is always the number and never
+a neighbour of it: \code{0.1 + 0.2} is \code{0.30000000000000004} (it is not the
+number \code{0.3}), \code{1/3} is \code{0.3333333333333333}, \code{9999999999999998} stays
+\code{9999999999999998}. The read-back is done with \code{jsonlite} (the C library's
+correctly rounded \code{strtod}), never with \code{as.numeric()} or \code{as.character()},
+which are not correctly rounded on every platform, so the answer does not
+depend on the platform.
+
+If that text without an exponent has at most 25 characters (a sign and a
+decimal point counted) it is written so, never as \code{1e+05}: \code{100000},
+\code{0.00001}, \code{1e22} as a 1 and 22 zeros, \code{2^70} as \code{1180591620717411300000}
+(the digits past the 17th of a double are zeros, not the digits the double
+holds); any other is written with an exponent: \code{1e-300}, \code{1e+25}. An
+integer, \code{integer64} included, is not a double and is written with all its
+digits.
+
+It is the text of a number in the metadata and agreement text
+(\code{.format_scalar_value()}), in the column table of a document (permitted
+values and examples), in the table \code{export_specs_table()} writes, and in the
+technical detail of a finding in the validation report (the data values, the
+row numbers and the counts there). The table of failing rows of that report
+is not written by it. \code{\link[=dta_numeric_text]{dta_numeric_text()}} is the text a value is \emph{matched}
+as and keeps its own rules.
 }
 \keyword{internal}

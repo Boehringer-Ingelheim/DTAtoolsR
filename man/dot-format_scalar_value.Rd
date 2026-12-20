@@ -10,12 +10,12 @@
 Always returns a \code{character(1)}. Missing values -- \code{NULL}, \code{NA} of any type,
 and the empty string -- all render as \code{MISSING_VALUE_DISPLAY}
 (\code{"(not specified)"}). Set \code{truncate = FALSE} for complete agreement text
-instead of the default 80-character display summary. A number is written in
-plain digits (\code{100000}, not \code{1e+05}) only if it has at most 15 significant
-digits and its plain form is at most 25 characters; any other double is
-written with its first 15 significant digits (\code{1e-300}, \code{1e+40}, \code{2^70} as
-\code{1.18059162071741e+21}), so that no digit is written that the number does
-not carry. An integer, \code{integer64} included, is written with all its digits.
-The rule is \code{dta_display_number()}.
+instead of the default 80-character display summary. A double is written
+as the shortest text that reads back as the same number, in plain digits
+(\code{100000}, not \code{1e+05}) when that has at most 25 characters and with an
+exponent otherwise (\code{1e-300}, \code{1e+40}); \code{0.1 + 0.2} is
+\code{0.30000000000000004}, which is not the number \code{0.3}. An integer,
+\code{integer64} included, is written with all its digits. The rule is
+\code{dta_display_number()}.
 }
 \keyword{internal}

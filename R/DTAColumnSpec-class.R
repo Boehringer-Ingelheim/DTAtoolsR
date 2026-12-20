@@ -764,7 +764,7 @@ method(as_json_schema, DTAColumnSpec) <- function(x) {
       base_type <- non_null_types[1]
       switch(base_type,
         "integer" = as.integer(values_flat),
-        "number" = as.numeric(values_flat),
+        "number" = if (is.character(values_flat)) dta_text_to_double(values_flat) else as.numeric(values_flat),
         "boolean" = as.logical(values_flat),
         # A declared number is spelt in plain notation, as data spells it:
         # as.character() writes 100000 as "1e+05".

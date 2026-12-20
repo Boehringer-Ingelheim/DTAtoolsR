@@ -639,11 +639,12 @@ test_that(".column_specs_df keeps the exponent of a number that plain digits cou
   df <- .column_specs_df(specs)
   # 1e23 is a 1 and 23 zeros, not the 99999999999999991611392 the double holds
   expect_identical(df$`Allowed Values / Pattern`[3], "1e-300, 1e+40, 100000000000000000000000, 100000, 1")
-  # 12345678901234567890 is written with its 15 digits, not as the double
-  # 12345678901234567168, and 1234567890123456 (16 digits) is rounded to 15
-  expect_identical(df$`Allowed Values / Pattern`[4], "1.23456789012346e+19, 1.23456789012346e+15, 7")
+  # 12345678901234567890 is the double 12345678901234567168, whose shortest
+  # text that reads back is its 17 digits 1.2345678901234567e19; 1234567890123456
+  # (16 digits) is its own text
+  expect_identical(df$`Allowed Values / Pattern`[4], "12345678901234567000, 1234567890123456, 7")
   # by hand: 1e-300 and 1e+40 would take 302 and 41 digits, and 2^70 is
-  # 1180591620717411303424, 22 digits of which a double holds 15 with certainty
-  expect_identical(df$`Allowed Values / Pattern`[1], "7, 1e-300, 1.18059162071741e+21, 10000000000000000000000")
+  # 1180591620717411303424, whose 17 digits 1.1805916207174113e21 read back as it
+  expect_identical(df$`Allowed Values / Pattern`[1], "7, 1e-300, 1180591620717411300000, 10000000000000000000000")
   expect_identical(df$Description[2], "Examples: 1e+40")
 })

@@ -47,7 +47,11 @@ lines of their own: \verb{#@values: "A"; "B"} and \verb{#@pattern: ^[A-Z]\{3\}$}
 value that holds the separator, or a quote or a space at either end, is
 written in double quotes with any quote inside doubled (\verb{"say ""hi"""}), and
 read back as typed; \code{export_specs_table()} refuses a value with a line break,
-which a one-line marker cannot carry.
+which a one-line marker cannot carry. A permitted number is written as the
+shortest text that reads back as the same number (\code{0.1 + 0.2} as
+\code{0.30000000000000004}, which is not the number \code{0.3}) and a \verb{SAS Num}
+column reads it with a correctly rounded reader, so data holding the numbers
+that were written passes the check against the specification read back.
 
 The Nullable cell reads as yes when it starts with \code{Yes}, \code{Y} or \code{True}, and
 as no when it starts with \code{No}, \code{N} or \code{False} (any case), and that word

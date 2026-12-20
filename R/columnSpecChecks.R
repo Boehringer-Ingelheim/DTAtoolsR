@@ -468,48 +468,110 @@ dta_numeric_text <- function(x) {
 
 #' @title Text of a Number for a Document or a Report
 #' @description
-#' The one rule by which a number is written for a reader: a column table, a
-#' specification table, a report. A number is written in plain digits (never
-#' `1e+05`) only if it has at most 15 significant digits and its plain form is
-#' at most 25 characters. Any other double is written with its first 15
-#' significant digits (`sprintf("%.15g")`, so with an exponent from 1e15 and
-#' below 1e-4): `1e-300`, `1e+40`, `2^70` as `1.18059162071741e+21` and
-#' `12345678901234567890` as `1.23456789012346e+19`, since a double holds no
-#' more than those digits of the number its author wrote; a number of more
-#' than 15 digits is rounded to 15 (`0.1 + 0.2` is `0.3`). A whole number of
-#' 1e15 or more that passes is written from its 15 significant digits followed
-#' by zeros, never from the digits the double happens to hold, which a
-#' platform may render differently. An integer, `integer64` included, is not a
-#' double and is written with all its digits. [dta_numeric_text()] is the text
-#' a value is *matched* as and keeps its own rules.
+#' The rule by which a number is written where a reader meets it. A double is
+#' written as the shortest text of 15, 16 or 17 significant digits that reads
+#' back as exactly the same double, so the text is always the number and never
+#' a neighbour of it: `0.1 + 0.2` is `0.30000000000000004` (it is not the
+#' number `0.3`), `1/3` is `0.3333333333333333`, `9999999999999998` stays
+#' `9999999999999998`. The read-back is done with `jsonlite` (the C library's
+#' correctly rounded `strtod`), never with `as.numeric()` or `as.character()`,
+#' which are not correctly rounded on every platform, so the answer does not
+#' depend on the platform.
+#'
+#' If that text without an exponent has at most 25 characters (a sign and a
+#' decimal point counted) it is written so, never as `1e+05`: `100000`,
+#' `0.00001`, `1e22` as a 1 and 22 zeros, `2^70` as `1180591620717411300000`
+#' (the digits past the 17th of a double are zeros, not the digits the double
+#' holds); any other is written with an exponent: `1e-300`, `1e+25`. An
+#' integer, `integer64` included, is not a double and is written with all its
+#' digits.
+#'
+#' It is the text of a number in the metadata and agreement text
+#' (`.format_scalar_value()`), in the column table of a document (permitted
+#' values and examples), in the table `export_specs_table()` writes, and in the
+#' technical detail of a finding in the validation report (the data values, the
+#' row numbers and the counts there). The table of failing rows of that report
+#' is not written by it. [dta_numeric_text()] is the text a value is *matched*
+#' as and keeps its own rules.
 #' @param x A numeric vector.
 #' @return A character vector, `NA` where `x` is `NA`.
 #' @keywords internal
 dta_display_number <- function(x) {
-  plain <- dta_numeric_text(x)
+  out <- dta_numeric_text(x)
   if (is.integer(x) || inherits(x, "integer64")) {
-    return(plain)
+    return(out)
   }
-  fine <- is.finite(x)
-  # At most 15 significant digits: the 15-digit text reads back as the same
-  # double. It is read by jsonlite (the C library's strtod), not as.numeric():
-  # R's own parser misrounds beyond 1e22 on macOS arm64, and the answer must
-  # not depend on the platform.
-  digits_ok <- fine
-  read <- jsonlite::parse_json(paste0("[", paste(sprintf("%.15g", x[fine]), collapse = ","), "]"))
-  digits_ok[fine] <- vapply(read, as.double, numeric(1)) == x[fine]
-  # 1e15 and more: the 15 significant digits, then zeros ("%.14e" is d.dddddddddddddde+XX).
-  big <- which(digits_ok & abs(x) >= 1e15)
-  if (length(big) > 0L) {
-    parts <- regmatches(sprintf("%.14e", x[big]), regexec("^(-?)([0-9])[.]([0-9]{14})e[+]([0-9]+)$", sprintf("%.14e", x[big])))
-    plain[big] <- vapply(parts, function(p) paste0(p[[2]], p[[3]], p[[4]], strrep("0", as.integer(p[[5]]) - 14L)), "")
+  todo <- which(is.finite(x) & x != 0)
+  if (length(todo) == 0L) {
+    return(out)
   }
-  odd <- fine & (!digits_ok | nchar(plain) > 25L)
-  odd[is.na(odd)] <- FALSE
-  # as.character() would write a whole number below about 1e21 with every digit
-  # the double holds (12345678901234567168), so the 15 digits are asked for.
-  plain[odd] <- sprintf("%.15g", x[odd])
-  plain
+  v <- x[todo]
+  # The first of 15, 16 and 17 significant digits that reads back as v; 17
+  # always does, so a reader that cannot confirm it still gets 17.
+  sci <- rep(NA_character_, length(v))
+  for (digits in 15:17) {
+    open <- which(is.na(sci))
+    if (length(open) == 0L) {
+      break
+    }
+    candidate <- sprintf("%.*e", digits - 1L, v[open])
+    same <- dta_read_doubles(candidate) == v[open]
+    same[is.na(same)] <- FALSE
+    sci[open[same]] <- candidate[same]
+  }
+  last <- which(is.na(sci))
+  sci[last] <- sprintf("%.16e", v[last])
+
+  sign <- ifelse(startsWith(sci, "-"), "-", "")
+  body <- sub("^-", "", sci)
+  digits <- sub("0+$", "", gsub(".", "", sub("e.*$", "", body), fixed = TRUE))
+  exponent <- as.integer(sub("^.*e", "", body))
+  n <- nchar(digits)
+  plain <- ifelse(
+    exponent >= 0L,
+    ifelse(
+      n <= exponent + 1L,
+      paste0(digits, strrep("0", pmax(0L, exponent + 1L - n))),
+      paste0(substr(digits, 1L, exponent + 1L), ".", substr(digits, exponent + 2L, n))
+    ),
+    paste0("0.", strrep("0", pmax(0L, -exponent - 1L)), digits)
+  )
+  plain <- paste0(sign, plain)
+  with_exponent <- paste0(
+    sign, substr(digits, 1L, 1L), ifelse(n > 1L, paste0(".", substr(digits, 2L, n)), ""),
+    "e", sprintf("%+03d", exponent)
+  )
+  out[todo] <- ifelse(nchar(plain) <= 25L, plain, with_exponent)
+  out
+}
+
+# Text read as numbers the way as.numeric() reads it, but a text that JSON can
+# read is read by jsonlite (the C library's correctly rounded strtod): R's own
+# parser misrounds a long or a far-out number on platforms without an extended
+# long double (macOS arm64), so a number written by dta_display_number() could
+# come back as its neighbour there. Only a text that is a JSON number goes to
+# jsonlite (anything else, `[1,2]` or `true`, would be read as something other
+# than one number); the rest (`0x1F`, `007`, ` 5`, `NA`) goes to as.numeric(),
+# with its warning where it gives one.
+dta_text_to_double <- function(text) {
+  out <- numeric(length(text))
+  plain <- grepl("^-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?$", text)
+  out[plain] <- dta_read_doubles(text[plain])
+  out[!plain] <- as.numeric(text[!plain])
+  out
+}
+
+# Decimal texts, each a JSON number, read by jsonlite; NA where one cannot be read.
+dta_read_doubles <- function(text) {
+  as_doubles <- function(parsed) vapply(parsed, as.double, numeric(1))
+  tryCatch(
+    as_doubles(jsonlite::parse_json(paste0("[", paste(text, collapse = ","), "]"))),
+    error = function(e) {
+      vapply(text, function(one) {
+        tryCatch(as_doubles(jsonlite::parse_json(paste0("[", one, "]"))), error = function(e) NA_real_)
+      }, numeric(1), USE.NAMES = FALSE)
+    }
+  )
 }
 
 #' @title Width and Decimals of a SAS Format

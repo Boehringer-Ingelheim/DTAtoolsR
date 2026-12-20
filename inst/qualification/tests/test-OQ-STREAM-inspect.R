@@ -326,6 +326,11 @@ test_that("OQ-STREAM-039 | explain_messages() says the field of a matrix header 
   qa_step("a wrong text above the row label is one header finding", mx_expect("columnspec", NA, "ID", "rowLabelHeader"), mx_found(wrong))
   qa_step("and so is an empty field where a text is declared", mx_expect("columnspec", NA, "ID", "rowLabelHeader"), mx_found(emptied))
 
+  # With the detail at hand the finding shows the text that stands there.
+  shown <- suppressMessages(explain_messages(wrong, n = Inf))$actual
+  qa_step("with the detail readable the wrong text is shown", TRUE, grepl("wrong", shown, fixed = TRUE))
+  qa_step("and the finding does not say it could not be read", FALSE, grepl("could not be read", shown, fixed = TRUE))
+
   testthat::local_mocked_bindings(
     inspect = function(x, id = NULL, ...) cli::cli_abort("simulated failure"),
     .package = "DTAtools"
