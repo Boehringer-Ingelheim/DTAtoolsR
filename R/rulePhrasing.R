@@ -332,11 +332,10 @@
     return("0")
   }
 
-  # as.numeric() is not correctly rounded (about one decimal in 4,000 to 5,000 on
-  # Windows, far-out numbers on macOS arm64; see dta_display_number()), and the
-  # strtod behind jsonlite misreads some texts next to a power of two on Windows
-  # (2^594 was phrased as the double below it), so the read-back goes through
-  # arrow's parser, which rounds correctly.
+  # as.numeric() is not correctly rounded, and the strtod behind jsonlite
+  # misreads some texts next to a power of two on Windows (2^594 was phrased as
+  # the double below it; columns_specs_from_word() says how far R's parser is
+  # off), so the read-back goes through arrow's parser, which rounds correctly.
   sci <- NULL
   for (digits in 15:17) {
     sci <- sprintf("%.*e", digits - 1L, x)

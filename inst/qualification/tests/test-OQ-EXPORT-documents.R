@@ -3228,7 +3228,9 @@ test_that("OQ-EXPORT-088 | a number is written as the first of its roundings to 
   # without the machine's parser, so the steps are the same on every platform;
   # the texts are CPython's (the 15-digit rounding of the neighbour,
   # 8.59080800000000, reads back as the correctly rounded double, the 16-digit
-  # one, 8.590807999999999, as the neighbour).
+  # one, 8.590807999999999, as the neighbour). The steps pin the writer's half:
+  # no step observes the parser, so when a correctly rounded reader of data
+  # files lands LIM-039 is closed by hand and these steps stay as writer steps.
   qa_step("LIM-039: the correctly rounded double of 8.590808 is written 8.590808", "8.590808", .format_scalar_value(qa_exact_double("8.590808")))
   qa_step(
     "LIM-039: the double just below it, which R's parser reads for 8.590808 on Windows, is written 8.590807999999999",
@@ -3248,14 +3250,12 @@ test_that("OQ-EXPORT-088 | a number is written as the first of its roundings to 
 
   # The round trip through the Word table. A SAS Num column reads a permitted
   # value with R's as.numeric(), the reader of a data file, so only numbers
-  # whose texts that parser reads exactly go through it here: nothing beyond
-  # 1e22 or below 1e-22 (misread on macOS arm64), and none of the decimals it
-  # misreads on Windows (about one in 4,000 to 5,000, such as 8.590808; the steps on
+  # whose texts that parser reads exactly on Windows (run) go through it here,
+  # and none of the decimals it misreads there (such as 8.590808; the steps on
   # "same text, same number" below use such texts, where both sides read with
-  # as.numeric()); the texts here read exactly on Windows (run) and on macOS
-  # arm64 (emulated from R's source). That is a limit of the parser, not of the
-  # table. Data holding the very numbers a specification permits shows no
-  # finding against the specification read back.
+  # as.numeric()). That is a limit of the parser, not of the table. Data
+  # holding the very numbers a specification permits shows no finding against
+  # the specification read back.
   safe <- c(
     qa_exact_double("9999999999999998"), 2^70, 0.1 + 0.2, 1 / 3,
     qa_exact_double("12345678901234567890"), 100000, qa_exact_double("0.00001")

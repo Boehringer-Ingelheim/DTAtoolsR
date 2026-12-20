@@ -345,18 +345,17 @@ requirements:
       A YAML specification is read by yaml::read_yaml(), a JSON one by
       jsonlite, and a SAS7BDAT or XPT file holds binary doubles, so against
       those the number read from the table can be a neighbour of the one they
-      hold. R's parser is not correctly rounded where long double has a 64-bit
-      mantissa (Windows; Linux on x86_64, inferred and not run): measured on
-      Windows, as.numeric() reads about one ordinary decimal in 4,000 to 5,000 as the
-      neighbour of the correctly rounded double (two sweeps of 200,000 random
-      seven-digit decimals gave 45 and 52, among them 8.590808, 5.763849 and 6.701349; 192 of
-      1,048,787 texts of the writer, at every magnitude), and some texts next to
-      a power of two, where yaml::read_yaml() read those decimals correctly
-      rounded. Where long double is no wider than double (macOS on arm64) those
-      decimals read correctly, but a number beyond 1e22 or below 1e-22 is
-      misread (emulated from R's source, inferred and not run). That is a known
-      limit of R's parser, to be removed by a correctly rounded reader of data
-      files, not of the table.
+      hold. R's parser is not correctly rounded: measured on Windows,
+      as.numeric() reads about 1 in 4,000 ordinary decimals (1 in 3,300 to 1 in
+      5,000 over eight seeded sweeps of 200,000 seven- and eight-digit decimals)
+      as the neighbour of the correctly rounded double, 8.590808, 5.763849 and
+      6.701349 among them, and some texts next to a power of two;
+      yaml::read_yaml() read all of those decimals correctly rounded. Other
+      platforms and architectures were not measured; R's parser is known to
+      misread on some of them (see the CHANGELOG entry of 0.30.0 for macOS
+      arm64), which is why the tests build far-out numbers with
+      exact_double()/qa_exact_double(). That is a known limit, to be removed by
+      a correctly rounded reader of data files, not of the table (LIM-039).
     risk: medium
     category: integrity
     covers: [columns_specs_from_word, export_specs_table]
@@ -370,8 +369,7 @@ requirements:
       cell reads back as no length. Closes DEV-014. A column id with spaces
       ("Subject ID") is written in its id cell as it is and read back as it
       was written. The numbers of the round trip steps are texts that R's
-      parser reads exactly on Windows (run) and on macOS arm64 (emulated):
-      nothing beyond 1e22 or below 1e-22. The steps on the same text and the
+      parser reads exactly on Windows (run). The steps on the same text and the
       same number use decimals that R's parser misreads on Windows (8.590808),
       where the table and the data file are read by the same parser; the writer
       steps keep the exotic values, and read the written text with arrow's
@@ -1114,8 +1112,9 @@ requirements:
       written, and a text of 17 digits is written without that check: a
       correctly rounded one always reads back, and the texts of a C library
       that misrounds the last digit were found to read back too (300,000
-      doubles swept on Windows: 305 texts of 17 digits that differ in the last
-      digit from the correctly rounded one, none that fails to read back). That
+      doubles swept on Windows, significands in [1, 1.12): 305 texts of 17
+      digits that differ in the last digit from the correctly rounded one, none
+      that fails to read back). That
       text shall be written without an exponent if it has at most 25 characters
       (a sign and a decimal point counted; 1e23 as a 1 and 23 zeros, 1e24 as a
       1 and 24 zeros) and with an exponent otherwise (1e+25, 1e-300). An
@@ -1125,10 +1124,14 @@ requirements:
       writes as it does for a scalar. The text is the number the double holds,
       which is not the number its source text spelled where R's parser
       misread that text (LIM-039, a known limit to be removed by a correctly
-      rounded reader of data files): the cell 8.590808 of a data file, read on
-      Windows as the double just below the correctly rounded one, is written
-      8.590807999999999, where the same value from a binary source or a YAML
-      specification is written 8.590808.
+      rounded reader of data files). Measured on Windows, two paths: the cell
+      8.590808 of a CSV file, read as the double just below the correctly
+      rounded one, is written 8.590807999999999 in a finding's Actual box
+      (REQ-REPORT-020), where the same value from a binary source or a YAML
+      specification is written 8.590808; and a permitted value given in R as
+      the literal 8.590808 is the same neighbour and is written
+      8.590807999999999 in the table export_specs_table() writes and in the
+      column table of a document.
     risk: low
     category: functional
     covers: [write_dta, write_dataset_metadata]

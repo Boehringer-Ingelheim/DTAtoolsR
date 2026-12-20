@@ -1154,7 +1154,7 @@ limitations:
       wherever they stand is loaded with stream = "never".
 
   - id: LIM-039
-    title: A number that R's parser misread is written as the text of the double it holds, and a table read by it can disagree with a YAML or a binary source
+    title: A number that R's parser misread is written as the text of the double it holds, and the readers of text can disagree
     affects: [REQ-EXPORT-052, REQ-EXPORT-019, REQ-REPORT-020]
     reference: >
       R/columnSpecChecks.R (dta_display_number); R/DTAColumnSpecCollection-class.R
@@ -1163,22 +1163,37 @@ limitations:
     consequence: >
       A data file (CSV or text) and the permitted values of a Word table are
       read by R's as.numeric(), a YAML specification by yaml::read_yaml(), a
-      JSON one by jsonlite, and a SAS7BDAT or XPT file holds binary doubles.
-      R's parser is not correctly rounded where long double has a 64-bit
-      mantissa (measured on Windows, inferred for Linux on x86_64): about one
-      ordinary decimal in 4,000 to 5,000 is read as the neighbour of the correctly
-      rounded double (8.590808, 5.763849 and 6.701349 are three), and on macOS
-      on arm64 a number beyond 1e22 or below 1e-22 is. Two things follow. A
-      double is written, and shown in a finding, as the text of the double it
-      holds: the data cell 8.590808, read on Windows as the neighbour, is shown
-      8.590807999999999 in the Actual box of a finding and in an exported
-      specification, where the same value from a binary source or a YAML
-      specification is shown 8.590808. And two readers can disagree about one
-      text: a YAML specification permitting 8.590808 reports a finding for a CSV
-      cell 8.590808 on Windows (on every release of the package), a Word table
-      permitting it does not, and the Word table reports one for an XPT file
-      holding the correctly rounded double. The steps pin the first effect with
-      doubles built by arithmetic, so that they hold on every platform; the
-      second depends on the machine's parser and is not pinned. The package
-      has no switch for the reader; the limit goes with a correctly rounded
-      reader of text on the data side, which is a follow-up of its own.
+      JSON one by jsonlite (not verified), and a SAS7BDAT or XPT file holds
+      binary doubles. R's parser is not correctly rounded. Measured on Windows,
+      as.numeric() reads about 1 in 4,000 ordinary decimals (1 in 3,300 to 1 in
+      5,000 over eight seeded sweeps of 200,000 seven- and eight-digit decimals)
+      as the neighbour of the correctly rounded double, 8.590808, 5.763849 and
+      6.701349 among them, and some texts next to a power of two. The sample:
+      the texts d.dddddd (an integer part from 1 to 9, or from 1 to 99, and six
+      random digits), seeds 1, 2, 3 and 42, 200,000 texts each, 402 of
+      1,600,000 misread; the correctly rounded double is arrow's float64 cast,
+      with which CPython's float() agrees on all 402; yaml::read_yaml() and
+      jsonlite read all 402 correctly rounded. Other platforms and
+      architectures were not measured; R's parser is known to misread on some
+      of them (see the CHANGELOG entry of 0.30.0 for macOS arm64), which is why
+      the tests build far-out numbers with exact_double()/qa_exact_double().
+      Two things follow. A double is written, and shown in a finding, as the
+      text of the double it holds. Measured on Windows: the cell 8.590808 of a
+      CSV file, read as the neighbour, is shown 8.590807999999999 in the Actual
+      box and in the columnspec_data row of a finding (8.590808 before this
+      change), where the same value from a binary source or a YAML
+      specification is shown 8.590808; and a permitted value given in R as the
+      literal 8.590808 is the same neighbour and is written 8.590807999999999
+      in the table export_specs_table() writes and in the column table of a
+      document (8.590808 before this change; a Word table that holds the text
+      8.590808 is read back as that text and written as it is). And two readers can disagree about one text: a YAML
+      specification permitting 8.590808 reports a finding for a CSV cell
+      8.590808 on Windows (also before this change), a Word table permitting it
+      does not, and the Word table reports one for an XPT file holding the
+      correctly rounded double. The steps pin the writer's half of the first
+      effect only: they build the neighbour by arithmetic (the correctly
+      rounded double minus 2^-49), so they hold on every platform, and no step
+      observes the parser. The second effect depends on the machine's parser
+      and is not pinned. The package has no switch for the reader. When a
+      correctly rounded reader of data files lands, LIM-039 is closed by hand,
+      and the steps stay as writer steps.

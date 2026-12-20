@@ -815,12 +815,13 @@ test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical d
   # the report shows.
   # LIM-039: a double is shown as the text of the double it holds. Column D
   # holds the double just below the correctly rounded 8.590808, which is what
-  # R's parser reads for that text on Windows (about one decimal in 4,000 to 5,000 is
-  # read as its neighbour). It is built by arithmetic, not by the machine's
-  # parser, so the step is the same on every platform: the finding shows
-  # 8.590807999999999 (the 15-digit rounding, 8.59080800000000, reads back as
-  # the other double; CPython agrees), where the correctly rounded double shows
-  # 8.590808 (the next step of OQ-EXPORT-088).
+  # R's parser reads for that text on Windows. It is built by arithmetic, not
+  # by the machine's parser, so the step is the same on every platform and pins
+  # the writer's half only (no step observes the parser; LIM-039 is closed by
+  # hand when a correctly rounded reader of data files lands, and the step
+  # stays): the finding shows 8.590807999999999 (the 15-digit rounding,
+  # 8.59080800000000, reads back as the other double; CPython agrees), where the
+  # correctly rounded double shows 8.590808 (the next step of OQ-EXPORT-088).
   specs_value <- DTAColumnSpecCollection(columns = list(
     A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = FALSE, values = c(0.3, 1)),
     B = DTAColumnSpec(id = "B", type = "SAS Num", nullable = FALSE, values = c(1, 2)),

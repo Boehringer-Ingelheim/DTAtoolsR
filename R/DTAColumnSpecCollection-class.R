@@ -629,18 +629,17 @@ dta_word_nullable_word <- function(text, words) {
 #' holds binary doubles, so against those the number read from the table can be
 #' a neighbour of the one they hold: a specification exported to Word and read
 #' back can give another verdict than the one it was made from. The reason is
-#' R's parser, which is not correctly rounded where `long double` has a 64-bit
-#' mantissa (Windows; Linux on x86_64, inferred and not run). Measured on
-#' Windows, `as.numeric()` reads about one ordinary decimal in 4,000 to 5,000 as the
-#' neighbour of the correctly rounded double (two sweeps of 200,000 random
-#' seven-digit decimals gave 45 and 52, among them `8.590808`, `5.763849` and
-#' `6.701349`; 192 of 1,048,787 texts of the writer, at every magnitude), and
-#' some texts next to a power of two; `yaml::read_yaml()` read those decimals
-#' correctly rounded. Where `long
-#' double` is no wider than `double` (macOS on arm64) those decimals read
-#' correctly, but a number beyond 1e22 or below 1e-22 is misread (emulated from
-#' R's source, inferred and not run). That is a known limit of R's parser, to be
-#' removed by a correctly rounded reader of data files, not of the table.
+#' R's parser, which is not correctly rounded. Measured on Windows,
+#' `as.numeric()` reads about 1 in 4,000 ordinary decimals (1 in 3,300 to 1 in
+#' 5,000 over eight seeded sweeps of 200,000 seven- and eight-digit decimals) as
+#' the neighbour of the correctly rounded double, `8.590808`, `5.763849` and
+#' `6.701349` among them, and some texts next to a power of two;
+#' `yaml::read_yaml()` read all of those decimals correctly rounded. Other
+#' platforms and architectures were not measured; R's parser is known to
+#' misread on some of them (see the CHANGELOG entry of 0.30.0 for macOS arm64),
+#' which is why the tests build far-out numbers with
+#' `exact_double()`/`qa_exact_double()`. That is a known limit, to be removed by
+#' a correctly rounded reader of data files, not of the table.
 #'
 #' The Nullable cell reads as yes when it starts with `Yes`, `Y` or `True`, and
 #' as no when it starts with `No`, `N` or `False` (any case), and that word

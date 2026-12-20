@@ -100,42 +100,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   R's own conversion and not the `strtod` that `jsonlite` uses (it misreads
   some texts next to a power of two on Windows). R's `as.numeric()` is the
   reader of a data file (a CSV or text file) and of a permitted number in the
-  table of a Word document: `columns_specs_from_word()` reads it with that, so
-  a number typed into the table and the same text in a data file are the same
-  number. A YAML specification is read by `yaml::read_yaml()`, a JSON one by
-  `jsonlite`, and a SAS or XPT file holds binary doubles. R's parser is not
-  correctly rounded where `long double` has a 64-bit mantissa (Windows; Linux
-  on x86_64, inferred and not run): on Windows `as.numeric()` reads about one
-  ordinary decimal in 4,000 to 5,000 as the neighbour of the correctly rounded double
-  (two sweeps of 200,000 random seven-digit decimals gave 45 and 52, among them `8.590808`; 192 of
-  1,048,787 texts the writer wrote, at every magnitude), and some texts next to
-  a power of two; on macOS on arm64 those decimals read correctly, but a number
-  beyond 1e22 or below 1e-22 does not (emulated from R's source, not run). That
-  is a known limit of R's parser, to be removed by a correctly rounded reader
-  of data files, and two things follow from it (LIM-039 of the qualification
-  register). A double that R's parser has misread is written as the text of the
-  double it holds: the data cell `8.590808`, read on Windows, is shown as
-  `8.590807999999999` in a finding's Actual box and in an exported
-  specification, where the same value from a binary source or a YAML
-  specification is shown as `8.590808`. And a YAML specification and a CSV file
-  holding the same text can disagree on Windows (a finding for a value the
-  specification permits, as before this release), as can a Word table and an
-  XPT file. A Length of 1000 or more is written in plain digits in that table
+  table of a Word document: `columns_specs_from_word()` reads it with that, so a number typed into the table and the same text in a
+  data file are the same number. A YAML specification is read by
+  `yaml::read_yaml()`, a JSON one by `jsonlite`, and a SAS or XPT file holds
+  binary doubles. R's parser is not correctly rounded: measured on Windows,
+  `as.numeric()` reads about 1 in 4,000 ordinary decimals (1 in 3,300 to 1 in
+  5,000 over eight seeded sweeps of 200,000 seven- and eight-digit decimals) as
+  the neighbour of the correctly rounded double (`8.590808`, `5.763849` and
+  `6.701349` are three), and some texts next to a power of two;
+  `yaml::read_yaml()` read all of those decimals correctly rounded. Other
+  platforms and architectures were not measured; R's parser is known to misread
+  on some of them (see the entry of 0.30.0 below for macOS arm64), which is why
+  the tests build far-out numbers with `exact_double()`/`qa_exact_double()`.
+  That is a known limit, to be removed by a correctly rounded reader of data
+  files, and two things follow from it (LIM-039 of the qualification register).
+  A double that R's parser has misread is written as the text of the double it
+  holds: the data cell `8.590808` of a CSV file, read on Windows, is shown as
+  `8.590807999999999` in a finding's Actual box and in its technical detail (it
+  was `8.590808`), where the same value from a binary source or a YAML
+  specification is shown as `8.590808`, and a permitted value given in R as the
+  literal `8.590808` is written `8.590807999999999` in an exported specification
+  and in a document's column table (it was `8.590808`). And a YAML specification and a CSV file holding the same
+  text can disagree on Windows (a finding for a value the specification permits,
+  as before this release), as can a Word table and an XPT file.
+  A Length of 1000 or more is written in plain digits in that table
   (it was `1,000`, which the reader refused) and in the type cell of the column
   table of a document (a Length of 100000 read `SAS Char (1e+05)`). The 15- and
   16-digit texts are checked by the read-back, a text of 17 digits is written
   without that check: a correctly rounded one always reads back, and the texts
   of a C library that misrounds the last digit were found to read back too (a
-  sweep of 300,000 doubles on Windows gave 305 texts of 17 digits that differ
-  in the last digit from the correctly rounded one, and none that fails to read
-  back); the last digit of a 16- or 17-digit text can differ by one between
-  platforms. A `pattern` of a number column is matched against the text
-  `dta_numeric_text()` gives, not against the text a finding shows: a fraction
-  with its 15 significant digits (`1/3` as `0.333333333333333`, where the
-  finding shows `0.3333333333333333`), a whole number below 1e15 with all its
-  digits, and a whole number of 1e15 or more with the digits R prints for the
-  double (`2^60` as `1152921504606846976`). An integer, a 64-bit
-  integer included, keeps all its digits. The rule holds for the column table of
+  sweep of 300,000 doubles on Windows, with significands in [1, 1.12), gave 305
+  texts of 17 digits that differ in the last digit from the correctly rounded
+  one, and none that fails to read back); the last digit of a 16- or 17-digit
+  text can differ by one between platforms. A `pattern` of a number column is
+  matched against the text `dta_numeric_text()` gives, not against the text a
+  finding shows: a whole number below 1e15 with
+  all its digits, a number of 1e15 or more with the digits R prints for it
+  rounded to a whole number (`2^60` as `1152921504606846976`, `1e15 + 0.25` as
+  `1000000000000000`), any other number as `as.character()` prints it (`1/3` as
+  `0.333333333333333`, where the finding shows `0.3333333333333333`). An
+  integer, a 64-bit integer included, keeps all its digits. The rule holds for the column table of
   a document, for the permitted values of that table and for the technical
   detail of a finding in the validation report: the offending value, the
   permitted values, the constant and the bounds of the specification (not the

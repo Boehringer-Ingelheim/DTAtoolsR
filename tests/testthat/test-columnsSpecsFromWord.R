@@ -682,10 +682,9 @@ test_that("a number is written into the specifications table as the text that re
 })
 
 test_that("data holding the permitted numbers passes against the table read back, and a neighbour is a finding", {
-  # Only numbers R's own parser reads exactly on the platforms checked go
-  # through the round trip (nothing beyond 1e22 or below 1e-22, none of the
-  # decimals it misreads on Windows): a SAS Num column reads a permitted value
-  # with as.numeric(), the reader of a data file
+  # Only numbers R's own parser reads exactly on Windows go through the round
+  # trip (none of the decimals it misreads there): a SAS Num column reads a
+  # permitted value with as.numeric(), the reader of a data file
   values <- c(
     exact_double("9999999999999998"), 2^70, 0.1 + 0.2, 1 / 3,
     exact_double("12345678901234567890"), 100000, exact_double("0.00001")
@@ -717,9 +716,9 @@ test_that("a number next to a power of two is written as the text that a correct
   # Built by arithmetic, not by a parser: the doubles just below 2^652, 2^-506
   # and 2^594 (whose 15-digit and 16-digit texts read as the power on some
   # readers), the power 2^594 and the doubles of the hand list. R's own parser
-  # misreads some of these texts (it rounds twice, and far-out numbers on macOS
-  # arm64), so they are not sent through the data check here: the writer is the
-  # subject, and the reader is arrow's
+  # misreads some texts next to a power of two on Windows, so they are not sent
+  # through the data check here: the writer is the subject, and the reader is
+  # arrow's
   values <- c(
     (2 - 2^-52) * 2^651, (2 - 2^-52) * 2^-507, (2 - 2^-52) * 2^593, 2^594,
     (2 - 17 * 2^-52) * 2^-572, 2^-594

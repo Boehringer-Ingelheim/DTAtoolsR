@@ -1258,4 +1258,28 @@ test_that("a pattern of a number column is matched against dta_numeric_text(), n
   fifteen <- dta_check_column_spec("X", list(type = "number", pattern = "^1152921504606850000$"), 2^60)
   expect_identical(fifteen$row, 1L)
   expect_identical(fifteen$data, "1152921504606847000")
+  # 2^70 is 1180591620717411303424 (22 digits): as.character() writes it with an
+  # exponent, so the text is laid out again from the double. Its first 17 digits
+  # are exact on every platform (the digits past them are the platform's, and
+  # Windows prints ...303444), so the pattern holds those and the length; its
+  # 15-digit rounding, 1180591620717410000000, does not match
+  expect_null(dta_check_column_spec("X", list(type = "number", pattern = "^11805916207174113[0-9]{5}$"), 2^70))
+  rounded <- dta_check_column_spec("X", list(type = "number", pattern = "^1180591620717410000000$"), 2^70)
+  expect_identical(rounded$row, 1L)
+  # a number of 1e15 or more that is not whole is matched as the whole number it
+  # rounds to: 1e15 + 0.25 is 1000000000000000 (a quarter is not a tie)
+  expect_null(dta_check_column_spec("X", list(type = "number", pattern = "^1000000000000000$"), 1e15 + 0.25))
+  expect_identical(
+    dta_check_column_spec("X", list(type = "number", pattern = "^1000000000000000\\.25$"), 1e15 + 0.25)$row, 1L
+  )
+})
+
+test_that("a bound of 64-bit integer type keeps all its digits in the finding", {
+  # 2^53 + 1 is the first integer a double cannot hold; the comparison already
+  # uses the integer64 bound, and the text of the finding must too
+  bound <- bit64::as.integer64("9007199254740993")
+  found <- dta_check_column_spec("X", list(type = "number", maximum = bound), 2^53 + 2)
+  expect_identical(found$row, 1L)
+  expect_identical(found$message, "must be <= 9007199254740993")
+  expect_identical(found$columnspec, "9007199254740993")
 })
