@@ -135,13 +135,15 @@ test_that("dta_display_number writes a value next to a power of two as the text 
   expect_identical(dta_text_to_double(dta_display_number(values)), values)
 })
 
-test_that("the digits of %g and the exponent layout write the same text between 1e-4 and 1e15", {
-  # dta_display_number() takes the plain digits of "%g" in that range and lays
-  # the exponent form out outside it; the two must not disagree where they meet
+test_that("the digits of %g, the whole numbers and the exponent layout write the same text between 1e-4 and 1e15", {
+  # dta_display_number() takes the plain digits of "%g" in that range, writes a
+  # whole number with sprintf("%.0f") and lays the exponent form out outside it;
+  # the three must not disagree where they meet
   set.seed(7)
   v <- c(
     0.1 + 0.2, 1 / 3, 2 / 3, 123456.789, 1e-4, 0.00012345678901234567, 999999999999999.9,
     1e14 + 0.5, 1234567890123.4567, -0.5, -123456.789012345678, 2^-13, 1e15 - 0.125,
+    1, 7, 100000, -3, -250000, 2^40, 123456789012345, 999999999999999,
     10^runif(200, -4, 14.9) * sample(c(-1, 1), 200, replace = TRUE)
   )
   expect_identical(dta_display_number(v), dta_display_exponent(dta_shortest_reading(v, "e")))
