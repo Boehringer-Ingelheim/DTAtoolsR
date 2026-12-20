@@ -71,10 +71,13 @@ form_value_error <- function(where, problem, .envir = parent.frame()) {
 form_number_pattern <- "^[+-]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]+)?$"
 
 # The number a text that matches `form_number_pattern` spells. R's own
-# as.numeric() is not correctly rounded where `long double` is no wider than
-# `double` (macOS arm64) and reads some 17-digit decimals one ulp off, so the
-# text is rewritten in JSON's number grammar and read by jsonlite, whose parser
-# uses the C library's strtod. Overflow (`1e400`) is Inf either way.
+# as.numeric() is not correctly rounded (it rounds twice, and where `long
+# double` is no wider than `double`, macOS arm64, it reads some 17-digit
+# decimals one ulp off), so the text is rewritten in JSON's number grammar and
+# read by jsonlite, whose parser uses the C library's strtod; on Windows that
+# strtod misreads some texts next to a power of two. The same corner is in
+# dta_reread_overflow() and is not closed here.
+# Overflow (`1e400`) is Inf either way.
 form_parse_number <- function(text) {
   parts <- regmatches(
     text, regexec("^([+-]?)([0-9]*)[.]?([0-9]*)([eE][+-]?[0-9]+)?$", text)
@@ -108,8 +111,9 @@ form_bound_text <- function(x) {
   form_number_text(x)
 }
 
-# The shortest text that reads back as exactly this number. `as.character()`
-# would show 100000 as "1e+05" and 0.1 + 0.2 as "0.3", which is another number.
+# The first of the 15-, 16- and 17-digit texts that reads back as exactly this
+# number (not always the shortest text that does). `as.character()` would show
+# 100000 as "1e+05" and 0.1 + 0.2 as "0.3", which is another number.
 form_number_text <- function(x) {
   if (is.null(x) || length(x) == 0) {
     return("")
