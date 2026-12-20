@@ -1,9 +1,11 @@
 #' @title Generate table containing all DTA column specs
 #' @description
 #' This function takes a DTAColumnSpecCollection and generates a Word document containing a table with the DTA columns specs.
-#' A permitted number is written as the shortest text that reads back as the
-#' same number, in plain digits up to 25 characters, so
-#' [columns_specs_from_word()] reads the numbers that were written.
+#' A permitted value that is a number is written as the shortest text of 15, 16
+#' or 17 significant digits that reads back as the same number, in plain digits
+#' up to 25 characters, so [columns_specs_from_word()] reads the numbers that
+#' were written. The Length cell is written in plain digits (`1000`, not
+#' `1,000`).
 #' @importFrom yaml read_yaml
 #' @importFrom dplyr any_of everything where
 #' @importFrom cli cli_alert_success cli_abort
@@ -78,9 +80,11 @@ export_specs_table <- function(
   get_spec_length <- function(spec) {
     structure <- spec@structure
     if (is.null(structure) || is.null(structure@length)) {
-      return(NA_real_)
+      return(NA_character_)
     }
-    as.numeric(structure@length)
+    # Text, not a number: flextable writes the number 1000 as "1,000", which the
+    # reader does not take for a length.
+    dta_display_number(as.numeric(structure@length))
   }
 
   get_spec_description <- function(spec) {

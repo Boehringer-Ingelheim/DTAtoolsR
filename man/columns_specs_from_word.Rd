@@ -47,8 +47,9 @@ lines of their own: \verb{#@values: "A"; "B"} and \verb{#@pattern: ^[A-Z]\{3\}$}
 value that holds the separator, or a quote or a space at either end, is
 written in double quotes with any quote inside doubled (\verb{"say ""hi"""}), and
 read back as typed; \code{export_specs_table()} refuses a value with a line break,
-which a one-line marker cannot carry. A permitted number is written as the
-shortest text that reads back as the same number (\code{0.1 + 0.2} as
+which a one-line marker cannot carry. A permitted value that is a number is
+written as the shortest text of 15, 16 or 17 significant digits that reads
+back as the same number (\code{0.1 + 0.2} as
 \code{0.30000000000000004}, which is not the number \code{0.3}) and a \verb{SAS Num}
 column reads it with the correctly rounded reader of \code{arrow} (R's own
 conversion misrounds on some platforms), so data holding the numbers that

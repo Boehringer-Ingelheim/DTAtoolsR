@@ -18,7 +18,8 @@ written as the shortest text of 15, 16 or 17 significant digits that reads
 back as exactly the same double, so the text is always the number and never
 a neighbour of it: \code{0.1 + 0.2} is \code{0.30000000000000004} (it is not the
 number \code{0.3}), \code{1/3} is \code{0.3333333333333333}, \code{9999999999999998} stays
-\code{9999999999999998}. The read-back is done by the reader of \code{arrow}
+\code{9999999999999998}; the 15 digits are the least written, so a subnormal such
+as \code{5e-324} is \code{4.94065645841247e-324}. The read-back is done by the reader of \code{arrow}
 (\code{arrow::float64()} cast of the text, its own correctly rounded parser), not
 with \code{as.numeric()}, \code{as.character()} or \code{jsonlite}: R's own parser misrounds
 on platforms without an extended long double, and the \code{strtod} \code{jsonlite}
@@ -36,8 +37,9 @@ digits.
 
 It is the text of a number in the metadata and agreement text
 (\code{.format_scalar_value()}), in the column table of a document (permitted
-values and examples), in the table \code{export_specs_table()} writes (permitted
-values), and in the technical detail of a finding in the validation report
+values and examples), in the table \code{export_specs_table()} writes (a
+permitted value that is a number, and the Length), and in the technical
+detail of a finding in the validation report
 (the offending data value, the other values of the row, the row numbers and
 the counts there). The table of failing rows of that report is not written
 by it. \code{\link[=dta_numeric_text]{dta_numeric_text()}} is the text a value is \emph{matched} as and keeps

@@ -271,8 +271,9 @@ requirements:
       streamed file is. Any other number of a finding (the offending data
       value, shown in its Actual box and in the columnspec_data row of the
       technical detail, and the other numbers of that detail) follows the rule
-      of REQ-EXPORT-052: the shortest text that reads back as the same number,
-      without an exponent up to 25 characters and with one beyond (1e-300; 2^70
+      of REQ-EXPORT-052: the shortest text of 15, 16 or 17 significant digits
+      that reads back as the same number, without an exponent up to 25
+      characters and with one beyond (1e-300; 2^70
       written 1180591620717411300000; 0.1 + 0.2 written 0.30000000000000004,
       not 0.3). The requirement covers a finding, not the table of failing
       rows.

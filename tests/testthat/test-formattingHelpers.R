@@ -66,7 +66,7 @@ test_that(".format_scalar_value writes a number as the text that reads back as i
   }
 })
 
-test_that("dta_display_number writes the shortest text that reads back as the same number", {
+test_that("dta_display_number writes the shortest text of 15, 16 or 17 digits that reads back as the same number", {
   # hand-derived: 2^70 is 1180591620717411303424; its 17 significant digits
   # 1.1805916207174113e21 read back as it (the neighbours of 2^70 are 131072
   # and 262144 away, and 1180591620717411300000 is 3424 away), 16 digits do not.

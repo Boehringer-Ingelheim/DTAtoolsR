@@ -33,9 +33,11 @@ Invisibly, the flextable that was saved to \code{file}.
 }
 \description{
 This function takes a DTAColumnSpecCollection and generates a Word document containing a table with the DTA columns specs.
-A permitted number is written as the shortest text that reads back as the
-same number, in plain digits up to 25 characters, so
-\code{\link[=columns_specs_from_word]{columns_specs_from_word()}} reads the numbers that were written.
+A permitted value that is a number is written as the shortest text of 15, 16
+or 17 significant digits that reads back as the same number, in plain digits
+up to 25 characters, so \code{\link[=columns_specs_from_word]{columns_specs_from_word()}} reads the numbers that
+were written. The Length cell is written in plain digits (\code{1000}, not
+\verb{1,000}).
 }
 \examples{
 specs <- create_example_DTAColumnSpecCollection()

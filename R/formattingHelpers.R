@@ -332,7 +332,8 @@ MISSING_VALUE_DISPLAY <- "(not specified)"
 #' and the empty string -- all render as `MISSING_VALUE_DISPLAY`
 #' (`"(not specified)"`). Set `truncate = FALSE` for complete agreement text
 #' instead of the default 80-character display summary. A double is written
-#' as the shortest text that reads back as the same number, in plain digits
+#' as the shortest text of 15, 16 or 17 significant digits that reads back as
+#' the same number, in plain digits
 #' (`100000`, not `1e+05`) when that has at most 25 characters and with an
 #' exponent otherwise (`1e-300`, `1e+40`); `0.1 + 0.2` is
 #' `0.30000000000000004`, which is not the number `0.3`. An integer,

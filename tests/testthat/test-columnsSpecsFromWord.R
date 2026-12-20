@@ -602,8 +602,9 @@ test_that("a permitted value holding a character a Word file cannot hold is refu
 test_that("numeric permitted values are written in plain digits, as in the document table", {
   expect_identical(word_values_round_trip(c(1e5, 250000, 3.5, 1e15, 1e-5)), c("100000", "250000", "3.5", "1000000000000000", "0.00001"))
   expect_identical(word_values_round_trip(c(1L, 20L)), c("1", "20"))
-  # the rule of the column table: the shortest text that reads back as the same
-  # number, plain up to 25 characters (2^70 is 1180591620717411303424, whose 17
+  # the rule of the column table: the shortest text of 15, 16 or 17 digits that
+  # reads back as the same number, plain up to 25 characters (2^70 is
+  # 1180591620717411303424, whose 17
   # digits are 1.1805916207174113e21; 1e40 and 1e-300 would take more than 25)
   expect_identical(
     word_values_round_trip(c(exact_double("1e-300"), 2^70, exact_double("1e40"), exact_double("12345678901234567890")), length = 30),
@@ -726,4 +727,25 @@ test_that("a permitted number next to a power of two reads back as itself throug
   )
   ds <- check(ds, persist = FALSE, quiet = TRUE)
   expect_identical(NROW(messages(ds, as_tibble = FALSE)), 1L)
+})
+
+test_that("a length of a thousand or more is written without a big mark and read back as it was", {
+  # flextable writes the number 1000 as "1,000" and 32767 as "32,767", which the
+  # reader refused: SAS allows a character length up to 32767
+  lengths <- c(A = 8, B = 999, C = 1000, D = 32767)
+  spec <- DTAColumnSpecCollection(columns = stats::setNames(
+    lapply(names(lengths), function(id) {
+      DTAColumnSpec(id = id, label = id, type = "SAS Char", length = lengths[[id]], nullable = FALSE)
+    }),
+    names(lengths)
+  ))
+  f <- withr::local_tempfile(fileext = ".docx")
+  export_specs_table(spec, file = f, quiet = TRUE)
+  cells <- docxtractr::docx_extract_all_tbls(docxtractr::read_docx(f))[[1]]
+  expect_identical(cells[["Length"]], c("8", "999", "1000", "32767"))
+  back <- columns_specs_from_word(f)
+  expect_identical(
+    vapply(back@columns, function(s) as.numeric(s@structure@length), numeric(1)),
+    lengths
+  )
 })

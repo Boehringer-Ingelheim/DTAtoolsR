@@ -93,12 +93,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   (`1e23` as a 1 and 23 zeros) and with one beyond (`1e+25`, `1e-300`). The
   digits written are no longer those the double happens to hold (a whole number
   of 20 digits used to be written `12345678901234567168`), and the text of a
-  number written into the table `export_specs_table()` writes reads back as the
-  same number: data holding exactly the permitted numbers passes the check
-  against the table `columns_specs_from_word()` reads. An integer, a 64-bit
-  integer included, keeps all its digits. The rule holds for the column table
-  of a document, for that table and for the technical detail of a finding in
-  the validation report (not for the table of failing rows). The technical
+  permitted value that is a number, written into the table
+  `export_specs_table()` writes, reads back as the same number: data holding
+  exactly the permitted numbers passes the check against the table
+  `columns_specs_from_word()` reads. A Length of 1000 or more is written in
+  plain digits there (it was `1,000`, which the reader refused). An integer, a
+  64-bit integer included, keeps all its digits. The rule holds for the column
+  table of a document, for the permitted values of that table and for the
+  technical detail of a finding in the validation report (not for the table of
+  failing rows). The technical
   detail of a finding shows the offending data value by the same rule (it
   showed `0.1 + 0.2` as `0.3`, `100000` as `1e+05`). Permitted values read
   from a Word table as text, and the read-back by which the text is chosen, use

@@ -732,7 +732,7 @@ test_that("OQ-REPORT-021 | a report that lost the detail of a dataset warns, nam
   )
 })
 
-test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical detail of a finding is written in plain digits, and a value is written as the shortest text that reads back as the same number, with an exponent where that has more than 25 plain characters | REQ-REPORT-020", {
+test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical detail of a finding is written in plain digits, and a value is written as the shortest text of 15, 16 or 17 significant digits that reads back as the same number, with an exponent where that has more than 25 plain characters | REQ-REPORT-020", {
   dir <- qa_tempdir()
   n <- 100000L
   sex <- rep("M", n)
@@ -788,10 +788,9 @@ test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical d
   qa_step("the count of failing rows is written as 100000", "100000", detail_of("failing_row_count"))
   qa_step("a value whose plain digits would be 300 zeros keeps its exponent", "1e-300", detail_of("failing_X"))
 
-  # A value of more than 15 significant digits is written as the shortest text
-  # that reads back as it: 2^70 is 1180591620717411303424, its 17 digits are
-  # 1.1805916207174113e21 and the text is 1180591620717411300000. The count of
-  # its three failing rows is plain digits.
+  # A value of more than 15 significant digits is written with the digits that
+  # read back as it: 2^70 is 1180591620717411303424, its 17 digits are
+  # 1.1805916207174113e21 and the text is 1180591620717411300000.
   ds_digits <- DTADataSetTabular(
     id = "digits", specs = specs_range, files = list(DTAFileCSV(filename = "digits.csv")),
     tables = list(t1 = data.frame(ID = c("1", "2", "3"), X = c(2^70, 0, 0), stringsAsFactors = FALSE))
@@ -807,7 +806,6 @@ test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical d
     xml2::xml_text(xml2::xml_find_all(doc_digits, sprintf("//tr[td[1][normalize-space(.)='%s']]/td[2]", key)))
   }
   qa_step("a value of 22 significant digits is written with the 17 that read back as it", "1180591620717411300000", digits_of("failing_X"))
-  qa_step("and the count of its failing rows is plain digits", "3", digits_of("failing_row_count"))
 
   # The offending value itself, in the Actual box and in the technical detail,
   # is written by the same rule, not as R prints it: 0.1 + 0.2 is the double

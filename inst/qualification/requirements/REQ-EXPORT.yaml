@@ -328,7 +328,9 @@ requirements:
       that contains the separator ";" or a quotation mark is written quoted (a
       quotation mark inside it doubled), a value that holds a tab inside is
       written as it is, and each is read back as it was. A numeric permitted
-      value shall be written in plain digits (100000, not 1e+05). A value that
+      value shall be written in plain digits (100000, not 1e+05) where the rule
+      of REQ-EXPORT-052 allows it, and a Length in plain digits (1000, not
+      1,000). A value that
       holds a line break, or another character that a Word document cannot
       hold (a control character, U+0001 to U+0008, U+000B, U+000C, U+000E to
       U+001F, or U+FFFE or U+FFFF), cannot be written on one line and shall
@@ -1061,9 +1063,10 @@ requirements:
   - id: REQ-EXPORT-052
     text: >
       A number written into a document by write_dta() or write_dataset_metadata()
-      shall be written in plain digits and not in scientific notation (a
-      value of one hundred thousand as 100000), also as a permitted value or an
-      example of a column in the table of column specifications, and a vector shall be written
+      shall be written in plain digits where the rule below allows it and not
+      in scientific notation (a value of one hundred thousand as 100000), also
+      as a permitted value or an example of a column in the table of column
+      specifications, and a vector shall be written
       element by element: a logical element as Yes or No, a missing element as
       "(not specified)", the elements joined by a comma and a space. A double
       shall be written as the shortest text of 15, 16 or 17 significant digits
@@ -1079,8 +1082,8 @@ requirements:
       a decimal point counted; 1e23 as a 1 and 23 zeros, 1e24 as a 1 and 24
       zeros) and with an exponent otherwise (1e+25, 1e-300). An integer, a 64-bit integer
       included, is not a double and shall be written with all its digits. The
-      rule shall hold for the column table of a document and for the table
-      export_specs_table() writes as it does for a scalar.
+      rule shall hold for the column table of a document and for the permitted
+      values in the table export_specs_table() writes as it does for a scalar.
     risk: low
     category: functional
     covers: [write_dta, write_dataset_metadata]

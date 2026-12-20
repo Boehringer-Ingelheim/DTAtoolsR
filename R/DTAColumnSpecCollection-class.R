@@ -617,8 +617,9 @@ dta_word_nullable_word <- function(text, words) {
 #' value that holds the separator, or a quote or a space at either end, is
 #' written in double quotes with any quote inside doubled (`"say ""hi"""`), and
 #' read back as typed; `export_specs_table()` refuses a value with a line break,
-#' which a one-line marker cannot carry. A permitted number is written as the
-#' shortest text that reads back as the same number (`0.1 + 0.2` as
+#' which a one-line marker cannot carry. A permitted value that is a number is
+#' written as the shortest text of 15, 16 or 17 significant digits that reads
+#' back as the same number (`0.1 + 0.2` as
 #' `0.30000000000000004`, which is not the number `0.3`) and a `SAS Num`
 #' column reads it with the correctly rounded reader of `arrow` (R's own
 #' conversion misrounds on some platforms), so data holding the numbers that

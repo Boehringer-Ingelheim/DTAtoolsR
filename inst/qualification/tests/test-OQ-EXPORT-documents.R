@@ -1060,7 +1060,10 @@ test_that("OQ-EXPORT-026 | columns_specs_from_word reads back the table export_s
     ),
     ARM = DTAColumnSpec(id = "ARM", label = "Arm", type = "SAS Char", length = 8, values = c("Placebo", "Active")),
     VISITNUM = DTAColumnSpec(id = "VISITNUM", label = "Visit Number", type = "SAS Int", format = "SAS 8.", nullable = TRUE),
-    AGE = DTAColumnSpec(id = "AGE", label = "Age", type = "SAS Num", nullable = TRUE)
+    AGE = DTAColumnSpec(id = "AGE", label = "Age", type = "SAS Num", nullable = TRUE),
+    # SAS allows a character length up to 32767; "1,000" and "32,767" are not lengths
+    COMMENT = DTAColumnSpec(id = "COMMENT", label = "Comment", type = "SAS Char", length = 1000, nullable = TRUE),
+    NOTES = DTAColumnSpec(id = "NOTES", label = "Notes", type = "SAS Char", length = 32767, nullable = TRUE)
   ))
   path <- file.path(dir, "roundtrip.docx")
   export_specs_table(coll, file = path, quiet = TRUE)
@@ -3036,7 +3039,7 @@ test_that("OQ-EXPORT-084 | permitted values with a separator, a quotation mark, 
   qa_check("a value holding a line break aborts with class dta_word_export_error", inherits(cond, "dta_word_export_error"))
 })
 
-test_that("OQ-EXPORT-088 | a number is written as the shortest text that reads back as the same number, in plain digits up to 25 characters, and a vector element by element | REQ-EXPORT-052 | tags: white-box", {
+test_that("OQ-EXPORT-088 | a number is written as the shortest text of 15, 16 or 17 significant digits that reads back as the same number, in plain digits up to 25 characters, and a vector element by element | REQ-EXPORT-052 REQ-EXPORT-019 | tags: white-box", {
   qa_step("one hundred thousand", "100000", .format_scalar_value(1e5))
   qa_step("a number above 1e14", "1000000000000000", .format_scalar_value(1e15))
   qa_step("a fraction", "0.25", .format_scalar_value(0.25))
@@ -3055,11 +3058,12 @@ test_that("OQ-EXPORT-088 | a number is written as the shortest text that reads b
   qa_step("a number of 302 plain digits keeps its exponent", "1e-300", .format_scalar_value(qa_exact_double("1e-300")))
   qa_step("a very large number keeps its exponent", "1e+40", .format_scalar_value(qa_exact_double("1e40")))
   # 12345678901234567890 is not a double; the double nearest to it is
-  # 12345678901234567168, spaced 2048 from its neighbours. The shortest text
-  # that reads back as that double is its 17 digits 1.2345678901234567e19: 16
+  # 12345678901234567168, spaced 2048 from its neighbours. The shortest text of
+  # 15, 16 or 17 digits that reads back as that double is its 17 digits
+  # 1.2345678901234567e19: 16
   # digits (1.234567890123457e19, 2832 away) lie closer to the neighbour.
   qa_step(
-    "a whole number of 20 digits is written as the shortest text that reads back as its double",
+    "a whole number of 20 digits is written with the 17 digits that read back as its double",
     "12345678901234567000", .format_scalar_value(qa_exact_double("12345678901234567890"))
   )
   # 9999999999999998 is exactly a double (below 2^54 the doubles are 2 apart),
@@ -3077,12 +3081,22 @@ test_that("OQ-EXPORT-088 | a number is written as the shortest text that reads b
   qa_step("a number of 25 plain characters is written plain", paste0("1", strrep("0", 24)), .format_scalar_value(qa_exact_double("1e24")))
   qa_step("a number of 26 plain characters keeps its exponent", "1e+25", .format_scalar_value(qa_exact_double("1e25")))
   qa_step("and the sign counts as a character", "-1e+24", .format_scalar_value(-qa_exact_double("1e24")))
+  # The decimal point counts too: 1e-23 is "0." + 22 zeros + "1", 25 characters
+  # (the 22 zeros and the 1 are the 23 places after the point), 1e-24 would be
+  # 26 and keeps its exponent, and so does -1e-23, which is 26 with its sign.
+  qa_step(
+    "a fraction of 25 plain characters is written plain",
+    paste0("0.", strrep("0", 22), "1"), .format_scalar_value(qa_exact_double("1e-23"))
+  )
+  qa_step("a fraction of 26 plain characters keeps its exponent", "1e-24", .format_scalar_value(qa_exact_double("1e-24")))
+  qa_step("and the sign counts with the point", "-1e-23", .format_scalar_value(-qa_exact_double("1e-23")))
   qa_step("a numeric permitted value in the column table", "100000, 7", table[["Allowed Values / Pattern"]][1])
   qa_step("a numeric example in the column table", "Examples: 2500000", table[["Description"]][2])
 
   # The same rule in the documents themselves. 2^70 is 1180591620717411303424;
-  # its 17 significant digits 1.1805916207174113e21 read back as it (the
-  # neighbouring doubles are 262144 away), so it is written
+  # its 17 significant digits 1.1805916207174113e21 read back as it (the text
+  # lies 3424 below it, and the doubles next to it are 131072 below and 262144
+  # above), so it is written
   # 1180591620717411300000, 22 characters; 1e-300 and 1e+40 would take 302 and
   # 41 digits and keep their exponent.
   wide <- DTAColumnSpecCollection(columns = list(
@@ -3199,9 +3213,10 @@ test_that("OQ-EXPORT-088 | a number is written as the shortest text that reads b
     tables = list(t1 = data.frame(X = c(edge[-1], (2 - 2^-51) * 2^651)))
   )
   below_ds <- check(below_ds, persist = FALSE, quiet = TRUE)
+  below_found <- messages(below_ds, as_tibble = FALSE)
   qa_step(
-    "and the double below the first one is a finding",
-    1L, NROW(messages(below_ds, as_tibble = FALSE))
+    "and the double below the first one is a finding, in the row that holds it",
+    c("1", "5"), c(as.character(NROW(below_found)), as.character(below_found$row))
   )
   # and the control: a neighbour of one permitted number is a finding
   neighbour_ds <- DTADataSetTabular(
@@ -3209,8 +3224,9 @@ test_that("OQ-EXPORT-088 | a number is written as the shortest text that reads b
     tables = list(t1 = data.frame(X = c(exact[1:4], 0.3)))
   )
   neighbour_ds <- check(neighbour_ds, persist = FALSE, quiet = TRUE)
+  neighbour_found <- messages(neighbour_ds, as_tibble = FALSE)
   qa_step(
-    "a value that is 0.3 and not 0.1 + 0.2 is a finding",
-    1L, NROW(messages(neighbour_ds, as_tibble = FALSE))
+    "a value that is 0.3 and not 0.1 + 0.2 is a finding, in the row that holds it",
+    c("1", "5"), c(as.character(NROW(neighbour_found)), as.character(neighbour_found$row))
   )
 })
