@@ -487,7 +487,9 @@ dta_numeric_text <- function(x) {
 #' the 16-digit text `6.483618076376552e+178` reads back as `2^594` but is not
 #' that rounding. The last digit of a 16- or 17-digit text can differ by one
 #' between platforms, because not every C library rounds that digit correctly;
-#' each text is checked by the read-back on the platform that writes it.
+#' the 15- and 16-digit texts are checked by the read-back on the platform that
+#' writes them, and a 17-digit text is written without that check: a correctly
+#' rounded one always reads back.
 #'
 #' The read-back that picks the text is done by the reader of `arrow` (the
 #' `arrow::float64()` cast of the text, a correctly rounded parser), not with
@@ -516,7 +518,9 @@ dta_numeric_text <- function(x) {
 #' other values of the row, the permitted values, the constant and the bounds
 #' of the specification, the row numbers and the counts there). The table of
 #' failing rows of that report is not written by it. [dta_numeric_text()] is the
-#' text a value is *matched* as and keeps its own rules.
+#' text a value is *matched* as and keeps its own rules: a `pattern` of a number
+#' column is matched against its 15 significant digits, so a finding that shows
+#' `0.3333333333333333` was matched as `0.333333333333333`.
 #' @param x A numeric vector.
 #' @return A character vector, `NA` where `x` is `NA`.
 #' @keywords internal
@@ -554,26 +558,22 @@ dta_display_number <- function(x) {
 # reads back as the very double, by a correctly rounded reader
 # (dta_read_doubles(), arrow's parser); not always the shortest text that reads
 # back (2^594 takes 17 digits, see dta_display_number()); kind is
-# "g" (the digits of "%g", plain in the range it is used for) or "e". Seventeen
-# correctly rounded digits always read back (DBL_DECIMAL_DIG), so the loop ends
-# with a text for every value; the 17-digit text after it is the one kept
-# should a platform's printf round its last digit wrongly and none of the three
-# read back.
+# "g" (the digits of "%g", plain in the range it is used for) or "e". The texts
+# of 15 and 16 digits are checked; a correctly rounded text of 17 significant
+# digits always reads back (DBL_DECIMAL_DIG), so what is left is written with 17
+# and not checked.
 dta_first_reading <- function(v, kind) {
   format <- if (kind == "g") "%.*g" else "%.*e"
+  places <- function(digits) if (kind == "g") digits else digits - 1L
   text <- rep(NA_character_, length(v))
-  for (digits in 15:17) {
+  for (digits in 15:16) {
     open <- which(is.na(text))
-    if (length(open) == 0L) {
-      break
-    }
-    candidate <- sprintf(format, if (kind == "g") digits else digits - 1L, v[open])
+    candidate <- sprintf(format, places(digits), v[open])
     same <- dta_read_doubles(candidate) == v[open]
-    same[is.na(same)] <- FALSE
     text[open[same]] <- candidate[same]
   }
-  last <- which(is.na(text))
-  text[last] <- sprintf(format, if (kind == "g") 17L else 16L, v[last])
+  open <- which(is.na(text))
+  text[open] <- sprintf(format, places(17L), v[open])
   text
 }
 
@@ -604,21 +604,13 @@ dta_display_exponent <- function(sci) {
 }
 
 # Decimal texts read by arrow's parser (a cast of the strings to float64), which
-# rounds correctly. Only the writer, dta_display_number(), uses it, to check
-# that a text reads back as its number; a text read from a file or a table goes
-# through as.numeric(), like every other number the package reads from text.
-# NA where a text cannot be read. arrow fails the whole batch on one text it
-# cannot read, so that batch is read one by one.
+# rounds correctly. Only the writer, dta_display_number(), and the rule phrasing
+# use it, to check that a text this package wrote from a finite double reads
+# back as that double; a text read from a file or a table goes through
+# as.numeric(), like every other number the package reads from text. A text
+# that is not a number is an error here, not an NA.
 dta_read_doubles <- function(text) {
-  read <- function(texts) as.vector(arrow::Array$create(texts)$cast(arrow::float64()))
-  tryCatch(
-    read(text),
-    error = function(e) {
-      vapply(text, function(one) {
-        tryCatch(read(one), error = function(e) NA_real_)
-      }, numeric(1), USE.NAMES = FALSE)
-    }
-  )
+  as.vector(arrow::Array$create(text)$cast(arrow::float64()))
 }
 
 #' @title Width and Decimals of a SAS Format

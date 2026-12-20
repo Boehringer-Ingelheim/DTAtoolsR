@@ -106,7 +106,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   text in a data file are the same number; where R's parser misreads a text the
   number read back can be a neighbour of the one written, exactly as for that
   text anywhere else. A Length of 1000 or more is written in plain digits in
-  that table (it was `1,000`, which the reader refused). An integer, a 64-bit
+  that table (it was `1,000`, which the reader refused) and in the type cell of
+  the column table of a document (a Length of 100000 read `SAS Char (1e+05)`).
+  The 15- and 16-digit texts are checked by the read-back, a text of 17 digits
+  is written without that check (a correctly rounded one always reads back);
+  the last digit of a 16- or 17-digit text can differ by one between platforms,
+  because not every C library rounds it correctly. A
+  `pattern` of a number column is matched against the 15 significant digits of
+  the value, not against the text a finding shows. An integer, a 64-bit
   integer included, keeps all its digits. The rule holds for the column table of
   a document, for the permitted values of that table and for the technical
   detail of a finding in the validation report: the offending value, the

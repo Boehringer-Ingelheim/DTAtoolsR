@@ -3127,7 +3127,8 @@ test_that("OQ-EXPORT-088 | a number is written as the first of its roundings to 
     BIG = DTAColumnSpec(
       id = "BIG", type = "SAS Num",
       values = c(qa_exact_double("12345678901234567890"), qa_exact_double("1234567890123456"), 7)
-    )
+    ),
+    LONG = DTAColumnSpec(id = "LONG", type = "SAS Char", length = 100000)
   ))
   dir <- qa_tempdir()
   ds <- DTADataSetTabular(id = "wide", specs = wide, files = list(DTAFileCSV(filename = "wide.csv")))
@@ -3139,6 +3140,8 @@ test_that("OQ-EXPORT-088 | a number is written as the first of its roundings to 
     TRUE, "7, 1e-300, 1180591620717411300000, 10000000000000000000000" %in% cells
   )
   qa_step("and the example", TRUE, "Examples: 1e+40" %in% cells)
+  # a length of a hundred thousand is the digits, not 1e+05, in the type cell
+  qa_step("the length of a column is written in plain digits in the real table", TRUE, "SAS Char (100000)" %in% cells)
   # 1e23 has one significant digit and 24 plain digits: written as a 1 and 23 zeros
   qa_step(
     "a column of 1e-300, 1e40, 1e23, 100000 and 1 reads so in the real table",

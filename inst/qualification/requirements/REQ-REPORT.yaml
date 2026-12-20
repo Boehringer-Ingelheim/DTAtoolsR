@@ -268,8 +268,8 @@ requirements:
       A row number or a count in the technical detail of a finding in the
       report shall be written in plain digits (100000, not 1e+05), also where
       it is held as a floating-point number, as the row of a finding in a
-      streamed file is. Any other number of a finding (the offending data
-      value, shown in its Actual box and in the columnspec_data row of the
+      streamed file is. Any other number of a finding (the offending value of
+      a numeric column, shown in its Actual box and in the columnspec_data row of the
       technical detail; the permitted values, the constant and the bounds of
       the specification, shown in its Should-be box and in the
       columnspec_columnspec row; and the other numbers of that detail) follows
@@ -288,3 +288,5 @@ requirements:
       The summary and the messages table wrote plain digits, and a row number
       past 99999 in the technical detail of the panel did not: the same table
       showed 1e+05 for a finding that its message table placed at row 100000.
+      A pattern of a number column is matched against the 15 significant digits
+      of the value (dta_numeric_text()), not against the text a finding shows.

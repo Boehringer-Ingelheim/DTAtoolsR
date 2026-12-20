@@ -144,6 +144,24 @@ test_that("dta_display_number writes a value next to a power of two as the text 
   expect_identical(exact_double(dta_display_number(values)), values)
 })
 
+test_that("dta_display_number writes a text that reads back as the number, for every double of a sweep", {
+  # The powers of two, the double below and the double above each (the doubles
+  # whose rounding interval is not symmetric), and 3000 doubles of random
+  # magnitude, most of which need 16 or 17 digits. A text of 17 digits is never
+  # checked by the writer, so this is where it is: a correctly rounded reader
+  # (arrow's) reads every text back as exactly its double.
+  k <- -1000:1000
+  set.seed(11)
+  random <- runif(3000, 1, 10) * 10^sample(-300:300, 3000, replace = TRUE) *
+    sample(c(-1, 1), 3000, replace = TRUE)
+  sweep <- c(2^k, 2^k * (1 - 2^-53), 2^k * (1 + 2^-52), random)
+  shown <- dta_display_number(sweep)
+  expect_identical(exact_double(shown), sweep)
+  # the sweep does reach the 17-digit texts, or it would not be testing them
+  digits <- nchar(gsub("[-.]|e.*$", "", shown))
+  expect_gt(sum(digits == 17L), 100L)
+})
+
 test_that("the digits of %g, the whole numbers and the exponent layout write the same text between 1e-4 and 1e15", {
   # dta_display_number() takes the plain digits of "%g" in that range, writes a
   # whole number with sprintf("%.0f") and lays the exponent form out outside it;

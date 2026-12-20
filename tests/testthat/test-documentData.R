@@ -518,6 +518,19 @@ test_that(".column_specs_df writes numeric allowed values and examples in plain 
   expect_identical(df$Description[2], "Examples: 100000, 2500000")
 })
 
+test_that(".column_specs_df writes a length of a hundred thousand in plain digits", {
+  specs <- DTAColumnSpecCollection(columns = list(
+    DTAColumnSpec(id = "A", type = "SAS Char", length = 100000),
+    DTAColumnSpec(id = "B", type = "SAS Char", length = 1000),
+    DTAColumnSpec(id = "C", type = "SAS Num", length = 8L)
+  ))
+  # written by hand: as.character() and paste0() show 100000 as 1e+05
+  expect_identical(
+    .column_specs_df(specs)$Type,
+    c("SAS Char (100000)", "SAS Char (1000)", "SAS Num (8)")
+  )
+})
+
 test_that(".column_specs_df shows type details, patterns and examples", {
   specs <- DTAColumnSpecCollection(columns = list(
     DTAColumnSpec(id = "A", type = "SAS Char", length = 8, format = "SAS $8.", colclass = "visit_related"),

@@ -26,7 +26,9 @@ its 16-digit rounding, \code{6.483618076376551e+178}, is the double just below i
 the 16-digit text \code{6.483618076376552e+178} reads back as \code{2^594} but is not
 that rounding. The last digit of a 16- or 17-digit text can differ by one
 between platforms, because not every C library rounds that digit correctly;
-each text is checked by the read-back on the platform that writes it.
+the 15- and 16-digit texts are checked by the read-back on the platform that
+writes them, and a 17-digit text is written without that check: a correctly
+rounded one always reads back.
 
 The read-back that picks the text is done by the reader of \code{arrow} (the
 \code{arrow::float64()} cast of the text, a correctly rounded parser), not with
@@ -55,6 +57,8 @@ detail of a finding in the validation report (the offending data value, the
 other values of the row, the permitted values, the constant and the bounds
 of the specification, the row numbers and the counts there). The table of
 failing rows of that report is not written by it. \code{\link[=dta_numeric_text]{dta_numeric_text()}} is the
-text a value is \emph{matched} as and keeps its own rules.
+text a value is \emph{matched} as and keeps its own rules: a \code{pattern} of a number
+column is matched against its 15 significant digits, so a finding that shows
+\code{0.3333333333333333} was matched as \code{0.333333333333333}.
 }
 \keyword{internal}

@@ -336,7 +336,7 @@
   # no extended long double and misreads far-out decimals), and the strtod
   # behind jsonlite misreads some texts next to a power of two on Windows (2^594
   # was phrased as the double below it), so the read-back goes through arrow's
-  # parser, which rounds correctly; NA where a text cannot be read.
+  # parser, which rounds correctly.
   sci <- NULL
   for (digits in 15:17) {
     sci <- sprintf("%.*e", digits - 1L, x)

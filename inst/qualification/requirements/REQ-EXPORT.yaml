@@ -1096,8 +1096,10 @@ requirements:
       6.483618076376551e+178, is the double just below it (the 16-digit text
       6.483618076376552e+178 reads back as 2^594 too, but is not that
       rounding). The last digit of a 16- or 17-digit text can differ by one
-      between platforms, because not every C library rounds it correctly; each
-      text is checked by the read-back where it is written. That text shall be
+      between platforms, because not every C library rounds it correctly; the
+      texts of 15 and 16 digits are checked by the read-back where they are
+      written, and a text of 17 digits is written without that check, because a
+      correctly rounded one always reads back. That text shall be
       written without an exponent if it has at most 25 characters (a sign and
       a decimal point counted; 1e23 as a 1 and 23 zeros, 1e24 as a 1 and 24
       zeros) and with an exponent otherwise (1e+25, 1e-300). An integer, a 64-bit integer
