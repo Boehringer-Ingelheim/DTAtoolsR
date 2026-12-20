@@ -633,11 +633,15 @@ test_that(".column_specs_df keeps the exponent of a number that plain digits cou
   specs <- DTAColumnSpecCollection(columns = list(
     DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(7, exact_double("1e-300"), 2^70, 1e22)),
     DTAColumnSpec(id = "AMT", type = "SAS Num", examples = exact_double("1e40")),
-    DTAColumnSpec(id = "LIM", type = "SAS Num", values = c(exact_double("1e-300"), exact_double("1e40"), exact_double("1e23"), 100000, 1))
+    DTAColumnSpec(id = "LIM", type = "SAS Num", values = c(exact_double("1e-300"), exact_double("1e40"), exact_double("1e23"), 100000, 1)),
+    DTAColumnSpec(id = "BIG", type = "SAS Num", values = c(exact_double("12345678901234567890"), exact_double("1234567890123456"), 7))
   ))
   df <- .column_specs_df(specs)
   # 1e23 is a 1 and 23 zeros, not the 99999999999999991611392 the double holds
   expect_identical(df$`Allowed Values / Pattern`[3], "1e-300, 1e+40, 100000000000000000000000, 100000, 1")
+  # 12345678901234567890 is written with its 15 digits, not as the double
+  # 12345678901234567168, and 1234567890123456 (16 digits) is rounded to 15
+  expect_identical(df$`Allowed Values / Pattern`[4], "1.23456789012346e+19, 1.23456789012346e+15, 7")
   # by hand: 1e-300 and 1e+40 would take 302 and 41 digits, and 2^70 is
   # 1180591620717411303424, 22 digits of which a double holds 15 with certainty
   expect_identical(df$`Allowed Values / Pattern`[1], "7, 1e-300, 1.18059162071741e+21, 10000000000000000000000")

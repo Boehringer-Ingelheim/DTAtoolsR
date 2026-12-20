@@ -64,6 +64,13 @@ test_that("dta_display_number writes plain digits only for at most 15 significan
   expect_identical(dta_display_number(exact_double("1e25")), "1e+25")
   expect_identical(dta_display_number(exact_double("1e-300")), "1e-300")
   expect_identical(dta_display_number(exact_double("1e-24")), "1e-24")
+  # more than 15 significant digits: the first 15, never the digits the double
+  # holds (12345678901234567890 is the double 12345678901234567168; 16 digits of
+  # 1234567890123456 are 16 digits), and an exponent from 1e15 and more
+  expect_identical(dta_display_number(exact_double("12345678901234567890")), "1.23456789012346e+19")
+  expect_identical(dta_display_number(exact_double("1234567890123456")), "1.23456789012346e+15")
+  expect_identical(dta_display_number(exact_double("0.333333333333333333")), "0.333333333333333")
+  expect_identical(dta_display_number(exact_double("123456789012.123456")), "123456789012.123")
   # up to 25 characters and 15 significant digits: plain, from the digits written
   expect_identical(
     dta_display_number(c(100000, 250, 3.5, 1e15, 1e22, 1.2345e22, -1e22, 1e-5, 1.5e-20)),
@@ -79,6 +86,10 @@ test_that("dta_display_number writes plain digits only for at most 15 significan
   expect_identical(dta_display_number(exact_double("1e23")), "100000000000000000000000")
   expect_identical(dta_display_number(c(NA, Inf, -Inf)), c(NA, "Inf", "-Inf"))
   expect_identical(dta_display_number(c(5L, NA)), c("5", NA))
+  # an integer is no double: it keeps all its digits, 64-bit integers too
+  expect_identical(dta_display_number(2147483647L), "2147483647")
+  skip_if_not_installed("bit64")
+  expect_identical(dta_display_number(bit64::as.integer64("1234567890123456789")), "1234567890123456789")
   expect_identical(dta_display_number(0.1 + 0.2), "0.3")
 })
 

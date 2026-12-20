@@ -41,7 +41,7 @@ areas:
     min_tests: 58
   - area: STREAM
     title: Streaming validation and engine parity
-    min_tests: 38
+    min_tests: 39
   - area: META
     title: Transfer metadata
     min_tests: 28

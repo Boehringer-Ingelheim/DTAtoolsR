@@ -16,13 +16,16 @@ A character vector, \code{NA} where \code{x} is \code{NA}.
 The one rule by which a number is written for a reader: a column table, a
 specification table, a report. A number is written in plain digits (never
 \code{1e+05}) only if it has at most 15 significant digits and its plain form is
-at most 25 characters; any other number keeps \code{as.character()}'s rendering,
-which has an exponent where the digits would run on (\code{1e-300}, \code{1e+40}, and
-\code{2^70} as \code{1.18059162071741e+21}, since the double holds no more than those
-digits of the number its author wrote). A whole number of 1e15 or more that
-passes is written from its 15 significant digits followed by zeros, never
-from the digits the double happens to hold, which a platform may render
-differently. \code{\link[=dta_numeric_text]{dta_numeric_text()}} is the text a value is \emph{matched} as and
-keeps its own rules.
+at most 25 characters. Any other double is written with its first 15
+significant digits (\code{sprintf("\%.15g")}, so with an exponent from 1e15 and
+below 1e-4): \code{1e-300}, \code{1e+40}, \code{2^70} as \code{1.18059162071741e+21} and
+\code{12345678901234567890} as \code{1.23456789012346e+19}, since a double holds no
+more than those digits of the number its author wrote; a number of more
+than 15 digits is rounded to 15 (\code{0.1 + 0.2} is \code{0.3}). A whole number of
+1e15 or more that passes is written from its 15 significant digits followed
+by zeros, never from the digits the double happens to hold, which a
+platform may render differently. An integer, \code{integer64} included, is not a
+double and is written with all its digits. \code{\link[=dta_numeric_text]{dta_numeric_text()}} is the text
+a value is \emph{matched} as and keeps its own rules.
 }
 \keyword{internal}

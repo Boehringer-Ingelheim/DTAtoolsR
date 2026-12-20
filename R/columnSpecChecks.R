@@ -471,14 +471,17 @@ dta_numeric_text <- function(x) {
 #' The one rule by which a number is written for a reader: a column table, a
 #' specification table, a report. A number is written in plain digits (never
 #' `1e+05`) only if it has at most 15 significant digits and its plain form is
-#' at most 25 characters; any other number keeps `as.character()`'s rendering,
-#' which has an exponent where the digits would run on (`1e-300`, `1e+40`, and
-#' `2^70` as `1.18059162071741e+21`, since the double holds no more than those
-#' digits of the number its author wrote). A whole number of 1e15 or more that
-#' passes is written from its 15 significant digits followed by zeros, never
-#' from the digits the double happens to hold, which a platform may render
-#' differently. [dta_numeric_text()] is the text a value is *matched* as and
-#' keeps its own rules.
+#' at most 25 characters. Any other double is written with its first 15
+#' significant digits (`sprintf("%.15g")`, so with an exponent from 1e15 and
+#' below 1e-4): `1e-300`, `1e+40`, `2^70` as `1.18059162071741e+21` and
+#' `12345678901234567890` as `1.23456789012346e+19`, since a double holds no
+#' more than those digits of the number its author wrote; a number of more
+#' than 15 digits is rounded to 15 (`0.1 + 0.2` is `0.3`). A whole number of
+#' 1e15 or more that passes is written from its 15 significant digits followed
+#' by zeros, never from the digits the double happens to hold, which a
+#' platform may render differently. An integer, `integer64` included, is not a
+#' double and is written with all its digits. [dta_numeric_text()] is the text
+#' a value is *matched* as and keeps its own rules.
 #' @param x A numeric vector.
 #' @return A character vector, `NA` where `x` is `NA`.
 #' @keywords internal
@@ -503,7 +506,9 @@ dta_display_number <- function(x) {
   }
   odd <- fine & (!digits_ok | nchar(plain) > 25L)
   odd[is.na(odd)] <- FALSE
-  plain[odd] <- as.character(x)[odd]
+  # as.character() would write a whole number below about 1e21 with every digit
+  # the double holds (12345678901234567168), so the 15 digits are asked for.
+  plain[odd] <- sprintf("%.15g", x[odd])
   plain
 }
 

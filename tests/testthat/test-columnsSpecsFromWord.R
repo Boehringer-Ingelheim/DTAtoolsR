@@ -604,8 +604,8 @@ test_that("numeric permitted values are written in plain digits, as in the docum
   expect_identical(word_values_round_trip(c(1L, 20L)), c("1", "20"))
   # the rule of the column table: at most 15 significant digits and 25 characters
   expect_identical(
-    word_values_round_trip(c(exact_double("1e-300"), 2^70, exact_double("1e40"))),
-    c("1e-300", "1.18059162071741e+21", "1e+40")
+    word_values_round_trip(c(exact_double("1e-300"), 2^70, exact_double("1e40"), exact_double("12345678901234567890"))),
+    c("1e-300", "1.18059162071741e+21", "1e+40", "1.23456789012346e+19")
   )
 })
 

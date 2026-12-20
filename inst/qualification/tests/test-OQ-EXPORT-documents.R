@@ -2959,7 +2959,7 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
   # a cell that lists both choices, as a template does that was never filled in.
   for (bad in c(
     "maybe", "Ja", "1", "Yesterday", "N/A", "N-A", "N.A.", "y-axis", "No-go", "Y/N", "Nothing",
-    "Y / N", "Yes / No", "Y or N", "N / A", "Ja / Nein", "Ja oder Nein"
+    "Y / N", "Yes / No", "Y or N", "N / A", "Yes | No", "No OR Yes"
   )) {
     path <- et_word_table(et_word_frame("X1", bad), file.path(dir, paste0("bad_", gsub("[^A-Za-z0-9]", "_", bad), ".docx")))
     cond <- tryCatch(columns_specs_from_word(path, colnames = cols), error = function(e) e)
@@ -3054,6 +3054,13 @@ test_that("OQ-EXPORT-088 | a number is written in plain digits, or with its expo
   # so that no digit is cut: 1e-300 would otherwise end in "..." as 0.000...
   qa_step("a number of 302 plain digits keeps its exponent", "1e-300", .format_scalar_value(qa_exact_double("1e-300")))
   qa_step("a very large number keeps its exponent", "1e+40", .format_scalar_value(qa_exact_double("1e40")))
+  # 12345678901234567890 has 20 significant digits and no double holds them all
+  # (the double nearest to it is 12345678901234567168): it is written with the
+  # first 15 and an exponent, the sixteenth digit (6) rounding the fifteenth up.
+  qa_step(
+    "a whole number of 20 digits is written with 15 significant digits",
+    "1.23456789012346e+19", .format_scalar_value(qa_exact_double("12345678901234567890"))
+  )
   qa_step("a numeric permitted value in the column table", "100000, 7", table[["Allowed Values / Pattern"]][1])
   qa_step("a numeric example in the column table", "Examples: 2500000", table[["Description"]][2])
 
@@ -3064,7 +3071,11 @@ test_that("OQ-EXPORT-088 | a number is written in plain digits, or with its expo
   wide <- DTAColumnSpecCollection(columns = list(
     DOSE = DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(7, qa_exact_double("1e-300"), 2^70, 1e22)),
     LIM = DTAColumnSpec(id = "LIM", type = "SAS Num", values = c(qa_exact_double("1e-300"), qa_exact_double("1e40"), qa_exact_double("1e23"), 100000, 1)),
-    AMT = DTAColumnSpec(id = "AMT", type = "SAS Num", examples = qa_exact_double("1e40"))
+    AMT = DTAColumnSpec(id = "AMT", type = "SAS Num", examples = qa_exact_double("1e40")),
+    BIG = DTAColumnSpec(
+      id = "BIG", type = "SAS Num",
+      values = c(qa_exact_double("12345678901234567890"), qa_exact_double("1234567890123456"), 7)
+    )
   ))
   dir <- qa_tempdir()
   ds <- DTADataSetTabular(id = "wide", specs = wide, files = list(DTAFileCSV(filename = "wide.csv")))
@@ -3081,6 +3092,12 @@ test_that("OQ-EXPORT-088 | a number is written in plain digits, or with its expo
     "a column of 1e-300, 1e40, 1e23, 100000 and 1 reads so in the real table",
     TRUE, "1e-300, 1e+40, 100000000000000000000000, 100000, 1" %in% cells
   )
+  # A whole number of 20 digits and one of 16 are written with 15 significant
+  # digits, not with the digits their double holds (12345678901234567168).
+  qa_step(
+    "a column of a 20-digit and a 16-digit whole number reads with 15 digits in the real table",
+    TRUE, "1.23456789012346e+19, 1.23456789012346e+15, 7" %in% cells
+  )
   spec_file <- file.path(dir, "wide-specs.docx")
   export_specs_table(wide, file = spec_file, quiet = TRUE)
   qa_step(
@@ -3092,5 +3109,10 @@ test_that("OQ-EXPORT-088 | a number is written in plain digits, or with its expo
     "and so does the column of 1e-300, 1e40, 1e23, 100000 and 1",
     c("1e-300", "1e+40", "100000000000000000000000", "100000", "1"),
     unlist(columns_specs_from_word(spec_file)@columns$LIM@values, use.names = FALSE)
+  )
+  qa_step(
+    "and so does the column of a 20-digit and a 16-digit whole number",
+    c("1.23456789012346e+19", "1.23456789012346e+15", "7"),
+    unlist(columns_specs_from_word(spec_file)@columns$BIG@values, use.names = FALSE)
   )
 })

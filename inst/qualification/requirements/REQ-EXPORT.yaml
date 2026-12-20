@@ -1062,15 +1062,19 @@ requirements:
       value of one hundred thousand as 100000), also as a permitted value or an
       example of a column in the table of column specifications, and a vector shall be written
       element by element: a logical element as Yes or No, a missing element as
-      "(not specified)", the elements joined by a comma and a space. A number
+      "(not specified)", the elements joined by a comma and a space. A double
       shall be written in plain digits only if it has at most 15 significant
-      digits and its plain form is at most 25 characters; any other number
-      shall keep the exponent of its rendering of at most 15 significant digits
-      (1e-300, 1e+40, and 2^70, which is 1180591620717411303424, as
-      1.18059162071741e+21), so that no number is cut to another value and no
-      digit is written that the number does not carry. The rule shall hold for
-      the column table of a document and for the table export_specs_table()
-      writes as it does for a scalar.
+      digits and its plain form is at most 25 characters; any other double
+      shall be written with its first 15 significant digits, with an exponent
+      for a magnitude of 1e15 and more or below 1e-4 (1e-300, 1e+40, 2^70,
+      which is 1180591620717411303424, as 1.18059162071741e+21, and
+      12345678901234567890 as 1.23456789012346e+19), so that no digit is
+      written that the number does not carry; a number of more than 15
+      significant digits is rounded to 15 (0.1 + 0.2 is written 0.3). An
+      integer, a 64-bit integer included, is not a double and shall be written
+      with all its digits. The rule shall hold for the column table of a
+      document and for the table export_specs_table() writes as it does for a
+      scalar.
     risk: low
     category: functional
     covers: [write_dta, write_dataset_metadata]

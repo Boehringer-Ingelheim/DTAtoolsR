@@ -333,11 +333,11 @@ MISSING_VALUE_DISPLAY <- "(not specified)"
 #' (`"(not specified)"`). Set `truncate = FALSE` for complete agreement text
 #' instead of the default 80-character display summary. A number is written in
 #' plain digits (`100000`, not `1e+05`) only if it has at most 15 significant
-#' digits and its plain form is at most 25 characters; otherwise it keeps the
-#' exponent of its 15-digit rendering (`1e-300`, `1e+40`, `2^70` as
-#' `1.18059162071741e+21`), so that a number is never cut to a different value
-#' and no digit is written that the number does not carry. The rule is
-#' `dta_display_number()`.
+#' digits and its plain form is at most 25 characters; any other double is
+#' written with its first 15 significant digits (`1e-300`, `1e+40`, `2^70` as
+#' `1.18059162071741e+21`), so that no digit is written that the number does
+#' not carry. An integer, `integer64` included, is written with all its digits.
+#' The rule is `dta_display_number()`.
 #' @keywords internal
 .format_scalar_value <- function(val, truncate = TRUE) {
   if (is.null(val) || length(val) == 0) {

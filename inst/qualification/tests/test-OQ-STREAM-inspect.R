@@ -315,3 +315,26 @@ test_that("OQ-STREAM-038 | explain_messages() tells a dataset only the failure o
   qa_check("the dataset whose file is gone says its value could not be read", startsWith(unread, "The offending value could not be read: "))
   qa_check("and the reason ends with the last character of the reader's message", !grepl("[[:space:]]$", unread))
 })
+
+test_that("OQ-STREAM-039 | explain_messages() says the field of a matrix header could not be read, and does not call it empty, when the detail of its finding could not be read | REQ-STREAM-029 | tags: white-box", {
+  # The one field above the row label holds a wrong text where the header text
+  # is the empty one; and the field is empty where the header text "named" is
+  # declared. Either way the finding is about a field that is there, and what
+  # was in it is not known when the detail could not be read.
+  wrong <- mx_checked(mx_ds(), mx_path("wrong\tS1\nr1\t1\n"), "never")
+  emptied <- mx_checked(mx_ds(row_header = "named"), mx_path("\tS1\nr1\t1\n"), "never")
+  qa_step("a wrong text above the row label is one header finding", mx_expect("columnspec", NA, "ID", "rowLabelHeader"), mx_found(wrong))
+  qa_step("and so is an empty field where a text is declared", mx_expect("columnspec", NA, "ID", "rowLabelHeader"), mx_found(emptied))
+
+  testthat::local_mocked_bindings(
+    inspect = function(x, id = NULL, ...) cli::cli_abort("simulated failure"),
+    .package = "DTAtools"
+  )
+  for (case in list(list(label = "a wrong text", ds = wrong), list(label = "an empty field", ds = emptied))) {
+    broken <- suppressMessages(explain_messages(case$ds, n = Inf))
+    qa_step(
+      sprintf("with %s the finding says its value could not be read", case$label),
+      "The offending value could not be read: simulated failure", broken$actual
+    )
+  }
+})
