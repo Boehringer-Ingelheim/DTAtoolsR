@@ -16,10 +16,13 @@ A character vector, \code{NA} where \code{x} is \code{NA}.
 The text a numeric value is matched against a \code{pattern} as, never in
 scientific notation -- \code{as.character(1e9)} is \code{"1e+09"}, which would fail a
 ten-digit pattern the value satisfies. Integers are written as they are; a
-whole double of magnitude below 1e15 is written in full; any other double is
+whole double of magnitude below 1e15 is written in full; a fraction is
 \code{as.character()}'s rendering (15 significant digits), re-expanded without an
-exponent when that rendering has one. A whole value of 1e15 or more is thus
-written out in full (\code{1e16} is \code{"10000000000000000"}), exactly as the double
-holds it rather than rounded to 15 digits.
+exponent when that rendering has one. A whole value of 1e15 or more is not
+rounded to 15 digits: it is written out with the digits the platform prints
+for the double (\code{1e16} is \code{"10000000000000000"}, \code{2^60} is
+\code{"1152921504606846976"}), which past the 17th digit are not always the digits
+the double holds: \code{2^70}, which is 1180591620717411303424, is
+\code{"1180591620717411303444"} on Windows.
 }
 \keyword{internal}

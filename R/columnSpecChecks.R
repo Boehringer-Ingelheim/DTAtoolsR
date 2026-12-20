@@ -443,11 +443,14 @@ dta_map_unique <- function(v, fun) {
 #' The text a numeric value is matched against a `pattern` as, never in
 #' scientific notation -- `as.character(1e9)` is `"1e+09"`, which would fail a
 #' ten-digit pattern the value satisfies. Integers are written as they are; a
-#' whole double of magnitude below 1e15 is written in full; any other double is
+#' whole double of magnitude below 1e15 is written in full; a fraction is
 #' `as.character()`'s rendering (15 significant digits), re-expanded without an
-#' exponent when that rendering has one. A whole value of 1e15 or more is thus
-#' written out in full (`1e16` is `"10000000000000000"`), exactly as the double
-#' holds it rather than rounded to 15 digits.
+#' exponent when that rendering has one. A whole value of 1e15 or more is not
+#' rounded to 15 digits: it is written out with the digits the platform prints
+#' for the double (`1e16` is `"10000000000000000"`, `2^60` is
+#' `"1152921504606846976"`), which past the 17th digit are not always the digits
+#' the double holds: `2^70`, which is 1180591620717411303424, is
+#' `"1180591620717411303444"` on Windows.
 #' @param x A numeric vector.
 #' @return A character vector, `NA` where `x` is `NA`.
 #' @keywords internal
