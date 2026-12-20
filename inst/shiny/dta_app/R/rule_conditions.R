@@ -71,12 +71,12 @@ form_value_error <- function(where, problem, .envir = parent.frame()) {
 form_number_pattern <- "^[+-]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]+)?$"
 
 # The number a text that matches `form_number_pattern` spells. R's own
-# as.numeric() is not correctly rounded (it rounds twice, and where `long
-# double` is no wider than `double`, macOS arm64, it reads some 17-digit
-# decimals one ulp off), so the text is rewritten in JSON's number grammar and
-# read by jsonlite, whose parser uses the C library's strtod; on Windows that
-# strtod misreads some texts next to a power of two. The same corner is in
-# dta_reread_overflow() and is not closed here.
+# as.numeric() is not correctly rounded (about one decimal in 4,000 to 5,000 on Windows,
+# far-out numbers on macOS arm64; see dta_display_number()), so the text is
+# rewritten in JSON's number grammar and read by jsonlite, whose parser uses the
+# C library's strtod; on Windows that strtod misreads some texts next to a power
+# of two. The same corner is in dta_reread_overflow() and is not closed here: a
+# known follow-up is a correctly rounded reader.
 # Overflow (`1e400`) is Inf either way.
 form_parse_number <- function(text) {
   parts <- regmatches(
@@ -111,9 +111,15 @@ form_bound_text <- function(x) {
   form_number_text(x)
 }
 
-# The first of the 15-, 16- and 17-digit texts that reads back as exactly this
-# number (not always the shortest text that does). `as.character()` would show
-# 100000 as "1e+05" and 0.1 + 0.2 as "0.3", which is another number.
+# The first of the 15-, 16- and 17-digit texts that form_parse_number() reads
+# back as exactly this number (not always the shortest text that does).
+# `as.character()` would show 100000 as "1e+05" and 0.1 + 0.2 as "0.3", which
+# is another number. The read-back is jsonlite's, which on Windows misreads some
+# texts next to a power of two, so the box can show another text there than the
+# rule text does: for 2^594 it shows 6.483618076376551e+178 (the double below
+# it, which that reader takes for 2^594) where .rule_number() writes
+# 6.4836180763765515e+178. The box round-trips through the same reader, so the
+# value stored is the one the box was filled from.
 form_number_text <- function(x) {
   if (is.null(x) || length(x) == 0) {
     return("")

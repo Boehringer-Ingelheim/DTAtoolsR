@@ -682,10 +682,10 @@ test_that("a number is written into the specifications table as the text that re
 })
 
 test_that("data holding the permitted numbers passes against the table read back, and a neighbour is a finding", {
-  # Only numbers R's own parser reads exactly on every platform go through the
-  # round trip (nothing beyond 1e22 or below 1e-22, nothing next to a power of
-  # two): a SAS Num column reads a permitted value with as.numeric(), like every
-  # number the package reads from text
+  # Only numbers R's own parser reads exactly on the platforms checked go
+  # through the round trip (nothing beyond 1e22 or below 1e-22, none of the
+  # decimals it misreads on Windows): a SAS Num column reads a permitted value
+  # with as.numeric(), the reader of a data file
   values <- c(
     exact_double("9999999999999998"), 2^70, 0.1 + 0.2, 1 / 3,
     exact_double("12345678901234567890"), 100000, exact_double("0.00001")
@@ -736,8 +736,8 @@ test_that("a number next to a power of two is written as the text that a correct
 })
 
 test_that("a decimal permitted in the table and the same text in a data file are the same number", {
-  # R's parser rounds twice and misreads about one seven-digit decimal in five
-  # thousand on Windows (8.590808, 5.763849 and 6.701349 are three), so a
+  # R's parser rounds twice and misreads about one seven-digit decimal in four
+  # to five thousand on Windows (8.590808, 5.763849 and 6.701349 are three), so a
   # schema that read the table's texts by another parser than the data file's
   # would call a delivery holding exactly the permitted decimals a finding.
   # Both sides read by as.numeric(): the same text is the same number, whichever

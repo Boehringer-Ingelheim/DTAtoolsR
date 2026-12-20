@@ -23,7 +23,8 @@ is the case this function repairs.
 The rows that came back infinite and whose text holds a digit are read again
 with \code{jsonlite::parse_json()}, which uses the C library's \code{strtod} (on
 Windows it misreads some texts next to a power of two, so the value read can
-be a neighbour of the number the text denotes). The value is replaced only
+be a neighbour of the number the text denotes; it is not a correctly rounded
+reader, and replacing it by one is a known follow-up). The value is replaced only
 when that read yields exactly one finite
 number. A genuine overflow (\code{"1e400"}) is infinite under both readers, and a
 spelling the JSON grammar refuses (\code{"Inf"}, hex, a leading zero) keeps its

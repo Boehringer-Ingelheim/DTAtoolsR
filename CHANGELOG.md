@@ -97,31 +97,53 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   The digits written are no longer those the double happens to hold (a whole
   number of 20 digits used to be written `12345678901234567168`). The read-back
   by which the text is chosen uses the correctly rounded reader of `arrow`, not
-  R's own conversion (it rounds twice and misreads a few texts on every
-  platform, and far-out numbers on macOS on arm64) and not the `strtod` that
-  `jsonlite` uses (it misreads some texts next to a power of two on Windows).
-  `columns_specs_from_word()` reads a permitted value of a numeric column with
-  R's `as.numeric()`, like every number the package reads from text (a data
-  file, a YAML specification), so a number typed into the table and the same
-  text in a data file are the same number; where R's parser misreads a text the
-  number read back can be a neighbour of the one written, exactly as for that
-  text anywhere else. A Length of 1000 or more is written in plain digits in
-  that table (it was `1,000`, which the reader refused) and in the type cell of
-  the column table of a document (a Length of 100000 read `SAS Char (1e+05)`).
-  The 15- and 16-digit texts are checked by the read-back, a text of 17 digits
-  is written without that check (a correctly rounded one always reads back);
-  the last digit of a 16- or 17-digit text can differ by one between platforms,
-  because not every C library rounds it correctly. A
-  `pattern` of a number column is matched against the 15 significant digits of
-  the value, not against the text a finding shows. An integer, a 64-bit
+  R's own conversion and not the `strtod` that `jsonlite` uses (it misreads
+  some texts next to a power of two on Windows). R's `as.numeric()` is the
+  reader of a data file (a CSV or text file) and of a permitted number in the
+  table of a Word document: `columns_specs_from_word()` reads it with that, so
+  a number typed into the table and the same text in a data file are the same
+  number. A YAML specification is read by `yaml::read_yaml()`, a JSON one by
+  `jsonlite`, and a SAS or XPT file holds binary doubles. R's parser is not
+  correctly rounded where `long double` has a 64-bit mantissa (Windows; Linux
+  on x86_64, inferred and not run): on Windows `as.numeric()` reads about one
+  ordinary decimal in 4,000 to 5,000 as the neighbour of the correctly rounded double
+  (two sweeps of 200,000 random seven-digit decimals gave 45 and 52, among them `8.590808`; 192 of
+  1,048,787 texts the writer wrote, at every magnitude), and some texts next to
+  a power of two; on macOS on arm64 those decimals read correctly, but a number
+  beyond 1e22 or below 1e-22 does not (emulated from R's source, not run). That
+  is a known limit of R's parser, to be removed by a correctly rounded reader
+  of data files, and two things follow from it (LIM-039 of the qualification
+  register). A double that R's parser has misread is written as the text of the
+  double it holds: the data cell `8.590808`, read on Windows, is shown as
+  `8.590807999999999` in a finding's Actual box and in an exported
+  specification, where the same value from a binary source or a YAML
+  specification is shown as `8.590808`. And a YAML specification and a CSV file
+  holding the same text can disagree on Windows (a finding for a value the
+  specification permits, as before this release), as can a Word table and an
+  XPT file. A Length of 1000 or more is written in plain digits in that table
+  (it was `1,000`, which the reader refused) and in the type cell of the column
+  table of a document (a Length of 100000 read `SAS Char (1e+05)`). The 15- and
+  16-digit texts are checked by the read-back, a text of 17 digits is written
+  without that check: a correctly rounded one always reads back, and the texts
+  of a C library that misrounds the last digit were found to read back too (a
+  sweep of 300,000 doubles on Windows gave 305 texts of 17 digits that differ
+  in the last digit from the correctly rounded one, and none that fails to read
+  back); the last digit of a 16- or 17-digit text can differ by one between
+  platforms. A `pattern` of a number column is matched against the text
+  `dta_numeric_text()` gives, not against the text a finding shows: a fraction
+  with its 15 significant digits (`1/3` as `0.333333333333333`, where the
+  finding shows `0.3333333333333333`), a whole number below 1e15 with all its
+  digits, and a whole number of 1e15 or more with the digits R prints for the
+  double (`2^60` as `1152921504606846976`). An integer, a 64-bit
   integer included, keeps all its digits. The rule holds for the column table of
   a document, for the permitted values of that table and for the technical
   detail of a finding in the validation report: the offending value, the
   permitted values, the constant and the bounds of the specification (not the
   table of failing rows). The technical detail of a finding showed `0.1 + 0.2` as
-  `0.3`, `100000` as `1e+05`, and a bound of `2^70` as `1180591620717411303444`.
-  The rule descriptions in the documents read a bound back with the same reader
-  (a bound of `2^594` was phrased as the double just below it).
+  `0.3`, `100000` as `1e+05`, and a bound of `2^70` as `1180591620717411303444` on Windows (the
+  exact value is `1180591620717411303424`).
+  The rule descriptions in the documents read a bound back with the same
+  correctly rounded reader (a bound of `2^594` was phrased as the double just below it).
 - `write_table_to_file()` writes UTF-8 bytes whatever the session's native
   encoding is. In a session whose locale is not UTF-8 it wrote the native
   encoding (a code page) or `<U+00FC>` escapes, which the readers then

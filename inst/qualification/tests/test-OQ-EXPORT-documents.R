@@ -3141,7 +3141,11 @@ test_that("OQ-EXPORT-088 | a number is written as the first of its roundings to 
   )
   qa_step("and the example", TRUE, "Examples: 1e+40" %in% cells)
   # a length of a hundred thousand is the digits, not 1e+05, in the type cell
-  qa_step("the length of a column is written in plain digits in the real table", TRUE, "SAS Char (100000)" %in% cells)
+  # (the only SAS Char column of the table is LONG)
+  qa_step(
+    "the length of a column is written in plain digits in the real table",
+    "SAS Char (100000)", grep("^SAS Char", cells, value = TRUE)
+  )
   # 1e23 has one significant digit and 24 plain digits: written as a 1 and 23 zeros
   qa_step(
     "a column of 1e-300, 1e40, 1e23, 100000 and 1 reads so in the real table",
@@ -3215,6 +3219,21 @@ test_that("OQ-EXPORT-088 | a number is written as the first of its roundings to 
   for (i in seq_along(edge)) {
     qa_step(sprintf("%s is written as the text that reads back as it", edge_name[i]), edge_text[i], .format_scalar_value(edge[i]))
   }
+  # LIM-039: a double is written as the text of the double it holds. R's parser
+  # reads the text 8.590808 on Windows as the double just below the correctly
+  # rounded one (0x1.12e7e62dc6e2bp+3, arrow's reading; one step of 2^-49 in
+  # [8, 16)), so a data cell 8.590808 holds the neighbour, and that neighbour is
+  # written 8.590807999999999, where the correctly rounded double, from a binary
+  # source or a YAML specification, is written 8.590808. Both doubles are built
+  # without the machine's parser, so the steps are the same on every platform;
+  # the texts are CPython's (the 15-digit rounding of the neighbour,
+  # 8.59080800000000, reads back as the correctly rounded double, the 16-digit
+  # one, 8.590807999999999, as the neighbour).
+  qa_step("LIM-039: the correctly rounded double of 8.590808 is written 8.590808", "8.590808", .format_scalar_value(qa_exact_double("8.590808")))
+  qa_step(
+    "LIM-039: the double just below it, which R's parser reads for 8.590808 on Windows, is written 8.590807999999999",
+    "8.590807999999999", .format_scalar_value(qa_exact_double("8.590808") - 2^-49)
+  )
   edge_specs <- DTAColumnSpecCollection(columns = list(
     X = DTAColumnSpec(id = "X", label = "x", type = "SAS Num", length = 8, nullable = FALSE, values = edge)
   ))
@@ -3228,13 +3247,15 @@ test_that("OQ-EXPORT-088 | a number is written as the first of its roundings to 
   )
 
   # The round trip through the Word table. A SAS Num column reads a permitted
-  # value with R's as.numeric(), the reader of every number the package reads
-  # from text, so only numbers that parser reads exactly on every platform go
-  # through it here: nothing beyond 1e22 or below 1e-22, nothing next to a power
-  # of two (a few such texts are misread by R's parser, which rounds twice, and
-  # far-out numbers by the parser of macOS on arm64; that is a limit of the
-  # parser, not of the table). Data holding the very numbers a specification
-  # permits shows no finding against the specification read back.
+  # value with R's as.numeric(), the reader of a data file, so only numbers
+  # whose texts that parser reads exactly go through it here: nothing beyond
+  # 1e22 or below 1e-22 (misread on macOS arm64), and none of the decimals it
+  # misreads on Windows (about one in 4,000 to 5,000, such as 8.590808; the steps on
+  # "same text, same number" below use such texts, where both sides read with
+  # as.numeric()); the texts here read exactly on Windows (run) and on macOS
+  # arm64 (emulated from R's source). That is a limit of the parser, not of the
+  # table. Data holding the very numbers a specification permits shows no
+  # finding against the specification read back.
   safe <- c(
     qa_exact_double("9999999999999998"), 2^70, 0.1 + 0.2, 1 / 3,
     qa_exact_double("12345678901234567890"), 100000, qa_exact_double("0.00001")

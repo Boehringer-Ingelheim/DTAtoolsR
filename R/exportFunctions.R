@@ -5,10 +5,10 @@
 #' to 15, 16 and 17 significant digits that reads back as exactly the same
 #' double (not always the shortest text that reads back), in plain digits up to
 #' 25 characters, so the text is the number. [columns_specs_from_word()] reads it
-#' with R's `as.numeric()`, as it reads every number from text, so a number typed
-#' into the table and the same text in a data file are the same number (see
-#' there for the rare text R's parser misreads). The Length cell is written in
-#' plain digits (`1000`, not `1,000`).
+#' with R's `as.numeric()`, the reader of a data file, so a number typed into the
+#' table and the same text in a data file are the same number; see there for
+#' what that reader gets wrong and for the readers of the other inputs. The
+#' Length cell is written in plain digits (`1000`, not `1,000`).
 #' @importFrom yaml read_yaml
 #' @importFrom dplyr any_of everything where
 #' @importFrom cli cli_alert_success cli_abort

@@ -1152,3 +1152,33 @@ limitations:
       example, reads every column and is refused with dta_encoding_invalid; so is
       the read-back of inspect(). A delivery that must be refused for such bytes
       wherever they stand is loaded with stream = "never".
+
+  - id: LIM-039
+    title: A number that R's parser misread is written as the text of the double it holds, and a table read by it can disagree with a YAML or a binary source
+    affects: [REQ-EXPORT-052, REQ-EXPORT-019, REQ-REPORT-020]
+    reference: >
+      R/columnSpecChecks.R (dta_display_number); R/DTAColumnSpecCollection-class.R
+      (columns_specs_from_word); tests/test-OQ-EXPORT-documents.R (OQ-EXPORT-088);
+      tests/test-OQ-REPORT-html.R (OQ-REPORT-022)
+    consequence: >
+      A data file (CSV or text) and the permitted values of a Word table are
+      read by R's as.numeric(), a YAML specification by yaml::read_yaml(), a
+      JSON one by jsonlite, and a SAS7BDAT or XPT file holds binary doubles.
+      R's parser is not correctly rounded where long double has a 64-bit
+      mantissa (measured on Windows, inferred for Linux on x86_64): about one
+      ordinary decimal in 4,000 to 5,000 is read as the neighbour of the correctly
+      rounded double (8.590808, 5.763849 and 6.701349 are three), and on macOS
+      on arm64 a number beyond 1e22 or below 1e-22 is. Two things follow. A
+      double is written, and shown in a finding, as the text of the double it
+      holds: the data cell 8.590808, read on Windows as the neighbour, is shown
+      8.590807999999999 in the Actual box of a finding and in an exported
+      specification, where the same value from a binary source or a YAML
+      specification is shown 8.590808. And two readers can disagree about one
+      text: a YAML specification permitting 8.590808 reports a finding for a CSV
+      cell 8.590808 on Windows (on every release of the package), a Word table
+      permitting it does not, and the Word table reports one for an XPT file
+      holding the correctly rounded double. The steps pin the first effect with
+      doubles built by arithmetic, so that they hold on every platform; the
+      second depends on the machine's parser and is not pinned. The package
+      has no switch for the reader; the limit goes with a correctly rounded
+      reader of text on the data side, which is a follow-up of its own.

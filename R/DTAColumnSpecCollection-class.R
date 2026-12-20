@@ -622,13 +622,25 @@ dta_word_nullable_word <- function(text, words) {
 #' that reads back as exactly the same double (`0.1 + 0.2` as
 #' `0.30000000000000004`, which is not the number `0.3`; not always the
 #' shortest text that reads back), so the text is the number. A `SAS Num`
-#' column reads a permitted value with R's `as.numeric()`, the reader the package
-#' uses for every number it reads from text (a data file, a YAML
-#' specification), so a number typed into the table and the same text in a data
-#' file are the same number. Where R's parser misreads a text (it rounds twice:
-#' a few texts next to a power of two on Windows, far-out numbers on macOS on
-#' arm64) the number read back can be a neighbour of the one written, exactly as
-#' for that text anywhere else; that is a limit of R's parser, not of the table.
+#' column reads a permitted value with R's `as.numeric()`, the reader of a data
+#' file (a CSV or text file), so a number typed into the table and the same text
+#' in a data file are the same number. A YAML specification is read by
+#' `yaml::read_yaml()`, a JSON one by `jsonlite`, and a SAS7BDAT or XPT file
+#' holds binary doubles, so against those the number read from the table can be
+#' a neighbour of the one they hold: a specification exported to Word and read
+#' back can give another verdict than the one it was made from. The reason is
+#' R's parser, which is not correctly rounded where `long double` has a 64-bit
+#' mantissa (Windows; Linux on x86_64, inferred and not run). Measured on
+#' Windows, `as.numeric()` reads about one ordinary decimal in 4,000 to 5,000 as the
+#' neighbour of the correctly rounded double (two sweeps of 200,000 random
+#' seven-digit decimals gave 45 and 52, among them `8.590808`, `5.763849` and
+#' `6.701349`; 192 of 1,048,787 texts of the writer, at every magnitude), and
+#' some texts next to a power of two; `yaml::read_yaml()` read those decimals
+#' correctly rounded. Where `long
+#' double` is no wider than `double` (macOS on arm64) those decimals read
+#' correctly, but a number beyond 1e22 or below 1e-22 is misread (emulated from
+#' R's source, inferred and not run). That is a known limit of R's parser, to be
+#' removed by a correctly rounded reader of data files, not of the table.
 #'
 #' The Nullable cell reads as yes when it starts with `Yes`, `Y` or `True`, and
 #' as no when it starts with `No`, `N` or `False` (any case), and that word

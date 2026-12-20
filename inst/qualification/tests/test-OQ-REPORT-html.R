@@ -813,14 +813,23 @@ test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical d
   # is not 1e+05 and 2^70 is 1180591620717411303424, whose 17 digits read back
   # as it. One column and one finding for each, so that each value is the one
   # the report shows.
+  # LIM-039: a double is shown as the text of the double it holds. Column D
+  # holds the double just below the correctly rounded 8.590808, which is what
+  # R's parser reads for that text on Windows (about one decimal in 4,000 to 5,000 is
+  # read as its neighbour). It is built by arithmetic, not by the machine's
+  # parser, so the step is the same on every platform: the finding shows
+  # 8.590807999999999 (the 15-digit rounding, 8.59080800000000, reads back as
+  # the other double; CPython agrees), where the correctly rounded double shows
+  # 8.590808 (the next step of OQ-EXPORT-088).
   specs_value <- DTAColumnSpecCollection(columns = list(
     A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = FALSE, values = c(0.3, 1)),
     B = DTAColumnSpec(id = "B", type = "SAS Num", nullable = FALSE, values = c(1, 2)),
-    C = DTAColumnSpec(id = "C", type = "SAS Num", nullable = FALSE, values = c(1, 2))
+    C = DTAColumnSpec(id = "C", type = "SAS Num", nullable = FALSE, values = c(1, 2)),
+    D = DTAColumnSpec(id = "D", type = "SAS Num", nullable = FALSE, values = c(1, 2))
   ))
   ds_value <- DTADataSetTabular(
     id = "value", specs = specs_value, files = list(DTAFileCSV(filename = "value.csv")),
-    tables = list(t1 = data.frame(A = 0.1 + 0.2, B = 100000, C = 2^70))
+    tables = list(t1 = data.frame(A = 0.1 + 0.2, B = 100000, C = 2^70, D = qa_exact_double("8.590808") - 2^-49))
   )
   ds_value <- check(ds_value, persist = FALSE, quiet = TRUE)
   out_value <- file.path(dir, "value.html")
@@ -829,13 +838,13 @@ test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical d
     quiet = TRUE
   )
   doc_value <- xml2::read_html(out_value)
-  wanted <- c("0.30000000000000004", "100000", "1180591620717411300000")
+  wanted <- c("0.30000000000000004", "100000", "1180591620717411300000", "8.590807999999999")
   boxes_value <- xml2::xml_text(
     xml2::xml_find_all(doc_value, "//*[contains(@class,'inspect-actual')]//*[contains(@class,'inspect-box-body')]"),
     trim = TRUE
   )
   qa_step(
-    "the Actual boxes name the three offending numbers as the numbers they are",
+    "the Actual boxes name the four offending numbers as the numbers they are, LIM-039 included",
     wanted, sort(boxes_value, method = "radix")
   )
   data_cells <- xml2::xml_text(xml2::xml_find_all(
@@ -851,14 +860,19 @@ test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical d
   # 1e+05, 0.3, and the bound 2^70 as 1.18059162071741e+21. 2^70 is
   # 1180591620717411303424, its 17 digits 1.1805916207174113e21 read back as it.
   # A bound is declared by a cell specification, which only a matrix has in
-  # the public interface; a tabular dataset can carry one all the same.
+  # the public interface; a tabular dataset can carry one all the same. The
+  # constant is the one permitted value of a column that may not be missing
+  # (REQ-REPORT-020): K permits 100000 only, so its Should-be box reads
+  # "Must be exactly: 100000." (R prints it 1e+05) and the data value 100001
+  # is the finding.
   specs_spec <- DTAColumnSpecCollection(columns = list(
     A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = FALSE, values = c(100000, 0.1 + 0.2)),
-    B = DTAtools:::DTAColumnSpecCell(id = "B", type = "SAS Num", nullable = FALSE, maximum = 2^70)
+    B = DTAtools:::DTAColumnSpecCell(id = "B", type = "SAS Num", nullable = FALSE, maximum = 2^70),
+    K = DTAColumnSpec(id = "K", type = "SAS Num", nullable = FALSE, values = 100000)
   ))
   ds_spec <- DTADataSetTabular(
     id = "spec", specs = specs_spec, files = list(DTAFileCSV(filename = "spec.csv")),
-    tables = list(t1 = data.frame(A = 0.3, B = 2^75))
+    tables = list(t1 = data.frame(A = 0.3, B = 2^75, K = 100001))
   )
   ds_spec <- check(ds_spec, persist = FALSE, quiet = TRUE)
   out_spec <- file.path(dir, "spec.html")
@@ -872,9 +886,10 @@ test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical d
     trim = TRUE
   )
   qa_step(
-    "the Should-be boxes name the permitted numbers and the bound as the numbers they are",
+    "the Should-be boxes name the permitted numbers, the constant and the bound as the numbers they are",
     sort(c(
       "Must be one of: 100000, 0.30000000000000004.",
+      "Must be exactly: 100000.",
       "The value is above the declared maximum (1180591620717411300000)."
     ), method = "radix"),
     sort(should_spec, method = "radix")
@@ -884,7 +899,7 @@ test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical d
   ))
   qa_step(
     "and so does the columnspec_columnspec row of the technical detail",
-    sort(c("100000; 0.30000000000000004", "1180591620717411300000"), method = "radix"),
+    sort(c("100000; 0.30000000000000004", "100000", "1180591620717411300000"), method = "radix"),
     sort(spec_cells, method = "radix")
   )
 })

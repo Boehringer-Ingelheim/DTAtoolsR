@@ -1217,3 +1217,45 @@ test_that("the permitted values, the constant and the bounds of a finding are wr
     "100000; 7"
   )
 })
+
+test_that("the text of a bound is written only when a finding needs it", {
+  # Writing a non-whole bound reads its text back with arrow, which a clean
+  # column must not pay for: the formatter is not called at all for a column
+  # inside its bounds, and is for one outside them.
+  calls <- 0L
+  real <- dta_display_number
+  testthat::local_mocked_bindings(
+    dta_display_number = function(x) {
+      calls <<- calls + 1L
+      real(x)
+    }
+  )
+  spec <- list(type = "number", minimum = 0.5, maximum = 99.5)
+  expect_null(dta_check_column_spec("X", spec, c(1, 50, 99)))
+  expect_identical(calls, 0L)
+  # by hand: 0.25 is below the minimum 0.5, 100 is above the maximum 99.5
+  found <- dta_check_column_spec("X", spec, c(0.25, 50, 100))
+  expect_identical(found$row, c(1L, 3L))
+  expect_identical(found$message, c("must be >= 0.5", "must be <= 99.5"))
+  expect_identical(found$columnspec, c("0.5", "99.5"))
+  expect_gt(calls, 0L)
+})
+
+test_that("a pattern of a number column is matched against dta_numeric_text(), not the text a finding shows", {
+  # by hand: a fraction is matched as as.character() writes it, with 15
+  # significant digits, so 1/3 is 0.333333333333333 (fifteen 3s) although a
+  # finding shows it as 0.3333333333333333 (sixteen), the first rounding that
+  # reads back as the double
+  expect_null(dta_check_column_spec("X", list(type = "number", pattern = "^0\\.3{15}$"), 1 / 3))
+  sixteen <- dta_check_column_spec("X", list(type = "number", pattern = "^0\\.3{16}$"), 1 / 3)
+  expect_identical(sixteen$row, 1L)
+  expect_identical(sixteen$data, "0.3333333333333333")
+  # a whole number from 1e15 up is not rounded to 15 digits: 2^60 is
+  # 1152921504606846976 (1024^6), matched with all of them, while a finding
+  # shows it as 1152921504606847000 and a pattern of its 15 significant digits,
+  # 1152921504606850000, does not match
+  expect_null(dta_check_column_spec("X", list(type = "number", pattern = "^1152921504606846976$"), 2^60))
+  fifteen <- dta_check_column_spec("X", list(type = "number", pattern = "^1152921504606850000$"), 2^60)
+  expect_identical(fifteen$row, 1L)
+  expect_identical(fifteen$data, "1152921504606847000")
+})

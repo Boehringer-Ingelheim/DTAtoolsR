@@ -401,7 +401,10 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
         outside <- outside & !inf
       }
       bad <- which(outside)
-      bound_text <- dta_display_number(as.numeric(bound))
+      # Written only when there is a finding to put it in (a clean column pays
+      # nothing for it): the cost of a non-whole bound is a read-back per call,
+      # and this runs once per bounded column and batch.
+      bound_text <- if (length(bad) > 0) dta_display_number(as.numeric(bound))
       parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
         bad, column_name, kw,
         paste0(if (kw == "minimum") "must be >= " else "must be <= ", bound_text),
@@ -486,22 +489,40 @@ dta_numeric_text <- function(x) {
 #' its 16-digit rounding, `6.483618076376551e+178`, is the double just below it;
 #' the 16-digit text `6.483618076376552e+178` reads back as `2^594` but is not
 #' that rounding. The last digit of a 16- or 17-digit text can differ by one
-#' between platforms, because not every C library rounds that digit correctly;
-#' the 15- and 16-digit texts are checked by the read-back on the platform that
-#' writes them, and a 17-digit text is written without that check: a correctly
-#' rounded one always reads back.
+#' between platforms, because not every C library rounds that digit correctly.
+#' The texts of 15 and 16 digits are checked by the read-back on the platform
+#' that writes them; a text of 17 digits is written without that check. A
+#' correctly rounded one always reads back, and the texts of a C library that
+#' misrounds the last digit were found to read back too (a sweep of 300,000
+#' doubles on Windows gave 305 texts of 17 digits that differ in the last digit
+#' from the correctly rounded one and none that fails to read back).
 #'
 #' The read-back that picks the text is done by the reader of `arrow` (the
 #' `arrow::float64()` cast of the text, a correctly rounded parser), not with
-#' `as.numeric()`, `as.character()` or `jsonlite`: R's own parser rounds twice
-#' and misreads a few texts on every platform (a few next to a power of two on
-#' Windows, whose `long double` is 80 bits wide; far-out numbers on macOS on
-#' arm64, which has none), and the `strtod` that `jsonlite` uses misreads some
-#' texts next to a power of two on Windows. A reader that reads the text with
-#' `as.numeric()` (as `columns_specs_from_word()` does, like every other number
-#' the package reads from text) gets the number back, except for such a text,
-#' where it gets a neighbour of it, exactly as for that text anywhere else.
+#' `as.numeric()`, `as.character()` or `jsonlite`. R's own parser (`as.numeric()`,
+#' an R literal) is not correctly rounded where `long double` has a 64-bit
+#' mantissa (Windows; Linux on x86_64, inferred and not run): on Windows it reads
+#' about one ordinary decimal in 4,000 to 5,000 as the neighbour of the double (measured:
+#' two sweeps of 200,000 random seven-digit decimals gave 45 and 52, among them `8.590808`, `5.763849`
+#' and `6.701349`; 192 of 1,048,787 texts this rule writes, at every magnitude),
+#' and some texts next to a power of two. Where `long double` is no wider than
+#' `double` (macOS on arm64) those decimals read correctly, but a number beyond
+#' 1e22 or below 1e-22 is misread (emulated from R's source, inferred, not run).
+#' The `strtod` that `jsonlite` uses misreads some texts next to a power of two
+#' on Windows. `yaml::read_yaml()` read the decimals above correctly rounded
+#' (measured), and a SAS7BDAT or XPT file holds binary doubles.
 #'
+#' So the text is the number the double holds, which is not the number the text
+#' it came from spelled where R's parser misread that text: the data cell
+#' `8.590808`, read with `as.numeric()` on Windows, is the neighbour of the
+#' correctly rounded double and is written `8.590807999999999`, in a finding's
+#' Actual box and in an exported specification, where the same value from a
+#' binary source or a YAML specification is written `8.590808`. That is a known
+#' limit, to be removed by a correctly rounded reader of text.
+#' [columns_specs_from_word()] reads the table with `as.numeric()`, the reader of
+#' a data file, and gets back the double that was written (the one R's parser
+#' read), except for a text that R's parser misreads in turn.
+
 #' If that text without an exponent has at most 25 characters (a sign and a
 #' decimal point counted) it is written so, never as `1e+05`: `100000`,
 #' `0.00001`, `1e22` as a 1 and 22 zeros, `2^70` as `1180591620717411300000`
@@ -519,8 +540,12 @@ dta_numeric_text <- function(x) {
 #' of the specification, the row numbers and the counts there). The table of
 #' failing rows of that report is not written by it. [dta_numeric_text()] is the
 #' text a value is *matched* as and keeps its own rules: a `pattern` of a number
-#' column is matched against its 15 significant digits, so a finding that shows
-#' `0.3333333333333333` was matched as `0.333333333333333`.
+#' column is matched against it and not against the text a finding shows. A
+#' fraction is matched with its 15 significant digits (a finding that shows
+#' `0.3333333333333333` was matched as `0.333333333333333`), a whole number
+#' below 1e15 with all its digits, and a whole number of 1e15 or more with the
+#' digits R prints for the double (`2^60` as `1152921504606846976`), not rounded
+#' to 15.
 #' @param x A numeric vector.
 #' @return A character vector, `NA` where `x` is `NA`.
 #' @keywords internal
@@ -559,9 +584,11 @@ dta_display_number <- function(x) {
 # (dta_read_doubles(), arrow's parser); not always the shortest text that reads
 # back (2^594 takes 17 digits, see dta_display_number()); kind is
 # "g" (the digits of "%g", plain in the range it is used for) or "e". The texts
-# of 15 and 16 digits are checked; a correctly rounded text of 17 significant
-# digits always reads back (DBL_DECIMAL_DIG), so what is left is written with 17
-# and not checked.
+# of 15 and 16 digits are checked; what is left is written with 17 and not
+# checked: a correctly rounded text of 17 significant digits always reads back
+# (DBL_DECIMAL_DIG), and the texts of a C library that misrounds the last digit
+# were found to read back too (300,000 doubles swept on Windows: 305 texts that
+# differ in the last digit from the correctly rounded one, none that fails).
 dta_first_reading <- function(v, kind) {
   format <- if (kind == "g") "%.*g" else "%.*e"
   places <- function(digits) if (kind == "g") digits else digits - 1L
@@ -606,8 +633,9 @@ dta_display_exponent <- function(sci) {
 # Decimal texts read by arrow's parser (a cast of the strings to float64), which
 # rounds correctly. Only the writer, dta_display_number(), and the rule phrasing
 # use it, to check that a text this package wrote from a finite double reads
-# back as that double; a text read from a file or a table goes through
-# as.numeric(), like every other number the package reads from text. A text
+# back as that double. It is not the reader of anything the package is given:
+# a data file and a table in a Word document go through as.numeric(), a YAML
+# specification through yaml::read_yaml(), a JSON one through jsonlite. A text
 # that is not a number is an error here, not an NA.
 dta_read_doubles <- function(text) {
   as.vector(arrow::Array$create(text)$cast(arrow::float64()))
