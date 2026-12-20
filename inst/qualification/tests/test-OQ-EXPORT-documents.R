@@ -3155,6 +3155,54 @@ test_that("OQ-EXPORT-088 | a number is written as the shortest text that reads b
     "data holding exactly the permitted numbers shows no finding against the table read back",
     0L, NROW(messages(exact_ds, as_tibble = FALSE))
   )
+  # Values next to a power of two, built by arithmetic so that no parser (R's,
+  # the C library's or a package's) stands between the number and the
+  # expectation: a double just below 2^652, 2^-506 or 2^594 is half as far from
+  # the power as the double above it, and a 15- or 16-digit text can land on the
+  # power and read back as it. 2^594 itself is written with 17 digits: its 16
+  # correctly rounded digits, 6.483618076376552e+178, lie above it and read
+  # back as it, but 6.483618076376551e+178 is the double below it. The expected
+  # texts are CPython's: the first of the %.14e, %.15e and %.16e of the exact
+  # value (fed as its hexadecimal) that float() reads back as that value.
+  edge <- c(
+    (2 - 2^-52) * 2^651, (2 - 2^-52) * 2^-507, (2 - 2^-52) * 2^593, 2^594,
+    (2 - 17 * 2^-52) * 2^-572
+  )
+  edge_text <- c(
+    "1.868775676978051e+196", "4.773338067968132e-153", "6.483618076376551e+178",
+    "6.4836180763765515e+178", "1.2938158758247e-172"
+  )
+  for (i in seq_along(edge)) {
+    qa_step(sprintf("the value %d next to a power of two is written as the text that reads back as it", i), edge_text[i], .format_scalar_value(edge[i]))
+  }
+  edge_specs <- DTAColumnSpecCollection(columns = list(
+    X = DTAColumnSpec(id = "X", label = "x", type = "SAS Num", length = 8, nullable = FALSE, values = edge)
+  ))
+  edge_file <- file.path(dir, "edge-specs.docx")
+  export_specs_table(edge_specs, file = edge_file, quiet = TRUE)
+  qa_step(
+    "the exported specifications table carries them as those texts",
+    edge_text, unlist(columns_specs_from_word(edge_file)@columns$X@values, use.names = FALSE)
+  )
+  edge_ds <- DTADataSetTabular(
+    id = "edge", specs = columns_specs_from_word(edge_file), files = list(DTAFileCSV(filename = "edge.csv")),
+    tables = list(t1 = data.frame(X = edge))
+  )
+  edge_ds <- check(edge_ds, persist = FALSE, quiet = TRUE)
+  qa_step(
+    "data holding exactly those values shows no finding against the table read back",
+    0L, NROW(messages(edge_ds, as_tibble = FALSE))
+  )
+  # the control: the double just below the first value is not permitted
+  below_ds <- DTADataSetTabular(
+    id = "below", specs = columns_specs_from_word(edge_file), files = list(DTAFileCSV(filename = "below.csv")),
+    tables = list(t1 = data.frame(X = c(edge[-1], (2 - 2^-51) * 2^651)))
+  )
+  below_ds <- check(below_ds, persist = FALSE, quiet = TRUE)
+  qa_step(
+    "and the double below the first one is a finding",
+    1L, NROW(messages(below_ds, as_tibble = FALSE))
+  )
   # and the control: a neighbour of one permitted number is a finding
   neighbour_ds <- DTADataSetTabular(
     id = "neighbour", specs = columns_specs_from_word(exact_file), files = list(DTAFileCSV(filename = "neighbour.csv")),

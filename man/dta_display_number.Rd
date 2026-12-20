@@ -18,10 +18,13 @@ written as the shortest text of 15, 16 or 17 significant digits that reads
 back as exactly the same double, so the text is always the number and never
 a neighbour of it: \code{0.1 + 0.2} is \code{0.30000000000000004} (it is not the
 number \code{0.3}), \code{1/3} is \code{0.3333333333333333}, \code{9999999999999998} stays
-\code{9999999999999998}. The read-back is done with \code{jsonlite} (the C library's
-correctly rounded \code{strtod}), never with \code{as.numeric()} or \code{as.character()},
-which are not correctly rounded on every platform, so the answer does not
-depend on the platform.
+\code{9999999999999998}. The read-back is done by the reader of \code{arrow}
+(\code{arrow::float64()} cast of the text, its own correctly rounded parser), not
+with \code{as.numeric()}, \code{as.character()} or \code{jsonlite}: R's own parser misrounds
+on platforms without an extended long double, and the \code{strtod} \code{jsonlite}
+uses misreads some texts next to a power of two on Windows. The text is
+always read back by that same reader on the import side
+(\code{columns_specs_from_word()}), so it is the number on every platform.
 
 If that text without an exponent has at most 25 characters (a sign and a
 decimal point counted) it is written so, never as \code{1e+05}: \code{100000},
@@ -33,10 +36,11 @@ digits.
 
 It is the text of a number in the metadata and agreement text
 (\code{.format_scalar_value()}), in the column table of a document (permitted
-values and examples), in the table \code{export_specs_table()} writes, and in the
-technical detail of a finding in the validation report (the data values, the
-row numbers and the counts there). The table of failing rows of that report
-is not written by it. \code{\link[=dta_numeric_text]{dta_numeric_text()}} is the text a value is \emph{matched}
-as and keeps its own rules.
+values and examples), in the table \code{export_specs_table()} writes (permitted
+values), and in the technical detail of a finding in the validation report
+(the offending data value, the other values of the row, the row numbers and
+the counts there). The table of failing rows of that report is not written
+by it. \code{\link[=dta_numeric_text]{dta_numeric_text()}} is the text a value is \emph{matched} as and keeps
+its own rules.
 }
 \keyword{internal}

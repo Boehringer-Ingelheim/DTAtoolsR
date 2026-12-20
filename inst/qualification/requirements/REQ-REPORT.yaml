@@ -268,16 +268,18 @@ requirements:
       A row number or a count in the technical detail of a finding in the
       report shall be written in plain digits (100000, not 1e+05), also where
       it is held as a floating-point number, as the row of a finding in a
-      streamed file is. Any other number in that technical detail (a data
-      value, say) follows the rule of REQ-EXPORT-052: the shortest text that
-      reads back as the same number, without an exponent up to 25 characters
-      and with one beyond (1e-300; 2^70 written 1180591620717411300000). The
-      requirement covers the technical detail of a finding, not the table of
-      failing rows.
+      streamed file is. Any other number of a finding (the offending data
+      value, shown in its Actual box and in the columnspec_data row of the
+      technical detail, and the other numbers of that detail) follows the rule
+      of REQ-EXPORT-052: the shortest text that reads back as the same number,
+      without an exponent up to 25 characters and with one beyond (1e-300; 2^70
+      written 1180591620717411300000; 0.1 + 0.2 written 0.30000000000000004,
+      not 0.3). The requirement covers a finding, not the table of failing
+      rows.
     risk: low
     category: functional
     covers: [write_validation_report]
-    source: R/reportRendering.R (.report_inspect_panel_html)
+    source: R/reportRendering.R (.report_inspect_panel_html); R/columnSpecChecks.R (dta_check_column_spec)
     notes: >
       The summary and the messages table wrote plain digits, and a row number
       past 99999 in the technical detail of the panel did not: the same table

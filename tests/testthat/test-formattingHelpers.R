@@ -106,6 +106,48 @@ test_that("dta_display_number writes the shortest text that reads back as the sa
   expect_identical(dta_display_number(bit64::as.integer64("1234567890123456789")), "1234567890123456789")
 })
 
+test_that("dta_display_number writes a value next to a power of two as the text that reads back as it", {
+  # Built by arithmetic, so that no parser stands between the number and the
+  # expectation: 2 - 2^-52 is the largest double below 2, so each of these is
+  # 1.fffffffffffffp+k (a double just below a power of two) except the one that
+  # is the power itself. The doubles just below a power of two are half as far
+  # from it as the ones above, and a text of 15 or 16 digits can land on the
+  # power: it then does not read back, and the next length is written. The
+  # expected texts come from CPython: the %.{14,15,16}e of the exact value (fed
+  # as its hexadecimal), the first that float() reads back as the value.
+  below <- c(
+    (2 - 2^-52) * 2^651, (2 - 2^-52) * 2^-507, (2 - 2^-52) * 2^593, (2 - 2^-52) * 2^-595
+  )
+  expect_identical(
+    dta_display_number(below),
+    c("1.868775676978051e+196", "4.773338067968132e-153", "6.483618076376551e+178", "1.5423487136658457e-179")
+  )
+  # 2^594 is not the number 6.483618076376551e+178 (that is the double below it,
+  # which CPython's repr writes with 16 digits) and 16 digits that read back as
+  # 2^594 are not the correctly rounded ones, so 2^594 takes 17
+  expect_identical(dta_display_number(2^594), "6.4836180763765515e+178")
+  expect_identical(dta_display_number(2^-594), "1.542348713665846e-179")
+  # 15 digits are enough where they land inside the gap: the 14 digits of this
+  # value, 1.2938158758247e-172, with the trailing zero of 15 left off
+  expect_identical(dta_display_number((2 - 17 * 2^-52) * 2^-572), "1.2938158758247e-172")
+  # and every one of them is read back as itself by the reader of the import
+  values <- c(below, 2^594, 2^-594, (2 - 17 * 2^-52) * 2^-572)
+  expect_identical(dta_text_to_double(dta_display_number(values)), values)
+})
+
+test_that("the digits of %g and the exponent layout write the same text between 1e-4 and 1e15", {
+  # dta_display_number() takes the plain digits of "%g" in that range and lays
+  # the exponent form out outside it; the two must not disagree where they meet
+  set.seed(7)
+  v <- c(
+    0.1 + 0.2, 1 / 3, 2 / 3, 123456.789, 1e-4, 0.00012345678901234567, 999999999999999.9,
+    1e14 + 0.5, 1234567890123.4567, -0.5, -123456.789012345678, 2^-13, 1e15 - 0.125,
+    10^runif(200, -4, 14.9) * sample(c(-1, 1), 200, replace = TRUE)
+  )
+  expect_identical(dta_display_number(v), dta_display_exponent(dta_shortest_reading(v, "e")))
+  expect_false(any(grepl("e", dta_display_number(v), fixed = TRUE)))
+})
+
 test_that(".format_scalar_value renders a vector element by element", {
   # A logical vector used to read "No" whatever it held, and a missing element
   # of a vector was spelled "NA".

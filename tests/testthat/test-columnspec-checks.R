@@ -1171,3 +1171,23 @@ test_that("a column pattern matches an empty string as text and leaves a missing
   strict <- dta_check_column_spec("CODE", list(type = "string", pattern = "^[A-Z]+$"), c("", "AB"))
   expect_identical(strict$row, 1L)
 })
+
+test_that("the data text of a numeric finding writes the number as it is, not in as.character()'s 15 digits or exponent", {
+  # by hand: 0.1 + 0.2 is the double 0.3000000000000000444, not the double 0.3,
+  # so against the permitted 0.3 and 1 it is a finding whose value reads
+  # 0.30000000000000004 (as.character() gave 0.3, the permitted value itself);
+  # 100000 is not permitted by c(1, 2) and reads 100000 (as.character() gave
+  # 1e+05); 2^70 is 1180591620717411303424 and reads 1180591620717411300000
+  schema <- list(type = "number", enum = c(0.3, 1))
+  errs <- dta_check_column_spec("X", schema, c(0.1 + 0.2, 1))
+  expect_identical(errs$row, 1L)
+  expect_identical(errs$data, "0.30000000000000004")
+  big <- dta_check_column_spec("X", list(type = "number", enum = c(1, 2)), c(100000, 2^70, 1))
+  expect_identical(big$row, 1:2)
+  expect_identical(big$data, c("100000", "1180591620717411300000"))
+  # an integer column and a text column keep their text
+  ints <- dta_check_column_spec("X", list(type = "integer", enum = c(1L, 2L)), c(100000L, 1L))
+  expect_identical(ints$data, "100000")
+  txt <- dta_check_column_spec("X", list(type = "string", enum = c("a", "b")), c("a", "1e+05"))
+  expect_identical(txt$data, "1e+05")
+})

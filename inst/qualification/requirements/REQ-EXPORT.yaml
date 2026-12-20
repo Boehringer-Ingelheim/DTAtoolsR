@@ -334,7 +334,8 @@ requirements:
       U+001F, or U+FFFE or U+FFFF), cannot be written on one line and shall
       abort the export with class dta_word_export_error. A number shall follow
       the rule of REQ-EXPORT-052, so that a permitted number read back is the
-      number written and data holding exactly the permitted numbers shows no
+      number written (read by a correctly rounded conversion, on every
+      platform) and data holding exactly the permitted numbers shows no
       finding against the specification read back.
     risk: medium
     category: integrity
@@ -1066,15 +1067,17 @@ requirements:
       element by element: a logical element as Yes or No, a missing element as
       "(not specified)", the elements joined by a comma and a space. A double
       shall be written as the shortest text of 15, 16 or 17 significant digits
-      that reads back as exactly the same double, so that the text is always
-      the number and never a neighbour of it: 9999999999999998 stays
-      9999999999999998, 2^70 (which is 1180591620717411303424) is written
-      1180591620717411300000, 12345678901234567890 is written
-      12345678901234567000, and 0.1 + 0.2 is written 0.30000000000000004,
-      which is not the number 0.3. That text shall be written without an
-      exponent if it has at most 25 characters (a sign and a decimal point
-      counted; 1e23 as a 1 and 23 zeros, 1e24 as a 1 and 24 zeros) and with an
-      exponent otherwise (1e+25, 1e-300). An integer, a 64-bit integer
+      that a correctly rounded conversion of text to a double reads back as
+      exactly the same double, so that the text is always the number and never
+      a neighbour of it: 9999999999999998 stays 9999999999999998, 2^70 (which
+      is 1180591620717411303424) is written 1180591620717411300000,
+      12345678901234567890 is written 12345678901234567000, 0.1 + 0.2 is
+      written 0.30000000000000004, which is not the number 0.3, and 2^594 is
+      written with 17 digits, 6.4836180763765515e+178, because
+      6.483618076376551e+178 is the double just below it. That text shall be
+      written without an exponent if it has at most 25 characters (a sign and
+      a decimal point counted; 1e23 as a 1 and 23 zeros, 1e24 as a 1 and 24
+      zeros) and with an exponent otherwise (1e+25, 1e-300). An integer, a 64-bit integer
       included, is not a double and shall be written with all its digits. The
       rule shall hold for the column table of a document and for the table
       export_specs_table() writes as it does for a scalar.

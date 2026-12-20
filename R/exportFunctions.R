@@ -1,8 +1,8 @@
 #' @title Generate table containing all DTA column specs
 #' @description
 #' This function takes a DTAColumnSpecCollection and generates a Word document containing a table with the DTA columns specs.
-#' A number (a permitted value or an example) is written as the shortest text
-#' that reads back as the same number, in plain digits up to 25 characters, so
+#' A permitted number is written as the shortest text that reads back as the
+#' same number, in plain digits up to 25 characters, so
 #' [columns_specs_from_word()] reads the numbers that were written.
 #' @importFrom yaml read_yaml
 #' @importFrom dplyr any_of everything where

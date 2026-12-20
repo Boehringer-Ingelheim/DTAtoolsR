@@ -808,4 +808,43 @@ test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical d
   }
   qa_step("a value of 22 significant digits is written with the 17 that read back as it", "1180591620717411300000", digits_of("failing_X"))
   qa_step("and the count of its failing rows is plain digits", "3", digits_of("failing_row_count"))
+
+  # The offending value itself, in the Actual box and in the technical detail,
+  # is written by the same rule, not as R prints it: 0.1 + 0.2 is the double
+  # 0.3000000000000000444 and not the permitted 0.3 (R prints it 0.3), 100000
+  # is not 1e+05 and 2^70 is 1180591620717411303424, whose 17 digits read back
+  # as it. One column and one finding for each, so that each value is the one
+  # the report shows.
+  specs_value <- DTAColumnSpecCollection(columns = list(
+    A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = FALSE, values = c(0.3, 1)),
+    B = DTAColumnSpec(id = "B", type = "SAS Num", nullable = FALSE, values = c(1, 2)),
+    C = DTAColumnSpec(id = "C", type = "SAS Num", nullable = FALSE, values = c(1, 2))
+  ))
+  ds_value <- DTADataSetTabular(
+    id = "value", specs = specs_value, files = list(DTAFileCSV(filename = "value.csv")),
+    tables = list(t1 = data.frame(A = 0.1 + 0.2, B = 100000, C = 2^70))
+  )
+  ds_value <- check(ds_value, persist = FALSE, quiet = TRUE)
+  out_value <- file.path(dir, "value.html")
+  write_validation_report(
+    DTA(datasets = list(value = ds_value), metadata = DTAMetaData(title = "Value")), out_value,
+    quiet = TRUE
+  )
+  doc_value <- xml2::read_html(out_value)
+  wanted <- c("0.30000000000000004", "100000", "1180591620717411300000")
+  boxes_value <- xml2::xml_text(
+    xml2::xml_find_all(doc_value, "//*[contains(@class,'inspect-actual')]//*[contains(@class,'inspect-box-body')]"),
+    trim = TRUE
+  )
+  qa_step(
+    "the Actual boxes name the three offending numbers as the numbers they are",
+    wanted, sort(boxes_value, method = "radix")
+  )
+  data_cells <- xml2::xml_text(xml2::xml_find_all(
+    doc_value, "//tr[td[1][normalize-space(.)='columnspec_data']]/td[2]"
+  ))
+  qa_step(
+    "and so does the columnspec_data row of the technical detail",
+    wanted, sort(data_cells, method = "radix")
+  )
 })

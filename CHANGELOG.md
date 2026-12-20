@@ -98,10 +98,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   against the table `columns_specs_from_word()` reads. An integer, a 64-bit
   integer included, keeps all its digits. The rule holds for the column table
   of a document, for that table and for the technical detail of a finding in
-  the validation report (not for the table of failing rows). Permitted values
-  read from a Word table as text are read by a correctly rounded reader, so a
-  number does not come back as its neighbour on a platform whose own parser
-  rounds a long or a far-out number inexactly (macOS on arm64).
+  the validation report (not for the table of failing rows). The technical
+  detail of a finding shows the offending data value by the same rule (it
+  showed `0.1 + 0.2` as `0.3`, `100000` as `1e+05`). Permitted values read
+  from a Word table as text, and the read-back by which the text is chosen, use
+  the correctly rounded reader of `arrow`, so a number does not come back as
+  its neighbour where R's own conversion rounds a long or a far-out number
+  inexactly (macOS on arm64) or where the C library's `strtod` that `jsonlite`
+  uses misreads a value next to a power of two (Windows).
 - `write_table_to_file()` writes UTF-8 bytes whatever the session's native
   encoding is. In a session whose locale is not UTF-8 it wrote the native
   encoding (a code page) or `<U+00FC>` escapes, which the readers then
