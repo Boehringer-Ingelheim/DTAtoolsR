@@ -453,8 +453,9 @@ dta_map_unique <- function(v, fun) {
 #' Windows). The digits past the 17th are the platform's, not always those the
 #' double holds: `2^70`, which is 1180591620717411303424, is
 #' `"1180591620717411303444"` on Windows. Any other number is `as.character()`'s
-#' rendering, re-expanded without an exponent when that rendering has one: `1/3`
-#' is `"0.333333333333333"`, which is 15 significant digits.
+#' rendering, or, where that rendering has an exponent, `formatC(x, digits = 15,
+#' format = "fg")` of the number: `1/3` is `"0.333333333333333"` and `0.00001` is
+#' `"0.00001"` (`as.character(0.00001)` is `"1e-05"`).
 #' @param x A numeric vector.
 #' @return A character vector, `NA` where `x` is `NA`.
 #' @keywords internal

@@ -134,14 +134,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   one, and none that fails to read back); the last digit of a 16- or 17-digit
   text can differ by one between platforms. A `pattern` of a number column is
   matched against the text `dta_numeric_text()` gives, not against the text a
-  finding shows: a whole number below 1e15 with
-  all its digits, a number of 1e15 or more with the digits R prints for it
-  rounded to a whole number (`2^60` as `1152921504606846976`, `1e15 + 0.25` as
-  `1000000000000000`), any other number as `as.character()` prints it (`1/3` as
-  `0.333333333333333`, where the finding shows `0.3333333333333333`). An
-  integer, a 64-bit integer included, keeps all its digits. The rule holds for the column table of
-  a document, for the permitted values of that table and for the technical
-  detail of a finding in the validation report: the offending value, the
+  finding shows: a whole number below 1e15 with all its digits, a number of
+  1e15 or more with the digits R prints for it rounded to a whole number (`2^60`
+  as `1152921504606846976`, `1e15 + 0.25` as `1000000000000000`), any other
+  number as these two are: `1/3` as `0.333333333333333` (where the finding shows
+  `0.3333333333333333`) and `0.00001` as `0.00001`; `dta_numeric_text()` has
+  the rule. An integer, a 64-bit integer included, keeps all its digits, as
+  does a bound of 64-bit integer type in a finding (`9007199254740993` was shown
+  `9007199254740992`). The rule holds for the column table of a document, for
+  the permitted values of that table and for the technical detail of a finding in the validation report: the offending value, the
   permitted values, the constant and the bounds of the specification (not the
   table of failing rows). The technical detail of a finding showed `0.1 + 0.2` as
   `0.3`, `100000` as `1e+05`, and a bound of `2^70` as `1180591620717411303444` on Windows (the

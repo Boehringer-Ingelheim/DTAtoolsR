@@ -1242,8 +1242,7 @@ test_that("the text of a bound is written only when a finding needs it", {
 })
 
 test_that("a pattern of a number column is matched against dta_numeric_text(), not the text a finding shows", {
-  # by hand: a fraction is matched as as.character() writes it, with 15
-  # significant digits, so 1/3 is 0.333333333333333 (fifteen 3s) although a
+  # by hand: 1/3 is matched as 0.333333333333333 (fifteen 3s) although a
   # finding shows it as 0.3333333333333333 (sixteen), the first rounding that
   # reads back as the double
   expect_null(dta_check_column_spec("X", list(type = "number", pattern = "^0\\.3{15}$"), 1 / 3))
