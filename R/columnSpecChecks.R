@@ -405,7 +405,7 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
       # nothing for it): the cost of a non-whole bound is a read-back per call,
       # and this runs once per bounded column and batch.
       bound_text <- if (length(bad) > 0) {
-        dta_display_number(if (is.character(bound)) as.numeric(bound) else bound)
+        dta_display_number(bound)
       }
       parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
         bad, column_name, kw,

@@ -1258,9 +1258,9 @@ test_that("a pattern of a number column is matched against dta_numeric_text(), n
   expect_identical(fifteen$row, 1L)
   expect_identical(fifteen$data, "1152921504606847000")
   # 2^70 is 1180591620717411303424 (22 digits): as.character() writes it with an
-  # exponent, so the text is laid out again from the double. Its first 17 digits
-  # are exact on every platform (the digits past them are the platform's, and
-  # Windows prints ...303444), so the pattern holds those and the length; its
+  # exponent, so the text is laid out again from the double. The pattern holds
+  # its first 17 digits and the length, not the digits past them (they are the
+  # C library's, and Windows prints ...303444); its
   # 15-digit rounding, 1180591620717410000000, does not match
   expect_null(dta_check_column_spec("X", list(type = "number", pattern = "^11805916207174113[0-9]{5}$"), 2^70))
   rounded <- dta_check_column_spec("X", list(type = "number", pattern = "^1180591620717410000000$"), 2^70)

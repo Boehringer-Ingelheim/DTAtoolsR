@@ -92,10 +92,10 @@ dta_as_numeric_strict <- function(x) {
 
 #' @title Re-read Overflowed Numbers With the C Library's Parser
 #' @description
-#' R's own text-to-number conversion is not correctly rounded on platforms
-#' without an extended `long double` (macOS arm64): there `as.numeric()` reads
-#' the largest finite double, `"1.7976931348623157e308"`, as `Inf`, which is the
-#' case this function repairs.
+#' R's own text-to-number conversion is not correctly rounded (what was
+#' measured is in [columns_specs_from_word()]). On macOS arm64 `as.numeric()`
+#' reads the largest finite double, `"1.7976931348623157e308"`, as `Inf`, which
+#' is the case this function repairs.
 #'
 #' The rows that came back infinite and whose text holds a digit are read again
 #' with `jsonlite::parse_json()`, which uses the C library's `strtod`. It is not

@@ -438,9 +438,9 @@ test_that("OQ-EXPORT-082 | the writers and the JSON Schema keep up to 15 signifi
     text <- paste(text, collapse = "\n")
     regmatches(text, gregexpr("[0-9]+[.][0-9]+", text))[[1]]
   }
-  # The text is read back with the C library's strtod (through jsonlite): it
-  # reads these texts exactly, though on Windows it misreads some texts next to
-  # a power of two.
+  # The text is read back with jsonlite, whose strtod misreads some texts next
+  # to a power of two on Windows; the expected numbers are built by division, so
+  # a misreading would show as a difference.
   exact <- function(token) as.double(jsonlite::parse_json(token))
 
   dir <- qa_tempdir()

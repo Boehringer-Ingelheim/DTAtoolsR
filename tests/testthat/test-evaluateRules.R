@@ -590,8 +590,9 @@ test_that("dta_as_numeric_strict separates missing from unconvertible", {
 })
 
 test_that("dta_reread_overflow corrects an infinity the platform parser invented", {
-  # macOS arm64 reads "1.7976931348623157e308" as Inf. Windows and Linux read it
-  # correctly, so the misreading is supplied here rather than produced.
+  # macOS arm64 reads "1.7976931348623157e308" as Inf (the CHANGELOG entry of
+  # 0.30.0), so the misreading is supplied here rather than produced, whatever
+  # platform runs the test.
   raw <- c(
     "1.7976931348623157e308", " -1.7976931348623157E308 ", "+1.7976931348623157e308",
     "1e400", "Inf", "-inf", "0x1p1024", "1e308, 2", "12"

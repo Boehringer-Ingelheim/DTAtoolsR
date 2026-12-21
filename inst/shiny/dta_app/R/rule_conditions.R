@@ -71,12 +71,12 @@ form_value_error <- function(where, problem, .envir = parent.frame()) {
 form_number_pattern <- "^[+-]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]+)?$"
 
 # The number a text that matches `form_number_pattern` spells. R's own
-# as.numeric() is not correctly rounded where `long double` is no wider than
-# `double` (macOS arm64) and reads some 17-digit decimals one ulp off, so the
-# text is rewritten in JSON's number grammar and read by jsonlite, whose parser
-# uses the C library's strtod; measured on Windows, that strtod misreads some
-# texts next to a power of two. The same corner is in dta_reread_overflow() and
-# is not closed here: a known follow-up is a correctly rounded reader.
+# as.numeric() is not correctly rounded (columns_specs_from_word() says what
+# was measured), so the text is rewritten in JSON's number grammar and read by
+# jsonlite, whose parser uses the C library's strtod; measured on Windows, that
+# strtod misreads some texts next to a power of two. The same corner is in
+# dta_reread_overflow() and is not closed here: a known follow-up is a
+# correctly rounded reader.
 # Overflow (`1e400`) is Inf either way.
 form_parse_number <- function(text) {
   parts <- regmatches(

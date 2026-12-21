@@ -110,8 +110,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `6.701349` are three), and some texts next to a power of two;
   `yaml::read_yaml()` read all of those decimals correctly rounded. Other
   platforms and architectures were not measured; R's parser is known to misread
-  on some of them (see the entry of 0.30.0 below for macOS arm64), which is why
-  the tests build far-out numbers with `exact_double()`/`qa_exact_double()`.
+  some literals on macOS arm64 (the entry of 0.30.0 below records the largest
+  finite double read as `Inf`), which is why the tests build far-out numbers
+  with `exact_double()`/`qa_exact_double()`.
   That is a known limit, to be removed by a correctly rounded reader of data
   files, and two things follow from it (LIM-039 of the qualification register).
   A double that R's parser has misread is written as the text of the double it
@@ -137,9 +138,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   finding shows: a whole number below 1e15 with all its digits, a number of
   1e15 or more with the digits R prints for it rounded to a whole number (`2^60`
   as `1152921504606846976`, `1e15 + 0.25` as `1000000000000000`), any other
-  number as these two are: `1/3` as `0.333333333333333` (where the finding shows
-  `0.3333333333333333`) and `0.00001` as `0.00001`; `dta_numeric_text()` has
-  the rule. An integer, a 64-bit integer included, keeps all its digits, as
+  number as `as.character()` renders it or, where that has an exponent, as
+  `formatC(x, digits = 15, format = "fg")` gives it (`1/3` as
+  `0.333333333333333`, where the finding shows `0.3333333333333333`; `0.00001`
+  as `0.00001`); `dta_numeric_text()` has the rule. An integer, a 64-bit integer included, keeps all its digits, as
   does a bound of 64-bit integer type in a finding (`9007199254740993` was shown
   `9007199254740992`). The rule holds for the column table of a document, for
   the permitted values of that table and for the technical detail of a finding in the validation report: the offending value, the

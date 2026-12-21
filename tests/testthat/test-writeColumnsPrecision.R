@@ -9,8 +9,7 @@
 #   representable: IEEE division is correctly rounded, so the result is the
 #   double nearest to the decimal, on every platform. No expected value comes
 #   from a text parser, from a numeric literal, or from the function under test
-#   (R's own parser is not correctly rounded on macOS arm64; see
-#   test-rulePhrasing.R).
+#   (R's own parser is not correctly rounded; see columns_specs_from_word()).
 # * What is asserted is the WRITTEN TEXT: the file (or schema) must contain the
 #   decimal string below as a token of its own. The tokens are worked out by
 #   hand: each value has at most 15 significant digits, so its decimal text is
@@ -88,7 +87,7 @@ test_that("a written JSON specification imports with the bounds it was written w
   back <- import_specs_from_json(f)
 
   # The values and the bounds were built by integer division; the import reads
-  # them with jsonlite (the C library's strtod, which reads these texts exactly).
+  # them with jsonlite, so a misreading would show as a difference.
   expect_identical(back@columns$V@values, c(pr_values[[1]]$value, pr_values[[2]]$value))
   expect_identical(c(back@rules[[1]]@min, back@rules[[1]]@max), c(pr_values[[3]]$value, pr_values[[4]]$value))
 })
@@ -98,9 +97,9 @@ test_that("a written YAML specification imports with the values and bounds it wa
   write_columns_to_yaml(pr_collection(), f)
   back <- import_specs_from_yaml(f)
 
-  # Each decimal has at most 15 significant digits and is read as a mantissa
-  # below 2^53 over a power of ten, which any parser (R's own included, with or
-  # without an extended long double) rounds correctly.
+  # Each decimal has at most 15 significant digits. The expected values are
+  # built by division (see above), not read from text, and the specification is
+  # read back by yaml::read_yaml().
   expect_identical(back@columns$V@values, c(pr_values[[1]]$value, pr_values[[2]]$value))
   expect_identical(c(back@rules[[1]]@min, back@rules[[1]]@max), c(pr_values[[3]]$value, pr_values[[4]]$value))
 })

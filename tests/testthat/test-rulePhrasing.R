@@ -19,10 +19,10 @@ cond_rule <- function(condition, then, id = "r1", description = NULL) {
 
 first_line <- function(rule) strsplit(.rule_text(rule), "\n", fixed = TRUE)[[1]][[1]]
 
-# R's own parser is not correctly rounded on every platform (macOS arm64 reads
-# the literal 5e300 as a neighbouring double), and the strtod behind jsonlite
-# misreads some texts next to a power of two on Windows, so numbers that matter
-# here are read with arrow's parser, which rounds correctly.
+# R's own parser is not correctly rounded (columns_specs_from_word() says what
+# was measured), and the strtod behind jsonlite misreads some texts next to a
+# power of two on Windows, so numbers that matter here are read with arrow's
+# parser, which rounds correctly.
 exact <- function(s) exact_double(s)
 
 # --- Notation ---------------------------------------------------------------

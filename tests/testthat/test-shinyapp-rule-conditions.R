@@ -459,8 +459,8 @@ test_that("numbers are shown so that reading them back gives the same number", {
 })
 
 test_that("every spelling of a number the editor accepts reads as the number it spells", {
-  # Expected values are written out by hand; none comes from as.numeric(), whose
-  # rounding differs on macOS arm64 for long decimals (the reader is jsonlite's).
+  # Expected values are written out by hand; none comes from as.numeric(), which
+  # is not correctly rounded (the reader here is jsonlite's).
   read <- app_fn("form_read_number")
   spelled <- list(
     "5" = 5, "+5" = 5, "-5" = -5, "5." = 5, ".5" = 0.5, "-.5" = -0.5,
@@ -468,8 +468,8 @@ test_that("every spelling of a number the editor accepts reads as the number it 
     "1e+05" = 1e5, "1e-05" = 1e-5, "2.5e3" = 2500, "-0" = 0,
     " 12 " = 12, "0.1" = 0.1, "100000" = 1e5, "1e22" = 1e22
   )
-  # 1e22 is the largest power of ten a double holds exactly, so even R's own
-  # literal is right on every platform; 1e308 is not (arm64 reads it a ulp off)
+  # 1e22 is the largest power of ten a double holds exactly, which is why it is
+  # the literal here and a larger one is not
   for (txt in names(spelled)) {
     expect_identical(read(txt, "A"), spelled[[txt]], info = txt)
   }

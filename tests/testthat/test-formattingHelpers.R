@@ -139,7 +139,7 @@ test_that("dta_display_number writes a value next to a power of two as the text 
   # value, 1.2938158758247e-172, with the trailing zero of 15 left off
   expect_identical(dta_display_number((2 - 17 * 2^-52) * 2^-572), "1.2938158758247e-172")
   # and a correctly rounded reader (arrow's) reads every one of them back as
-  # itself, which R's own parser does not do for every one on every platform
+  # itself; R's own parser is not correctly rounded
   values <- c(below, 2^594, 2^-594, (2 - 17 * 2^-52) * 2^-572)
   expect_identical(exact_double(dta_display_number(values)), values)
 })
