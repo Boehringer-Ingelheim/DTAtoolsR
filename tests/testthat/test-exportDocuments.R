@@ -1179,6 +1179,52 @@ test_that(".cli_escape neutralises braces so cli cannot reinterpret tool output"
   expect_identical(.cli_escape("{oops"), "{{oops")
 })
 
+test_that("a LibreOffice run that writes no PDF reports the status and each line it said, the last twenty at most", {
+  docx <- withr::local_tempfile(fileext = ".docx")
+  writeLines("x", docx)
+  # A stand-in for soffice that says `said`, writes no PDF and exits with `status`.
+  stand_in <- function(said, status) {
+    windows <- identical(.Platform$OS.type, "windows")
+    path <- withr::local_tempfile(fileext = if (windows) ".bat" else ".sh", .local_envir = parent.frame())
+    writeLines(
+      if (windows) {
+        c("@echo off", paste0("echo ", said), paste0("exit /b ", status))
+      } else {
+        c("#!/bin/sh", paste0("echo '", said, "'"), paste0("exit ", status))
+      },
+      path
+    )
+    Sys.chmod(path, "755")
+    path
+  }
+  fails_with <- function(said, status = 7L) {
+    soffice <- stand_in(said, status)
+    testthat::local_mocked_bindings(.find_soffice = function() soffice, .package = "DTAtools")
+    tryCatch(.soffice_docx_to_pdf(docx, withr::local_tempfile(fileext = ".pdf")), error = function(e) e)
+  }
+
+  err <- fails_with(c("line one {braces}", "line three"))
+  expect_s3_class(err, "rlang_error")
+  # One bullet per line, each with its own marker, in order; braces as they were.
+  expect_identical(
+    unname(err$body),
+    c("It exited with status 7.", "line one {braces}", "line three")
+  )
+  expect_identical(names(err$body), c("x", "x", "x"))
+  expect_match(err$message, "LibreOffice did not write a PDF", fixed = TRUE)
+
+  long <- fails_with(sprintf("log line %03d", 1:400))
+  shown <- unname(long$body)
+  expect_identical(shown[[1]], "It exited with status 7.")
+  expect_identical(shown[[2]], "380 earlier lines of its output left out.")
+  expect_identical(shown[-(1:2)], sprintf("log line %03d", 381:400))
+  expect_lt(nchar(conditionMessage(long)), 1000L)
+
+  # a line of a thousand characters is cut at 300, with a marker saying so
+  wide <- fails_with(c("short", strrep("x", 1000L)))
+  expect_identical(unname(wide$body), c("It exited with status 7.", "short", paste0(strrep("x", 300L), "...")))
+})
+
 test_that(".pandoc_pdf_engine and .find_soffice return scalar strings", {
   engine <- .pandoc_pdf_engine()
   expect_type(engine, "character")
@@ -2415,4 +2461,30 @@ test_that(".tv_split_word_chunks drops U+FFFE and U+FFFF like the other C0 contr
   chunks <- DTAtools:::.tv_split_word_chunks(.ctrl_dirty("CHK"))
   values <- paste(vapply(chunks, function(ch) ch$value, ""), collapse = "")
   expect_identical(gsub("\\s+", "", values), "CHKabcde")
+})
+
+test_that("a LibreOffice conversion that writes no PDF says what the converter reported", {
+  # The output and exit status of the converter used to be thrown away, leaving
+  # an abort that named only the file. A stand-in converter that fails with a
+  # known line and status, so the expectation is written by hand.
+  fake <- if (.Platform$OS.type == "windows") {
+    path <- withr::local_tempfile(fileext = ".bat")
+    writeLines(c("@echo off", "echo converter said: no display available", "exit /b 3"), path)
+    path
+  } else {
+    path <- withr::local_tempfile(fileext = ".sh")
+    writeLines(c("#!/bin/sh", "echo 'converter said: no display available'", "exit 3"), path)
+    Sys.chmod(path, "755")
+    path
+  }
+  docx <- withr::local_tempfile(fileext = ".docx")
+  writeLines("not a real document", docx)
+  pdf <- withr::local_tempfile(fileext = ".pdf")
+  testthat::local_mocked_bindings(.find_soffice = function() fake)
+
+  err <- tryCatch(.soffice_docx_to_pdf(docx, pdf), error = function(e) e)
+  expect_s3_class(err, "rlang_error")
+  expect_match(conditionMessage(err), "converter said: no display available", fixed = TRUE)
+  expect_match(conditionMessage(err), "status 3", fixed = TRUE)
+  expect_false(file.exists(pdf))
 })

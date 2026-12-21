@@ -688,3 +688,41 @@ test_that("two datasets with spaced ids each repeat their own ids in a region", 
     expect_true(at > second, info = id)
   }
 })
+
+test_that("a bookmark inside a region stays in the first repetition only, as a matched pair", {
+  # Copied verbatim, a bookmark appeared once per repetition with the same id
+  # and name, so a cross-reference or contents link could resolve to any copy.
+  skip_if_not(exists("run_bookmark", envir = asNamespace("officer")))
+  dta <- create_example_DTA()
+  template <- tempfile(fileext = ".docx")
+  doc <- officer::read_docx()
+  doc <- officer::body_add_par(doc, "{#DATASETS}")
+  doc <- officer::body_add_fpar(doc, officer::fpar(
+    officer::run_bookmark("ds_head", officer::ftext("Dataset {DATASET_ID}"))
+  ))
+  doc <- officer::body_add_par(doc, "{/DATASETS}")
+  print(doc, target = template)
+  on.exit(unlink(template, force = TRUE), add = TRUE)
+  out <- tempfile(fileext = ".docx")
+  on.exit(unlink(out, force = TRUE), add = TRUE)
+
+  # the template really holds the pair
+  before <- xml2::read_xml(.read_docx_body_xml(template))
+  expect_length(xml2::xml_find_all(before, ".//*[local-name()='bookmarkStart']"), 1L)
+
+  export_with_template(dta, template, out, quiet = TRUE)
+
+  # two datasets, so two repetitions of the heading text ...
+  expect_identical(.docx_paragraphs(out), c("Dataset demographics", "Dataset vitals"))
+  # ... and the one bookmark that marks the first, its end matching its start
+  xml <- xml2::read_xml(.read_docx_body_xml(out))
+  starts <- xml2::xml_find_all(xml, ".//*[local-name()='bookmarkStart']")
+  ends <- xml2::xml_find_all(xml, ".//*[local-name()='bookmarkEnd']")
+  expect_length(starts, 1L)
+  expect_length(ends, 1L)
+  expect_identical(xml2::xml_attr(starts[[1]], "name"), "ds_head")
+  expect_identical(xml2::xml_attr(starts[[1]], "id"), xml2::xml_attr(ends[[1]], "id"))
+  # it sits in the paragraph of the first dataset
+  owner <- xml2::xml_find_first(starts[[1]], "ancestor::*[local-name()='p']")
+  expect_match(xml2::xml_text(owner), "demographics", fixed = TRUE)
+})

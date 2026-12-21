@@ -877,7 +877,13 @@ test_that("a failing inspect() for one dataset's ids costs only that dataset its
 
   out <- tempfile(fileext = ".html")
   on.exit(unlink(out, force = TRUE), add = TRUE)
-  write_validation_report(dta, out, quiet = TRUE)
+  # The isolation is kept and the loss is said, with the dataset and the
+  # reason, though quiet = TRUE.
+  expect_warning(
+    write_validation_report(dta, out, quiet = TRUE),
+    regexp = "demographics.*simulated inspect failure",
+    class = "dta_report_detail_unavailable"
+  )
   doc <- xml2::read_html(out)
 
   meta_id <- msgs$id[msgs$target == "metadata"]
@@ -1107,4 +1113,117 @@ test_that(".report_messages_table_html sorts native-encoded non-ASCII filter val
   expect_identical(opts_for("dataset"), enc2utf8(c("a", "b", "\u00e4")))
   expect_identical(opts_for("target"), enc2utf8(c("t1", "t2", "\u00fc")))
   expect_identical(opts_for("source"), enc2utf8(c("r", "s", "\u00f6")))
+})
+
+# ---- N3: report text and inputs --------------------------------------------------
+
+test_that(".report_columnspec_actual_text calls a present empty string an empty string, not missing", {
+  row_for <- function(keyword, data) {
+    data.frame(columnspec_keyword = keyword, columnspec_data = data, stringsAsFactors = FALSE)
+  }
+  for (html in c(TRUE, FALSE)) {
+    # enum and pattern checks meet a present "" in an in-memory table
+    expect_identical(.report_columnspec_actual_text(row_for("enum", ""), html = html), "(an empty string)")
+    expect_identical(.report_columnspec_actual_text(row_for("pattern", ""), html = html), "(an empty string)")
+    # an absent value is still absent, and `required` is always about absence
+    expect_identical(.report_columnspec_actual_text(row_for("enum", NA_character_), html = html), "(missing / not present)")
+    expect_identical(.report_columnspec_actual_text(row_for("required", ""), html = html), "(missing / not present)")
+  }
+})
+
+test_that("the summary and the messages table write counts and rows in plain digits", {
+  results_df <- data.frame(
+    dataset = "d", target = "t", target_type = "table", status = "fail",
+    n_columnspec_errors = 3e9, n_rule_errors = 1e5, n_import_errors = 0,
+    stringsAsFactors = FALSE
+  )
+  html <- .report_summary_html(results_df)
+  expect_match(html, "<td>3000000000</td>", fixed = TRUE)
+  expect_match(html, "<td>100000</td>", fixed = TRUE)
+  expect_false(grepl("e+", html, fixed = TRUE))
+
+  msgs <- data.frame(
+    id = 1L, dataset = "d", target = "t", severity = "error", source = "columnspec",
+    rule_id = NA_character_, row = 3e9, column = "X", keyword = "required",
+    message = "must have required property 'X'", stringsAsFactors = FALSE
+  )
+  table_html <- .report_messages_table_html(msgs)
+  expect_match(table_html, ">3000000000<", fixed = TRUE)
+  expect_false(grepl("3e+09", table_html, fixed = TRUE))
+})
+
+test_that("the technical detail of a finding at row 100000 of a streamed file writes the row in plain digits", {
+  # A row number past 99999 reaches the report as a double from a streamed
+  # file, and as.character() writes it as 1e+05.
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "big.csv")
+  n <- 100000L
+  status <- rep("OK", n)
+  status[c(n, n - 1L)] <- "WRONG" # rows 100000 and 99999 of the data
+  writeLines(c("ID,STATUS", paste0("s", seq_len(n), ",", status)), path)
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = FALSE),
+    STATUS = DTAColumnSpec(id = "STATUS", type = "SAS Char", nullable = FALSE, values = c("OK", "BAD"))
+  ))
+  ds <- DTADataSetTabular(id = "big", specs = specs, files = list(DTAFileCSV(filename = "big.csv")))
+  ds <- load_file(ds, file = path, handler_index = 1, stream = "always")
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_true(dta_table_is_lazy(tables(ds)[["big"]]))
+  msgs <- messages(ds, as_tibble = FALSE)
+  expect_setequal(msgs$row, c(99999, 100000))
+
+  out <- withr::local_tempfile(fileext = ".html")
+  dta <- DTA(datasets = list(big = ds), metadata = DTAMetaData(title = "T", version = "1"))
+  write_validation_report(dta, out, quiet = TRUE)
+  html <- paste(readLines(out, warn = FALSE), collapse = "\n")
+  expect_match(html, "<td>context_.row</td><td>100000</td>", fixed = TRUE)
+  expect_match(html, "<td>context_.row</td><td>99999</td>", fixed = TRUE)
+  expect_false(grepl("1e+05", html, fixed = TRUE))
+  expect_false(grepl("[0-9]e[+][0-9]", html))
+})
+
+test_that("the technical detail of a finding writes a count in plain digits and a number with too many digits with its exponent", {
+  # 100000 rows fail the range rule: the count of failing rows is 100000, and
+  # the first of them holds a value that plain digits would write as 300 zeros.
+  n <- 100000L
+  x <- c(exact_double("1e-300"), rep(0, n - 1L))
+  specs <- DTAColumnSpecCollection(
+    columns = list(
+      ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = TRUE),
+      X = DTAColumnSpec(id = "X", type = "SAS Num", nullable = TRUE)
+    ),
+    rules = list(DTARuleFactory("r_range", "col_range", columns = "X", min = 1, max = 10))
+  )
+  ds <- DTADataSetTabular(
+    id = "wide", specs = specs, files = list(DTAFileCSV(filename = "wide.csv")),
+    tables = list(t1 = data.frame(ID = as.character(seq_len(n)), X = x, stringsAsFactors = FALSE))
+  )
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  out <- withr::local_tempfile(fileext = ".html")
+  dta <- DTA(datasets = list(wide = ds), metadata = DTAMetaData(title = "T", version = "1"))
+  write_validation_report(dta, out, quiet = TRUE)
+  html <- paste(readLines(out, warn = FALSE), collapse = "\n")
+  expect_match(html, "<td>failing_row_count</td><td>100000</td>", fixed = TRUE)
+  expect_match(html, "<td>failing_X</td><td>1e-300</td>", fixed = TRUE)
+  expect_false(grepl("0{20}", html))
+})
+
+test_that("the Inputs section names a lazy query and a one-shot stream for what they are", {
+  dir <- withr::local_tempdir()
+  csv <- file.path(dir, "dm.csv")
+  writeLines(c("STUDYID,SUBJID", "S1,001", "S2,002"), csv)
+  ds <- DTADataSetTabular(id = "dm", specs = create_example_DTAColumnSpecCollection(1))
+  query <- dplyr::filter(arrow::open_dataset(csv, format = "csv"), STUDYID == "S1")
+  reader <- arrow::as_record_batch_reader(arrow::arrow_table(STUDYID = "S1", SUBJID = "001"))
+  ds@tables <- list(q = query, r = reader)
+  dta <- DTA(datasets = list(dm = ds), metadata = DTAMetaData(title = "T"))
+
+  inputs <- .report_inputs_df(dta)
+  expect_identical(inputs$Table, c("q", "r"))
+  expect_identical(inputs$Kind, c("lazy query", "one-shot stream"))
+  # the query's source file is named and sized as a streamed one is; a reader has none
+  expect_identical(normalizePath(inputs$`Source file`[[1]], winslash = "/"), normalizePath(csv, winslash = "/"))
+  expect_identical(inputs$`Size (bytes)`[[1]], as.character(file.size(csv)))
+  expect_true(is.na(inputs$`Source file`[[2]]))
+  expect_true(all(is.na(inputs$`Content hash`)))
 })

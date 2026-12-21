@@ -62,8 +62,21 @@ records the generation time with its UTC offset, the DTAtools and R
 versions, and the specification's version (\code{metadata(x)@version}), and an
 Inputs section lists every table and file the verdict rests on: the source
 file(s) of a streamed dataset or a file dataset with their size and
-modification time, and the content-hash stamp of a table held in memory.
-Nothing is re-read to produce it.
+modification time, and the content-hash stamp of a table held in memory. The
+\code{Kind} column says what each table is: \code{streamed} (an Arrow dataset),
+\verb{lazy query} (an Arrow query: over a dataset it is named by that dataset's
+files, over an Arrow Table held in memory it has no source file), \verb{one-shot stream} (a record batch reader, which can be read once: nothing to name and
+nothing to hash) or \verb{in memory}; only a table held in memory carries a hash
+stamp. Nothing is re-read to produce it.
+
+When the detail of a finding cannot be read back (a delivered file that was
+moved or removed after \code{check()}, say), the report is still written: the
+messages of a dataset whose detail could not be read keep their bare
+message in the report, the other datasets keep their detail, and the
+reason is given in a warning of class \code{dta_report_detail_unavailable}. That
+warning is not silenced by \code{quiet}, which only silences the success message.
+A delivery that cannot be read at all (an unreadable encoding, say) aborts
+instead, as it always did.
 }
 \examples{
 dta <- create_example_DTA()

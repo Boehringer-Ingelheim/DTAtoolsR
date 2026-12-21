@@ -1078,7 +1078,9 @@ dta_pdf_backend <- function() {
   profile_dir <- tempfile("dta_lo_profile_")
   on.exit(unlink(profile_dir, recursive = TRUE, force = TRUE), add = TRUE)
 
-  suppressWarnings(system2(
+  # suppressWarnings: a non-zero exit would leak a localized warning even when
+  # the next backend succeeds; the output and status are reported below.
+  out <- suppressWarnings(system2(
     soffice,
     c(
       .soffice_profile_arg(profile_dir),
@@ -1096,7 +1098,24 @@ dta_pdf_backend <- function() {
     paste0(tools::file_path_sans_ext(basename(docx_file)), ".pdf")
   )
   if (!file.exists(produced)) {
-    cli::cli_abort("LibreOffice did not write a PDF for {.file {docx_file}}.")
+    status <- attr(out, "status")
+    # What the converter said, a line to a bullet (a line break inside one
+    # bullet is re-wrapped into a single paragraph), and only the last of it:
+    # a converter that is chatty before it fails can run to hundreds of lines.
+    said <- trimws(as.character(out), which = "right")
+    said <- said[nzchar(said)]
+    shown <- utils::tail(said, 20L)
+    left_out <- length(said) - length(shown)
+    # and no line longer than 300 characters: a progress bar or a dump on one
+    # line would otherwise fill the message.
+    too_long <- nchar(shown) > 300L
+    shown[too_long] <- paste0(substr(shown[too_long], 1L, 300L), "...")
+    cli::cli_abort(c(
+      "LibreOffice did not write a PDF for {.file {docx_file}}.",
+      if (!is.null(status)) c(x = paste0("It exited with status ", status, ".")),
+      if (left_out > 0L) c(i = paste0(left_out, " earlier line", if (left_out > 1L) "s", " of its output left out.")),
+      stats::setNames(.cli_escape(shown), rep("x", length(shown)))
+    ))
   }
   if (!file.copy(produced, pdf_file, overwrite = TRUE)) {
     cli::cli_abort("Could not move the converted PDF to {.file {pdf_file}}.")

@@ -915,19 +915,23 @@ test_that("OQ-EXPORT-024 | export_with_template falls back to the standard layou
   writeLines("this file has a .docx extension but is not a zip archive", bad_template)
   out <- file.path(dir, "fallback.docx")
 
-  # quiet = FALSE here: the warning this case is about is itself conditioned
-  # on quiet, per export_with_template()'s own documentation ("signalled as a
-  # warning condition (unless quiet = TRUE)") -- quiet = TRUE would silence
-  # exactly the behaviour under test.
-  warned <- FALSE
-  withCallingHandlers(
-    export_with_template(et_dta(), bad_template, out, quiet = FALSE),
-    warning = function(w) {
-      warned <<- TRUE
-      invokeRestart("muffleWarning")
-    }
+  # The warning is signalled whatever quiet says (REQ-EXPORT-017).
+  # Every warning is collected, so that a later one cannot hide the class.
+  classes_by_quiet <- list(`FALSE` = character(0), `TRUE` = character(0))
+  for (quiet in c(FALSE, TRUE)) {
+    withCallingHandlers(
+      export_with_template(et_dta(), bad_template, out, quiet = quiet, overwrite = TRUE),
+      warning = function(w) {
+        classes_by_quiet[[as.character(quiet)]] <<- c(classes_by_quiet[[as.character(quiet)]], class(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+  }
+  qa_check(
+    "a warning of class dta_template_fallback was raised for the unreadable template",
+    "dta_template_fallback" %in% classes_by_quiet[["FALSE"]]
   )
-  qa_check("a warning was raised for the unreadable template", warned)
+  qa_check("and also when quiet = TRUE", "dta_template_fallback" %in% classes_by_quiet[["TRUE"]])
   qa_step(
     "the output falls back to the standard write_dta layout",
     TRUE, grepl("Data Transfer Agreement", qa_docx_text(out), fixed = TRUE)
@@ -1056,7 +1060,10 @@ test_that("OQ-EXPORT-026 | columns_specs_from_word reads back the table export_s
     ),
     ARM = DTAColumnSpec(id = "ARM", label = "Arm", type = "SAS Char", length = 8, values = c("Placebo", "Active")),
     VISITNUM = DTAColumnSpec(id = "VISITNUM", label = "Visit Number", type = "SAS Int", format = "SAS 8.", nullable = TRUE),
-    AGE = DTAColumnSpec(id = "AGE", label = "Age", type = "SAS Num", nullable = TRUE)
+    AGE = DTAColumnSpec(id = "AGE", label = "Age", type = "SAS Num", nullable = TRUE),
+    # SAS allows a character length up to 32767; "1,000" and "32,767" are not lengths
+    COMMENT = DTAColumnSpec(id = "COMMENT", label = "Comment", type = "SAS Char", length = 1000, nullable = TRUE),
+    NOTES = DTAColumnSpec(id = "NOTES", label = "Notes", type = "SAS Char", length = 32767, nullable = TRUE)
   ))
   path <- file.path(dir, "roundtrip.docx")
   export_specs_table(coll, file = path, quiet = TRUE)
@@ -1076,6 +1083,15 @@ test_that("OQ-EXPORT-026 | columns_specs_from_word reads back the table export_s
   qa_step(
     "every column's type, format, length, nullability, values and pattern survive the round trip",
     facts(coll), facts(back)
+  )
+  # REQ-EXPORT-019: a Length is written in plain digits, so 1000 is not "1,000";
+  # the reader takes any text as.numeric() reads, so only the cells show it
+  cells <- et_docx_table(path, "Variable Name")
+  length_col <- which(unlist(cells[1, ], use.names = FALSE) == "Length")
+  qa_step(
+    "the Length cells of STUDYID, COMMENT and NOTES are 10, 1000 and 32767, in plain digits",
+    c("10", "1000", "32767"),
+    cells[[length_col]][match(c("STUDYID", "COMMENT", "NOTES"), cells[[1]])]
   )
 
   # REQ-EXPORT-019, last sentence: an id with spaces is written as it is and
@@ -2897,5 +2913,417 @@ test_that("OQ-EXPORT-077 | a column id with spaces, dots or a placeholder-like s
   qa_check(
     "and no warning names {DTA_TITLE} as a placeholder left unresolved",
     !any(grepl("DTA_TITLE", warnings_seen, fixed = TRUE))
+  )
+})
+
+# ---- columns_specs_from_word(): fixed Nullable words, id-less rows, quoted values --
+
+# A Word file holding one table of `frame`, written with officer and flextable.
+et_word_table <- function(frame, path) {
+  doc <- flextable::body_add_flextable(officer::read_docx(), flextable::flextable(frame))
+  print(doc, target = path)
+  path
+}
+
+et_word_frame <- function(ids, nullable, description = rep("", length(ids))) {
+  data.frame(
+    id = ids, type = rep("SAS Char", length(ids)), length = rep("10", length(ids)),
+    nullable = nullable, description = description,
+    stringsAsFactors = FALSE
+  )
+}
+
+test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no list, and any other text or an id-less row aborts naming it | REQ-EXPORT-018", {
+  dir <- qa_tempdir()
+  cols <- c("id", "type", "length", "nullable", "description")
+
+  words <- c("Yes", "y", "TRUE", "no", "N", "False", "No (default)")
+  ids <- paste0("C", seq_along(words))
+  back <- columns_specs_from_word(et_word_table(et_word_frame(ids, words), file.path(dir, "words.docx")), colnames = cols)
+  qa_step(
+    "yes, y and true read as nullable, no, n and false as not, whatever the letter case",
+    c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE),
+    unname(vapply(back@columns, function(col) col@nullable, logical(1)))
+  )
+
+  # The word ends the cell, or is followed by white space (a no-break space
+  # too), a bracket, a comma, a semicolon, a colon, an exclamation mark, a full
+  # stop that ends the cell or is followed by white space, or a dash that is
+  # followed by white space; what follows is a qualification.
+  qualified <- c(
+    "Yes!", "Yes. If consented", "Yes.", "Yes[optional]", "Yes)", "Y, if consented", "True; always",
+    "Yes: see note", "Yes- confirmed", "Yes \u2013 confirmed", "Yes\u2014 confirmed", "Yes\u00a0(default)",
+    "Yes (see note)",
+    "No!", "No. Not applicable", "No[none]", "N: none", "False, never", "No\u00a0(default)", "no \u2014 never",
+    "No."
+  )
+  back_q <- columns_specs_from_word(
+    et_word_table(et_word_frame(paste0("Q", seq_along(qualified)), qualified), file.path(dir, "qualified.docx")),
+    colnames = cols
+  )
+  qa_step(
+    "a qualified yes reads as nullable and a qualified no as not nullable",
+    c(rep(TRUE, 13L), rep(FALSE, 8L)),
+    unname(vapply(back_q@columns, function(col) col@nullable, logical(1)))
+  )
+
+  # A word that runs on into another word or a code is on neither list; nor is
+  # a cell that lists both choices, as a template does that was never filled in.
+  for (bad in c(
+    "maybe", "Ja", "1", "Yesterday", "N/A", "N-A", "N.A.", "y-axis", "No-go", "Y/N", "Nothing",
+    "Y / N", "Yes / No", "Y or N", "N / A", "Yes | No", "No OR Yes"
+  )) {
+    path <- et_word_table(et_word_frame("X1", bad), file.path(dir, paste0("bad_", gsub("[^A-Za-z0-9]", "_", bad), ".docx")))
+    cond <- tryCatch(columns_specs_from_word(path, colnames = cols), error = function(e) e)
+    qa_check(
+      sprintf("the cell '%s' aborts with class dta_word_import_error", bad),
+      inherits(cond, "dta_word_import_error")
+    )
+    qa_check(
+      sprintf("and the message names the column and the cell '%s'", bad),
+      grepl("X1", conditionMessage(cond), fixed = TRUE) && grepl(bad, conditionMessage(cond), fixed = TRUE)
+    )
+  }
+
+  # A row with other cells filled but no id is not dropped silently.
+  idless <- et_word_frame(c("A1", "", "A3"), c("Yes", "Yes", "No"), c("", "an orphan row", ""))
+  cond <- tryCatch(
+    columns_specs_from_word(et_word_table(idless, file.path(dir, "idless.docx")), colnames = cols),
+    error = function(e) e
+  )
+  qa_check("a row without an id but with other cells aborts with class dta_word_import_error", inherits(cond, "dta_word_import_error"))
+  qa_check("and the message names row 2 below the header", grepl("Row 2 below the header of table", conditionMessage(cond), fixed = TRUE))
+})
+
+test_that("OQ-EXPORT-084 | permitted values with a separator, a quotation mark, an empty string, edge white space or a tab survive the Word table, and a line break or control character in a value is refused | REQ-EXPORT-019", {
+  dir <- qa_tempdir()
+  values <- c(
+    "a; b", "say \"hi\"", "", " padded ", "plain", "\u2003em space",
+    "c\td", "\tleading tab", "trailing tab\t", "\u00a0no-break"
+  )
+  specs <- DTAColumnSpecCollection(columns = list(
+    V = DTAColumnSpec(id = "V", type = "SAS Char", length = 20, nullable = TRUE, values = values)
+  ))
+  path <- file.path(dir, "values.docx")
+  export_specs_table(specs, file = path, quiet = TRUE)
+  back <- columns_specs_from_word(path)
+  qa_step(
+    "the ten values, tabs among them, come back exactly as written, in order",
+    values, unlist(back@columns$V@values, use.names = FALSE)
+  )
+
+  numbers <- DTAColumnSpecCollection(columns = list(
+    N = DTAColumnSpec(id = "N", type = "SAS Num", nullable = TRUE, values = c(100000, 250000, 3.5, 1e15))
+  ))
+  path_n <- file.path(dir, "numbers.docx")
+  export_specs_table(numbers, file = path_n, quiet = TRUE)
+  qa_step(
+    "numeric values are written in plain digits, never as 1e+05",
+    c("100000", "250000", "3.5", "1000000000000000"),
+    unlist(columns_specs_from_word(path_n)@columns$N@values, use.names = FALSE)
+  )
+
+  # A character no Word document can hold (a control character, U+FFFE, U+FFFF) is refused, as a line break is.
+  for (control in c("\f", "\v", "\001", intToUtf8(0xFFFEL), intToUtf8(0xFFFFL))) {
+    ctl <- DTAColumnSpecCollection(columns = list(
+      V = DTAColumnSpec(id = "V", type = "SAS Char", length = 20, nullable = TRUE, values = c("one", paste0("x", control, "y")))
+    ))
+    cond_ctl <- tryCatch(
+      export_specs_table(ctl, file = file.path(dir, "control.docx"), quiet = TRUE),
+      error = function(e) e
+    )
+    qa_check(
+      sprintf("a value holding U+%04X, which a Word document cannot hold, aborts with class dta_word_export_error", utf8ToInt(control)),
+      inherits(cond_ctl, "dta_word_export_error")
+    )
+  }
+
+  broken <- DTAColumnSpecCollection(columns = list(
+    V = DTAColumnSpec(id = "V", type = "SAS Char", length = 20, nullable = TRUE, values = c("one", "two\nlines"))
+  ))
+  cond <- tryCatch(
+    export_specs_table(broken, file = file.path(dir, "broken.docx"), quiet = TRUE),
+    error = function(e) e
+  )
+  qa_check("a value holding a line break aborts with class dta_word_export_error", inherits(cond, "dta_word_export_error"))
+})
+
+test_that("OQ-EXPORT-088 | a number is written as the first of its roundings to 15, 16 and 17 significant digits that reads back as exactly the same double, in plain digits up to 25 characters, and a vector element by element | REQ-EXPORT-052 REQ-EXPORT-019 | tags: white-box", {
+  qa_step("one hundred thousand", "100000", .format_scalar_value(1e5))
+  qa_step("a number above 1e14", "1000000000000000", .format_scalar_value(1e15))
+  qa_step("a fraction", "0.25", .format_scalar_value(0.25))
+  qa_step("a numeric vector, joined by a comma and a space", "100000, 0.5", .format_scalar_value(c(1e5, 0.5)))
+  qa_step("a logical vector, element by element", "Yes, No", .format_scalar_value(c(TRUE, FALSE)))
+  qa_step(
+    "a missing element, spelt as a missing metadata field",
+    "Yes, (not specified)", .format_scalar_value(c(TRUE, NA))
+  )
+  table <- .column_specs_df(DTAColumnSpecCollection(columns = list(
+    DOSE = DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(100000, 7)),
+    AMT = DTAColumnSpec(id = "AMT", type = "SAS Num", examples = c(2500000))
+  )))
+  # A number whose plain digits would run past 25 characters keeps its exponent:
+  # 1e-300 would otherwise end in "..." as 0.000...
+  qa_step("a number of 302 plain digits keeps its exponent", "1e-300", .format_scalar_value(qa_exact_double("1e-300")))
+  qa_step("a very large number keeps its exponent", "1e+40", .format_scalar_value(qa_exact_double("1e40")))
+  # 12345678901234567890 is not a double; the double nearest to it is
+  # 12345678901234567168, spaced 2048 from its neighbours. The first of the
+  # 15-, 16- and 17-digit texts that reads back as that double is the 17-digit
+  # one, 1.2345678901234567e19: 16
+  # digits (1.234567890123457e19, 2832 away) lie closer to the neighbour.
+  qa_step(
+    "a whole number of 20 digits is written with the 17 digits that read back as its double",
+    "12345678901234567000", .format_scalar_value(qa_exact_double("12345678901234567890"))
+  )
+  # 9999999999999998 is exactly a double (below 2^54 the doubles are 2 apart),
+  # so its 16 digits are the text; 15 digits (1e16) would be another number.
+  qa_step("a whole number of 16 digits stays", "9999999999999998", .format_scalar_value(qa_exact_double("9999999999999998")))
+  # Whole numbers from 1e15 up are written by the same rule, not with every digit
+  # the double holds. 2^60 is 1152921504606846976 (its neighbours are 128 below
+  # and 256 above): 15 digits (1.15292150460685e18, 3024 away) do not read back as
+  # it, 16 digits (1.152921504606847e18, 24 away) do. The double nearest to
+  # 123456789012345678 is 123456789012345680 (spaced 16): 16 digits
+  # (1.234567890123457e17, 20 away) are closer to its neighbour 123456789012345696,
+  # 17 digits are the double itself.
+  qa_step("a whole number of 19 digits is written with the 16 that read back as it, and zeros", "1152921504606847000", .format_scalar_value(2^60))
+  qa_step(
+    "a whole number of 18 digits is written with the 17 that read back as its double",
+    "123456789012345680", .format_scalar_value(qa_exact_double("123456789012345678"))
+  )
+  # 0.1 + 0.2 is the double 0.3000000000000000444, not the double 0.3: 15 digits
+  # (0.3) read back as the other one, 16 (0.3000000000000000) as well, 17 do not.
+  qa_step("0.1 + 0.2 is not written as 0.3", "0.30000000000000004", .format_scalar_value(0.1 + 0.2))
+  qa_step("a third", "0.3333333333333333", .format_scalar_value(1 / 3))
+  qa_step("0.3 stays 0.3", "0.3", .format_scalar_value(0.3))
+  # The limit is 25 characters, a sign counted: 1e23 is a 1 and 23 zeros (24
+  # characters), 1e24 a 1 and 24 zeros (25), 1e25 would be 26 and keeps its
+  # exponent, and so does -1e24, which is 26 with its sign.
+  qa_step("a number of 24 plain characters is written plain", paste0("1", strrep("0", 23)), .format_scalar_value(qa_exact_double("1e23")))
+  qa_step("a number of 25 plain characters is written plain", paste0("1", strrep("0", 24)), .format_scalar_value(qa_exact_double("1e24")))
+  qa_step("a number of 26 plain characters keeps its exponent", "1e+25", .format_scalar_value(qa_exact_double("1e25")))
+  qa_step("and the sign counts as a character", "-1e+24", .format_scalar_value(-qa_exact_double("1e24")))
+  # The decimal point counts too: 1e-23 is "0." + 22 zeros + "1", 25 characters
+  # (the 22 zeros and the 1 are the 23 places after the point), 1e-24 would be
+  # 26 and keeps its exponent, and so does -1e-23, which is 26 with its sign.
+  qa_step(
+    "a fraction of 25 plain characters is written plain",
+    paste0("0.", strrep("0", 22), "1"), .format_scalar_value(qa_exact_double("1e-23"))
+  )
+  qa_step("a fraction of 26 plain characters keeps its exponent", "1e-24", .format_scalar_value(qa_exact_double("1e-24")))
+  qa_step("and the sign counts with the point", "-1e-23", .format_scalar_value(-qa_exact_double("1e-23")))
+  qa_step("a numeric permitted value in the column table", "100000, 7", table[["Allowed Values / Pattern"]][1])
+  qa_step("a numeric example in the column table", "Examples: 2500000", table[["Description"]][2])
+
+  # The same rule in the documents themselves. 2^70 is 1180591620717411303424;
+  # its 17 significant digits 1.1805916207174113e21 read back as it (the text
+  # lies 3424 below it, and the doubles next to it are 131072 below and 262144
+  # above), so it is written
+  # 1180591620717411300000, 22 characters; 1e-300 and 1e+40 would take 302 and
+  # 41 digits and keep their exponent.
+  wide <- DTAColumnSpecCollection(columns = list(
+    DOSE = DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(7, qa_exact_double("1e-300"), 2^70, 1e22)),
+    LIM = DTAColumnSpec(id = "LIM", type = "SAS Num", values = c(qa_exact_double("1e-300"), qa_exact_double("1e40"), qa_exact_double("1e23"), 100000, 1)),
+    AMT = DTAColumnSpec(id = "AMT", type = "SAS Num", examples = qa_exact_double("1e40")),
+    BIG = DTAColumnSpec(
+      id = "BIG", type = "SAS Num",
+      values = c(qa_exact_double("12345678901234567890"), qa_exact_double("1234567890123456"), 7)
+    ),
+    LONG = DTAColumnSpec(id = "LONG", type = "SAS Char", length = 100000)
+  ))
+  dir <- qa_tempdir()
+  ds <- DTADataSetTabular(id = "wide", specs = wide, files = list(DTAFileCSV(filename = "wide.csv")))
+  out <- file.path(dir, "wide.docx")
+  write_dataset_metadata(ds, file = out, quiet = TRUE)
+  cells <- unlist(et_docx_table(out, "Variable Name"), use.names = FALSE)
+  qa_step(
+    "the column table of a real document writes the permitted values as the rule says",
+    TRUE, "7, 1e-300, 1180591620717411300000, 10000000000000000000000" %in% cells
+  )
+  qa_step("and the example", TRUE, "Examples: 1e+40" %in% cells)
+  # a length of a hundred thousand is the digits, not 1e+05, in the type cell
+  # (the only SAS Char column of the table is LONG)
+  qa_step(
+    "the length of a column is written in plain digits in the real table",
+    "SAS Char (100000)", grep("^SAS Char", cells, value = TRUE)
+  )
+  # 1e23 has one significant digit and 24 plain digits: written as a 1 and 23 zeros
+  qa_step(
+    "a column of 1e-300, 1e40, 1e23, 100000 and 1 reads so in the real table",
+    TRUE, "1e-300, 1e+40, 100000000000000000000000, 100000, 1" %in% cells
+  )
+  # A whole number of 20 digits is written with the 17 digits that read back as
+  # its double (not with the 12345678901234567168 the double holds), one of 16
+  # digits with its 16.
+  qa_step(
+    "a column of a 20-digit and a 16-digit whole number reads so in the real table",
+    TRUE, "12345678901234567000, 1234567890123456, 7" %in% cells
+  )
+  spec_file <- file.path(dir, "wide-specs.docx")
+  export_specs_table(wide, file = spec_file, quiet = TRUE)
+  qa_step(
+    "the exported specifications table, read back, carries the same permitted values",
+    c("7", "1e-300", "1180591620717411300000", "10000000000000000000000"),
+    unlist(columns_specs_from_word(spec_file)@columns$DOSE@values, use.names = FALSE)
+  )
+  qa_step(
+    "and so does the column of 1e-300, 1e40, 1e23, 100000 and 1",
+    c("1e-300", "1e+40", "100000000000000000000000", "100000", "1"),
+    unlist(columns_specs_from_word(spec_file)@columns$LIM@values, use.names = FALSE)
+  )
+  qa_step(
+    "and so does the column of a 20-digit and a 16-digit whole number",
+    c("12345678901234567000", "1234567890123456", "7"),
+    unlist(columns_specs_from_word(spec_file)@columns$BIG@values, use.names = FALSE)
+  )
+
+  # The writer. Each of these numbers, the exotic ones too (1e23 is not exactly
+  # representable, 1e25 and 1e-300 lie beyond what some parsers read), is written
+  # as a text that a correctly rounded reader (arrow's) reads back as exactly the
+  # number, whatever R's own parser would make of the text on the platform.
+  exact <- c(
+    qa_exact_double("9999999999999998"), 2^70, qa_exact_double("1e23"), 0.1 + 0.2, 1 / 3,
+    qa_exact_double("12345678901234567890"), qa_exact_double("1e25"), qa_exact_double("1e-300")
+  )
+  exact_specs <- DTAColumnSpecCollection(columns = list(
+    X = DTAColumnSpec(id = "X", label = "x", type = "SAS Num", length = 8, nullable = FALSE, values = exact)
+  ))
+  exact_file <- file.path(dir, "exact-specs.docx")
+  export_specs_table(exact_specs, file = exact_file, quiet = TRUE)
+  qa_step(
+    "every number the table carries, read by a correctly rounded reader, is exactly the number written",
+    exact, qa_exact_double(unlist(columns_specs_from_word(exact_file)@columns$X@values, use.names = FALSE))
+  )
+  # Values at and next to a power of two, built by arithmetic so that no parser
+  # (R's, the C library's or a package's) stands between the number and the
+  # expectation. The doubles just below a power of two lie half as far apart as
+  # the doubles above it, so a 15- or 16-digit text can land on the power and
+  # read back as it instead of as the double below. 2^594 is written with 17
+  # digits: its 16-digit rounding, 6.483618076376551e+178 (the exact value is
+  # 6.48361807637655149767e+178), is the double just below it, and the rule takes
+  # the first rounding that reads back; the 16-digit text 6.483618076376552e+178
+  # reads back as 2^594 too, but is not that rounding. The expected texts are
+  # CPython's: the first of the %.14e, %.15e and %.16e of the exact value (fed as
+  # its hexadecimal) that float() reads back as that value.
+  edge <- c(
+    (2 - 2^-52) * 2^651, (2 - 2^-52) * 2^-507, (2 - 2^-52) * 2^593, 2^594,
+    (2 - 17 * 2^-52) * 2^-572
+  )
+  edge_name <- c(
+    "the double just below 2^652", "the double just below 2^-506", "the double just below 2^594",
+    "the power 2^594 itself", "the double 17 steps below 2^-571"
+  )
+  edge_text <- c(
+    "1.868775676978051e+196", "4.773338067968132e-153", "6.483618076376551e+178",
+    "6.4836180763765515e+178", "1.2938158758247e-172"
+  )
+  for (i in seq_along(edge)) {
+    qa_step(sprintf("%s is written as the text that reads back as it", edge_name[i]), edge_text[i], .format_scalar_value(edge[i]))
+  }
+  # LIM-039: a double is written as the text of the double it holds. R's parser
+  # reads the text 8.590808 on Windows as the double just below the correctly
+  # rounded one (0x1.12e7e62dc6e2bp+3, arrow's reading; one step of 2^-49 in
+  # [8, 16)), so a data cell 8.590808 holds the neighbour, and that neighbour is
+  # written 8.590807999999999, where the correctly rounded double, from a binary
+  # source or a YAML specification, is written 8.590808. Both doubles are built
+  # without the machine's parser, so the steps are the same on every platform;
+  # the texts are CPython's (the 15-digit rounding of the neighbour,
+  # 8.59080800000000, reads back as the correctly rounded double, the 16-digit
+  # one, 8.590807999999999, as the neighbour). The steps pin the writer's half:
+  # no step observes the parser, so when a correctly rounded reader of data
+  # files lands LIM-039 is closed by hand and these steps stay as writer steps.
+  qa_step("LIM-039: the correctly rounded double of 8.590808 is written 8.590808", "8.590808", .format_scalar_value(qa_exact_double("8.590808")))
+  qa_step(
+    "LIM-039: the double just below it, which R's parser reads for 8.590808 on Windows, is written 8.590807999999999",
+    "8.590807999999999", .format_scalar_value(qa_exact_double("8.590808") - 2^-49)
+  )
+  edge_specs <- DTAColumnSpecCollection(columns = list(
+    X = DTAColumnSpec(id = "X", label = "x", type = "SAS Num", length = 8, nullable = FALSE, values = edge)
+  ))
+  edge_file <- file.path(dir, "edge-specs.docx")
+  export_specs_table(edge_specs, file = edge_file, quiet = TRUE)
+  edge_cells <- unlist(columns_specs_from_word(edge_file)@columns$X@values, use.names = FALSE)
+  qa_step("the exported specifications table carries them as those texts", edge_text, edge_cells)
+  qa_step(
+    "and a correctly rounded reader reads those texts back as exactly those doubles",
+    edge, qa_exact_double(edge_cells)
+  )
+
+  # The round trip through the Word table. A SAS Num column reads a permitted
+  # value with R's as.numeric(), the reader of a data file, so only numbers
+  # whose texts that parser reads exactly on Windows (run) go through it here,
+  # and none of the decimals it misreads there (such as 8.590808; the steps on
+  # "same text, same number" below use such texts, where both sides read with
+  # as.numeric()). That is a limit of the parser, not of the table. Data
+  # holding the very numbers a specification permits shows no finding against
+  # the specification read back.
+  safe <- c(
+    qa_exact_double("9999999999999998"), 2^70, 0.1 + 0.2, 1 / 3,
+    qa_exact_double("12345678901234567890"), 100000, qa_exact_double("0.00001")
+  )
+  safe_specs <- DTAColumnSpecCollection(columns = list(
+    X = DTAColumnSpec(id = "X", label = "x", type = "SAS Num", length = 8, nullable = FALSE, values = safe)
+  ))
+  safe_file <- file.path(dir, "safe-specs.docx")
+  export_specs_table(safe_specs, file = safe_file, quiet = TRUE)
+  safe_ds <- DTADataSetTabular(
+    id = "safe", specs = columns_specs_from_word(safe_file), files = list(DTAFileCSV(filename = "safe.csv")),
+    tables = list(t1 = data.frame(X = safe))
+  )
+  safe_ds <- check(safe_ds, persist = FALSE, quiet = TRUE)
+  qa_step(
+    "data holding exactly the permitted numbers shows no finding against the table read back",
+    0L, NROW(messages(safe_ds, as_tibble = FALSE))
+  )
+  # the control: a neighbour of one permitted number is a finding
+  neighbour_ds <- DTADataSetTabular(
+    id = "neighbour", specs = columns_specs_from_word(safe_file), files = list(DTAFileCSV(filename = "neighbour.csv")),
+    tables = list(t1 = data.frame(X = c(safe[1:4], 0.3)))
+  )
+  neighbour_ds <- check(neighbour_ds, persist = FALSE, quiet = TRUE)
+  neighbour_found <- messages(neighbour_ds, as_tibble = FALSE)
+  qa_step(
+    "a value that is 0.3 and not 0.1 + 0.2 is a finding, in the row that holds it",
+    c("1", "5"), c(as.character(NROW(neighbour_found)), as.character(neighbour_found$row))
+  )
+
+  # Same text, same number (REQ-EXPORT-019): a permitted decimal typed into the
+  # table and the same text in a data file are one number, because both are read
+  # by as.numeric(). The decimals are the texts of the table; their doubles are
+  # the correctly rounded readings (arrow's), which the writer writes back as
+  # these very texts (8.590808 has 7 significant digits, 1.2938158758247e-172 is
+  # 15 with the trailing zero left off, 1234.56789012345 is 15). A reader that
+  # takes the table's texts by another parser than the data file's can differ
+  # from it by one step on some texts, and then a delivery holding exactly the
+  # permitted decimals gets a finding.
+  decimals <- c("8.590808", "5.763849", "6.701349", "1.2938158758247e-172", "1234.56789012345")
+  decimal_specs <- DTAColumnSpecCollection(columns = list(
+    X = DTAColumnSpec(id = "X", label = "x", type = "SAS Num", length = 8, nullable = FALSE, values = qa_exact_double(decimals))
+  ))
+  decimal_file <- file.path(dir, "decimal-specs.docx")
+  export_specs_table(decimal_specs, file = decimal_file, quiet = TRUE)
+  qa_step(
+    "the table carries the decimals as the texts they are",
+    decimals, unlist(columns_specs_from_word(decimal_file)@columns$X@values, use.names = FALSE)
+  )
+  csv_findings <- function(texts, stream) {
+    path <- file.path(dir, sprintf("decimals-%s-%d.csv", stream, length(texts)))
+    writeLines(c("X", texts), path)
+    delivered <- DTADataSetTabular(
+      id = "decimals", specs = columns_specs_from_word(decimal_file), files = list(DTAFileCSV(filename = basename(path)))
+    )
+    delivered <- load_file(delivered, file = path, handler_index = 1, stream = stream)
+    messages(check(delivered, persist = FALSE, quiet = TRUE), as_tibble = FALSE)
+  }
+  for (stream in c("never", "always")) {
+    qa_step(
+      sprintf("a CSV file (stream = \"%s\") holding the same texts shows no finding against the table: same text, same number", stream),
+      0L, NROW(csv_findings(decimals, stream))
+    )
+  }
+  # the control: the next decimal is a finding, in the row that holds it
+  next_found <- csv_findings(c(decimals[1:3], "8.590809"), "never")
+  qa_step(
+    "and a decimal the table does not permit is a finding, in the row that holds it",
+    c("1", "4"), c(as.character(NROW(next_found)), as.character(next_found$row))
   )
 })

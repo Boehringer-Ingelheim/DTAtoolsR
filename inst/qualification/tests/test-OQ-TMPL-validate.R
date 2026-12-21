@@ -138,19 +138,36 @@ test_that("OQ-TMPL-003 | YAML that will not parse is reported parse_failed | REQ
 test_that("OQ-TMPL-004 | an unrecognised kind is reported kind_unknown, alone | REQ-TMPL-004", {
   result <- validate_template(tmpl_fixture("c", "kind_unknown"))
   qa_step("exactly one row", 1L, nrow(result))
-  qa_step("severity is warning", "warning", tmpl_severity(result, "kind_unknown"))
+  qa_step("severity is error, the file carrying a template suffix", "error", tmpl_severity(result, "kind_unknown"))
 })
 
 test_that("OQ-TMPL-005 | a missing id is reported id_missing, alone | REQ-TMPL-004", {
   result <- validate_template(tmpl_fixture("c", "id_missing"))
   qa_step("exactly one row", 1L, nrow(result))
-  qa_step("severity is warning", "warning", tmpl_severity(result, "id_missing"))
+  qa_step("severity is error, the file carrying a template suffix", "error", tmpl_severity(result, "id_missing"))
 })
 
 test_that("OQ-TMPL-006 | a missing version is reported version_missing, alone | REQ-TMPL-004", {
   result <- validate_template(tmpl_fixture("c", "version_missing"))
   qa_step("exactly one row", 1L, nrow(result))
-  qa_step("severity is warning", "warning", tmpl_severity(result, "version_missing"))
+  qa_step("severity is error, the file carrying a template suffix", "error", tmpl_severity(result, "version_missing"))
+})
+
+test_that("OQ-TMPL-187 | a header finding in a file named explicitly without a template suffix stays a warning, and strict does not stop on it | REQ-TMPL-004", {
+  scratch <- file.path(qa_tempdir(), "scratch.yaml")
+  writeLines(c("kind: not_a_real_kind", "id: foo", "version: \"1.0\""), scratch)
+  qa_step("an unknown kind in it is a warning", "warning", tmpl_severity(validate_template(scratch), "kind_unknown"))
+
+  writeLines(c("kind: dta_creation_template", "base: {metadata: {}}", "datasets: []"), scratch)
+  result <- validate_template(scratch)
+  qa_step("a missing id in it is a warning", "warning", tmpl_severity(result, "id_missing"))
+  qa_step("a missing version in it is a warning", "warning", tmpl_severity(result, "version_missing"))
+
+  writeLines(c("kind: not_a_real_kind", "id: foo", "version: \"1.0\""), scratch)
+  qa_check(
+    "validate_template(strict = TRUE) returns its rows instead of aborting",
+    is.data.frame(validate_template(scratch, strict = TRUE))
+  )
 })
 
 # ---- REQ-TMPL-005: version_unquoted (the important one) --------------------
@@ -2099,5 +2116,73 @@ test_that("OQ-TMPL-181 | template validation rejects malformed container masks a
   qa_check(
     "the unknown-token warning preserves the token as authored",
     grepl("${study.unknown}", tmpl_message(token_result, "token_unknown"), fixed = TRUE)
+  )
+})
+
+# ---- REQ-TMPL-086: a party contact the reader drops is a finding --------------
+
+test_that("OQ-TMPL-188 | a party profile contact the reader drops is party_contact_dropped, a warning, and the profile still counts as read | REQ-TMPL-086", {
+  root <- qa_tempdir()
+  # Two bare strings where a contact mapping belongs, around one good contact.
+  tmpl_put(root, "parties/lossy_co.dta-party.yaml", c(
+    tmpl_party_text("lossy_co"),
+    "contacts:",
+    "  - Jane Doe",
+    "  - name: Kept Contact",
+    "    email: kept@example.com",
+    "  - John Roe"
+  ))
+  tmpl_put(root, "parties/whole_co.dta-party.yaml", c(
+    tmpl_party_text("whole_co"),
+    "contacts:",
+    "  - name: Kept Contact",
+    "    email: kept@example.com"
+  ))
+
+  warned <- FALSE
+  result <- withCallingHandlers(
+    validate_template(root),
+    warning = function(w) {
+      warned <<- TRUE
+      invokeRestart("muffleWarning")
+    }
+  )
+  qa_check("validate_template() does not itself signal the reader's warning", !warned)
+
+  hit <- result[result$code == "party_contact_dropped", ]
+  qa_step("exactly one party_contact_dropped row", 1L, nrow(hit))
+  qa_step("at severity warning", "warning", hit$severity)
+  qa_step("on the profile with the bare strings", "lossy_co.dta-party.yaml", basename(hit$file))
+  qa_check("whose message says how many contacts are dropped", grepl("dropping 2 malformed contacts", hit$message, fixed = TRUE))
+  qa_step("the profile is still read, so it has no party_profile_invalid row", 0L, sum(result$code == "party_profile_invalid"))
+  qa_step(
+    "the profile whose contacts are all well formed has no row of any code",
+    0L, sum(basename(result$file) == "whole_co.dta-party.yaml")
+  )
+
+  # A profile a creation template builds with is read again by every dry build
+  # of it: the bundled library, with a bare string among the contacts of
+  # supplier_acme, which the biomarker templates use.
+  lib <- file.path(qa_tempdir(), "library")
+  dir.create(lib)
+  qa_check(
+    "the bundled library is copied",
+    all(file.copy(list.files(system.file("extdata", "library", package = "DTAtools"), full.names = TRUE), lib, recursive = TRUE))
+  )
+  profile <- file.path(lib, "parties", "supplier_acme.dta-party.yaml")
+  lines <- readLines(profile)
+  writeLines(append(lines, "  - Jane Bare", after = which(lines == "contacts:")), profile)
+  warned_used <- 0L
+  result_used <- withCallingHandlers(
+    validate_template(lib),
+    warning = function(w) {
+      warned_used <<- warned_used + 1L
+      invokeRestart("muffleWarning")
+    }
+  )
+  qa_step("validating the library that uses the profile signals no warning of the reader's", 0L, warned_used)
+  qa_step(
+    "and reports the dropped contact once, against the profile",
+    "supplier_acme.dta-party.yaml", basename(result_used$file[result_used$code == "party_contact_dropped"])
   )
 })

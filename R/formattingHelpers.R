@@ -331,7 +331,15 @@ MISSING_VALUE_DISPLAY <- "(not specified)"
 #' Always returns a `character(1)`. Missing values -- `NULL`, `NA` of any type,
 #' and the empty string -- all render as `MISSING_VALUE_DISPLAY`
 #' (`"(not specified)"`). Set `truncate = FALSE` for complete agreement text
-#' instead of the default 80-character display summary.
+#' instead of the default 80-character display summary. A double is written
+#' as the first of its roundings to 15, 16 and 17 significant digits that reads
+#' back as exactly the same double (not always the shortest text that reads
+#' back), in plain digits
+#' (`100000`, not `1e+05`) when that has at most 25 characters and with an
+#' exponent otherwise (`1e-300`, `1e+40`); `0.1 + 0.2` is
+#' `0.30000000000000004`, which is not the number `0.3`. An integer,
+#' `integer64` included, is written with all its digits. The rule is
+#' `dta_display_number()`.
 #' @keywords internal
 .format_scalar_value <- function(val, truncate = TRUE) {
   if (is.null(val) || length(val) == 0) {
@@ -351,19 +359,21 @@ MISSING_VALUE_DISPLAY <- "(not specified)"
   if (length(val) == 1 && is.na(val)) {
     return(MISSING_VALUE_DISPLAY)
   }
-  if (is.logical(val)) {
-    return(if (isTRUE(val)) "Yes" else "No")
-  }
   if (inherits(val, "Date") || inherits(val, "POSIXt")) {
     return(.format_document_date(val))
   }
-  if (length(val) > 1) {
-    val <- paste(as.character(val), collapse = ", ")
+  # One text per element, then joined: a logical vector must not read "No"
+  # whatever it holds, a missing element is not spelled "NA", and a number is
+  # written in plain digits (dta_display_number()), not as 1e+05.
+  text <- if (is.logical(val)) {
+    c("No", "Yes")[val + 1L]
+  } else if (is.numeric(val)) {
+    dta_display_number(val)
+  } else {
+    as.character(val)
   }
-  val <- as.character(val)
-  if (is.na(val) || !nzchar(val)) {
-    return(MISSING_VALUE_DISPLAY)
-  }
+  text[is.na(text) | !nzchar(text)] <- MISSING_VALUE_DISPLAY
+  val <- paste(text, collapse = ", ")
   if (isTRUE(truncate) && nchar(val) > 80) {
     val <- paste0(substr(val, 1, 77), "...")
   }

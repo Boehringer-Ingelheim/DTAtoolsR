@@ -903,3 +903,85 @@ test_that("the guide marks a spaced column that the template changes or adds", {
   expect_match(cell_of("New Col (x)"), "Added by this template", fixed = TRUE)
   expect_false(grepl("by this template", cell_of("Dose mg/kg"), fixed = TRUE))
 })
+
+test_that("a template's problems include those of a referenced file whatever qualifier its name carries, and only of the version it references (REQ-TMPL-070)", {
+  # The library lint accepts a file name `<id>.<suffix>`, `<id>_<qualifier>.<suffix>`,
+  # `<id>-...` and `<id>@...`; the guide used to keep only the first. Another
+  # version of a referenced id is no concern of the template that references one.
+  ref_cols <- c("id", "version", "label")
+  frame <- function(...) {
+    rows <- list(...)
+    out <- data.frame(
+      id = vapply(rows, `[[`, "", 1), version = vapply(rows, `[[`, "", 2),
+      label = vapply(rows, `[[`, "", 3), stringsAsFactors = FALSE
+    )
+    out[ref_cols]
+  }
+  entry <- function(id, version, file) list(id = id, version = version, file = file)
+  guide <- list(
+    creation = list(entry("study", "1", "study.dta-template.yaml")),
+    datasets = list(
+      entry("gf_smrnaseq", "1", "gf_smrnaseq.dta-dataset-template.yaml"),
+      entry("gf_smrnaseq", "2", "gf_smrnaseq_v2.dta-dataset-template.yaml"),
+      # another id that merely starts with the referenced one
+      entry("gf_smrnaseq2", "1", "gf_smrnaseq2.dta-dataset-template.yaml"),
+      entry("unrelated", "1", "unrelated@1.dta-dataset-template.yaml")
+    ),
+    vocabularies = list(entry("units", "1", "units-si.dta-vocabulary.yaml")),
+    parties = list(),
+    problems = data.frame(
+      File = c(
+        "study.dta-template.yaml", "gf_smrnaseq.dta-dataset-template.yaml",
+        "gf_smrnaseq_v2.dta-dataset-template.yaml", "gf_smrnaseq2.dta-dataset-template.yaml",
+        "unrelated@1.dta-dataset-template.yaml", "units-si.dta-vocabulary.yaml"
+      ),
+      Problem = c("own", "other version", "qualified", "lookalike", "unrelated", "dash-qualified"),
+      stringsAsFactors = FALSE
+    )
+  )
+  e <- list(
+    id = "study", version = "1", file = "study.dta-template.yaml",
+    lineage = frame(), mixins = frame(),
+    refs = list(
+      dataset_templates = frame(c("gf_smrnaseq", "2", "RNA-seq")),
+      vocabularies = frame(c("units", "1", "Units")),
+      parties = frame()
+    )
+  )
+
+  got <- .tg_entry_problems(guide, e)
+
+  # Each referenced file once, in the order of the problem list. Version 1 of
+  # gf_smrnaseq, which the template does not reference (it references 2), a
+  # file whose id only starts like a referenced id, and a file nothing refers
+  # to, stay out.
+  expect_identical(got$Problem, c("own", "qualified", "dash-qualified"))
+  expect_identical(
+    got$File,
+    c(
+      "study.dta-template.yaml", "gf_smrnaseq_v2.dta-dataset-template.yaml",
+      "units-si.dta-vocabulary.yaml"
+    )
+  )
+})
+
+test_that("a broken file of a version nothing references is not a problem of the template that references another version (REQ-TMPL-070)", {
+  dir <- withr::local_tempdir()
+  lib <- system.file("extdata", "library", package = "DTAtools")
+  expect_true(all(file.copy(list.files(lib, full.names = TRUE), dir, recursive = TRUE)))
+  # gf_smrnaseq 3.0 is what biomarker_gf references; 2.0 sits beside it under a
+  # qualified name and does not read as a dataset.
+  src <- readLines(file.path(dir, "templates", "gf_smrnaseq.dta-dataset-template.yaml"))
+  old <- sub("^version: .*", "version: \"2.0\"", src)
+  old <- append(old, c("    - id: BADCOL", "      label: Bad", "      type: SAS Char", "      nonsense_key: 1"),
+    after = grep("^  columns:", old)
+  )
+  writeLines(old, file.path(dir, "templates", "gf_smrnaseq_old.dta-dataset-template.yaml"))
+
+  guide <- suppressWarnings(.template_guide_collect(dir))
+  expect_true(all(guide$problems$File == "gf_smrnaseq_old.dta-dataset-template.yaml"))
+  expect_gt(nrow(guide$problems), 0L)
+  biomarker <- Filter(function(e) identical(e$id, "biomarker_gf"), guide$creation)[[1]]
+  expect_identical(biomarker$refs$dataset_templates$version, "3.0")
+  expect_identical(nrow(.tg_entry_problems(guide, biomarker)), 0L)
+})

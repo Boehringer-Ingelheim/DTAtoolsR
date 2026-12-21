@@ -43,7 +43,51 @@ layout is the one \code{\link[=export_specs_table]{export_specs_table()}} writes
 to Word, reviewed there, and read back arrives at the same columns.
 
 A column's permitted values and pattern travel in its Description cell, on
-lines of their own: \verb{#@values: "A"; "B"} and \verb{#@pattern: ^[A-Z]\{3\}$}.
+lines of their own: \verb{#@values: "A"; "B"} and \verb{#@pattern: ^[A-Z]\{3\}$}. A
+value that holds the separator, or a quote or a space at either end, is
+written in double quotes with any quote inside doubled (\verb{"say ""hi"""}), and
+read back as typed; \code{export_specs_table()} refuses a value with a line break,
+which a one-line marker cannot carry. A permitted value that is a number is
+written as the first of its roundings to 15, 16 and 17 significant digits
+that reads back as exactly the same double (\code{0.1 + 0.2} as
+\code{0.30000000000000004}, which is not the number \code{0.3}; not always the
+shortest text that reads back), so the text is the number. A \verb{SAS Num}
+column reads a permitted value with R's \code{as.numeric()}, the reader of a data
+file (a CSV or text file), so a number typed into the table and the same text
+in a data file are the same number. A YAML specification is read by
+\code{yaml::read_yaml()}, a JSON one by \code{jsonlite}, and a SAS7BDAT or XPT file
+holds binary doubles, so against those the number read from the table can be
+a neighbour of the one they hold: a specification exported to Word and read
+back can give another verdict than the one it was made from. The reason is
+R's parser, which is not correctly rounded. Measured on Windows,
+\code{as.numeric()} reads about 1 in 4,000 ordinary decimals (1 in 3,300 to 1 in
+5,000 over eight seeded sweeps of 200,000 seven- and eight-digit decimals) as
+the neighbour of the correctly rounded double, \code{8.590808}, \code{5.763849} and
+\code{6.701349} among them, and some texts next to a power of two;
+\code{yaml::read_yaml()} read all of those decimals correctly rounded. Other
+platforms and architectures were not measured; R's parser is known to
+misread some literals on macOS arm64 (test-evaluateRules.R supplies the
+largest finite double read as \code{Inf}), which is why the tests build far-out
+numbers with \code{exact_double()}/\code{qa_exact_double()}. That is a known
+limit, to be removed by
+a correctly rounded reader of data files, not of the table.
+
+The Nullable cell reads as yes when it starts with \code{Yes}, \code{Y} or \code{True}, and
+as no when it starts with \code{No}, \code{N} or \code{False} (any case), and that word
+ends the cell, or is followed by white space (a no-break space included), by
+one of \verb{( [ , ; : ! ) ]}, by a full stop that ends the cell or is followed
+by white space, or by a hyphen, en dash or em dash that is followed by white
+space; whatever comes after is a qualifier and is ignored, as in \verb{Yes (if consented)}, \verb{Yes!} or \verb{No. Not applicable}. A cell that, after the word and
+white space, goes on with a slash, a bar or the word \code{or} or \code{oder} lists
+both choices and is no answer (\code{Y / N}, \verb{Yes or No}, \code{N / A}). An empty cell
+leaves it unset; any other text aborts with a \code{dta_word_import_error} naming
+the column. That includes those placeholders, \code{N/A}, \code{Y/N}, \code{1}, and the
+words that merely begin with a yes or a no word and run on: \code{N-A}, \code{N.A.},
+\code{y-axis}, \code{No-go}, \code{Nothing}. A row
+whose id cell is empty but that has other cells filled aborts the same way,
+naming its position below the header row; a wholly empty row is skipped.
+
+[ , ; : ! ) ]: R:\%20,\%20;\%20:\%20!\%20)\%20
 }
 \examples{
 specs <- DTAColumnSpecCollection(columns = list(

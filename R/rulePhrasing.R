@@ -36,8 +36,9 @@
 #   Inside text, a line feed is shown as [line break], a tab as [tab], a
 #   carriage return as [carriage return] and any other control character as
 #   [character U+XXXX].
-# * Numbers use the shortest decimal form that reads back to exactly the same
-#   double: 15 significant digits, else 16, else 17. Between 1e-7 and 1e21
+# * Numbers use the first of their roundings to 15, 16 and 17 significant
+#   digits that reads back to exactly the same double (not always the shortest
+#   text that reads back, see dta_display_number()). Between 1e-7 and 1e21
 #   (by absolute value) the plain decimal form is used ("-12.25"); outside it
 #   the form "m times 10 to the power of e", with words for both signs:
 #   "minus 2.5 times 10 to the power of minus 9". -0 is written 0; Inf, -Inf
@@ -308,7 +309,8 @@
   x
 }
 
-# Shortest decimal rendering of one number that reads back exactly.
+# Decimal rendering of one number: the first of its roundings to 15, 16 and 17
+# significant digits that reads back as exactly that double.
 .rule_number <- function(x) {
   if (length(x) != 1L || !(is.numeric(x) || is.logical(x))) {
     cli::cli_abort(
@@ -330,14 +332,14 @@
     return("0")
   }
 
-  # sprintf() is correctly rounded everywhere, but as.numeric() is not (macOS
-  # arm64 has no extended long double and misreads some decimals by one ulp),
-  # so the read-back goes through jsonlite, whose parser uses the C library's
-  # strtod. It yields Inf on overflow and may return an integer; `==` copes.
+  # as.numeric() is not correctly rounded, and the strtod behind jsonlite
+  # misreads some texts next to a power of two on Windows (2^594 was phrased as
+  # the double below it; columns_specs_from_word() says how far R's parser is
+  # off), so the read-back goes through arrow's parser, which rounds correctly.
   sci <- NULL
   for (digits in 15:17) {
     sci <- sprintf("%.*e", digits - 1L, x)
-    if (isTRUE(jsonlite::parse_json(paste0("[", sci, "]"))[[1]] == x)) {
+    if (isTRUE(dta_read_doubles(sci) == x)) {
       break
     }
   }

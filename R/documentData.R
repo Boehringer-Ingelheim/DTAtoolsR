@@ -399,7 +399,10 @@
     # Char of length 10 is not a SAS Char of length 200), so they are shown.
     if (!is.null(spec@structure)) {
       len <- spec@structure@length
-      if (!is.null(len) && length(len) == 1 && !is.na(len)) type_str <- paste0(type_str, " (", len, ")")
+      # written by dta_display_number(): paste0() would show 100000 as 1e+05
+      if (!is.null(len) && length(len) == 1 && !is.na(len)) {
+        type_str <- paste0(type_str, " (", dta_display_number(as.numeric(len)), ")")
+      }
       fmt <- spec@structure@format
       if (!is.null(fmt) && length(fmt) == 1 && !is.na(fmt) && nzchar(fmt)) {
         type_str <- paste0(type_str, "\nFormat: ", fmt)
@@ -420,7 +423,13 @@
     # Allowed values and pattern, both when both are given, never truncated:
     # a specification that hides its eleventh permitted value is wrong.
     all_values <- function(v) {
-      if (is.list(v)) .format_any_value(v) else paste(as.character(v), collapse = ", ")
+      if (is.list(v)) {
+        .format_any_value(v)
+      } else if (is.numeric(v)) {
+        paste(dta_display_number(v), collapse = ", ")
+      } else {
+        paste(as.character(v), collapse = ", ")
+      }
     }
     values_str <- c(
       if (!is.null(spec@values) && length(spec@values) > 0) all_values(spec@values),

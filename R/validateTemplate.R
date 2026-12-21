@@ -525,21 +525,29 @@
   all_kinds <- .dta_template_engine_get("dta_template_all_kinds")()
   kind_known <- !is.na(kind) && kind %in% all_kinds
 
+  # The app picks a file's kind from its NAME, never from `kind:`, so a file
+  # whose suffix names another kind is loaded as that other kind (or, for a
+  # party profile in templates/, rejected by its reader). Only a basename that
+  # matches exactly one kind pattern is judged for that; an unsuffixed one is a
+  # different problem (it is never loaded) and not this rule's business.
+  kind_pattern <- .dta_template_engine_get("dta_template_kind_pattern")
+  by_name <- all_kinds[vapply(
+    all_kinds, function(k) grepl(kind_pattern(k), basename(path), ignore.case = TRUE), logical(1)
+  )]
+  # A file that carries a template suffix is one the app means to load. If its
+  # header cannot be trusted (an unknown kind, no id, no version) the app does
+  # not offer it: build_template_index() sets it aside and the picker names it
+  # among the skipped files, so a template its author wrote is not there to
+  # choose, and that is an error; a file with no such suffix is only a warning,
+  # as it is never offered anyway.
+  header_severity <- if (length(by_name) > 0L) "error" else "warning"
+
   if (!kind_known) {
     add(
-      kind, id, version, "warning", "kind_unknown",
+      kind, id, version, header_severity, "kind_unknown",
       sprintf("kind '%s' is not one of the known template kinds (%s).", kind, paste(all_kinds, collapse = ", "))
     )
   } else {
-    # The app picks a file's kind from its NAME, never from `kind:`, so a file
-    # whose suffix names another kind is loaded as that other kind (or, for a
-    # party profile in templates/, rejected by its reader). Only a basename that
-    # matches exactly one kind pattern is judged; an unsuffixed one is a
-    # different problem (it is never loaded) and not this rule's business.
-    kind_pattern <- .dta_template_engine_get("dta_template_kind_pattern")
-    by_name <- all_kinds[vapply(
-      all_kinds, function(k) grepl(kind_pattern(k), basename(path), ignore.case = TRUE), logical(1)
-    )]
     if (length(by_name) == 1L && !identical(by_name, kind)) {
       add(
         kind, id, version, "error", "kind_suffix_mismatch",
@@ -552,12 +560,12 @@
   }
 
   if (is.na(id) || !nzchar(id)) {
-    add(kind, id, version, "warning", "id_missing", "Template is missing a non-empty 'id' field.")
+    add(kind, id, version, header_severity, "id_missing", "Template is missing a non-empty 'id' field.")
   }
 
   version_present <- !is.na(version) && nzchar(version)
   if (!version_present) {
-    add(kind, id, version, "warning", "version_missing", "Template is missing a non-empty 'version' field.")
+    add(kind, id, version, header_severity, "version_missing", "Template is missing a non-empty 'version' field.")
   } else {
     if (!.dta_template_version_plain_is_exact(path)) {
       add(
@@ -651,17 +659,31 @@
 # A party profile is validated by the reader the app itself uses; a file it
 # rejects never appears in the party picker.
 .dta_template_check_party <- function(path, id, version) {
-  # suppressWarnings: a validator must not also signal its findings (cf. the
-  # note on .dta_template_read_raw()).
-  # Not reported here: the reader drops malformed contacts with a warning,
-  # which is suppressed above.
-  read <- suppressWarnings(.dta_template_engine_get("read_party_profile")(path))
-  if (isTRUE(read$ok)) {
-    return(list())
+  # A validator must not also signal its findings (cf. the note on
+  # .dta_template_read_raw()), so every warning of the reader is muffled. One
+  # of them is also reported as a finding: the reader drops a malformed contact
+  # with a warning of its own class and goes on, so the profile is accepted
+  # without that contact, which the author has to be told. Any other warning
+  # (an incomplete last line, say) says nothing about the profile.
+  dropped <- character(0)
+  read <- withCallingHandlers(
+    .dta_template_engine_get("read_party_profile")(path),
+    warning = function(w) {
+      if (inherits(w, "dta_party_contact_dropped")) {
+        dropped <<- c(dropped, conditionMessage(w))
+      }
+      invokeRestart("muffleWarning")
+    }
+  )
+  rows <- lapply(dropped, function(message) {
+    .dta_template_row(path, "dta_party_profile", id, version, "warning", "party_contact_dropped", message)
+  })
+  if (!isTRUE(read$ok)) {
+    rows <- c(rows, list(.dta_template_row(
+      path, "dta_party_profile", id, version, "error", "party_profile_invalid", read$error
+    )))
   }
-  list(.dta_template_row(
-    path, "dta_party_profile", id, version, "error", "party_profile_invalid", read$error
-  ))
+  rows
 }
 
 # Every structural + dry-run-build check specific to a creation template.
@@ -1115,16 +1137,23 @@
 # what it finds, each as c(severity, code, message).
 .dta_template_dry_build <- function(def, path, selections, index_df) {
   dry_study <- .dta_template_engine_get("dta_template_dry_study")(def)
-  build_res <- .dta_template_engine_get("create_dta_from_template")(
-    def, path, selections = selections,
-    index = index_df,
-    vocab_selections = .dta_template_vocab_dry_selections(def, index_df),
-    # Nobody answers the study identity in a dry run, so a dataset body
-    # using ${study.id} / ${study.protocol_id} would fail on the
-    # unanswered question rather than on anything wrong with it.
-    study_fallback = dry_study,
-    # The one stand-in the guide, the history and a rebase use too.
-    party_selections = .dta_template_engine_get("dta_template_party_dry_selections")(def, index_df)
+  # The build reads every party profile it uses, and the reader warns about a
+  # contact it drops. That is reported once, as party_contact_dropped, against
+  # the profile file (.dta_template_check_party()); the validator does not also
+  # signal it here, once more for each template that builds with the profile.
+  build_res <- withCallingHandlers(
+    .dta_template_engine_get("create_dta_from_template")(
+      def, path, selections = selections,
+      index = index_df,
+      vocab_selections = .dta_template_vocab_dry_selections(def, index_df),
+      # Nobody answers the study identity in a dry run, so a dataset body
+      # using ${study.id} / ${study.protocol_id} would fail on the
+      # unanswered question rather than on anything wrong with it.
+      study_fallback = dry_study,
+      # The one stand-in the guide, the history and a rebase use too.
+      party_selections = .dta_template_engine_get("dta_template_party_dry_selections")(def, index_df)
+    ),
+    dta_party_contact_dropped = function(w) invokeRestart("muffleWarning")
   )
   study_used <- .dta_template_study_tokens_used(def, index_df)
   if (!isTRUE(build_res$ok)) {
@@ -2177,7 +2206,12 @@
 #' declared `kind:` disagree; the app takes the kind from the name),
 #' `party_profile_invalid` (the app's party-profile reader rejects the file,
 #' for instance an unknown `role:`; it never appears in the party picker; it
-#' may accompany `id_missing` or `version_missing`), the app-configuration
+#' may accompany `id_missing` or `version_missing`), `kind_unknown`,
+#' `id_missing` and `version_missing` for a file whose name carries a template
+#' suffix (the app means to load it and, without a usable header, does not
+#' offer it: it only names the file among those it skipped; for a file named
+#' explicitly without such a suffix they are warnings, see below), the
+#' app-configuration
 #' errors `app_config_invalid` (a bad value in `dta-app.yaml`, or a missing
 #' logo or Word template it names), `app_config_duplicate` (both
 #' `dta-app.yaml` and `dta-app.yml` in the repository root) and
@@ -2206,7 +2240,10 @@
 #' is a date, which a file read holds as text) and `rule_condition_value_unfit`
 #' (a number is written where the column holds text, or a date that is not ISO
 #' meets a `SAS Date` or `SAS DateTime` column that declares no format, values or
-#' pattern), plus `kind_unknown`, `id_missing`, `version_missing`,
+#' pattern), plus `kind_unknown`, `id_missing` and `version_missing` (of a file
+#' without a template suffix, see above), `party_contact_dropped` (the party
+#' profile reader drops a contact that is not a mapping of named fields, and
+#' goes on without it; the message is the reader's own),
 #' `version_unparseable`, `target_invalid`, `target_ignored` (an option's
 #' `target:` is not written because its `effects:` writes metadata, which takes
 #' its place, without writing that field in every branch), `party_slot_invalid`,

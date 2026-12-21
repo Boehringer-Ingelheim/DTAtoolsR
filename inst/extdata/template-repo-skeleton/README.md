@@ -1712,11 +1712,11 @@ template. Run it as described under "Validating" before you commit.
 Where the editor and the validator differ:
 
 - **Stricter.** The keys at the top of each file kind and the sections of `dta-app.yaml` are closed, so a misspelt key is marked.
-  DTAtools itself ignores an unknown key at the top of a file, and only warns about one in `dta-app.yaml`. An unknown `kind:` is marked, where
-  the validator only warns (`kind_unknown`). A `version` must look like a version (digits separated by `.` or `-`); the validator only warns
+  DTAtools itself ignores an unknown key at the top of a file, and only warns about one in `dta-app.yaml`. A `version` must look like a version (digits separated by `.` or `-`); the validator only warns
   about one it cannot compare. An abstract creation template with no `base:` is marked; the validator accepts it, but the app cannot load it
-  as a parent. A file without an `id` or a `version` is marked; the validator only warns (`id_missing`, `version_missing`), although the app
-  skips such a file (a party profile and a vocabulary are refused by their readers instead: `party_profile_invalid`, `vocabulary_invalid`).
+  as a parent. A file without an `id` or a `version` is marked, and the validator reports it as an error too (`id_missing`, `version_missing`), because the app
+  skips such a file (a party profile and a vocabulary are refused by their readers instead: `party_profile_invalid`, `vocabulary_invalid`). An unknown `kind:` is
+  an error likewise (`kind_unknown`). All three are warnings only for a file named on its own that carries no template suffix.
   A vocabulary slot's `min` must be an integer; DTAtools cuts a fraction off without a finding (`min: 1.5` is read as `1`).
 - **Looser.** Of a dataset (`dataset:` in a dataset template, or one written out in `datasets:`) the schema checks the keys, the keys of its
   columns and row labels, and that a file dataset has no columns or rules. Their values, the rules and the file entries are not described by
@@ -1802,10 +1802,10 @@ It also passes on the `lint_dta()` codes of the columns and rules it builds (`?v
 | Code | Severity | Meaning | Typical fix |
 | --- | --- | --- | --- |
 | `parse_failed` | error | The template file cannot be parsed or read as YAML. | Fix indentation, quoting, or invalid YAML syntax. |
-| `kind_unknown` | warning | The `kind` is not one of the four recognized kinds. | Use the correct kind value and matching filename suffix. |
+| `kind_unknown` | error | The `kind` is not one of the four recognized kinds, in a file whose name carries a template suffix (the app does not offer it, and only names it among the files it skipped). A warning for a file named on its own without a suffix. | Use the correct kind value and matching filename suffix. |
 | `kind_suffix_mismatch` | error | The declared `kind` differs from the kind the file name's suffix says, so the app reads the file as the suffix says, or skips it. | Make `kind` and the suffix agree, renaming the file or correcting `kind`. |
-| `id_missing` | warning | The file has no non-empty `id`. | Add a stable identifier. |
-| `version_missing` | warning | The file has no non-empty `version`. | Add a quoted version string. |
+| `id_missing` | error | The file has no non-empty `id`, and its name carries a template suffix (the app does not offer it, and only names it among the files it skipped). A warning for a file named on its own without a suffix. | Add a stable identifier. |
+| `version_missing` | error | The file has no non-empty `version`, and its name carries a template suffix. A warning for a file named on its own without a suffix. | Add a quoted version string. |
 | `version_unquoted` | error | A numeric-looking version was not quoted and may have lost precision. | Quote it, for example `version: "1.10"`. |
 | `version_unparseable` | warning | The version does not parse as a `numeric_version`. | Use a numeric-version-compatible string such as `"1.0"`. |
 | `duplicate_id_version` | warning | Another file has the same kind, ID, and version. | Keep one authoritative file or assign a new version. |
@@ -1819,6 +1819,7 @@ It also passes on the `lint_dta()` codes of the columns and rules it builds (`?v
 | `prior_versions_invalid` | error | A `prior_versions:` entry lacks a version or changes text, has a bad date or unknown key, repeats a version, or is not older than the template's first version in the library. | Fix the entry; see "Versions from before the library: `prior_versions:`". |
 | `party_slot_invalid` | warning | A party slot is malformed or names a profile ID not found in the library. | Check target, slot fields, role, and profile IDs. |
 | `party_profile_invalid` | error | A party profile cannot be read the way the app reads it, for example because of an unknown `role` or a misspelt contact key; the app skips it. The message is the reader's own. | Correct the field the message names. May appear next to `id_missing` or `version_missing`. |
+| `party_contact_dropped` | warning | A party profile has a `contacts:` entry that is not a mapping of named fields (a bare string, say); the app's reader drops it and loads the profile without it. The message is the reader's own. | Write each contact as a mapping: `name:`, `email:`, … |
 | `vocab_slot_invalid` | error | A vocabulary slot is malformed, has a bad target, or has invalid selections. | Correct its target, vocabulary, mode, field, or term selections. |
 | `vocab_slot_unresolved` | warning | The slot's vocabulary reference is not found in the validated directory. | Add the vocabulary file or correct the reference. |
 | `dataset_template_unresolved` | warning | A `datasets[].template` reference does not resolve to a dataset template. | Correct the ID/version or add the referenced file. |

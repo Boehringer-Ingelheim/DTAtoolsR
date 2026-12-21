@@ -507,6 +507,30 @@ test_that(".column_specs_df never shortens the list of allowed values", {
   expect_false(grepl("...", df$`Allowed Values / Pattern`, fixed = TRUE))
 })
 
+test_that(".column_specs_df writes numeric allowed values and examples in plain digits", {
+  specs <- DTAColumnSpecCollection(columns = list(
+    DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(100000, 2500000, 7)),
+    DTAColumnSpec(id = "AMT", type = "SAS Num", examples = c(100000, 2500000))
+  ))
+  df <- .column_specs_df(specs)
+  # written by hand: the digits, never the 1e+05 and 2.5e+06 of as.character()
+  expect_identical(df$`Allowed Values / Pattern`[1], "100000, 2500000, 7")
+  expect_identical(df$Description[2], "Examples: 100000, 2500000")
+})
+
+test_that(".column_specs_df writes a length of a hundred thousand in plain digits", {
+  specs <- DTAColumnSpecCollection(columns = list(
+    DTAColumnSpec(id = "A", type = "SAS Char", length = 100000),
+    DTAColumnSpec(id = "B", type = "SAS Char", length = 1000),
+    DTAColumnSpec(id = "C", type = "SAS Num", length = 8L)
+  ))
+  # written by hand: as.character() and paste0() show 100000 as 1e+05
+  expect_identical(
+    .column_specs_df(specs)$Type,
+    c("SAS Char (100000)", "SAS Char (1000)", "SAS Num (8)")
+  )
+})
+
 test_that(".column_specs_df shows type details, patterns and examples", {
   specs <- DTAColumnSpecCollection(columns = list(
     DTAColumnSpec(id = "A", type = "SAS Char", length = 8, format = "SAS $8.", colclass = "visit_related"),
@@ -616,4 +640,24 @@ test_that("the Word tables are built from the data builders", {
     .version_history_df(history)
   )
   expect_null(.build_version_history_table(NULL))
+})
+
+test_that(".column_specs_df keeps the exponent of a number that plain digits could not write truly", {
+  specs <- DTAColumnSpecCollection(columns = list(
+    DTAColumnSpec(id = "DOSE", type = "SAS Num", values = c(7, exact_double("1e-300"), 2^70, 1e22)),
+    DTAColumnSpec(id = "AMT", type = "SAS Num", examples = exact_double("1e40")),
+    DTAColumnSpec(id = "LIM", type = "SAS Num", values = c(exact_double("1e-300"), exact_double("1e40"), exact_double("1e23"), 100000, 1)),
+    DTAColumnSpec(id = "BIG", type = "SAS Num", values = c(exact_double("12345678901234567890"), exact_double("1234567890123456"), 7))
+  ))
+  df <- .column_specs_df(specs)
+  # 1e23 is a 1 and 23 zeros, not the 99999999999999991611392 the double holds
+  expect_identical(df$`Allowed Values / Pattern`[3], "1e-300, 1e+40, 100000000000000000000000, 100000, 1")
+  # 12345678901234567890 is the double 12345678901234567168, whose text of 15,
+  # 16 or 17 digits that reads back is its 17 digits 1.2345678901234567e19; 1234567890123456
+  # (16 digits) is its own text
+  expect_identical(df$`Allowed Values / Pattern`[4], "12345678901234567000, 1234567890123456, 7")
+  # by hand: 1e-300 and 1e+40 would take 302 and 41 digits, and 2^70 is
+  # 1180591620717411303424, whose 17 digits 1.1805916207174113e21 read back as it
+  expect_identical(df$`Allowed Values / Pattern`[1], "7, 1e-300, 1180591620717411300000, 10000000000000000000000")
+  expect_identical(df$Description[2], "Examples: 1e+40")
 })

@@ -15,11 +15,16 @@ A character vector, \code{NA} where \code{x} is \code{NA}.
 \description{
 The text a numeric value is matched against a \code{pattern} as, never in
 scientific notation -- \code{as.character(1e9)} is \code{"1e+09"}, which would fail a
-ten-digit pattern the value satisfies. Integers are written as they are; a
-whole double of magnitude below 1e15 is written in full; any other double is
-\code{as.character()}'s rendering (15 significant digits), re-expanded without an
-exponent when that rendering has one. A whole value of 1e15 or more is thus
-written out in full (\code{1e16} is \code{"10000000000000000"}), exactly as the double
-holds it rather than rounded to 15 digits.
+ten-digit pattern the value satisfies. Integers are written as they are. A
+whole double below 1e15 in absolute value is written with all its digits. A
+number of 1e15 or more in absolute value, whole or not, is written with the
+digits R prints for it rounded to a whole number: \code{1e16} is
+\code{"10000000000000000"}, \code{2^60} is \code{"1152921504606846976"} and \code{1e15 + 0.25} is
+\code{"1000000000000000"} (a tie, \code{1e15 + 0.5}, is \code{"1000000000000001"} on
+Windows). The digits past the 17th are the platform's, not always those the
+double holds: \code{2^70}, which is 1180591620717411303424, is
+\code{"1180591620717411303444"} on Windows. Any other number is \code{as.character()}'s
+rendering, or, where that rendering has an exponent, \code{formatC(x, digits = 15, format = "fg")} of the number: \code{1/3} is \code{"0.333333333333333"} and \code{0.00001} is
+\code{"0.00001"} (\code{as.character(0.00001)} is \code{"1e-05"}).
 }
 \keyword{internal}

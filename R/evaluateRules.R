@@ -90,15 +90,19 @@ dta_as_numeric_strict <- function(x) {
   )
 }
 
-#' @title Re-read Overflowed Numbers With a Correctly Rounded Parser
+#' @title Re-read Overflowed Numbers With the C Library's Parser
 #' @description
-#' R's own text-to-number conversion is not correctly rounded on platforms
-#' without an extended `long double` (macOS arm64): there `as.numeric()` reads
-#' the largest finite double, `"1.7976931348623157e308"`, as `Inf`.
+#' R's own text-to-number conversion is not correctly rounded (what was
+#' measured is in [columns_specs_from_word()]). On macOS arm64 `as.numeric()`
+#' reads the largest finite double, `"1.7976931348623157e308"`, as `Inf`, which
+#' is the case this function repairs.
 #'
 #' The rows that came back infinite and whose text holds a digit are read again
-#' with `jsonlite::parse_json()`, which uses the C library's correctly rounded
-#' `strtod`. The value is replaced only when that read yields exactly one finite
+#' with `jsonlite::parse_json()`, which uses the C library's `strtod`. It is not
+#' a correctly rounded reader (measured on Windows, it misreads some texts next
+#' to a power of two, so the value read can be a neighbour of the number the
+#' text denotes), and replacing it by one is a known follow-up. The value is
+#' replaced only when that read yields exactly one finite
 #' number. A genuine overflow (`"1e400"`) is infinite under both readers, and a
 #' spelling the JSON grammar refuses (`"Inf"`, hex, a leading zero) keeps its
 #' first reading, so nothing that converted before converts differently on a

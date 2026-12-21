@@ -8,6 +8,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- **`kind_unknown`, `id_missing` and `version_missing` are errors in
+  `validate_template()` for a file whose name carries a template suffix.** They
+  were warnings, though the app does not offer such a file (it only names it
+  among the files it skipped), so a library with one passed
+  `validate_template(strict = TRUE)` and `lint_template_repo()` at its
+  default. They stay warnings for a single file
+  named on its own that has no template suffix. A library that lints clean
+  today may fail on these after the update; the message names the file.
+- `validate_template()` reports a party profile contact that the reader drops
+  (a bare string where a contact mapping belongs) as the new warning
+  `party_contact_dropped`; it used to suppress the reader's own warning, so
+  the profile was accepted and the contact was missing from the documents. In
+  that check any other warning of the reader (an incomplete last line, say) is
+  still muffled and is not a finding. The
+  validator reports it once, against the profile, and does not signal the
+  reader's warning itself either, though every dry build of a template that
+  uses the profile reads it again; `write_template_guide()` does not signal it
+  either.
+- `export_with_template()` warns that it fell back to the standard layout also
+  with `quiet = TRUE`, with the class `dta_template_fallback`. `quiet` still
+  silences the progress message only; a document in another layout than the
+  template's is never delivered in silence.
+- `columns_specs_from_word()` reads the Nullable cell from two fixed lists:
+  `yes`, `y` and `true` mean nullable, `no`, `n` and `false` not nullable, in
+  any letter case. The word ends the cell, or is followed by white space (a
+  no-break space too), by one of `( [ , ; : ! ) ]`, by a full stop that ends
+  the cell or is followed by white space, or by a hyphen, en dash or em dash
+  that is followed by white space; what follows is a qualification
+  (`Yes (if consented)`, `Yes!`, `No. Not applicable`). A cell that, after the
+  word and white space, goes on with a slash, a bar or the word `or` or `oder`
+  lists both choices and is no answer (`Y / N`, `Yes or No`, `N / A`): a
+  template whose Nullable cell was never filled in no longer makes every column
+  nullable. Any other text aborts
+  with class `dta_word_import_error` and names the column and the cell: those
+  placeholders, `N/A`, `Y/N`, `1`, and a word that merely begins with a yes or
+  no word and runs on
+  (`N-A`, `N.A.`, `y-axis`, `No-go`, `Nothing`). Before, anything but yes read
+  as not nullable without a word.
 - CI: the two `test-coverage` jobs stop with an error when `COVERAGE_FLOOR` is
   empty, not a number or outside 0 to 100, where they used to pass without a
   gate. `R-CMD-check`, `r-style` and `test-coverage` run with `contents: read`
@@ -26,6 +64,131 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   fixture in seconds instead of minutes at 200,000 rows; `bench_block_size.R`
   names the first block size at which `batch_rows` binds, not the next.
   `baseline.csv` and `rules.csv` are measured again.
+
+### Fixed
+
+- `columns_specs_from_word()` no longer drops a table row that has no id but
+  other cells filled; it aborts with class `dta_word_import_error` naming the
+  row (counted below the header row) and the table. Permitted values that
+  contain the separator `;`, a quotation mark or a tab, an empty string, white
+  space of any kind at the start or a space at the end survive the Word table:
+  `export_specs_table()` writes such a value quoted where it has to be and the
+  import reads it back as it was (a tab inside a value used to be dropped). A
+  numeric value is written in plain digits (`100000`, not `1e+05`). A value
+  with a line break, or another character a Word file cannot hold (a control
+  character, U+FFFE, U+FFFF), cannot be written on one line and aborts with
+  class `dta_word_export_error`; U+FFFE and U+FFFF used to give an untyped xml2
+  error.
+  Reading a long list of values in which one is quoted no longer takes time
+  quadratic in its length.
+- A number in a document written by `write_dta()` or `write_dataset_metadata()`
+  is written in plain digits (100000, not 1e+05), also as a permitted value or
+  an example in the column table, and a vector is written element by element;
+  a logical vector used to read as a single Yes or No. A double is written as
+  the first of its roundings to 15, 16 and 17 significant digits that reads back
+  as exactly the same double (`9999999999999998` stays as it is, `2^70`, which
+  is 1180591620717411303424, is `1180591620717411300000`,
+  `12345678901234567890` is `12345678901234567000`, and `0.1 + 0.2` is
+  `0.30000000000000004`, which is not the number `0.3`), so the text denotes the
+  number and not a neighbour of it; that is not always the shortest text that
+  reads back (`2^594` takes 17 digits, because its 16-digit rounding is the
+  double just below it). The text has no exponent if it has at most 25
+  characters (`1e23` as a 1 and 23 zeros) and one beyond (`1e+25`, `1e-300`).
+  The digits written are no longer those the double happens to hold (a whole
+  number of 20 digits used to be written `12345678901234567168`). The read-back
+  by which the text is chosen uses the correctly rounded reader of `arrow`, not
+  R's own conversion and not the `strtod` that `jsonlite` uses (it misreads
+  some texts next to a power of two on Windows). R's `as.numeric()` is the
+  reader of a data file (a CSV or text file) and of a permitted number in the
+  table of a Word document: `columns_specs_from_word()` reads it with that, so a number typed into the table and the same text in a
+  data file are the same number. A YAML specification is read by
+  `yaml::read_yaml()`, a JSON one by `jsonlite`, and a SAS or XPT file holds
+  binary doubles. R's parser is not correctly rounded: measured on Windows,
+  `as.numeric()` reads about 1 in 4,000 ordinary decimals (1 in 3,300 to 1 in
+  5,000 over eight seeded sweeps of 200,000 seven- and eight-digit decimals) as
+  the neighbour of the correctly rounded double (`8.590808`, `5.763849` and
+  `6.701349` are three), and some texts next to a power of two;
+  `yaml::read_yaml()` read all of those decimals correctly rounded. Other
+  platforms and architectures were not measured; R's parser is known to misread
+  some literals on macOS arm64 (test-evaluateRules.R supplies the largest
+  finite double read as `Inf`), which is why the tests build far-out numbers
+  with `exact_double()`/`qa_exact_double()`.
+  That is a known limit, to be removed by a correctly rounded reader of data
+  files, and two things follow from it (LIM-039 of the qualification register).
+  A double that R's parser has misread is written as the text of the double it
+  holds: the data cell `8.590808` of a CSV file, read on Windows, is shown as
+  `8.590807999999999` in a finding's Actual box and in its technical detail (it
+  was `8.590808`), where the same value from a binary source or a YAML
+  specification is shown as `8.590808`, and a permitted value given in R as the
+  literal `8.590808` is written `8.590807999999999` in an exported specification
+  and in a document's column table (it was `8.590808`). And a YAML specification and a CSV file holding the same
+  text can disagree on Windows (a finding for a value the specification permits,
+  as before this release), as can a Word table and an XPT file.
+  A Length of 1000 or more is written in plain digits in that table
+  (it was `1,000`, which the reader refused) and in the type cell of the column
+  table of a document (a Length of 100000 read `SAS Char (1e+05)`). The 15- and
+  16-digit texts are checked by the read-back, a text of 17 digits is written
+  without that check: a correctly rounded one always reads back. On Windows,
+  `sprintf()` differs from the correctly rounded text in the last digit for 305
+  of 300,000 doubles in [1, 1.12) (measured), and none of those texts fails to
+  read back; other platforms were not measured. A `pattern` of a number column is
+  matched against the text `dta_numeric_text()` gives, not against the text a
+  finding shows: a whole number below 1e15 with all its digits, a number of
+  1e15 or more with the digits R prints for it rounded to a whole number (`2^60`
+  as `1152921504606846976`, `1e15 + 0.25` as `1000000000000000`), any other
+  number as `as.character()` renders it or, where that has an exponent, as
+  `formatC(x, digits = 15, format = "fg")` gives it (`1/3` as
+  `0.333333333333333`, where the finding shows `0.3333333333333333`; `0.00001`
+  as `0.00001`); `dta_numeric_text()` has the rule. An integer, a 64-bit integer included, keeps all its digits, as
+  does a bound of 64-bit integer type in a finding (`9007199254740993` was shown
+  `9007199254740992`). The rule holds for the column table of a document, for
+  the permitted values of that table and for the technical detail of a finding in the validation report: the offending value, the
+  permitted values, the constant and the bounds of the specification (not the
+  table of failing rows). The technical detail of a finding showed `0.1 + 0.2` as
+  `0.3`, `100000` as `1e+05`, and a bound of `2^70` as `1180591620717411303444` on Windows (the
+  exact value is `1180591620717411303424`).
+  The rule descriptions in the documents read a bound back with the same
+  correctly rounded reader (a bound of `2^594` was phrased as the double just below it).
+- `write_table_to_file()` writes UTF-8 bytes whatever the session's native
+  encoding is. In a session whose locale is not UTF-8 it wrote the native
+  encoding (a code page) or `<U+00FC>` escapes, which the readers then
+  refused or misread. `fileEncoding` is now an argument of its own: naming an
+  encoding writes that encoding in any session (latin1 holds the single byte
+  `E4` for a-umlaut in a UTF-8 session and in the C locale alike; naming it
+  used to give `<U+00E4>` in the C locale), and text it cannot hold, a name no
+  system knows, or a name with a `//` suffix (`latin1//TRANSLIT` would replace
+  what it cannot hold, `//IGNORE` drop it, without a word) aborts with class
+  `dta_encoding_unwritable` and writes no new file; a file it was to replace
+  stays as it was. A wide encoding such as `UTF-16LE` is written, and a byte
+  order mark (`UTF-16`, `UTF-32`) once, at the start of the file.
+- The HTML validation report and `explain_messages()` call a value that is
+  present and empty `(an empty string)`, not missing; the report writes counts
+  and row numbers in plain digits, in the technical detail of a finding too
+  (a finding at row 100000 of a streamed file read `1e+05` there); and the
+  Inputs section lists a lazy query or a one-shot stream as such, where it
+  listed both as in memory. `explain_messages()` says that the offending rows
+  of a rule finding could not be read, and why, instead of saying none were
+  captured, and does the same for the value of a column-spec or import finding
+  that shows one instead of calling it missing (a matrix header finding is one
+  of them: its field may hold a wrong text); a finding that shows no value
+  (an absent or undeclared column, a check that was not run) says what it is as
+  before. The reason is that of the finding's own dataset, without the line
+  break the reader ends it with, so a dataset whose file is readable is not
+  told of another's.
+  `write_validation_report()` warns with class `dta_report_detail_unavailable`,
+  whatever `quiet` says, when it could not build the detail of one dataset's
+  messages; the report is still written with the rest.
+- A LibreOffice conversion that wrote no PDF says what the converter printed,
+  a line to a bullet and the last twenty lines at most, each cut at 300
+  characters with `...`, and the exit status it returned.
+- A bookmark inside a `{#DATASETS}` region of a Word template stays in the
+  first repetition only; it was copied with the same name and id into every
+  one.
+- `write_template_guide()` keeps the problem rows of a referenced file whose
+  name has a qualifier after its id (`<id>_v2.<suffix>`, `<id>-…`, `<id>@…`);
+  only `<id>.<suffix>` was matched. It lists them for the version of a file
+  that the template references only: a broken file of another version of a
+  referenced id is no problem of that template.
 
 ## [0.32.0] - 2026-12-16
 

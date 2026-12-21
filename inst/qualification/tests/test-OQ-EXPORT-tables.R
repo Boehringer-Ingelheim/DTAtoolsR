@@ -438,7 +438,9 @@ test_that("OQ-EXPORT-082 | the writers and the JSON Schema keep up to 15 signifi
     text <- paste(text, collapse = "\n")
     regmatches(text, gregexpr("[0-9]+[.][0-9]+", text))[[1]]
   }
-  # The text is read back with the C library's correctly rounding strtod.
+  # The text is read back with jsonlite, whose strtod misreads some texts next
+  # to a power of two on Windows; the expected numbers are built by division, so
+  # a misreading would show as a difference.
   exact <- function(token) as.double(jsonlite::parse_json(token))
 
   dir <- qa_tempdir()
@@ -465,5 +467,169 @@ test_that("OQ-EXPORT-082 | the writers and the JSON Schema keep up to 15 signifi
     "a written JSON file imports with the same values and bounds",
     identical(back@columns$V@values, c(nums[[1]]$value, nums[[2]]$value)) &&
       identical(c(back@rules[[1]]@min, back@rules[[1]]@max), c(nums[[3]]$value, nums[[4]]$value))
+  )
+})
+
+test_that("OQ-EXPORT-085 | write_table_to_file writes UTF-8 bytes also in a session whose locale is not UTF-8, writes the encoding it is asked for, writes a byte order mark once, and refuses what that cannot hold without touching the file it was to replace | REQ-EXPORT-020", {
+  # Expected bytes are written by hand from the code points: e-acute is C3 A9,
+  # Greek mu is CE BC, a-umlaut is C3 A4.
+  frame <- data.frame(value = c("caf\u00e9", "\u03bc-test"), stringsAsFactors = FALSE)
+  names(frame) <- "n\u00e4me"
+  ds <- et_dataset(frame)
+  out <- file.path(qa_tempdir(), "utf8.tsv")
+  withr::with_locale(
+    c(LC_CTYPE = "C"),
+    write_table_to_file(ds, table = "t1", filename = out, sep = "\t", overwrite = TRUE, quiet = TRUE, arrange_by = NULL)
+  )
+  bytes <- readBin(out, "raw", 200L)
+  bytes <- bytes[bytes != as.raw(0x0d)]
+  qa_step(
+    "the header and the two values are the UTF-8 bytes of what was written",
+    c(
+      charToRaw("n"), as.raw(c(0xc3, 0xa4)), charToRaw("me\ncaf"), as.raw(c(0xc3, 0xa9)), charToRaw("\n"),
+      as.raw(c(0xce, 0xbc)), charToRaw("-test\n")
+    ),
+    bytes
+  )
+
+  # A named file encoding is honoured whatever the session's locale: latin1
+  # holds the single byte E4 for a-umlaut, where UTF-8 holds C3 A4. Both are
+  # written in this session and in the C locale, and none of them is the text
+  # written as "<U+00E4>".
+  umlaut <- et_dataset(data.frame(x = "\u00e4", stringsAsFactors = FALSE))
+  bytes_in <- function(encoding, locale = NULL) {
+    out <- file.path(qa_tempdir(), paste0(encoding, "-", length(locale), ".tsv"))
+    write <- function() {
+      write_table_to_file(
+        umlaut,
+        table = "t1", filename = out, sep = "\t", overwrite = TRUE, quiet = TRUE,
+        arrange_by = NULL, fileEncoding = encoding
+      )
+    }
+    if (is.null(locale)) write() else withr::with_locale(locale, write())
+    bytes <- readBin(out, "raw", 20L)
+    bytes[!bytes %in% as.raw(c(0x0a, 0x0d))]
+  }
+  for (locale in list(NULL, c(LC_CTYPE = "C"))) {
+    where <- if (is.null(locale)) "in this session" else "in the C locale"
+    qa_step(
+      paste("latin1 is the single byte E4", where),
+      c(charToRaw("x"), as.raw(0xe4)), bytes_in("latin1", locale)
+    )
+    qa_step(
+      paste("UTF-8 is the two bytes C3 A4", where),
+      c(charToRaw("x"), as.raw(c(0xc3, 0xa4))), bytes_in("UTF-8", locale)
+    )
+  }
+
+  # Text the named encoding cannot hold (an emoji, in latin1) is refused, not
+  # written as a placeholder, and the file is not left behind.
+  refused <- file.path(qa_tempdir(), "refused.tsv")
+  cond <- tryCatch(
+    write_table_to_file(
+      et_dataset(data.frame(x = "\U0001F600", stringsAsFactors = FALSE)),
+      table = "t1", filename = refused, sep = "\t", overwrite = TRUE, quiet = TRUE,
+      arrange_by = NULL, fileEncoding = "latin1"
+    ),
+    error = function(e) e
+  )
+  qa_check("text latin1 cannot hold aborts with class dta_encoding_unwritable", inherits(cond, "dta_encoding_unwritable"))
+  qa_check("and no file is written", !file.exists(refused))
+
+  # A wide encoding is an encoding like any other: UTF-16LE writes each
+  # character as its code unit, low byte first (x is 0078, a-umlaut is 00E4),
+  # and a line ends in CR LF on Windows, in LF elsewhere.
+  wide <- file.path(qa_tempdir(), "wide.tsv")
+  write_table_to_file(
+    umlaut,
+    table = "t1", filename = wide, sep = "\t", overwrite = TRUE, quiet = TRUE,
+    arrange_by = NULL, fileEncoding = "UTF-16LE"
+  )
+  line_end <- if (.Platform$OS.type == "windows") c(0x0d, 0x0a) else 0x0a
+  units <- c(0x78, line_end, 0xe4, line_end)
+  qa_step(
+    "UTF-16LE holds each character as two bytes, the low byte first",
+    as.raw(as.vector(rbind(units %% 256, units %/% 256))), readBin(wide, "raw", 40L)
+  )
+
+  # A suffix that lets iconv() substitute or drop what the encoding cannot hold
+  # would change the text without a word: it is refused.
+  for (suffixed in c("latin1//TRANSLIT", "ASCII//IGNORE")) {
+    suffixed_out <- file.path(qa_tempdir(), "suffixed.tsv")
+    cond_suffix <- tryCatch(
+      write_table_to_file(
+        et_dataset(data.frame(x = "stra\u00dfe", stringsAsFactors = FALSE)),
+        table = "t1", filename = suffixed_out, sep = "\t", overwrite = TRUE, quiet = TRUE,
+        arrange_by = NULL, fileEncoding = suffixed
+      ),
+      error = function(e) e
+    )
+    qa_check(
+      sprintf("the name '%s' aborts with class dta_encoding_unwritable", suffixed),
+      inherits(cond_suffix, "dta_encoding_unwritable")
+    )
+    qa_check(sprintf("and no file is written for '%s'", suffixed), !file.exists(suffixed_out))
+  }
+
+  # A write that fails leaves the file it was to replace as it was, byte for
+  # byte, and writes no other file: an emoji in latin1, a name with a suffix,
+  # and a name the system does not know, each over an existing file.
+  keep_dir <- file.path(qa_tempdir(), "keep")
+  dir.create(keep_dir)
+  keep <- file.path(keep_dir, "keep.tsv")
+  writeBin(charToRaw("ORIGINAL"), keep)
+  emoji <- et_dataset(data.frame(x = "\U0001F600", stringsAsFactors = FALSE))
+  for (refused_name in c("latin1", "latin1//TRANSLIT", "no-such-encoding")) {
+    cond_keep <- tryCatch(
+      write_table_to_file(
+        emoji,
+        table = "t1", filename = keep, sep = "\t", overwrite = TRUE, quiet = TRUE,
+        arrange_by = NULL, fileEncoding = refused_name
+      ),
+      error = function(e) e
+    )
+    qa_check(
+      sprintf("writing as '%s' aborts with class dta_encoding_unwritable", refused_name),
+      inherits(cond_keep, "dta_encoding_unwritable")
+    )
+    qa_step(
+      sprintf("and the file it was to replace keeps its bytes after '%s'", refused_name),
+      charToRaw("ORIGINAL"), readBin(keep, "raw", 100L)
+    )
+  }
+  qa_step("and no other file was written beside it", "keep.tsv", list.files(keep_dir, all.files = TRUE, no.. = TRUE))
+
+  # An encoding that writes a byte order mark ("UTF-16") writes it once, at the
+  # very start, however long the file: past 4 MiB the text is converted in more
+  # than one block. The platform decides whether, and in which byte order, it
+  # writes a mark (glibc ff fe, others fe ff), so a mark is found by both
+  # orders and the length is what the platform writes for one character plus
+  # two bytes per UTF-16 code unit of the text. The text is ASCII, so no byte
+  # of it is ff or fe.
+  mark_bytes <- length(iconv("a", "UTF-8", "UTF-16", toRaw = TRUE)[[1L]]) - 2L
+  eol_chars <- if (.Platform$OS.type == "windows") 2L else 1L
+  n_rows <- 4400L
+  # the header x and a line end, then n_rows lines of 1000 characters and a line end
+  units <- (1L + eol_chars) + n_rows * (1000L + eol_chars)
+  long_out <- file.path(qa_tempdir(), "long-utf16.tsv")
+  write_table_to_file(
+    et_dataset(data.frame(x = rep(strrep("a", 1000L), n_rows), stringsAsFactors = FALSE)),
+    table = "t1", filename = long_out, sep = "\t", overwrite = TRUE, quiet = TRUE,
+    arrange_by = NULL, fileEncoding = "UTF-16"
+  )
+  long_bytes <- readBin(long_out, "raw", file.size(long_out))
+  qa_step(
+    "a UTF-16 file longer than one block is the converted text and one mark long",
+    mark_bytes + 2L * units, length(long_bytes)
+  )
+  qa_step(
+    "it holds the mark once in the whole file, whichever byte order the platform writes",
+    mark_bytes %/% 2L, sum(long_bytes == as.raw(0xff))
+  )
+  qa_step("and the other byte of the mark once", mark_bytes %/% 2L, sum(long_bytes == as.raw(0xfe)))
+  qa_check(
+    "and the mark is at the very start",
+    mark_bytes == 0L ||
+      identical(long_bytes[1:2], as.raw(c(0xff, 0xfe))) || identical(long_bytes[1:2], as.raw(c(0xfe, 0xff)))
   )
 })

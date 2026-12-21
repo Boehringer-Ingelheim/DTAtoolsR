@@ -74,7 +74,8 @@ dta_party_profile_keys <- c(
   if (any(!ok)) {
     n <- sum(!ok)
     cli::cli_warn(
-      "Party profile {.val {profile_id}}: dropping {n} malformed contact{?s} (not a named list)."
+      "Party profile {.val {profile_id}}: dropping {n} malformed contact{?s} (not a named list).",
+      class = "dta_party_contact_dropped"
     )
   }
   contacts[ok]

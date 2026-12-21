@@ -19,6 +19,7 @@ write_table_to_file(
   get_md5sum = TRUE,
   write_md5sum_to_file = TRUE,
   quiet = FALSE,
+  fileEncoding = "UTF-8",
   ...
 )
 }
@@ -60,6 +61,19 @@ row and column counts are also written to a sidecar metadata file beside
 the output. Only consulted when \code{get_md5sum = TRUE}. Default is TRUE.}
 
 \item{quiet}{Logical. If TRUE, suppresses console output. Default is FALSE.}
+
+\item{fileEncoding}{Character. The encoding of the file. Default
+\code{"UTF-8"}: the file holds UTF-8 bytes whatever the session's locale,
+which the readers expect. Any other encoding \code{\link[base]{iconv}}
+knows (\code{"latin1"}, \code{"UTF-16LE"}, say) is written by converting
+the finished UTF-8 file. A name with a \code{//} suffix such as
+\code{"latin1//TRANSLIT"} is refused: it would change text the encoding
+cannot hold without a word. Text the encoding cannot represent, an
+unknown name and such a suffix abort the write with a
+\code{dta_encoding_unwritable} error; the file the call was to replace
+is left unchanged, and no new one is written. An encoding that writes a
+byte order mark (\code{"UTF-16"}, \code{"UTF-32"}) writes it once, at the
+start of the file.}
 
 \item{...}{Additional arguments passed to write.table.}
 }

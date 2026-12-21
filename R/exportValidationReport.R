@@ -13,8 +13,22 @@
 #' versions, and the specification's version (`metadata(x)@version`), and an
 #' Inputs section lists every table and file the verdict rests on: the source
 #' file(s) of a streamed dataset or a file dataset with their size and
-#' modification time, and the content-hash stamp of a table held in memory.
-#' Nothing is re-read to produce it.
+#' modification time, and the content-hash stamp of a table held in memory. The
+#' `Kind` column says what each table is: `streamed` (an Arrow dataset),
+#' `lazy query` (an Arrow query: over a dataset it is named by that dataset's
+#' files, over an Arrow Table held in memory it has no source file), `one-shot
+#' stream` (a record batch reader, which can be read once: nothing to name and
+#' nothing to hash) or `in memory`; only a table held in memory carries a hash
+#' stamp. Nothing is re-read to produce it.
+#'
+#' When the detail of a finding cannot be read back (a delivered file that was
+#' moved or removed after `check()`, say), the report is still written: the
+#' messages of a dataset whose detail could not be read keep their bare
+#' message in the report, the other datasets keep their detail, and the
+#' reason is given in a warning of class `dta_report_detail_unavailable`. That
+#' warning is not silenced by `quiet`, which only silences the success message.
+#' A delivery that cannot be read at all (an unreadable encoding, say) aborts
+#' instead, as it always did.
 #' @import S7
 #' @importFrom cli cli_abort cli_alert_success
 #' @importFrom glue glue
@@ -113,33 +127,23 @@ write_validation_report <- function(
   # row(s) in O(1) average lookup instead of re-scanning per row.
   inspect_index <- NULL
   if (nrow(msgs) > 0) {
-    inspect_all <- tryCatch(
-      DTAtools::inspect(x, id = msgs$id, as_tibble = FALSE),
-      error = function(e) {
-        # A delivery that cannot be read back is not detail a report may drop
-        # quietly: its panels would call values that are there missing.
-        if (dta_is_read_refusal(e)) {
-          stop(e)
-        }
-        # Isolation: retry once per dataset group (the NA group, i.e. metadata,
-        # on its own) so one failing group loses only its own detail. Not per
-        # message id, which would bring back the O(n^2) re-collection.
-        groups <- split(msgs$id, ifelse(is.na(msgs$dataset), "\001metadata", as.character(msgs$dataset)))
-        parts <- lapply(groups, function(ids) {
-          tryCatch(
-            DTAtools::inspect(x, id = ids, as_tibble = FALSE),
-            error = function(e2) {
-              if (dta_is_read_refusal(e2)) {
-                stop(e2)
-              }
-              NULL
-            }
-          )
-        })
-        parts <- Filter(function(p) is.data.frame(p) && nrow(p) > 0, parts)
-        if (length(parts) == 0) NULL else dta_rbind_fill(unname(parts))
-      }
-    )
+    # One failing group loses only its own detail: the isolation, and the
+    # reason each lost group failed with, are dta_inspect_isolated()'s.
+    isolated <- dta_inspect_isolated(x, msgs)
+    inspect_all <- isolated$detail
+    for (group in names(isolated$failures)) {
+      # The group keeps its isolation, but its panels fall back to the bare
+      # message row: say so, and why, whatever `quiet` says.
+      label <- if (identical(group, "\001metadata")) "metadata" else group
+      reason <- isolated$failures[[group]]
+      cli::cli_warn(
+        c(
+          "The report has no detail for the messages of {.val {label}}.",
+          "x" = "{reason}"
+        ),
+        class = "dta_report_detail_unavailable"
+      )
+    }
     if (!is.null(inspect_all) && nrow(inspect_all) > 0 && "id" %in% names(inspect_all)) {
       inspect_index <- list(df = inspect_all, by_id = split(seq_len(nrow(inspect_all)), inspect_all$id))
     }

@@ -588,6 +588,24 @@ import_specs_from_json <- function(file) {
   specs_from_list(json$columns, json$rules)
 }
 
+# Whether the text of a Nullable cell starts with one of `words` (lower case) as
+# a word of its own: the cell ends there, or white space, a bracket, a comma, a
+# semicolon, a colon or an exclamation mark follows, or a full stop that ends the
+# cell or is followed by white space, or a hyphen / en dash / em dash followed by
+# white space. "N-A", "N.A.", "y-axis" and "No-go" are not "n" or "y" or "no".
+# A cell that goes on, after the word and white space, with a slash, a bar or the
+# word "or" / "oder" lists both choices ("Y / N", "Yes or No", "N / A"): an
+# unfilled placeholder, not an answer, so it is not the word either.
+dta_word_nullable_word <- function(text, words) {
+  space <- "[\\s\\p{Z}]"
+  pattern <- paste0(
+    "^(?:", paste(words, collapse = "|"), ")",
+    "(?!", space, "*(?:[/|]|(?:or|oder)(?![\\p{L}\\p{N}_])))",
+    "(?:\\z|", space, "|[(\\[,;:!)\\]]|\\.(?:\\z|", space, ")|[-\u2013\u2014]", space, ")"
+  )
+  grepl(pattern, text, ignore.case = TRUE, perl = TRUE)
+}
+
 #' @title Create DTAColumnSpecCollection from DTA Word Document
 #' @description
 #' Parses a table in a Word document into a DTAColumnSpecCollection. The table
@@ -595,7 +613,50 @@ import_specs_from_json <- function(file) {
 #' to Word, reviewed there, and read back arrives at the same columns.
 #'
 #' A column's permitted values and pattern travel in its Description cell, on
-#' lines of their own: `#@values: "A"; "B"` and `#@pattern: ^[A-Z]{3}$`.
+#' lines of their own: `#@values: "A"; "B"` and `#@pattern: ^[A-Z]{3}$`. A
+#' value that holds the separator, or a quote or a space at either end, is
+#' written in double quotes with any quote inside doubled (`"say ""hi"""`), and
+#' read back as typed; `export_specs_table()` refuses a value with a line break,
+#' which a one-line marker cannot carry. A permitted value that is a number is
+#' written as the first of its roundings to 15, 16 and 17 significant digits
+#' that reads back as exactly the same double (`0.1 + 0.2` as
+#' `0.30000000000000004`, which is not the number `0.3`; not always the
+#' shortest text that reads back), so the text is the number. A `SAS Num`
+#' column reads a permitted value with R's `as.numeric()`, the reader of a data
+#' file (a CSV or text file), so a number typed into the table and the same text
+#' in a data file are the same number. A YAML specification is read by
+#' `yaml::read_yaml()`, a JSON one by `jsonlite`, and a SAS7BDAT or XPT file
+#' holds binary doubles, so against those the number read from the table can be
+#' a neighbour of the one they hold: a specification exported to Word and read
+#' back can give another verdict than the one it was made from. The reason is
+#' R's parser, which is not correctly rounded. Measured on Windows,
+#' `as.numeric()` reads about 1 in 4,000 ordinary decimals (1 in 3,300 to 1 in
+#' 5,000 over eight seeded sweeps of 200,000 seven- and eight-digit decimals) as
+#' the neighbour of the correctly rounded double, `8.590808`, `5.763849` and
+#' `6.701349` among them, and some texts next to a power of two;
+#' `yaml::read_yaml()` read all of those decimals correctly rounded. Other
+#' platforms and architectures were not measured; R's parser is known to
+#' misread some literals on macOS arm64 (test-evaluateRules.R supplies the
+#' largest finite double read as `Inf`), which is why the tests build far-out
+#' numbers with `exact_double()`/`qa_exact_double()`. That is a known
+#' limit, to be removed by
+#' a correctly rounded reader of data files, not of the table.
+#'
+#' The Nullable cell reads as yes when it starts with `Yes`, `Y` or `True`, and
+#' as no when it starts with `No`, `N` or `False` (any case), and that word
+#' ends the cell, or is followed by white space (a no-break space included), by
+#' one of `( [ , ; : ! ) ]`, by a full stop that ends the cell or is followed
+#' by white space, or by a hyphen, en dash or em dash that is followed by white
+#' space; whatever comes after is a qualifier and is ignored, as in `Yes (if
+#' consented)`, `Yes!` or `No. Not applicable`. A cell that, after the word and
+#' white space, goes on with a slash, a bar or the word `or` or `oder` lists
+#' both choices and is no answer (`Y / N`, `Yes or No`, `N / A`). An empty cell
+#' leaves it unset; any other text aborts with a `dta_word_import_error` naming
+#' the column. That includes those placeholders, `N/A`, `Y/N`, `1`, and the
+#' words that merely begin with a yes or a no word and run on: `N-A`, `N.A.`,
+#' `y-axis`, `No-go`, `Nothing`. A row
+#' whose id cell is empty but that has other cells filled aborts the same way,
+#' naming its position below the header row; a wholly empty row is skipped.
 #' @importFrom docxtractr docx_extract_all_tbls
 #' @importFrom purrr map set_names
 #' @importFrom dplyr mutate filter
@@ -654,11 +715,18 @@ columns_specs_from_word <- function(
   # A soft line break (Shift+Enter in Word, and what flextable writes for a
   # newline in a cell) is a <w:br/>, which docxtractr drops without a trace, so
   # "#@pattern: ^A$" followed by a second line would read as one run-on line.
-  # Write each one as a text node holding a newline before extracting.
+  # Write each one as a text node holding a newline before extracting. A tab
+  # inside a run (<w:tab/>, which is what flextable writes for a tab in a cell;
+  # the tab stops of a paragraph's properties are not content) is dropped the
+  # same way, and is read back as a tab.
   if (inherits(doc$docx, "xml_document")) {
-    for (br in xml2::xml_find_all(doc$docx, "//*[local-name()='tbl']//*[local-name()='br']")) {
-      xml2::xml_add_sibling(br, "w:t", intToUtf8(10L), .where = "after")
-      xml2::xml_remove(br)
+    in_tables <- "//*[local-name()='tbl']//"
+    breaks <- xml2::xml_find_all(doc$docx, paste0(in_tables, "*[local-name()='br']"))
+    tabs <- xml2::xml_find_all(doc$docx, paste0(in_tables, "*[local-name()='r']/*[local-name()='tab']"))
+    for (node in c(as.list(breaks), as.list(tabs))) {
+      text <- if (identical(xml2::xml_name(node), "br")) intToUtf8(10L) else intToUtf8(9L)
+      xml2::xml_add_sibling(node, "w:t", text, .where = "after")
+      xml2::xml_remove(node)
     }
   }
   tables <- docxtractr::docx_extract_all_tbls(doc, preserve = TRUE)
@@ -743,6 +811,20 @@ columns_specs_from_word <- function(
   ids <- gsub(" ", "\001", as.character(columns$id), fixed = TRUE)
   ids <- trimws(gsub("\001", " ", gsub("[[:space:]]+", "", ids), fixed = TRUE))
   keep <- which(!blank(ids))
+  # A row with no id is dropped only when nothing else is written in it: a
+  # filled row whose id cell was forgotten is not a blank row, and importing the
+  # table without it would silently drop a column from the specification.
+  for (i in setdiff(seq_along(ids), keep)) {
+    if (any(!blank(unlist(columns[i, setdiff(names(columns), "id"), drop = FALSE], use.names = FALSE)))) {
+      cli::cli_abort(
+        c(
+          "Row {i} below the header of table {table_position} has no id, but other cells of it are filled.",
+          i = "Fill the {.field id} cell of the row, or empty the row."
+        ),
+        class = "dta_word_import_error"
+      )
+    }
+  }
   column_list <- lapply(keep, function(i) {
     row <- as.list(columns[i, , drop = FALSE])
     description <- cell(row, "description")
@@ -751,7 +833,7 @@ columns_specs_from_word <- function(
     values <- if (is.null(values_line)) {
       NULL
     } else {
-      unquote(strsplit(values_line, value_sep, fixed = TRUE)[[1]])
+      dta_word_split_values(values_line, value_sep)
     }
     pattern_line <- tag_line(description, "#@pattern:")
     pattern <- if (is.null(pattern_line)) NULL else unquote(pattern_line)
@@ -780,6 +862,24 @@ columns_specs_from_word <- function(
       )
     }
     nullable_cell <- cell(row, "nullable")
+    # A fixed list of yes words and of no words, each possibly followed by a
+    # qualifier ("Yes (if consented)"); any other text is not guessed at,
+    # "N/A", "N-A" and "Y/N" included.
+    nullable <- if (is.null(nullable_cell)) {
+      NULL
+    } else if (isTRUE(dta_word_nullable_word(nullable_cell, c("yes", "y", "true")))) {
+      TRUE
+    } else if (isTRUE(dta_word_nullable_word(nullable_cell, c("no", "n", "false")))) {
+      FALSE
+    } else {
+      cli::cli_abort(
+        c(
+          "The Nullable cell of column {.field {ids[[i]]}} is not a yes or a no: {.val {nullable_cell}}.",
+          i = "Write Yes, Y or True, or No, N or False (a qualifier may follow), or leave the cell empty."
+        ),
+        class = "dta_word_import_error"
+      )
+    }
 
     DTAColumnSpec(
       id = ids[[i]],
@@ -787,8 +887,7 @@ columns_specs_from_word <- function(
       type = type,
       format = format,
       length = length_value,
-      # "Yes", "y", "TRUE", and a qualified "Yes (if consented)" all mean yes.
-      nullable = if (is.null(nullable_cell)) NULL else grepl("^(yes|y|true)([^a-z]|$)", tolower(nullable_cell)),
+      nullable = nullable,
       values = values,
       pattern = pattern,
       description = description

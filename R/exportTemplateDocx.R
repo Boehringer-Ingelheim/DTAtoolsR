@@ -98,8 +98,8 @@
 #' @param output Character. Path to the `.docx` file to create.
 #' @param variables Optional named list of additional or overriding placeholder
 #'   values. Names may include or omit the surrounding braces. Default: `NULL`.
-#' @param quiet Logical. If `TRUE`, suppresses the progress message and the
-#'   warning that announces the `fallback` below. It never suppresses the
+#' @param quiet Logical. If `TRUE`, suppresses the progress message. It never
+#'   suppresses the warning that announces the `fallback` below, nor the
 #'   warnings about placeholders that stayed in the finished document: an inline
 #'   placeholder without a value (class `dta_template_placeholders_unresolved`)
 #'   and a block placeholder or `{#DATASETS}` / `{/DATASETS}` marker that could
@@ -108,10 +108,10 @@
 #'   the leftover `tokens`. Default: `FALSE`.
 #' @param fallback Logical. If `TRUE` (default) and template processing fails,
 #'   fall back to the standard programmatic document produced by [write_dta()].
-#'   The substitution is signalled as a **warning** condition (unless `quiet =
-#'   TRUE`), so it can be trapped programmatically with
-#'   `withCallingHandlers(warning = )`. If `FALSE`, a failure is raised as an
-#'   error.
+#'   The substitution is signalled as a **warning** condition of class
+#'   `dta_template_fallback`, whatever `quiet` says, so it can be trapped
+#'   programmatically with `withCallingHandlers(dta_template_fallback = )`. If
+#'   `FALSE`, a failure is raised as an error.
 #' @param overwrite Logical. Whether to replace an existing `output` file.
 #'   Default: `FALSE`, so a call against an existing path aborts.
 #'
@@ -194,16 +194,18 @@ export_with_template <- function(
     },
     error = function(e) {
       if (isTRUE(fallback)) {
-        if (!isTRUE(quiet)) {
-          # A real warning condition (not cli_alert_warning(), which only
-          # signals a message): callers -- notably the Shiny app -- must be able
-          # to trap the silent substitution of the built-in layout with
-          # withCallingHandlers(warning = ) / tryCatch(warning = ).
-          cli::cli_warn(c(
+        # A real warning condition (not cli_alert_warning(), which only
+        # signals a message): callers -- notably the Shiny app -- must be able
+        # to trap the substitution of the built-in layout with
+        # withCallingHandlers(warning = ) / tryCatch(warning = ). Whatever
+        # `quiet` says: the delivered document is not the one asked for.
+        cli::cli_warn(
+          c(
             "Template processing failed: {conditionMessage(e)}",
             i = "Falling back to the standard document format."
-          ))
-        }
+          ),
+          class = "dta_template_fallback"
+        )
         write_dta(dta, output, format = "docx", overwrite = TRUE, quiet = quiet)
         invisible(output)
       } else {

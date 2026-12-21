@@ -29,6 +29,17 @@
 #' @keywords internal
 #' @noRd
 .template_guide_collect <- function(path, templates = NULL) {
+  # Every build of the guide reads the party profiles it uses, and the reader
+  # warns about a contact it drops. That is validate_template()'s finding
+  # (party_contact_dropped), reported once against the profile file; the guide
+  # does not signal it again for each build.
+  withCallingHandlers(
+    .template_guide_collect_read(path, templates),
+    dta_party_contact_dropped = function(w) invokeRestart("muffleWarning")
+  )
+}
+
+.template_guide_collect_read <- function(path, templates = NULL) {
   g <- .dta_template_engine_get
   src <- .tgc_locate(path, g)
 
@@ -1647,7 +1658,7 @@
       list(`Used by` = .tgc_join(users, ", "), Version = row$version, Date = .tgc_date(rec$def))
     )),
     settings = settings, columns = cols, rules = rules,
-    build_note = note, technical = .tgc_technical(row)
+    build_note = note, technical = .tgc_technical(row), file = basename(row$path)
   )
 }
 
@@ -1675,7 +1686,7 @@
       `Used by` = .tgc_join(users, ", "),
       Version = row$version
     ),
-    terms = term_df, technical = .tgc_technical(row)
+    terms = term_df, technical = .tgc_technical(row), file = basename(row$path)
   )
 }
 
@@ -1712,6 +1723,6 @@
         if (isTRUE(ct[["signature"]])) "Yes" else "\u2014"
       )
     })),
-    technical = .tgc_technical(row)
+    technical = .tgc_technical(row), file = basename(row$path)
   )
 }

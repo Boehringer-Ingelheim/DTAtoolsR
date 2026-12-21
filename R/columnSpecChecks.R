@@ -128,7 +128,13 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
   # The character form of the column is needed only by the string constraints,
   # and its values only for rows that actually fail. Materialising it up front
   # for every column was the dominant cost of this function.
-  as_text <- function(idx) as.character(x[idx])
+  # A number is shown as dta_display_number() writes it (the report's technical
+  # detail and the "Actual" box read it): as.character() would show 0.1 + 0.2 as
+  # 0.3 and 100000 as 1e+05.
+  as_text <- function(idx) if (is.numeric(x)) dta_display_number(x[idx]) else as.character(x[idx])
+  # The same for what the specification holds (the permitted values, the
+  # constant, a bound): a number by the rule, anything else as it is.
+  shown <- function(v) if (is.numeric(v)) dta_display_number(v) else v
   text_column <- NULL
   string_text <- function() {
     if (is.null(text_column)) {
@@ -236,7 +242,7 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
       bad, column_name, "enum",
       "must be equal to one of the allowed values",
-      paste(allowed_values, collapse = "; "),
+      paste(shown(allowed_values), collapse = "; "),
       as_text(bad)
     )
   } else if (!is.null(col_spec$const)) {
@@ -246,7 +252,7 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
       bad, column_name, "const",
       "must be equal to constant",
-      as.character(const_value),
+      as.character(shown(const_value)),
       as_text(bad)
     )
   }
@@ -395,7 +401,12 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
         outside <- outside & !inf
       }
       bad <- which(outside)
-      bound_text <- dta_numeric_text(as.numeric(bound))
+      # Written only when there is a finding to put it in (a clean column pays
+      # nothing for it): the cost of a non-whole bound is a read-back per call,
+      # and this runs once per bounded column and batch.
+      bound_text <- if (length(bad) > 0) {
+        dta_display_number(bound)
+      }
       parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
         bad, column_name, kw,
         paste0(if (kw == "minimum") "must be >= " else "must be <= ", bound_text),
@@ -433,12 +444,18 @@ dta_map_unique <- function(v, fun) {
 #' @description
 #' The text a numeric value is matched against a `pattern` as, never in
 #' scientific notation -- `as.character(1e9)` is `"1e+09"`, which would fail a
-#' ten-digit pattern the value satisfies. Integers are written as they are; a
-#' whole double of magnitude below 1e15 is written in full; any other double is
-#' `as.character()`'s rendering (15 significant digits), re-expanded without an
-#' exponent when that rendering has one. A whole value of 1e15 or more is thus
-#' written out in full (`1e16` is `"10000000000000000"`), exactly as the double
-#' holds it rather than rounded to 15 digits.
+#' ten-digit pattern the value satisfies. Integers are written as they are. A
+#' whole double below 1e15 in absolute value is written with all its digits. A
+#' number of 1e15 or more in absolute value, whole or not, is written with the
+#' digits R prints for it rounded to a whole number: `1e16` is
+#' `"10000000000000000"`, `2^60` is `"1152921504606846976"` and `1e15 + 0.25` is
+#' `"1000000000000000"` (a tie, `1e15 + 0.5`, is `"1000000000000001"` on
+#' Windows). The digits past the 17th are the platform's, not always those the
+#' double holds: `2^70`, which is 1180591620717411303424, is
+#' `"1180591620717411303444"` on Windows. Any other number is `as.character()`'s
+#' rendering, or, where that rendering has an exponent, `formatC(x, digits = 15,
+#' format = "fg")` of the number: `1/3` is `"0.333333333333333"` and `0.00001` is
+#' `"0.00001"` (`as.character(0.00001)` is `"1e-05"`).
 #' @param x A numeric vector.
 #' @return A character vector, `NA` where `x` is `NA`.
 #' @keywords internal
@@ -464,6 +481,159 @@ dta_numeric_text <- function(x) {
     txt[rest] <- r
   }
   txt
+}
+
+#' @title Text of a Number for a Document or a Report
+#' @description
+#' The rule by which a number is written where a reader meets it. A double is
+#' written as the first of its roundings to 15, 16 and 17 significant digits
+#' (the `%.14e`, `%.15e` and `%.16e` texts) that reads back as exactly the same
+#' double, so the text denotes the number and never a neighbour of it: `0.1 + 0.2` is
+#' `0.30000000000000004` (it is not the number `0.3`), `1/3` is
+#' `0.3333333333333333`, `9999999999999998` stays `9999999999999998`; the 15
+#' digits are the least written, so a subnormal such as `5e-324` is
+#' `4.94065645841247e-324`. That is not always the shortest text that reads
+#' back: `2^594` is written with 17 digits, `6.4836180763765515e+178`, because
+#' its 16-digit rounding, `6.483618076376551e+178`, is the double just below it;
+#' the 16-digit text `6.483618076376552e+178` reads back as `2^594` but is not
+#' that rounding. The texts of 15 and 16 digits are checked by the read-back on
+#' the platform that writes them; a text of 17 digits is written without that
+#' check. A correctly rounded one always reads back. On Windows, `sprintf()`
+#' differs from the correctly rounded text in the last digit for 305 of 300,000
+#' doubles in [1, 1.12) (measured), and none of those texts fails to read back;
+#' other platforms were not measured.
+#'
+#' The read-back that picks the text is done by the reader of `arrow` (the
+#' `arrow::float64()` cast of the text, a correctly rounded parser), not with
+#' `as.numeric()`, `as.character()` or `jsonlite`: R's own parser (`as.numeric()`,
+#' an R literal) is not correctly rounded, and neither is the `strtod` that
+#' `jsonlite` uses, which misreads some texts next to a power of two on Windows.
+#' [columns_specs_from_word()] says which reader reads which path, and how far
+#' R's parser is off.
+#'
+#' So the text is the number the double holds, which is not the number the text
+#' it came from spelled where R's parser misread that text. Two paths, measured
+#' on Windows (LIM-039 of the qualification register): the data cell `8.590808`
+#' of a CSV file, read with `as.numeric()`, is the neighbour of the correctly
+#' rounded double and is shown `8.590807999999999` in a finding's Actual box and
+#' in its `columnspec_data` row, where the same value from a binary source or a
+#' YAML specification is shown `8.590808`; and a permitted value given in R as
+#' the literal `8.590808` is the same neighbour and is written
+#' `8.590807999999999` in an exported specification and in a document. That is a
+#' known limit, to be removed by a correctly rounded reader of text.
+#'
+#' The digits chosen by this rule are written without an exponent if that takes
+#' at most 25 characters (a sign and a decimal point counted), never as `1e+05`:
+#' `100000`, `0.00001`, `1e22` as a 1 and 22 zeros, `2^70` as `1180591620717411300000`
+#' (the digits past the 17th of a double are zeros, not the digits the double
+#' holds); any other is written with an exponent: `1e-300`, `1e+25`. An
+#' integer, `integer64` included, is not a double and is written with all its
+#' digits.
+#'
+#' It is the text of a number in the metadata and agreement text
+#' (`.format_scalar_value()`), in the column table of a document (permitted
+#' values and examples), in the table `export_specs_table()` writes (a
+#' permitted value that is a number, and the Length), and in the technical
+#' detail of a finding in the validation report (the offending data value, the
+#' other values of the row, the permitted values, the constant and the bounds
+#' of the specification, the row numbers and the counts there). The table of
+#' failing rows of that report is not written by it. [dta_numeric_text()] is the
+#' text a value is *matched* as and keeps its own rules: a `pattern` of a number
+#' column is matched against it and not against the text a finding shows, so a
+#' finding that shows `0.3333333333333333` was matched as `0.333333333333333`.
+#' @param x A numeric vector.
+#' @return A character vector, `NA` where `x` is `NA`.
+#' @keywords internal
+dta_display_number <- function(x) {
+  if (is.integer(x) || inherits(x, "integer64")) {
+    return(as.character(x))
+  }
+  # A whole number below 1e15 is written in full (as dta_numeric_text() does),
+  # and the values with no digits to choose (NA, NaN, the infinities) as R
+  # names them; only the other doubles are looked at.
+  whole <- is.finite(x) & abs(x) < 1e15 & x == trunc(x)
+  todo <- is.finite(x) & !whole
+  out <- as.character(x)
+  # `+ 0` turns a negative zero into zero, which "%.0f" would print as "-0".
+  out[whole] <- sprintf("%.0f", x[whole] + 0)
+  if (!any(todo)) {
+    return(out)
+  }
+  v <- x[todo]
+  distinct <- unique(v)
+  # Between 1e-4 and 1e15 the C library's "%g" writes plain digits (never an
+  # exponent, at 15 digits or more) with the trailing zeros already gone; the
+  # rest takes the exponent form and is laid out below.
+  middle <- abs(distinct) >= 1e-4 & abs(distinct) < 1e15
+  text <- character(length(distinct))
+  text[middle] <- dta_first_reading(distinct[middle], "g")
+  if (!all(middle)) {
+    text[!middle] <- dta_display_exponent(dta_first_reading(distinct[!middle], "e"))
+  }
+  out[todo] <- text[match(v, distinct)]
+  out
+}
+
+# The first of the roundings to 15, 16 and 17 significant digits whose text
+# reads back as the very double, by a correctly rounded reader
+# (dta_read_doubles(), arrow's parser); not always the shortest text that reads
+# back (2^594 takes 17 digits, see dta_display_number()); kind is
+# "g" (the digits of "%g", plain in the range it is used for) or "e". The texts
+# of 15 and 16 digits are checked; what is left is written with 17 and not
+# checked: a correctly rounded text of 17 significant digits always reads back
+# (DBL_DECIMAL_DIG). On Windows, sprintf() differs from the correctly rounded
+# text in the last digit for 305 of 300,000 doubles in [1, 1.12) (measured), and
+# none of those texts fails to read back; other platforms were not measured.
+dta_first_reading <- function(v, kind) {
+  format <- if (kind == "g") "%.*g" else "%.*e"
+  places <- function(digits) if (kind == "g") digits else digits - 1L
+  text <- rep(NA_character_, length(v))
+  for (digits in 15:16) {
+    open <- which(is.na(text))
+    candidate <- sprintf(format, places(digits), v[open])
+    same <- dta_read_doubles(candidate) == v[open]
+    text[open[same]] <- candidate[same]
+  }
+  open <- which(is.na(text))
+  text[open] <- sprintf(format, places(17L), v[open])
+  text
+}
+
+# The exponent texts of "%e" (`1.50000000000000e-05`) laid out: the digits
+# without their trailing zeros, in plain digits when that is at most 25
+# characters (a sign and a decimal point counted) and as `1.5e-05` otherwise.
+dta_display_exponent <- function(sci) {
+  sign <- ifelse(startsWith(sci, "-"), "-", "")
+  body <- sub("^-", "", sci)
+  digits <- sub("0+$", "", gsub(".", "", sub("e.*$", "", body), fixed = TRUE))
+  exponent <- as.integer(sub("^.*e", "", body))
+  n <- nchar(digits)
+  plain <- ifelse(
+    exponent >= 0L,
+    ifelse(
+      n <= exponent + 1L,
+      paste0(digits, strrep("0", pmax(0L, exponent + 1L - n))),
+      paste0(substr(digits, 1L, exponent + 1L), ".", substr(digits, exponent + 2L, n))
+    ),
+    paste0("0.", strrep("0", pmax(0L, -exponent - 1L)), digits)
+  )
+  plain <- paste0(sign, plain)
+  with_exponent <- paste0(
+    sign, substr(digits, 1L, 1L), ifelse(n > 1L, paste0(".", substr(digits, 2L, n)), ""),
+    "e", sprintf("%+03d", exponent)
+  )
+  ifelse(nchar(plain) <= 25L, plain, with_exponent)
+}
+
+# Decimal texts read by arrow's parser (a cast of the strings to float64), which
+# rounds correctly. Only the writer, dta_display_number(), and the rule phrasing
+# use it, to check that a text this package wrote from a finite double reads
+# back as that double. It is not the reader of anything the package is given:
+# a data file and a table in a Word document go through as.numeric(), a YAML
+# specification through yaml::read_yaml(), a JSON one through jsonlite. A text
+# that is not a number is an error here, not an NA.
+dta_read_doubles <- function(text) {
+  as.vector(arrow::Array$create(text)$cast(arrow::float64()))
 }
 
 #' @title Width and Decimals of a SAS Format

@@ -110,7 +110,12 @@ mixes in), \code{kind_suffix_mismatch} (the file name's kind suffix and the
 declared \verb{kind:} disagree; the app takes the kind from the name),
 \code{party_profile_invalid} (the app's party-profile reader rejects the file,
 for instance an unknown \verb{role:}; it never appears in the party picker; it
-may accompany \code{id_missing} or \code{version_missing}), the app-configuration
+may accompany \code{id_missing} or \code{version_missing}), \code{kind_unknown},
+\code{id_missing} and \code{version_missing} for a file whose name carries a template
+suffix (the app means to load it and, without a usable header, does not
+offer it: it only names the file among those it skipped; for a file named
+explicitly without such a suffix they are warnings, see below), the
+app-configuration
 errors \code{app_config_invalid} (a bad value in \code{dta-app.yaml}, or a missing
 logo or Word template it names), \code{app_config_duplicate} (both
 \code{dta-app.yaml} and \code{dta-app.yml} in the repository root) and
@@ -139,7 +144,10 @@ in the cases that are not errors, \code{rule_condition_numeric_on_text} (the col
 is a date, which a file read holds as text) and \code{rule_condition_value_unfit}
 (a number is written where the column holds text, or a date that is not ISO
 meets a \verb{SAS Date} or \verb{SAS DateTime} column that declares no format, values or
-pattern), plus \code{kind_unknown}, \code{id_missing}, \code{version_missing},
+pattern), plus \code{kind_unknown}, \code{id_missing} and \code{version_missing} (of a file
+without a template suffix, see above), \code{party_contact_dropped} (the party
+profile reader drops a contact that is not a mapping of named fields, and
+goes on without it; the message is the reader's own),
 \code{version_unparseable}, \code{target_invalid}, \code{target_ignored} (an option's
 \verb{target:} is not written because its \verb{effects:} writes metadata, which takes
 its place, without writing that field in every branch), \code{party_slot_invalid},

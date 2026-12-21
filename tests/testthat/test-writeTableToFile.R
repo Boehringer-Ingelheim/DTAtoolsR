@@ -291,3 +291,217 @@ test_that("write_table_to_file() writes a mid-cell quote that reads back, and ac
   expect_identical(lines2[[1]], "A")
   expect_setequal(lines2[-1], c("a", "b"))
 })
+
+test_that("write_table_to_file() writes UTF-8 bytes whatever the session's locale", {
+  # In a session whose native encoding is not UTF-8 (LC_CTYPE=C, or a Windows
+  # code page) write.table() translated every string to the native encoding:
+  # the C locale wrote "<U+00FC>" for a u-umlaut, a code page wrote its own
+  # bytes, which the readers (UTF-8 by default) then refuse or misread.
+  df <- data.frame(value = c("caf\u00e9", "\u03bc-test", "plain"), stringsAsFactors = FALSE)
+  names(df) <- "n\u00e4me"
+  ds <- DTADataSetTabular(
+    id = "d",
+    specs = specs_from_list(NULL),
+    files = list(DTAFileCSV(filename = "x.csv")),
+    tables = list(t1 = df)
+  )
+  # Written by hand from the UTF-8 table: n a-umlaut m e, caf e-acute, mu "-test".
+  expected <- c(
+    charToRaw("n"), as.raw(c(0xc3, 0xa4)), charToRaw("me\ncaf"), as.raw(c(0xc3, 0xa9)), charToRaw("\n"),
+    as.raw(c(0xce, 0xbc)), charToRaw("-test\nplain\n")
+  )
+  without_cr <- function(bytes) bytes[bytes != as.raw(0x0d)]
+
+  for (compression in c("none", "gzip")) {
+    out <- withr::local_tempfile(fileext = ".tsv")
+    withr::with_locale(
+      c(LC_CTYPE = "C"),
+      write_table_to_file(
+        ds, "t1", out,
+        arrange_by = NULL, compression = compression,
+        quiet = TRUE, get_md5sum = FALSE, write_md5sum_to_file = FALSE
+      )
+    )
+    bytes <- if (identical(compression, "gzip")) {
+      con <- gzfile(out, "rb")
+      on.exit(close(con), add = TRUE)
+      readBin(con, "raw", 1000L)
+    } else {
+      readBin(out, "raw", 1000L)
+    }
+    expect_identical(without_cr(bytes), expected, info = compression)
+  }
+})
+
+test_that("write_table_to_file() writes UTF-8 bytes for a factor and with quoting too", {
+  df <- data.frame(g = factor(c("\u00fcber", "x")), stringsAsFactors = FALSE)
+  ds <- DTADataSetTabular(
+    id = "d",
+    specs = specs_from_list(NULL),
+    files = list(DTAFileCSV(filename = "x.csv")),
+    tables = list(t1 = df)
+  )
+  out <- withr::local_tempfile(fileext = ".tsv")
+  withr::with_locale(
+    c(LC_CTYPE = "C"),
+    write_table_to_file(
+      ds, "t1", out,
+      arrange_by = NULL, quote = TRUE,
+      quiet = TRUE, get_md5sum = FALSE, write_md5sum_to_file = FALSE
+    )
+  )
+  bytes <- readBin(out, "raw", 1000L)
+  bytes <- bytes[bytes != as.raw(0x0d)]
+  expect_identical(
+    bytes,
+    c(charToRaw("\"g\"\n\""), as.raw(c(0xc3, 0xbc)), charToRaw("ber\"\n\"x\"\n"))
+  )
+})
+
+# A one-column table written under `locale` with the named file encoding;
+# returns the bytes of the file (without the carriage returns Windows adds).
+encoded_bytes <- function(df, fileEncoding, compression = "none", locale = NULL, quote = FALSE) {
+  ds <- DTADataSetTabular(
+    id = "d",
+    specs = specs_from_list(NULL),
+    files = list(DTAFileCSV(filename = "x.csv")),
+    tables = list(t1 = df)
+  )
+  out <- withr::local_tempfile(fileext = ".tsv", .local_envir = parent.frame())
+  write <- function() {
+    write_table_to_file(
+      ds, "t1", out,
+      arrange_by = NULL, compression = compression, quote = quote, fileEncoding = fileEncoding,
+      quiet = TRUE, get_md5sum = FALSE, write_md5sum_to_file = FALSE
+    )
+  }
+  if (is.null(locale)) write() else withr::with_locale(locale, write())
+  bytes <- if (identical(compression, "gzip")) {
+    con <- gzfile(out, "rb")
+    on.exit(close(con), add = TRUE)
+    readBin(con, "raw", 1000L)
+  } else {
+    readBin(out, "raw", 1000L)
+  }
+  bytes[bytes != as.raw(0x0d)]
+}
+
+test_that("write_table_to_file() writes the encoding the caller names, in a UTF-8 session and in the C locale", {
+  df <- data.frame(x = c("\u00e4", "caf\u00e9"), stringsAsFactors = FALSE)
+  # Written by hand: a-umlaut is U+00E4 (byte E4 in latin1, C3 A4 in UTF-8),
+  # e-acute is U+00E9 (E9; C3 A9).
+  latin1 <- c(charToRaw("x\n"), as.raw(0xe4), charToRaw("\ncaf"), as.raw(0xe9), charToRaw("\n"))
+  utf8 <- c(charToRaw("x\n"), as.raw(c(0xc3, 0xa4)), charToRaw("\ncaf"), as.raw(c(0xc3, 0xa9)), charToRaw("\n"))
+  for (locale in list(NULL, c(LC_CTYPE = "C"))) {
+    where <- if (is.null(locale)) "this session" else "the C locale"
+    for (compression in c("none", "gzip")) {
+      info <- paste(where, compression)
+      expect_identical(encoded_bytes(df, "latin1", compression, locale), latin1, info = info)
+      expect_identical(encoded_bytes(df, "UTF-8", compression, locale), utf8, info = info)
+      expect_identical(encoded_bytes(df, "utf8", compression, locale), utf8, info = info)
+    }
+  }
+  # the default is UTF-8 bytes too
+  expect_identical(encoded_bytes(df, "UTF-8", locale = c(LC_CTYPE = "C"), quote = TRUE)[1:4], charToRaw("\"x\"\n"))
+})
+
+test_that("write_table_to_file() converts quoted text and a factor to the named encoding", {
+  df <- data.frame(g = factor(c("\u00fcber", "x")), stringsAsFactors = FALSE)
+  # a-umlaut's neighbour u-umlaut is U+00FC: byte FC in latin1.
+  expect_identical(
+    encoded_bytes(df, "latin1", quote = TRUE),
+    c(charToRaw("\"g\"\n\""), as.raw(0xfc), charToRaw("ber\"\n\"x\"\n"))
+  )
+})
+
+test_that("write_table_to_file() refuses text the named encoding cannot represent, and leaves the file as it was", {
+  # U+1F600 has no place in latin1.
+  df <- data.frame(x = c("fine", "smile \U0001F600"), stringsAsFactors = FALSE)
+  ds <- DTADataSetTabular(
+    id = "d",
+    specs = specs_from_list(NULL),
+    files = list(DTAFileCSV(filename = "x.csv")),
+    tables = list(t1 = df)
+  )
+  out <- withr::local_tempfile(fileext = ".tsv")
+  writeLines("previous", out)
+  expect_error(
+    write_table_to_file(
+      ds, "t1", out,
+      arrange_by = NULL, overwrite = TRUE, fileEncoding = "latin1",
+      quiet = TRUE, get_md5sum = FALSE, write_md5sum_to_file = FALSE
+    ),
+    regexp = "line 3", class = "dta_encoding_unwritable"
+  )
+  expect_identical(readLines(out), "previous")
+  expect_identical(list.files(dirname(out), pattern = "[.](part|enc)$"), character(0))
+})
+
+test_that("write_table_to_file() refuses a fileEncoding that is no encoding", {
+  ds <- DTADataSetTabular(
+    id = "d",
+    specs = specs_from_list(NULL),
+    files = list(DTAFileCSV(filename = "x.csv")),
+    tables = list(t1 = data.frame(x = "a"))
+  )
+  # a "//" suffix would let iconv() replace or drop text without a word
+  for (bad in list("no-such-encoding", "", NA_character_, c("UTF-8", "latin1"), 1, "latin1//TRANSLIT", "ASCII//IGNORE", "UTF-8//TRANSLIT")) {
+    out <- withr::local_tempfile(fileext = ".tsv")
+    expect_error(
+      write_table_to_file(ds, "t1", out, arrange_by = NULL, fileEncoding = bad, quiet = TRUE),
+      class = "dta_encoding_unwritable"
+    )
+    expect_false(file.exists(out))
+  }
+})
+
+test_that("write_table_to_file() writes the named encoding in a Windows code-page session too", {
+  old <- Sys.getlocale("LC_CTYPE")
+  can_set <- nzchar(suppressWarnings(Sys.setlocale("LC_CTYPE", "German_Germany.1252")))
+  Sys.setlocale("LC_CTYPE", old)
+  skip_if_not(can_set, "no Windows code page 1252 locale on this machine")
+  # R warns that a code page other than UTF-8 "may cause problems"; that is the
+  # point of this session.
+  df <- data.frame(x = "\U0001F600", stringsAsFactors = FALSE)
+  # U+1F600 is F0 9F 98 80 in UTF-8; code page 1252 cannot hold it.
+  bytes <- suppressWarnings(encoded_bytes(df, "UTF-8", locale = c(LC_CTYPE = "German_Germany.1252")))
+  expect_identical(bytes, c(charToRaw("x\n"), as.raw(c(0xf0, 0x9f, 0x98, 0x80)), charToRaw("\n")))
+})
+
+test_that("write_table_to_file() writes a wide encoding, and a byte order mark only once, also past a block", {
+  rows <- sprintf("row%02d", 1:30)
+  df <- data.frame(x = rows, stringsAsFactors = FALSE)
+  # a text-mode file on Windows ends its lines in CR LF
+  eol <- if (.Platform$OS.type == "windows") "\r\n" else "\n"
+  text <- paste0(c("x", rows, ""), collapse = eol)
+  # ASCII text, so by hand: every letter is its byte and a zero byte, the zero
+  # first in the big-endian form.
+  le <- as.vector(rbind(charToRaw(text), as.raw(0)))
+  be <- as.vector(rbind(as.raw(0), charToRaw(text)))
+  expect_gt(length(le), 100L)
+  # blocks of 8 bytes: a dozen of them
+  real <- dta_transcode_file
+  testthat::local_mocked_bindings(
+    dta_transcode_file = function(path, to) real(path, to, block_bytes = 8L),
+    .package = "DTAtools"
+  )
+  big <- function(df, enc) {
+    ds <- DTADataSetTabular(
+      id = "d", specs = specs_from_list(NULL), files = list(DTAFileCSV(filename = "x.csv")), tables = list(t1 = df)
+    )
+    out <- withr::local_tempfile(fileext = ".tsv", .local_envir = parent.frame())
+    write_table_to_file(
+      ds, "t1", out,
+      arrange_by = NULL, quote = FALSE, fileEncoding = enc, quiet = TRUE, get_md5sum = FALSE, write_md5sum_to_file = FALSE
+    )
+    readBin(out, "raw", 5000L)
+  }
+  # UTF-16LE and UTF-16BE name their byte order: no mark at all
+  expect_identical(big(df, "UTF-16LE"), le)
+  expect_identical(big(df, "UTF-16BE"), be)
+  # UTF-16 writes one mark, and the rest is the text in the order the mark names
+  bom <- big(df, "UTF-16")
+  head2 <- bom[1:2]
+  expect_true(identical(head2, as.raw(c(0xff, 0xfe))) || identical(head2, as.raw(c(0xfe, 0xff))))
+  expect_identical(bom[-(1:2)], if (identical(head2, as.raw(c(0xff, 0xfe)))) le else be)
+})

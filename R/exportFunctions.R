@@ -1,6 +1,14 @@
 #' @title Generate table containing all DTA column specs
 #' @description
 #' This function takes a DTAColumnSpecCollection and generates a Word document containing a table with the DTA columns specs.
+#' A permitted value that is a number is written as the first of its roundings
+#' to 15, 16 and 17 significant digits that reads back as exactly the same
+#' double (not always the shortest text that reads back), in plain digits up to
+#' 25 characters, so the text is the number. [columns_specs_from_word()] reads it
+#' with R's `as.numeric()`, the reader of a data file, so a number typed into the
+#' table and the same text in a data file are the same number; see there for
+#' what that reader gets wrong and for the readers of the other inputs. The
+#' Length cell is written in plain digits (`1000`, not `1,000`).
 #' @importFrom yaml read_yaml
 #' @importFrom dplyr any_of everything where
 #' @importFrom cli cli_alert_success cli_abort
@@ -75,9 +83,11 @@ export_specs_table <- function(
   get_spec_length <- function(spec) {
     structure <- spec@structure
     if (is.null(structure) || is.null(structure@length)) {
-      return(NA_real_)
+      return(NA_character_)
     }
-    as.numeric(structure@length)
+    # Text, not a number: flextable writes the number 1000 as "1,000", which the
+    # reader does not take for a length.
+    dta_display_number(as.numeric(structure@length))
   }
 
   get_spec_description <- function(spec) {
@@ -88,7 +98,7 @@ export_specs_table <- function(
     if (!is.null(values)) {
       value_line <- paste0(
         "\n#@values: ",
-        paste(as.vector(unlist(values)), collapse = "; ")
+        paste(dta_word_quote_values(unlist(values), spec@id), collapse = "; ")
       )
       desc <- paste(desc, value_line, sep = "\n")
     }
@@ -342,4 +352,107 @@ write_metadata <- function(file, table, write_to_file, quiet = FALSE) {
     n_rows = n_rows,
     n_cols = n_cols
   ))
+}
+
+
+# The permitted values of a column travel in a Word cell as `#@values: a; b; c`.
+# A value that holds the separator, or that the reader would strip of a pair of
+# quotes or trim (a quote or a space at either end), is written in double quotes
+# with a quote inside doubled, so what is read back is what was written. A line
+# break cannot sit on a tag line at all, and a control character other than the
+# tab (a form feed, say), or U+FFFE or U+FFFF, cannot be written into a Word
+# document: all are refused. A number is written by dta_display_number().
+dta_word_quote_values <- function(values, id) {
+  values <- if (is.numeric(values)) dta_display_number(values) else as.character(values)
+  if (any(grepl("[\r\n]", values))) {
+    cli::cli_abort(
+      c(
+        "A permitted value of column {.field {id}} holds a line break.",
+        x = "A Word cell carries the values of a column on one line, so it cannot be written and read back.",
+        i = "Remove the line break from the value."
+      ),
+      class = "dta_word_export_error"
+    )
+  }
+  # The two noncharacters go in as the characters themselves, which makes the
+  # pattern UTF-8: "\x{FFFE}" is refused by PCRE when every string is ASCII.
+  unwritable <- paste0("[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f", intToUtf8(c(0xFFFEL, 0xFFFFL)), "]")
+  control <- regmatches(values, regexpr(unwritable, values, perl = TRUE))
+  if (length(control) > 0L) {
+    code <- sprintf("U+%04X", utf8ToInt(control[[1L]]))
+    cli::cli_abort(
+      c(
+        "A permitted value of column {.field {id}} holds the character {code}, which a Word document cannot hold.",
+        x = "A Word document cannot hold it, so the value cannot be written and read back.",
+        i = "Remove that character from the value."
+      ),
+      class = "dta_word_export_error"
+    )
+  }
+  # What the reader makes of the value when it is not quoted (see
+  # dta_word_split_values()): white space of every kind dropped before it, the
+  # usual blanks after it, one quote at either end.
+  plain <- gsub("^[\"']|[\"']$", "", trimws(sub("^[[:space:]]+", "", values)))
+  needs_quotes <- !nzchar(values) | values != plain | grepl(";", values, fixed = TRUE)
+  values[needs_quotes] <- paste0("\"", gsub("\"", "\"\"", values[needs_quotes], fixed = TRUE), "\"")
+  values
+}
+
+# The inverse of dta_word_quote_values(), for the text after `#@values:`. A token
+# that opens with a double quote runs to its closing quote, which must be
+# followed by the separator or the end; it is kept as typed, a doubled quote
+# being one quote. Any other token is trimmed and loses one pair of surrounding
+# quotes, as it always did. Like strsplit(), a separator at the very end adds no
+# empty token.
+dta_word_split_values <- function(line, sep = ";") {
+  plain <- function(text) gsub("^[\"']|[\"']$", "", trimws(text))
+  pieces <- strsplit(line, sep, fixed = TRUE)[[1]]
+  lead <- sub("^[[:space:]]+", "", pieces)
+  tokens <- plain(lead)
+  # Without a double quote there is nothing to read as quoted.
+  opens <- which(startsWith(lead, "\""))
+  if (length(opens) == 0L) {
+    return(tokens)
+  }
+  # A quoted token runs to the first quote that is not half of a doubled pair,
+  # which may lie in a later piece (the token holds the separator). Where that
+  # quote is, in every piece, is worked out once for all of them: a list of
+  # thousands of values with one quoted among them costs one pass, not a copy
+  # of the rest of the line per token.
+  run_open <- attr(regexpr("^\"(?:[^\"]|\"\")*", lead, perl = TRUE), "match.length")
+  run_in <- attr(regexpr("^(?:[^\"]|\"\")*", pieces, perl = TRUE), "match.length")
+  closing <- which(run_in < nchar(pieces))
+  keep <- rep(TRUE, length(pieces))
+  free_from <- 1L
+  for (k in opens) {
+    if (k < free_from) {
+      next
+    }
+    if (run_open[[k]] < nchar(lead[[k]])) {
+      last <- k
+      inner <- substr(lead[[k]], 2L, run_open[[k]])
+      after <- substring(lead[[k]], run_open[[k]] + 2L)
+    } else {
+      last <- closing[findInterval(k, closing) + 1L]
+      if (is.na(last)) {
+        next # never closed: the piece stays a plain token
+      }
+      between <- if (last > k + 1L) pieces[(k + 1L):(last - 1L)] else character(0)
+      inner <- paste(
+        c(substring(lead[[k]], 2L), between, substr(pieces[[last]], 1L, run_in[[last]])),
+        collapse = sep
+      )
+      after <- substring(pieces[[last]], run_in[[last]] + 2L)
+    }
+    # The closing quote must end the token: only blanks may follow it, up to
+    # the next separator.
+    if (grepl("^[[:space:]]*$", after, perl = TRUE)) {
+      tokens[[k]] <- gsub("\"\"", "\"", inner, fixed = TRUE)
+      if (last > k) {
+        keep[(k + 1L):last] <- FALSE
+      }
+      free_from <- last + 1L
+    }
+  }
+  tokens[keep]
 }

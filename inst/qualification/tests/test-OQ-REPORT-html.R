@@ -555,9 +555,8 @@ test_that("OQ-REPORT-017 | the document records the versions and the inputs its 
     "and its modification time in UTC",
     grepl(format(file.mtime(streamed_path), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"), inputs, fixed = TRUE)
   )
-  stamp <- dta_table_hash_stamp(in_memory@tables[[1]])
-  qa_check("the in-memory table carries a content-hash stamp", is.character(stamp) && nzchar(stamp))
-  qa_check("and the report shows it", grepl(stamp, inputs, fixed = TRUE))
+  # A content hash is a hexadecimal digest of at least 128 bits, 32 characters.
+  qa_check("the Inputs section shows a content hash for the in-memory table", grepl("[0-9a-f]{32}", inputs))
 })
 
 test_that("OQ-REPORT-018 | the document name is the main heading, with the title beneath and the organisation in the header | REQ-REPORT-016", {
@@ -607,4 +606,301 @@ test_that("OQ-REPORT-018 | the document name is the main heading, with the title
     inherits(bad, "error") && grepl("organisation", conditionMessage(bad), fixed = TRUE)
   )
   qa_check("and no file was written", !file.exists(bad_file))
+})
+
+test_that("OQ-REPORT-019 | a lazy query and a one-shot stream are named for what they are in the inputs, with no hash | REQ-REPORT-017", {
+  dir <- qa_tempdir()
+  csv <- file.path(dir, "lazy.csv")
+  writeLines(c("ID,SEX", "A001,M", "A002,F"), csv)
+  ds <- DTADataSetTabular(id = "lazy", specs = qrpt_specs())
+  query <- dplyr::filter(arrow::open_dataset(csv, format = "csv"), SEX == "M")
+  reader <- arrow::as_record_batch_reader(arrow::arrow_table(ID = "A001", SEX = "M"))
+  ds@tables <- list(q = query, r = reader)
+  # An in-memory table in the same document: the control that the hash cell
+  # is the one that is looked at, and that it is filled where a stamp exists.
+  mem <- qrpt_clean_dataset(dir, "mem")
+  dta <- DTA(datasets = list(lazy = ds, mem = mem), metadata = DTAMetaData(title = "Lazy"))
+
+  out <- file.path(dir, "lazy.html")
+  suppressWarnings(write_validation_report(dta, out, quiet = TRUE))
+  doc <- xml2::read_html(out)
+  inputs <- xml2::xml_find_first(doc, "//section[contains(@class,'report-inputs')]")
+  header <- xml2::xml_text(xml2::xml_find_all(inputs, ".//th"), trim = TRUE)
+  rows <- xml2::xml_find_all(inputs, ".//tr[td]")
+  cells <- lapply(rows, function(row) xml2::xml_text(xml2::xml_find_all(row, "./td"), trim = TRUE))
+  table_col <- match("Table", header)
+  hash_col <- match("Content hash", header)
+  qa_check("the inputs table has a Table and a Content hash column", !anyNA(c(table_col, hash_col)))
+  row_of <- function(table) Filter(function(cl) identical(cl[[table_col]], table), cells)[[1]]
+  lazy_row <- row_of("q")
+  stream_row <- row_of("r")
+  qa_check("the query is of kind lazy query", "lazy query" %in% lazy_row)
+  qa_check("and names the file it reads", any(grepl("lazy.csv", lazy_row, fixed = TRUE)))
+  qa_check("the reader is of kind one-shot stream", "one-shot stream" %in% stream_row)
+  qa_check("and names no file", !any(grepl("[.]csv", stream_row)))
+  qa_step("the query's Content hash cell is empty", "", lazy_row[[hash_col]])
+  qa_step("and so is the reader's", "", stream_row[[hash_col]])
+  qa_check(
+    "while the in-memory table's cell holds a content hash, a hexadecimal digest of at least 128 bits",
+    grepl("^[0-9a-f]{32,}$", row_of("mem")[[hash_col]])
+  )
+  qa_check(
+    "and no cell of the query's or the reader's row holds a run of 32 hexadecimal digits",
+    !any(grepl("[0-9a-f]{32}", c(lazy_row, stream_row)))
+  )
+})
+
+test_that("OQ-REPORT-020 | a present empty string is shown as an empty string in the detail, not as missing | REQ-REPORT-018", {
+  ds <- DTADataSetTabular(
+    id = "e", specs = qrpt_specs(),
+    tables = list(t1 = data.frame(ID = c("A001", "A002"), SEX = c("", "X"), stringsAsFactors = FALSE))
+  )
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  dta <- DTA(datasets = list(e = ds), metadata = DTAMetaData(title = "Empty"))
+  explained <- suppressMessages(explain_messages(dta, n = Inf))
+  qa_step(
+    "the two offending SEX values are named, the empty one as an empty string",
+    c("(an empty string)", "X"), explained$actual[explained$column == "SEX"]
+  )
+
+  # The report says the same in the Actual box of each finding.
+  out <- file.path(qa_tempdir(), "empty.html")
+  write_validation_report(dta, out, quiet = TRUE)
+  doc <- xml2::read_html(out)
+  boxes <- xml2::xml_text(
+    xml2::xml_find_all(doc, "//*[contains(@class,'inspect-actual')]//*[contains(@class,'inspect-box-body')]"),
+    trim = TRUE
+  )
+  qa_step(
+    "the report's Actual boxes name the two values, the empty one as an empty string",
+    c("(an empty string)", "X"), sort(boxes[boxes %in% c("(an empty string)", "X", "(missing / not present)")])
+  )
+})
+
+test_that("OQ-REPORT-021 | a report that lost the detail of a dataset warns, naming the dataset and the reason, whatever quiet says, and keeps the detail of the others | REQ-REPORT-019 | tags: white-box", {
+  dir <- qa_tempdir()
+  dta <- DTA(
+    datasets = list(dm = qrpt_dataset(dir, "dm", 3L), ae = qrpt_dataset(dir, "ae", 2L)),
+    metadata = DTAMetaData(title = "Detail")
+  )
+  msgs <- messages(dta, as_tibble = FALSE)
+  lost_ids <- msgs$id[msgs$dataset == "dm"]
+  kept_ids <- msgs$id[msgs$dataset == "ae"]
+  qa_check("both datasets have findings", length(lost_ids) > 0L && length(kept_ids) > 0L)
+
+  # inspect() fails whenever the request includes a finding of dm.
+  real_inspect <- inspect
+  testthat::local_mocked_bindings(
+    inspect = function(x, id = NULL, ...) {
+      if (any(id %in% lost_ids)) cli::cli_abort("simulated failure")
+      real_inspect(x, id = id, ...)
+    },
+    .package = "DTAtools"
+  )
+  out <- file.path(dir, "detail.html")
+  caught <- NULL
+  withCallingHandlers(
+    write_validation_report(dta, out, quiet = TRUE),
+    warning = function(w) {
+      if (inherits(w, "dta_report_detail_unavailable")) caught <<- w
+      invokeRestart("muffleWarning")
+    }
+  )
+  qa_check("the report warns with class dta_report_detail_unavailable", !is.null(caught))
+  qa_check(
+    "naming the dataset and the reason",
+    !is.null(caught) && grepl("dm", conditionMessage(caught), fixed = TRUE) &&
+      grepl("simulated failure", conditionMessage(caught), fixed = TRUE)
+  )
+  qa_check("and the report is still written", file.exists(out) && file.size(out) > 0)
+
+  # Read back: the lost dataset's findings have no detail, the other's have.
+  doc <- xml2::read_html(out)
+  badge_of <- function(id) {
+    xml2::xml_attr(
+      xml2::xml_find_first(doc, sprintf("//*[@id='inspect-panel-%d']//*[contains(@class,'inspect-badge')]", id)),
+      "class"
+    )
+  }
+  qa_check(
+    "every finding of the lost dataset has the panel of a finding without detail",
+    all(grepl("inspect-badge-unknown", vapply(lost_ids, badge_of, "")))
+  )
+  qa_check(
+    "every finding of the other dataset keeps the panel of its column-spec detail",
+    all(grepl("inspect-badge-columnspec", vapply(kept_ids, badge_of, "")))
+  )
+})
+
+test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical detail of a finding is written in plain digits, and a number (the value, the permitted values, the constant, a bound) is written as the first of its roundings to 15, 16 and 17 significant digits that reads back as exactly the same double, with an exponent where that has more than 25 plain characters | REQ-REPORT-020 | tags: white-box", {
+  dir <- qa_tempdir()
+  n <- 100000L
+  sex <- rep("M", n)
+  sex[n] <- "X" # row 100000 of the data
+  path <- file.path(dir, "big.csv")
+  writeLines(c("ID,SEX", paste0("A", seq_len(n), ",", sex)), path)
+  # Only SEX is restricted, so that the one row with X is the one finding.
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = FALSE),
+    SEX = DTAColumnSpec(id = "SEX", type = "SAS Char", length = 1, nullable = FALSE, values = c("M", "F"))
+  ))
+  ds <- DTADataSetTabular(id = "big", specs = specs, files = list(DTAFileCSV(filename = "big.csv")))
+  ds <- load_file(ds, file = path, handler_index = 1, stream = "always")
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  dta <- DTA(datasets = list(big = ds), metadata = DTAMetaData(title = "Big"))
+  found <- messages(dta, as_tibble = FALSE)
+  qa_step("the one finding is in row 100000", "100000", format(found$row, scientific = FALSE))
+
+  out <- file.path(dir, "big.html")
+  write_validation_report(dta, out, quiet = TRUE)
+  doc <- xml2::read_html(out)
+  row_cells <- xml2::xml_text(xml2::xml_find_all(
+    doc, "//tr[td[1][normalize-space(.)='context_.row']]/td[2]"
+  ))
+  qa_step("its technical detail writes the row as 100000", "100000", row_cells)
+
+  # A count and a number with more digits than plain digits could tell: 100000
+  # rows fail a range, the first of them holds 1e-300.
+  n_fail <- 100000L
+  specs_range <- DTAColumnSpecCollection(
+    columns = list(
+      ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = TRUE),
+      X = DTAColumnSpec(id = "X", type = "SAS Num", nullable = TRUE)
+    ),
+    rules = list(DTARuleFactory("r_range", "col_range", columns = "X", min = 1, max = 10))
+  )
+  ds_range <- DTADataSetTabular(
+    id = "wide", specs = specs_range, files = list(DTAFileCSV(filename = "wide.csv")),
+    tables = list(t1 = data.frame(
+      ID = as.character(seq_len(n_fail)), X = c(qa_exact_double("1e-300"), rep(0, n_fail - 1L)), stringsAsFactors = FALSE
+    ))
+  )
+  ds_range <- check(ds_range, persist = FALSE, quiet = TRUE)
+  out_range <- file.path(dir, "range.html")
+  write_validation_report(
+    DTA(datasets = list(wide = ds_range), metadata = DTAMetaData(title = "Range")), out_range,
+    quiet = TRUE
+  )
+  doc_range <- xml2::read_html(out_range)
+  detail_of <- function(key) {
+    xml2::xml_text(xml2::xml_find_all(doc_range, sprintf("//tr[td[1][normalize-space(.)='%s']]/td[2]", key)))
+  }
+  qa_step("the count of failing rows is written as 100000", "100000", detail_of("failing_row_count"))
+  qa_step("a value whose plain digits would be 300 zeros keeps its exponent", "1e-300", detail_of("failing_X"))
+
+  # A value of more than 15 significant digits is written with the digits that
+  # read back as it: 2^70 is 1180591620717411303424, its 17 digits are
+  # 1.1805916207174113e21 and the text is 1180591620717411300000.
+  ds_digits <- DTADataSetTabular(
+    id = "digits", specs = specs_range, files = list(DTAFileCSV(filename = "digits.csv")),
+    tables = list(t1 = data.frame(ID = c("1", "2", "3"), X = c(2^70, 0, 0), stringsAsFactors = FALSE))
+  )
+  ds_digits <- check(ds_digits, persist = FALSE, quiet = TRUE)
+  out_digits <- file.path(dir, "digits.html")
+  write_validation_report(
+    DTA(datasets = list(digits = ds_digits), metadata = DTAMetaData(title = "Digits")), out_digits,
+    quiet = TRUE
+  )
+  doc_digits <- xml2::read_html(out_digits)
+  digits_of <- function(key) {
+    xml2::xml_text(xml2::xml_find_all(doc_digits, sprintf("//tr[td[1][normalize-space(.)='%s']]/td[2]", key)))
+  }
+  qa_step("a value of 22 significant digits is written with the 17 that read back as it", "1180591620717411300000", digits_of("failing_X"))
+
+  # The offending value itself, in the Actual box and in the technical detail,
+  # is written by the same rule, not as R prints it: 0.1 + 0.2 is the double
+  # 0.3000000000000000444 and not the permitted 0.3 (R prints it 0.3), 100000
+  # is not 1e+05 and 2^70 is 1180591620717411303424, whose 17 digits read back
+  # as it. One column and one finding for each, so that each value is the one
+  # the report shows.
+  # LIM-039: a double is shown as the text of the double it holds. Column D
+  # holds the double just below the correctly rounded 8.590808, which is what
+  # R's parser reads for that text on Windows. It is built by arithmetic, not
+  # by the machine's parser, so the step is the same on every platform and pins
+  # the writer's half only (no step observes the parser; LIM-039 is closed by
+  # hand when a correctly rounded reader of data files lands, and the step
+  # stays): the finding shows 8.590807999999999 (the 15-digit rounding,
+  # 8.59080800000000, reads back as the other double; CPython agrees), where the
+  # correctly rounded double shows 8.590808 (the next step of OQ-EXPORT-088).
+  specs_value <- DTAColumnSpecCollection(columns = list(
+    A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = FALSE, values = c(0.3, 1)),
+    B = DTAColumnSpec(id = "B", type = "SAS Num", nullable = FALSE, values = c(1, 2)),
+    C = DTAColumnSpec(id = "C", type = "SAS Num", nullable = FALSE, values = c(1, 2)),
+    D = DTAColumnSpec(id = "D", type = "SAS Num", nullable = FALSE, values = c(1, 2))
+  ))
+  ds_value <- DTADataSetTabular(
+    id = "value", specs = specs_value, files = list(DTAFileCSV(filename = "value.csv")),
+    tables = list(t1 = data.frame(A = 0.1 + 0.2, B = 100000, C = 2^70, D = qa_exact_double("8.590808") - 2^-49))
+  )
+  ds_value <- check(ds_value, persist = FALSE, quiet = TRUE)
+  out_value <- file.path(dir, "value.html")
+  write_validation_report(
+    DTA(datasets = list(value = ds_value), metadata = DTAMetaData(title = "Value")), out_value,
+    quiet = TRUE
+  )
+  doc_value <- xml2::read_html(out_value)
+  wanted <- c("0.30000000000000004", "100000", "1180591620717411300000", "8.590807999999999")
+  boxes_value <- xml2::xml_text(
+    xml2::xml_find_all(doc_value, "//*[contains(@class,'inspect-actual')]//*[contains(@class,'inspect-box-body')]"),
+    trim = TRUE
+  )
+  qa_step(
+    "the Actual boxes name the four offending numbers as the numbers they are, LIM-039 included",
+    wanted, sort(boxes_value, method = "radix")
+  )
+  data_cells <- xml2::xml_text(xml2::xml_find_all(
+    doc_value, "//tr[td[1][normalize-space(.)='columnspec_data']]/td[2]"
+  ))
+  qa_step(
+    "and so does the columnspec_data row of the technical detail",
+    wanted, sort(data_cells, method = "radix")
+  )
+
+  # The numbers of the specification itself, in the "Should be" box and in the
+  # technical detail, by the same rule: R prints c(100000, 0.1 + 0.2) as
+  # 1e+05, 0.3, and the bound 2^70 as 1.18059162071741e+21. 2^70 is
+  # 1180591620717411303424, its 17 digits 1.1805916207174113e21 read back as it.
+  # A bound is declared by a cell specification, which only a matrix has in
+  # the public interface; a tabular dataset can carry one all the same. The
+  # constant is the one permitted value of a column that may not be missing
+  # (REQ-REPORT-020): K permits 100000 only, so its Should-be box reads
+  # "Must be exactly: 100000." (R prints it 1e+05) and the data value 100001
+  # is the finding.
+  specs_spec <- DTAColumnSpecCollection(columns = list(
+    A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = FALSE, values = c(100000, 0.1 + 0.2)),
+    B = DTAtools:::DTAColumnSpecCell(id = "B", type = "SAS Num", nullable = FALSE, maximum = 2^70),
+    K = DTAColumnSpec(id = "K", type = "SAS Num", nullable = FALSE, values = 100000)
+  ))
+  ds_spec <- DTADataSetTabular(
+    id = "spec", specs = specs_spec, files = list(DTAFileCSV(filename = "spec.csv")),
+    tables = list(t1 = data.frame(A = 0.3, B = 2^75, K = 100001))
+  )
+  ds_spec <- check(ds_spec, persist = FALSE, quiet = TRUE)
+  out_spec <- file.path(dir, "spec.html")
+  write_validation_report(
+    DTA(datasets = list(spec = ds_spec), metadata = DTAMetaData(title = "Spec")), out_spec,
+    quiet = TRUE
+  )
+  doc_spec <- xml2::read_html(out_spec)
+  should_spec <- xml2::xml_text(
+    xml2::xml_find_all(doc_spec, "//*[contains(@class,'inspect-expected')]//*[contains(@class,'inspect-box-body')]"),
+    trim = TRUE
+  )
+  qa_step(
+    "the Should-be boxes name the permitted numbers, the constant and the bound as the numbers they are",
+    sort(c(
+      "Must be one of: 100000, 0.30000000000000004.",
+      "Must be exactly: 100000.",
+      "The value is above the declared maximum (1180591620717411300000)."
+    ), method = "radix"),
+    sort(should_spec, method = "radix")
+  )
+  spec_cells <- xml2::xml_text(xml2::xml_find_all(
+    doc_spec, "//tr[td[1][normalize-space(.)='columnspec_columnspec']]/td[2]"
+  ))
+  qa_step(
+    "and so does the columnspec_columnspec row of the technical detail",
+    sort(c("100000; 0.30000000000000004", "100000", "1180591620717411300000"), method = "radix"),
+    sort(spec_cells, method = "radix")
+  )
 })

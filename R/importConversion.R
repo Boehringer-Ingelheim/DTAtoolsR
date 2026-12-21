@@ -722,9 +722,9 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
 # scales by a power of ten, so where `LDOUBLE` is x87's 80-bit type the result
 # is rounded twice -- once to 64 mantissa bits, once to 53 -- while Arrow's
 # parser rounds once. Measured on Windows/x86 while this was written: 20-digit
-# integers disagree on about 1 value in 3,500, and 7-significant-digit
-# decimals on about 1 in 3,400. Neither engine is wrong. They are different,
-# and different is the whole problem.
+# integers disagree on about 1 value in 3,500. For decimals of seven or eight
+# digits, about 1 in 4,000, see columns_specs_from_word(). Neither engine is
+# wrong. They are different, and different is the whole problem.
 #
 # Two families are immune, on either `LDOUBLE` regime:
 #

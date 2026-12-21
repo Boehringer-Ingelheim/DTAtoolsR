@@ -465,6 +465,18 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #'   row and column counts are also written to a sidecar metadata file beside
 #'   the output. Only consulted when \code{get_md5sum = TRUE}. Default is TRUE.
 #' @param quiet Logical. If TRUE, suppresses console output. Default is FALSE.
+#' @param fileEncoding Character. The encoding of the file. Default
+#'   \code{"UTF-8"}: the file holds UTF-8 bytes whatever the session's locale,
+#'   which the readers expect. Any other encoding \code{\link[base]{iconv}}
+#'   knows (\code{"latin1"}, \code{"UTF-16LE"}, say) is written by converting
+#'   the finished UTF-8 file. A name with a \code{//} suffix such as
+#'   \code{"latin1//TRANSLIT"} is refused: it would change text the encoding
+#'   cannot hold without a word. Text the encoding cannot represent, an
+#'   unknown name and such a suffix abort the write with a
+#'   \code{dta_encoding_unwritable} error; the file the call was to replace
+#'   is left unchanged, and no new one is written. An encoding that writes a
+#'   byte order mark (\code{"UTF-16"}, \code{"UTF-32"}) writes it once, at the
+#'   start of the file.
 #' @param ... Additional arguments passed to write.table.
 #' @return Invisibly, a list with \code{tables} (the data as written),
 #'   \code{table} (the table's name), \code{md5sum} (the checksum as a
@@ -497,9 +509,11 @@ write_table_to_file <- function(
   get_md5sum = TRUE,
   write_md5sum_to_file = TRUE,
   quiet = FALSE,
+  fileEncoding = "UTF-8",
   ...
 ) {
   compression <- match.arg(compression)
+  encoding <- dta_write_encoding(fileEncoding)
 
   # Check if the table exists in the DTADataSetTabular
   if (!table %in% names(DTADataSetTabular@tables)) {
@@ -612,12 +626,16 @@ write_table_to_file <- function(
   temp_file <- tempfile(tmpdir = dirname(filename), fileext = ".part")
   on.exit(unlink(temp_file), add = TRUE)
 
+  # What goes to write.table() is the UTF-8 bytes of the table in any session;
+  # `table_data` itself stays as it is, for the return value and the checksum.
+  utf8_data <- dta_for_utf8_write(table_data)
+
   if (compression == "gzip") {
     if (!isTRUE(quiet)) {
       cli::cli_alert_info("Write table in gzip format to {filename}.")
     }
     write.table(
-      table_data,
+      utf8_data,
       file = temp_file,
       sep = sep,
       na = na,
@@ -625,13 +643,16 @@ write_table_to_file <- function(
       quote = quote,
       ...
     )
+    if (!encoding$utf8) {
+      dta_transcode_file(temp_file, encoding$name)
+    }
     R.utils::gzip(temp_file, destname = filename, overwrite = overwrite)
   } else {
     if (!isTRUE(quiet)) {
       cli::cli_alert_info("Write table to {filename}.")
     }
     write.table(
-      table_data,
+      utf8_data,
       file = temp_file,
       na = na,
       row.names = row.names,
@@ -639,6 +660,9 @@ write_table_to_file <- function(
       quote = quote,
       ...
     )
+    if (!encoding$utf8) {
+      dta_transcode_file(temp_file, encoding$name)
+    }
     if (!file.rename(temp_file, filename)) {
       cli::cli_abort(c(
         "Could not move the finished export into place at {.path {filename}}.",
@@ -677,6 +701,160 @@ write_table_to_file <- function(
     n_rows = n_rows,
     n_cols = n_cols
   ))
+}
+
+# write.table() translates each string to the session's native encoding, which
+# in a C locale or under a Windows code page is not UTF-8 (the C locale writes
+# "<U+00FC>" for a u-umlaut, a code page writes its own bytes, and the readers
+# default to UTF-8). Strings marked as native are written byte for byte, so a
+# copy of the table holding the UTF-8 bytes of every text -- values, factor
+# levels, column names -- under that mark makes the file UTF-8 in any session.
+# In a UTF-8 session the table is returned as it is.
+# The encoding write_table_to_file() was asked for: its name, and whether it is
+# UTF-8, which needs no conversion. A name iconv() does not know is refused here,
+# before anything is arranged or written.
+dta_write_encoding <- function(fileEncoding) {
+  if (!is.character(fileEncoding) || length(fileEncoding) != 1L || is.na(fileEncoding) || !nzchar(fileEncoding)) {
+    cli::cli_abort(
+      c(
+        "{.arg fileEncoding} must be the name of one encoding.",
+        i = "Use {.val UTF-8}, or another name {.fn iconv} knows, such as {.val latin1}."
+      ),
+      class = "dta_encoding_unwritable"
+    )
+  }
+  # A "//TRANSLIT" or "//IGNORE" suffix makes iconv() replace or drop what the
+  # encoding cannot hold instead of failing, which is the silent change this
+  # function refuses.
+  if (grepl("//", fileEncoding, fixed = TRUE)) {
+    cli::cli_abort(
+      c(
+        "{.arg fileEncoding} {.val {fileEncoding}} carries a {.val //} suffix.",
+        i = "A suffix such as {.val //TRANSLIT} or {.val //IGNORE} would change text the encoding cannot hold without a word; name the encoding alone."
+      ),
+      class = "dta_encoding_unwritable"
+    )
+  }
+  utf8 <- tolower(fileEncoding) %in% c("utf-8", "utf8")
+  if (!utf8) {
+    # toRaw = TRUE: a wide encoding (UTF-16, UTF-32) holds NUL bytes, which
+    # iconv() refuses to return as a string.
+    known <- tryCatch(
+      !is.null(iconv("a", "UTF-8", fileEncoding, toRaw = TRUE)[[1L]]),
+      error = function(e) FALSE, warning = function(w) FALSE
+    )
+    if (!known) {
+      cli::cli_abort(
+        c(
+          "{.arg fileEncoding} {.val {fileEncoding}} is not an encoding this system knows.",
+          i = "See {.fn iconvlist} for the names it does."
+        ),
+        class = "dta_encoding_unwritable"
+      )
+    }
+  }
+  list(name = fileEncoding, utf8 = utf8)
+}
+
+# Converts the UTF-8 file at `path` to the encoding `to`, in place, a block of
+# whole lines at a time (a line break never occurs inside a UTF-8 character). A
+# block holding text that `to` cannot represent aborts, naming the first such
+# line; `path` is left as it was.
+dta_transcode_file <- function(path, to, block_bytes = 4L * 1024L * 1024L) {
+  out_path <- paste0(path, ".enc")
+  on.exit(unlink(out_path), add = TRUE)
+  src <- file(path, "rb")
+  dst <- file(out_path, "wb")
+  open_connections <- list(src, dst)
+  on.exit(for (con in open_connections) try(close(con), silent = TRUE), add = TRUE, after = FALSE)
+  # The bytes converted, or NULL where `to` cannot hold some of the text. The
+  # bytes go in as one string: iconv() leaves a list of raw vectors unconverted.
+  convert <- function(bytes) {
+    text <- rawToChar(bytes)
+    Encoding(text) <- "UTF-8"
+    iconv(text, "UTF-8", to, toRaw = TRUE)[[1L]]
+  }
+  # An encoding such as "UTF-16" or "UTF-32" has iconv() put a byte order mark
+  # in front of every conversion, which a block after the first must not carry.
+  # Its length is what one letter costs more than the width of a letter.
+  one <- iconv("a", "UTF-8", to, toRaw = TRUE)[[1L]]
+  two <- iconv("aa", "UTF-8", to, toRaw = TRUE)[[1L]]
+  bom <- one[seq_len(max(0L, 2L * length(one) - length(two)))]
+  first_block <- TRUE
+  carry <- raw(0)
+  lines_before <- 0L
+  repeat {
+    chunk <- readBin(src, "raw", block_bytes)
+    eof <- length(chunk) == 0L
+    buf <- c(carry, chunk)
+    breaks <- which(buf == as.raw(0x0a))
+    cut <- if (eof) length(buf) else if (length(breaks) > 0L) breaks[[length(breaks)]] else 0L
+    if (cut > 0L) {
+      block <- buf[seq_len(cut)]
+      converted <- convert(block)
+      if (is.null(converted)) {
+        line_ends <- which(block == as.raw(0x0a))
+        starts <- c(1L, line_ends + 1L)
+        stops <- c(line_ends, length(block))
+        first_bad <- NA_integer_
+        for (i in seq_along(starts)) {
+          if (starts[[i]] <= stops[[i]] && is.null(convert(block[starts[[i]]:stops[[i]]]))) {
+            first_bad <- i
+            break
+          }
+        }
+        cli::cli_abort(
+          c(
+            "The table holds text that {.val {to}} cannot represent.",
+            x = "The first such text is on line {lines_before + first_bad} of the file, counting the header as line 1.",
+            i = "Write the file as {.val UTF-8}, or change the text."
+          ),
+          class = "dta_encoding_unwritable"
+        )
+      }
+      if (!first_block && length(bom) > 0L && identical(converted[seq_along(bom)], bom)) {
+        converted <- converted[-seq_along(bom)]
+      }
+      first_block <- FALSE
+      writeBin(converted, dst)
+      lines_before <- lines_before + sum(block == as.raw(0x0a))
+    }
+    carry <- if (cut < length(buf)) buf[(cut + 1L):length(buf)] else raw(0)
+    if (eof) {
+      break
+    }
+  }
+  close(src)
+  close(dst)
+  open_connections <- list()
+  unlink(path)
+  if (!file.rename(out_path, path)) {
+    cli::cli_abort("Could not put the converted file in place at {.path {path}}.")
+  }
+  invisible(path)
+}
+
+dta_for_utf8_write <- function(x) {
+  if (isTRUE(l10n_info()[["UTF-8"]])) {
+    return(x)
+  }
+  native <- function(s) {
+    s <- enc2utf8(s)
+    Encoding(s) <- "unknown"
+    s
+  }
+  x[] <- lapply(x, function(col) {
+    if (is.character(col)) {
+      native(col)
+    } else if (is.factor(col)) {
+      levels(col) <- native(levels(col))
+      col
+    } else {
+      col
+    }
+  })
+  names(x) <- native(names(x))
+  x
 }
 
 
