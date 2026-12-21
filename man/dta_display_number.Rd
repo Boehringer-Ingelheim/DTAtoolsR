@@ -24,15 +24,12 @@ digits are the least written, so a subnormal such as \code{5e-324} is
 back: \code{2^594} is written with 17 digits, \code{6.4836180763765515e+178}, because
 its 16-digit rounding, \code{6.483618076376551e+178}, is the double just below it;
 the 16-digit text \code{6.483618076376552e+178} reads back as \code{2^594} but is not
-that rounding. The last digit of a 16- or 17-digit text can differ by one
-between platforms, because not every C library rounds that digit correctly.
-The texts of 15 and 16 digits are checked by the read-back on the platform
-that writes them; a text of 17 digits is written without that check. A
-correctly rounded one always reads back, and the texts of a C library that
-misrounds the last digit were found to read back too (a sweep of 300,000
-doubles on Windows, with significands in [1, 1.12), gave 305 texts of 17
-digits that differ in the last digit from the correctly rounded one and none
-that fails to read back).
+that rounding. The texts of 15 and 16 digits are checked by the read-back on
+the platform that writes them; a text of 17 digits is written without that
+check. A correctly rounded one always reads back. On Windows, \code{sprintf()}
+differs from the correctly rounded text in the last digit for 305 of 300,000
+doubles in [1, 1.12) (measured), and none of those texts fails to read back;
+other platforms were not measured.
 
 The read-back that picks the text is done by the reader of \code{arrow} (the
 \code{arrow::float64()} cast of the text, a correctly rounded parser), not with

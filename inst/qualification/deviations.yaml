@@ -1176,9 +1176,9 @@ limitations:
       jsonlite read all 402 correctly in this sample (the reader of a JSON
       specification is not otherwise verified). Other platforms and
       architectures were not measured; R's parser is known to misread some
-      literals on macOS arm64 (the CHANGELOG entry of 0.30.0 records the
-      largest finite double read as Inf), which is why the tests build far-out
-      numbers with exact_double()/qa_exact_double().
+      literals on macOS arm64 (test-evaluateRules.R supplies the largest
+      finite double read as Inf), which is why the tests build far-out numbers
+      with exact_double()/qa_exact_double().
       Two things follow. A double is written, and shown in a finding, as the
       text of the double it holds. Measured on Windows: the cell 8.590808 of a
       CSV file, read as the neighbour, is shown 8.590807999999999 in the Actual

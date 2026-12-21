@@ -352,9 +352,9 @@ requirements:
       6.701349 among them, and some texts next to a power of two;
       yaml::read_yaml() read all of those decimals correctly rounded. Other
       platforms and architectures were not measured; R's parser is known to
-      misread some literals on macOS arm64 (the CHANGELOG entry of 0.30.0
-      records the largest finite double read as Inf), which is why the tests
-      build far-out numbers with exact_double()/qa_exact_double(). That is a
+      misread some literals on macOS arm64 (test-evaluateRules.R supplies the
+      largest finite double read as Inf), which is why the tests build far-out
+      numbers with exact_double()/qa_exact_double(). That is a
       known limit, to be removed by
       a correctly rounded reader of data files, not of the table (LIM-039).
     risk: medium
@@ -1107,15 +1107,12 @@ requirements:
       6.4836180763765515e+178, because its 16-digit rounding,
       6.483618076376551e+178, is the double just below it (the 16-digit text
       6.483618076376552e+178 reads back as 2^594 too, but is not that
-      rounding). The last digit of a 16- or 17-digit text can differ by one
-      between platforms, because not every C library rounds it correctly; the
-      texts of 15 and 16 digits are checked by the read-back where they are
-      written, and a text of 17 digits is written without that check: a
-      correctly rounded one always reads back, and the texts of a C library
-      that misrounds the last digit were found to read back too (300,000
-      doubles swept on Windows, significands in [1, 1.12): 305 texts of 17
-      digits that differ in the last digit from the correctly rounded one, none
-      that fails to read back). That
+      rounding). The texts of 15 and 16 digits are checked by the read-back
+      where they are written, and a text of 17 digits is written without that
+      check: a correctly rounded one always reads back. On Windows, sprintf()
+      differs from the correctly rounded text in the last digit for 305 of
+      300,000 doubles in [1, 1.12) (measured), and none of those texts fails to
+      read back; other platforms were not measured. That
       text shall be written without an exponent if it has at most 25 characters
       (a sign and a decimal point counted; 1e23 as a 1 and 23 zeros, 1e24 as a
       1 and 24 zeros) and with an exponent otherwise (1e+25, 1e-300). An

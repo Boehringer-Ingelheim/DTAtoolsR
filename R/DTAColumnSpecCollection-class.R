@@ -636,9 +636,9 @@ dta_word_nullable_word <- function(text, words) {
 #' `6.701349` among them, and some texts next to a power of two;
 #' `yaml::read_yaml()` read all of those decimals correctly rounded. Other
 #' platforms and architectures were not measured; R's parser is known to
-#' misread some literals on macOS arm64 (the CHANGELOG entry of 0.30.0 records
-#' the largest finite double read as `Inf`), which is why the tests build
-#' far-out numbers with `exact_double()`/`qa_exact_double()`. That is a known
+#' misread some literals on macOS arm64 (test-evaluateRules.R supplies the
+#' largest finite double read as `Inf`), which is why the tests build far-out
+#' numbers with `exact_double()`/`qa_exact_double()`. That is a known
 #' limit, to be removed by
 #' a correctly rounded reader of data files, not of the table.
 #'

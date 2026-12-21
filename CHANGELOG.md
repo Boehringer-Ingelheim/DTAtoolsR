@@ -110,7 +110,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `6.701349` are three), and some texts next to a power of two;
   `yaml::read_yaml()` read all of those decimals correctly rounded. Other
   platforms and architectures were not measured; R's parser is known to misread
-  some literals on macOS arm64 (the entry of 0.30.0 below records the largest
+  some literals on macOS arm64 (test-evaluateRules.R supplies the largest
   finite double read as `Inf`), which is why the tests build far-out numbers
   with `exact_double()`/`qa_exact_double()`.
   That is a known limit, to be removed by a correctly rounded reader of data
@@ -128,12 +128,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   (it was `1,000`, which the reader refused) and in the type cell of the column
   table of a document (a Length of 100000 read `SAS Char (1e+05)`). The 15- and
   16-digit texts are checked by the read-back, a text of 17 digits is written
-  without that check: a correctly rounded one always reads back, and the texts
-  of a C library that misrounds the last digit were found to read back too (a
-  sweep of 300,000 doubles on Windows, with significands in [1, 1.12), gave 305
-  texts of 17 digits that differ in the last digit from the correctly rounded
-  one, and none that fails to read back); the last digit of a 16- or 17-digit
-  text can differ by one between platforms. A `pattern` of a number column is
+  without that check: a correctly rounded one always reads back. On Windows,
+  `sprintf()` differs from the correctly rounded text in the last digit for 305
+  of 300,000 doubles in [1, 1.12) (measured), and none of those texts fails to
+  read back; other platforms were not measured. A `pattern` of a number column is
   matched against the text `dta_numeric_text()` gives, not against the text a
   finding shows: a whole number below 1e15 with all its digits, a number of
   1e15 or more with the digits R prints for it rounded to a whole number (`2^60`
