@@ -80,9 +80,8 @@ test_that("PQ-PERF-020 | the injected defects are reported exactly, at every tie
       qa_oracle_locations(rows), run$locations
     )
     qa_step(
-      sprintf("at %d rows, the broken rules are the planned ones", rows),
-      sort(names(expected$by_rule)[expected$by_rule > 0]),
-      sort(run$findings$rule_id[run$findings$source == "rule"])
+      sprintf("at %d rows, each planned rule is broken by its planned number of rows", rows),
+      qa_oracle_rule_rows(), qa_rule_rows(run$findings)
     )
     qa_step(sprintf("and the delivery is invalid at %d rows", rows), FALSE, run$ok)
   }

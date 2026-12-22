@@ -426,11 +426,7 @@ test_that("the generated fixture's expected result is arithmetic, not a recordin
       ignore_attr = TRUE
     )
     expect_identical(env$qa_locations(ds), env$qa_oracle_locations(1000L))
-    findings <- env$qa_messages_norm(ds)
-    expect_identical(
-      sort(findings$rule_id[findings$source == "rule"]),
-      sort(names(expected$by_rule)[expected$by_rule > 0])
-    )
+    expect_identical(env$qa_rule_rows(env$qa_messages_norm(ds)), env$qa_oracle_rule_rows())
   }
 })
 

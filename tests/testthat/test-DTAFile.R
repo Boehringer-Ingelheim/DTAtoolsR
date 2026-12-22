@@ -1223,7 +1223,7 @@ test_that("every tabular file type accepts a pattern description", {
   }
 })
 
-test_that("a pattern description survives the factory and a YAML round trip", {
+test_that("a pattern description survives DTAFileFactory() and dta_dataset_from_list()", {
   f <- DTAFileFactory(
     type = "tsv", filename = "gf_.*[.]tsv$", pattern = TRUE,
     min_number_of_files = 1, max_number_of_files = 4,

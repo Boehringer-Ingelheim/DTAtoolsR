@@ -252,8 +252,8 @@ test_that("write_validation_report validates title and falls back on NA", {
   )
 
   # nzchar(NA) is TRUE by default -- a title = NA_character_ caller must
-  # still get the fallback, not "NA". The title is in <title> and under the
-  # heading; the <h1> holds the document name.
+  # still get the fallback, not an empty title. The title is in <title> and under
+  # the heading; the <h1> holds the document name.
   out <- tempfile(fileext = ".html")
   on.exit(unlink(out, force = TRUE), add = TRUE)
   write_validation_report(dta, out, title = NA_character_, overwrite = TRUE, quiet = TRUE)

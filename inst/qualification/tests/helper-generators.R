@@ -170,8 +170,8 @@ qa_oracle_counts <- function(target, defects = qa_defects()) {
 # Where each error has to be reported, from the injection plan: the data row the
 # defect was written to (1 is the first row after the header), the column and the
 # keyword. The counts above cannot tell a finding on the right row from one on
-# any other. The rule axis counts rules rather than rows, so it is left out here
-# and compared by rule id, see `qa_oracle()$by_rule`.
+# any other. The rule axis counts rules rather than rows, so it is left out here,
+# see `qa_oracle_rule_rows()`.
 qa_oracle_locations <- function(n_rows, defects = qa_defects()) {
   plan <- qa_defect_plan(n_rows, defects)
   at <- function(kind, source, column, keyword) {
@@ -186,6 +186,27 @@ qa_oracle_locations <- function(n_rows, defects = qa_defects()) {
     at("domain_const", "columnspec", "DOMAIN", "const"),
     at("age_text", "import", "AGE", "not_convertible")
   ))
+}
+
+# How many rows break each rule. A uniqueness rule counts the rows that repeat
+# an earlier value: the planned copies of the first row's id, and all but the
+# first of the equal ids the pattern defect writes.
+qa_oracle_rule_rows <- function(defects = qa_defects()) {
+  c(
+    adult_visit = defects[["visit_v00"]],
+    age_range = defects[["age_range"]],
+    subjid_unique = defects[["subjid_dup"]] + defects[["subjid_pattern"]] - 1L
+  )
+}
+
+# The same numbers as the rule messages state them, by rule id.
+qa_rule_rows <- function(findings) {
+  hit <- findings[findings$source == "rule", ]
+  hit <- hit[order(hit$rule_id, method = "radix"), ]
+  stats::setNames(
+    as.integer(sub("^.*violated: ([0-9]+) .*$", "\\1", hit$message)),
+    as.character(hit$rule_id)
+  )
 }
 
 # The same shape from a validated object, so the two compare directly.

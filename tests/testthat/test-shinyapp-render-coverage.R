@@ -62,6 +62,9 @@ test_that("the messages dock bar is a focusable button that handles keys", {
     expect_match(html, 'class="msgs-dock-bar"[^>]*aria-expanded="false"')
     expect_match(html, 'class="msgs-dock-bar"[^>]*onkeydown="DTA_msgsDockKey\\(event\\)"')
   })
+  # What the script does needs a browser (the next test). That it sets the
+  # attribute at all is checked here too, for a machine without one.
+  expect_match(app_r_binding("msgs_dock_js"), "setAttribute('aria-expanded'", fixed = TRUE)
 })
 
 test_that("the dock's script keeps aria-expanded in step with the fold", {

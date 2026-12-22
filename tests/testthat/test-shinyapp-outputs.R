@@ -3,10 +3,14 @@
 # output no test reads can crash in every browser session while the suite stays
 # green.
 #
-# The list of outputs comes from the app's own code (app_output_ids()), and the
-# last test compares it with what the tests above it read. A new output fails
-# that test until it is read here or named in `not_read` with its reason. The
-# tests share `seen`, so the file is run as a whole.
+# The list of outputs comes from two places: what the running server registered,
+# taken from the testServer() session at every read, so that a computed id is
+# listed under its real name, and every literal `output$<id> <-` in the app's
+# code, which also finds a registration that no test here reaches. The last test
+# compares the two with what was read: a new output fails it until it is read
+# here or named in `not_read` with its reason. A new place that computes an id
+# fails it too, until it is added to `computed_sites`. The tests share `seen`
+# and `registered`, so the file is run as a whole.
 
 skip_if_not_installed("shiny")
 skip_if_not_installed("bslib")
@@ -17,11 +21,8 @@ skip_if_not_installed("writexl")
 # Outputs deliberately not read, each with the reason: none today.
 not_read <- character(0)
 
-# The registrations whose id is computed, and the ids read for each.
-computed_ids <- list(
-  "paste0(iid, \"_count\")" = "tmpl_vocab_gf_detail_count",
-  "id" = c("delivery_zone", "delivery_block")
-)
+# The places in the app that compute an output id, as they are written there.
+computed_sites <- c("id", "paste0(iid, \"_count\")")
 
 # Every `output$<id> <-` and `output[[<id>]] <-` in the app's code, read off the
 # parse tree so that neither a comment nor a line break counts. `computed` holds
@@ -48,10 +49,11 @@ app_output_ids <- function() {
   }
   files <- c(file.path(.shiny_app_dir(), "app.R"), .shiny_app_helper_files())
   for (f in files) visit(parse(f, encoding = "UTF-8", keep.source = FALSE))
-  list(literal = unique(literal), computed = unique(computed))
+  list(literal = unique(literal), computed = computed)
 }
 
 seen <- new.env(parent = emptyenv())
+registered <- new.env(parent = emptyenv())
 
 # Read each output and require that it rendered something. A req() refusal is a
 # failure too: the body stopped before its end.
@@ -73,6 +75,8 @@ read_outputs <- function(session, ...) {
     expect_true(shown, label = paste0("output$", id, " rendered something"))
     seen[[id]] <- TRUE
   }
+  # Shiny keeps no public list of a session's outputs.
+  for (id in names(session$.__enclos_env__$private$outs)) registered[[id]] <- TRUE
 }
 
 # Only the packaged library, so that a developer's own libraries change nothing.
@@ -250,12 +254,80 @@ test_that("the matrix layout editor and its refusal message render", {
   })
 })
 
+# The text of every element `xpath` finds in one member of a zipped document.
+zipped_text <- function(path, member, xpath) {
+  dir <- withr::local_tempdir()
+  utils::unzip(path, files = member, exdir = dir)
+  xml2::xml_text(xml2::xml_find_all(xml2::read_xml(file.path(dir, member)), xpath))
+}
+
+test_that("every download holds what the document and its data hold", {
+  local_packaged_library()
+  input_spec <- yaml::yaml.load_file(app_fixture_path("clinical_dta.yaml"))
+  title <- input_spec$metadata$title
+  column_ids <- vapply(input_spec$datasets[[1]]$columns, `[[`, "", "id")
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_file_input("clinical_dta.yaml"))
+    # test-clinical-error-fixtures.R pins this pair: seven rule failures.
+    session$setInputs(up_1_1 = app_file_input("clinical_data_error_rules.csv"))
+    session$setInputs(check_all = 1)
+    written <- function(id) {
+      read_outputs(session, id)
+      session$getOutput(id)
+    }
+
+    for (table in list(
+      utils::read.csv(written("dl_msgs_csv")),
+      utils::read.delim(written("dl_msgs_tsv"))
+    )) {
+      expect_identical(table$Dataset, rep("clinical_data", 7L))
+      expect_identical(table$Source, rep("rule", 7L))
+    }
+    xlsx <- written("dl_msgs_xlsx")
+    expect_length(zipped_text(xlsx, "xl/worksheets/sheet1.xml", "//*[local-name()='row']"), 8L)
+    expect_true(all(
+      c("Dataset", "clinical_data", "rule") %in%
+        zipped_text(xlsx, "xl/sharedStrings.xml", "//*[local-name()='t']")
+    ))
+
+    report <- xml2::read_html(written("dl_msgs_html"))
+    expect_length(xml2::xml_find_all(report, "//tr[contains(@class, 'msg-row')]"), 7L)
+    expect_identical(
+      xml2::xml_text(xml2::xml_find_first(report, "//div[@class='report-subtitle']")), title
+    )
+
+    whole <- yaml::yaml.load_file(written("dl_yaml"))
+    expect_identical(whole$metadata$title, title)
+    expect_identical(vapply(whole$datasets, `[[`, "", "id"), "clinical_data")
+    one <- yaml::yaml.load_file(written("dl_ds_yaml"))
+    expect_identical(one$id, "clinical_data")
+    expect_identical(vapply(one$columns, `[[`, "", "id"), column_ids)
+
+    summary_text <- xml2::xml_text(xml2::read_html(written("dl_validation_summary")))
+    expect_match(summary_text, title, fixed = TRUE)
+    expect_match(summary_text, "clinical_data", fixed = TRUE)
+    expect_match(summary_text, "Failed", fixed = TRUE)
+
+    in_word <- function(path) {
+      paste(zipped_text(path, "word/document.xml", "//w:p"), collapse = "\n")
+    }
+    session$setInputs(export_modal_open = 1, export_format = "word", export_word_mode = "builtin")
+    session$setInputs(export_do = 1)
+    for (id in c("dl_docx", "export_trigger_download")) {
+      text <- in_word(written(id))
+      expect_match(text, title, fixed = TRUE)
+      for (column in column_ids) expect_match(text, column, fixed = TRUE)
+    }
+  })
+})
+
 test_that("every output of the app is read by a test above or listed as not read", {
-  ids <- app_output_ids()
-  expect_setequal(ids$computed, names(computed_ids))
-  expect_setequal(
-    c(ls(seen), names(not_read)),
-    c(ids$literal, unlist(computed_ids, use.names = FALSE))
+  parsed <- app_output_ids()
+  # Not de-duplicated: a second place written like a first one counts too.
+  expect_identical(
+    sort(parsed$computed, method = "radix"), sort(computed_sites, method = "radix")
   )
+  expect_setequal(c(ls(seen), names(not_read)), union(ls(registered), parsed$literal))
   expect_length(intersect(ls(seen), names(not_read)), 0L)
 })
