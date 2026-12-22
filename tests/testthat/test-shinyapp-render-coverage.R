@@ -67,9 +67,12 @@ test_that("the messages dock bar is a focusable button that handles keys", {
 test_that("the dock's script keeps aria-expanded in step with the fold", {
   # The script is run in a blank browser page holding the dock's two elements
   # and a stand-in for Shiny's message registry.
+  skip_on_cran()
   skip_if_not_installed("chromote")
-  skip_if(is.null(tryCatch(chromote::find_chrome(), error = function(e) NULL)), "no Chrome to run the script in")
-  page <- chromote::ChromoteSession$new()
+  page <- tryCatch(
+    chromote::ChromoteSession$new(),
+    error = function(e) skip(paste("no headless Chrome:", conditionMessage(e)))
+  )
   withr::defer(page$close())
   run <- function(js) {
     reply <- page$Runtime$evaluate(js, returnByValue = TRUE)
