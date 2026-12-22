@@ -295,3 +295,14 @@ test_that("the Word reference templates and CI assets are shipped outside the li
   old <- system.file("extdata", "templates", package = "DTAtools")
   expect_true(!nzchar(old) || length(list.files(old, recursive = TRUE, all.files = TRUE, no.. = TRUE)) == 0)
 })
+
+# The same two facts test-local-template-library.R asserts of a private
+# library, which CI never runs, asserted here of the one CI has.
+test_that("the packaged library indexes without a warning and its templates reach the picker", {
+  index <- bundled_templates_index()
+  expect_identical(attr(index, "warnings"), character(0))
+  expect_setequal(
+    app_fn("template_picker_entries")(index)$id,
+    c("biomarker_gf", "biomarker_gf_acme")
+  )
+})

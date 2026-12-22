@@ -732,13 +732,13 @@ dta_upload_guard <- function() {
 # wrote: the first note() covers values delivered in the client's init message,
 # which Shiny applies before the server function runs, and the callback covers
 # every later message (a real upload never passes through it). A Shiny without
-# the callback must fail loudly rather than run unguarded; the mock session of
-# the tests has none and delivers no client messages.
+# the callback must fail loudly rather than run unguarded. The mock session of
+# testServer() has the method as a no-op.
 dta_upload_guard_install <- function(guard, session, inputs) {
   guard$note(inputs)
   if (is.function(session$onInputReceived)) {
     session$onInputReceived(guard$note)
-  } else if (!inherits(session, "MockShinySession")) {
+  } else {
     stop("This Shiny version does not report client input messages; the upload guard cannot run.", call. = FALSE)
   }
   invisible(guard)
@@ -3320,20 +3320,13 @@ dta_yaml_blank_lines <- function(text, max_depth = 3L) {
 }
 
 # Recover a handler's file-type token ("csv" / "tsv" / "sas7bdat" / "xpt" /
-# "any") from its S7 class. The SAS branches must come before the csv fallback:
-# a DTAFileSAS7BDAT is not tabular, and without its own token it would be saved
-# as `type: csv` and read back as a delimited-text handler. The transport
-# branch must come before the SAS one: DTAFileXPT extends DTAFileSAS7BDAT, so
-# testing the parent first would save every `type: xpt` entry as `sas7bdat`.
+# "any") from its S7 class. The transport branch must come before the SAS one:
+# DTAFileXPT extends DTAFileSAS7BDAT, so testing the parent first would save
+# every `type: xpt` entry as `sas7bdat`.
 #
-# KNOWN GAP, not reachable from the app: a DTAFileDelim reports "csv", which
-# discards its `sep`. DTAFileFactory() -- the only route from a document back to
-# an object -- implements csv, tsv, sas7bdat and any only, so no YAML can produce a
-# DTAFileDelim and the file editor deliberately does not offer one
-# (dta_handler_types()). A Delim handler can therefore only arrive here from an
-# object built in R and handed to the app. Giving it its own token would make
-# every document containing one unreadable instead; the real fix is a `delim`
-# branch in DTAFileFactory, at which point this should return "delim".
+# Any other class is refused: a token is what gets saved, and no document can
+# say "delimited by this separator" (DTAFileFactory() builds no DTAFileDelim),
+# so calling one "csv" would save it without its separator.
 dta_handler_type <- function(h) {
   if (inherits(h, "DTAtools::DTAFileAny")) {
     return("any")
@@ -3350,7 +3343,7 @@ dta_handler_type <- function(h) {
   if (inherits(h, "DTAtools::DTAFileCSV")) {
     return("csv")
   }
-  "csv"
+  cli::cli_abort("The app has no file type for a {.cls {class(h)[[1L]]}} handler.")
 }
 
 # ---- Reader settings of a tabular handler ---------------------------------

@@ -125,11 +125,11 @@ test_that("dta_upload_guard_install() seeds the guard and registers its note() a
   expect_true(seeded$take("up_1_1"))
   expect_false(seeded$take("other"))
 
-  # No callback: a real session must fail loudly, the mock session has none.
+  # No callback: fail loudly, whatever the session calls itself.
   bare <- structure(list(), class = "FakeSession")
   expect_error(install(make(), bare, list()), regexp = "upload guard cannot run")
   mock <- structure(list(), class = "MockShinySession")
-  expect_no_error(install(make(), mock, list()))
+  expect_error(install(make(), mock, list()), regexp = "upload guard cannot run")
 })
 
 # CANARY. The upload guard rests on how Shiny writes a client message and an
@@ -139,7 +139,9 @@ test_that("dta_upload_guard_install() seeds the guard and registers its note() a
 # this fails, and the guard must be re-examined before the upgrade ships.
 test_that("Shiny still reports client input messages and uploads the way the guard relies on", {
   skip_if_not_installed("shiny")
-  expect_false("onInputReceived" %in% names(shiny::MockShinySession$public_methods))
+  # testServer() takes the same branch of dta_upload_guard_install() as a live
+  # session: the mock has the method (and drops the callback).
+  expect_true(is.function(shiny::MockShinySession$new()$onInputReceived))
 
   session_class <- get("ShinySession", envir = asNamespace("shiny"))
   methods <- session_class$public_methods

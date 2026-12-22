@@ -252,13 +252,15 @@ test_that("write_validation_report validates title and falls back on NA", {
   )
 
   # nzchar(NA) is TRUE by default -- a title = NA_character_ caller must
-  # still get the metadata/default fallback, not an empty <title>/<h1>.
+  # still get the fallback, not "NA". The title is in <title> and under the
+  # heading; the <h1> holds the document name.
   out <- tempfile(fileext = ".html")
   on.exit(unlink(out, force = TRUE), add = TRUE)
   write_validation_report(dta, out, title = NA_character_, overwrite = TRUE, quiet = TRUE)
   doc <- xml2::read_html(out)
-  h1_text <- xml2::xml_text(xml2::xml_find_first(doc, "//h1"))
-  expect_true(nzchar(h1_text))
+  text_of <- function(xpath) xml2::xml_text(xml2::xml_find_first(doc, xpath))
+  expect_identical(text_of("//title"), "Example DTA")
+  expect_identical(text_of("//div[@class='report-subtitle']"), "Example DTA")
 })
 
 test_that(".report_messages_table_html rejects a non-whole-number or non-positive max_repeats", {
@@ -328,7 +330,7 @@ test_that(".report_columnspec_expected_text shows the actual allowed values for 
   expect_equal(.report_columnspec_actual_text(row1), "IN_PROGRESS")
 })
 
-test_that(".report_columnspec_expected_text covers every columnspec keyword the validator emits", {
+test_that(".report_columnspec_expected_text words what each columnspec constraint requires", {
   # Ground truth: R/columnSpecChecks.R's dta_columnspec_error_rows() call sites.
   row_for <- function(keyword, columnspec) {
     data.frame(
@@ -342,6 +344,19 @@ test_that(".report_columnspec_expected_text covers every columnspec keyword the 
   expect_match(.report_columnspec_expected_text(row_for("maxLength", "10")), "at most 10 character")
   expect_match(.report_columnspec_expected_text(row_for("const", "FIXED")), "exactly: FIXED")
   expect_match(.report_columnspec_expected_text(row_for("pattern", "^[A-Z]+$")), "pattern: \\^\\[A-Z\\]\\+\\$")
+  # The matrix keywords about data columns and rows.
+  expect_identical(
+    .report_columnspec_expected_text(row_for("propertyNames", NA_character_)),
+    "Every data-column label must satisfy the rule declared under matrix.columns."
+  )
+  expect_identical(
+    .report_columnspec_expected_text(row_for("minProperties", "2")),
+    "The matrix has fewer data columns than the declared minimum (2)."
+  )
+  expect_identical(
+    .report_columnspec_expected_text(row_for("maxItems", "9")),
+    "The matrix has more data rows than the declared maximum (9)."
+  )
   # An unrecognized keyword falls back to the validator's own message rather
   # than erroring.
   expect_equal(

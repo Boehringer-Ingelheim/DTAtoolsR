@@ -278,8 +278,13 @@ test_that("study metadata does not modify dataset constraints or previous valida
   md <- dta@metadata
   md@study <- list(id = "Independent study identity", protocol_id = "P-001")
   md@sections <- agreement_sections()
+  # What check() recorded about the document.
+  validation <- function(x) attributes(x)[grep("^last_", names(attributes(x)))]
+  recorded <- validation(dta)
+  expect_true("last_validation_summary" %in% names(recorded))
   dta@metadata <- md
   expect_identical(dta@datasets, datasets)
+  expect_identical(validation(dta), recorded)
 })
 
 test_that("inherited sections and text options use ordinary named-list merging", {

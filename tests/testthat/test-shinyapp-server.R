@@ -462,7 +462,7 @@ test_that("the rule editor's search pauses reordering and survives re-renders", 
   })
 })
 
-test_that("saving a new column updates the spec, the YAML view and clears validation", {
+test_that("saving a new column updates the spec and the YAML view and re-runs the check", {
   clean_session_file()
 
   shiny::testServer(app_server_dir(), {
@@ -1656,56 +1656,41 @@ test_that("raw YAML that removes every file handler unloads that dataset's data"
   })
 })
 
-test_that("HTML validation report download handler produces parseable HTML", {
+test_that("the HTML validation report download writes the checked document under the library's names", {
   skip_if_not_installed("xml2")
-  clean_session_file()
+  # Both settings differ from the stock app, so a report that dropped either
+  # would show a default.
+  with_app_library(c(
+    "organisation: {name: Example Pharma, unit: Biometrics}",
+    "document: {name: Data Exchange Plan, abbreviation: DEP}"
+  ))
 
   shiny::testServer(app_server_dir(), {
-    # Load a DTA the same way other tests do
     session$setInputs(dta_file = app_file_input("clinical_dta.yaml"))
-    # Bind valid data to the dataset so that results() and messages() work
-    session$setInputs(up_1_1 = app_file_input("clinical_data.csv"))
-    # Check the dataset to populate validation results
+    # test-clinical-error-fixtures.R pins this pair: seven rule failures and
+    # nothing else.
+    session$setInputs(up_1_1 = app_file_input("clinical_data_error_rules.csv"))
     session$setInputs(check_all = 1)
 
-    # Verify that the exact object rv$dta produces a valid report by calling
-    # the same function the handler uses. This tests that the object state
-    # and function integration work correctly.
-    report_file <- tempfile(fileext = ".html")
-    on.exit(unlink(report_file, force = TRUE), add = TRUE)
+    path <- output$dl_msgs_html
+    expect_match(basename(path), "^Clinical_Data_Specification_validation_report_[0-9_]+[.]html$")
 
-    # This is the same call the downloadHandler uses.
-    expect_no_error(
-      DTAtools::write_validation_report(
-        rv$dta,
-        report_file,
-        overwrite = TRUE,
-        quiet = TRUE
-      )
+    doc <- xml2::read_html(path, encoding = "UTF-8")
+    text_of <- function(xpath) trimws(xml2::xml_text(xml2::xml_find_all(doc, xpath)))
+    expect_identical(text_of("//h1"), "Data Exchange Plan")
+    expect_identical(text_of("//div[@class='report-subtitle']"), "Clinical Data Specification")
+    expect_identical(
+      text_of("//div[contains(@class, 'report-org')]"),
+      paste("Example Pharma", intToUtf8(0xB7), "Biometrics")
     )
 
-    # Verify the file is valid HTML
-    doc <- xml2::read_html(report_file)
-    expect_true(!is.na(doc))
+    rows <- xml2::xml_find_all(doc, "//tr[starts-with(@class, 'msg-row')]")
+    expect_length(rows, 7)
+    expect_identical(unique(xml2::xml_attr(rows, "data-dataset")), "clinical_data")
+    expect_identical(unique(xml2::xml_attr(rows, "data-source")), "rule")
 
-    # The button really is rendered, and enabled -- a check has just run.
-    # Read the live output rather than grepping app.R for a downloadButton()
-    # call: that stopped being the wiring when the dock's buttons moved into
-    # output$msgs_dock_dl.
-    expect_match(
-      btn_html(output$msgs_dock_dl, "dl_msgs_html"),
-      "shiny-download-link",
-      fixed = TRUE
-    )
-
-    expect_true(
-      grepl(
-        "output$dl_msgs_html <- downloadHandler",
-        app_source("app.R"),
-        fixed = TRUE
-      ),
-      info = "downloadHandler wiring for dl_msgs_html not found in app.R"
-    )
+    # A check has just run, so the button for that file is a live download link.
+    expect_match(btn_html(output$msgs_dock_dl, "dl_msgs_html"), "shiny-download-link", fixed = TRUE)
   })
 })
 
@@ -2239,7 +2224,9 @@ test_that("the dock download handlers refuse to write before a check", {
 
   shiny::testServer(app_server_dir(), {
     session$setInputs(dta_file = app_file_input("clinical_dta.yaml"))
-    session$setInputs(up_1_1 = app_file_input("clinical_data.csv"))
+    # test-clinical-error-fixtures.R pins this pair: seven rule failures and
+    # nothing else.
+    session$setInputs(up_1_1 = app_file_input("clinical_data_error_rules.csv"))
     rv$status <- c(clinical_data = "pending")
     session$flushReact()
 
@@ -2255,12 +2242,13 @@ test_that("the dock download handlers refuse to write before a check", {
       class = "shiny.silent.error"
     )
 
-    # Once checked, the same download produces a real file.
+    # Once checked, the same download writes the messages of that check.
     session$setInputs(check_all = 1)
     session$flushReact()
-    csv <- output$dl_msgs_csv
-    expect_true(file.exists(csv))
-    expect_gt(length(readLines(csv, warn = FALSE)), 0)
+    written <- utils::read.csv(output$dl_msgs_csv)
+    expect_identical(nrow(written), 7L)
+    expect_identical(unique(written$Dataset), "clinical_data")
+    expect_identical(unique(written$Source), "rule")
   })
 })
 

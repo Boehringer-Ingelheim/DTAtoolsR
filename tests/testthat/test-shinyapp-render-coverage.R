@@ -1,15 +1,6 @@
-# shiny::testServer() only evaluates a render function when a test reads its
-# output. app.R defines 53 static `output$<id> <-` assignments; before this
-# file, the suite read 21 of them -- the other 32 render bodies never ran, so
-# a crash inside one shipped green. This file adds the two highest-value
-# outputs from that unread set: the Word export (the app's core deliverable,
-# and the one output here that calls DTAtools::dta_export()) and the in-app
-# validation-messages table. output$file_tbl/col_tbl/rule_tbl, the next
-# highest-value outputs, are covered in test-shinyapp-export.R instead, where
-# they share a fixture with the escaping test that already drives them.
-#
-# 27 outputs remain unread after this file (mostly *_editor_msg/*_modal_body
-# renderUI bodies and other download handlers) -- left for a future pass.
+# What the Word export and the validation-messages table hold, and how the
+# messages dock behaves. That every output of the app renders at all is checked
+# by test-shinyapp-outputs.R.
 
 skip_if_not_installed("shiny")
 skip_if_not_installed("bslib")
@@ -59,10 +50,10 @@ test_that("the validation-messages table renders the empty state before a check"
   })
 })
 
-test_that("the messages dock bar is keyboard-operable and announces its state", {
+test_that("the messages dock bar is a focusable button that handles keys", {
   # The bar is a div that holds real buttons (downloads), so it cannot be a
   # <button> itself: it must carry the button role, be focusable, and handle
-  # Enter/Space, with aria-expanded kept in sync by the toggle script.
+  # Enter/Space.
   shiny::testServer(app_server_dir(), {
     session$setInputs(dta_file = app_file_input("clinical_dta.yaml"))
     html <- paste(output$floating_msgs$html, collapse = "\n")
@@ -71,9 +62,48 @@ test_that("the messages dock bar is keyboard-operable and announces its state", 
     expect_match(html, 'class="msgs-dock-bar"[^>]*aria-expanded="false"')
     expect_match(html, 'class="msgs-dock-bar"[^>]*onkeydown="DTA_msgsDockKey\\(event\\)"')
   })
-  # The toggle script lives in app.R itself, not in R/, so read it as text.
-  src <- paste(readLines(file.path(.shiny_app_dir(), "app.R"), warn = FALSE), collapse = "\n")
-  expect_match(src, "setAttribute('aria-expanded'", fixed = TRUE)
+})
+
+test_that("the dock's script keeps aria-expanded in step with the fold", {
+  # The script is run in a blank browser page holding the dock's two elements
+  # and a stand-in for Shiny's message registry.
+  skip_if_not_installed("chromote")
+  skip_if(is.null(tryCatch(chromote::find_chrome(), error = function(e) NULL)), "no Chrome to run the script in")
+  page <- chromote::ChromoteSession$new()
+  withr::defer(page$close())
+  run <- function(js) {
+    reply <- page$Runtime$evaluate(js, returnByValue = TRUE)
+    expect_null(reply$exceptionDetails)
+    reply$result$value
+  }
+  run(paste0(
+    "document.body.innerHTML = '<div id=\"dta-msgs-dock\" class=\"collapsed\">",
+    "<div class=\"msgs-dock-bar\" tabindex=\"0\" aria-expanded=\"false\"></div></div>';",
+    "window.Shiny = {addCustomMessageHandler: function(name, f) { window[name] = f; }};"
+  ))
+  run(app_r_binding("msgs_dock_js"))
+  state <- function() run("document.querySelector('.msgs-dock-bar').getAttribute('aria-expanded')")
+  press <- function(key) {
+    run(sprintf(
+      "(function() { var b = document.querySelector('.msgs-dock-bar');
+         DTA_msgsDockKey({key: '%s', target: b, currentTarget: b, preventDefault: function() {}, stopPropagation: function() {}}); })()",
+      key
+    ))
+  }
+
+  run("DTA_toggleMsgsDock()")
+  expect_identical(state(), "true")
+  press("Enter")
+  expect_identical(state(), "false")
+  press(" ")
+  expect_identical(state(), "true")
+  press("a")
+  expect_identical(state(), "true")
+  # What the server sends.
+  run("window.dta_msgs_dock('close')")
+  expect_identical(state(), "false")
+  run("window.dta_msgs_dock('open')")
+  expect_identical(state(), "true")
 })
 
 test_that("the validation-messages table renders genuine rows for a failing check", {

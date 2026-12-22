@@ -84,7 +84,7 @@ write_validation_report <- function(
   # not `$title` (S7 objects don't support `$` property access). `nzchar(NA)`
   # is TRUE by default (a well-known nzchar() gotcha), so `is.na()` is
   # checked explicitly -- otherwise a `title = NA_character_` caller would
-  # skip the fallback entirely and end up with an empty `<title>`/`<h1>`.
+  # skip the fallback entirely and end up with an empty `<title>` and subtitle.
   if (is.null(title) || is.na(title) || !nzchar(title)) {
     title <- tryCatch(
       {
