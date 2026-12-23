@@ -23,8 +23,8 @@ test_that("DTAColumnSpec constructor works", {
 
   expect_equal(spec[[2]]@id, "VISIT")
   expect_equal(spec[[2]]@label, "Visit")
-  expect_equal(spec[[1]]@structure@type, "Char")
-  expect_equal(spec[[1]]@structure@backend, "SAS")
+  expect_equal(spec[[2]]@structure@type, "Char")
+  expect_equal(spec[[2]]@structure@backend, "SAS")
   expect_equal(spec[[2]]@description, "Visit code")
   expect_equal(spec[[2]]@values, c("V01", "EOT"))
   expect_false(spec[[2]]@nullable)
@@ -234,16 +234,14 @@ test_that("as_json_schema() no longer errors for a typeless spec", {
   expect_setequal(schema$enum, c("M", "F"))
 })
 
-test_that("a typeless spec's enum matches both character and numeric data", {
-  # `values: [1, 2]` with no declared type: the column might turn out to hold
-  # text ("1", "2") or numbers (1, 2), and the schema has to match either --
-  # coercing the declared values to one R type here would only ever satisfy
-  # one of the two (see the comment in R/DTAColumnSpec-class.R).
-  spec <- DTAColumnSpec(id = "CODE", nullable = FALSE, values = c(1, 2))
-  schema <- as_json_schema(spec)
+test_that("a typeless spec's enum keeps the declared values as they were declared", {
+  # With no declared type the schema cannot pick one for the values, so numbers
+  # stay numbers and text stays text in the exported schema.
+  numbers <- as_json_schema(DTAColumnSpec(id = "CODE", nullable = FALSE, values = c(1, 2)))
+  text <- as_json_schema(DTAColumnSpec(id = "CODE", nullable = FALSE, values = c("1", "2")))
 
-  expect_true(all(c("1", "2") %in% schema$enum))
-  expect_true(all(c(1, 2) %in% schema$enum))
+  expect_identical(numbers$enum, c(1, 2))
+  expect_identical(text$enum, c("1", "2"))
 })
 
 test_that("get_arrow_type rejects bad input with a cli condition, not a bare stop()", {

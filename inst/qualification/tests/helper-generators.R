@@ -167,6 +167,65 @@ qa_oracle_counts <- function(target, defects = qa_defects()) {
   rows
 }
 
+# Where each error has to be reported, from the injection plan: the data row the
+# defect was written to (1 is the first row after the header), the column and the
+# keyword. The counts above cannot tell a finding on the right row from one on
+# any other. The rule axis counts rules rather than rows, so it is left out here,
+# see `qa_oracle_rule_rows()`.
+qa_oracle_locations <- function(n_rows, defects = qa_defects()) {
+  plan <- qa_defect_plan(n_rows, defects)
+  at <- function(kind, source, column, keyword) {
+    data.frame(source = source, column = column, keyword = keyword, row = plan[[kind]])
+  }
+  qa_sort_locations(rbind(
+    at("sex_enum", "columnspec", "SEX", "enum"),
+    at("subjid_long", "columnspec", "SUBJID", "maxLength"),
+    at("subjid_long", "columnspec", "SUBJID", "pattern"),
+    at("subjid_pattern", "columnspec", "SUBJID", "pattern"),
+    at("subjid_na", "columnspec", "SUBJID", "type"),
+    at("domain_const", "columnspec", "DOMAIN", "const"),
+    at("age_text", "import", "AGE", "not_convertible")
+  ))
+}
+
+# How many rows break each rule. A uniqueness rule counts the rows that repeat
+# an earlier value: the planned copies of the first row's id, and all but the
+# first of the equal ids the pattern defect writes.
+qa_oracle_rule_rows <- function(defects = qa_defects()) {
+  c(
+    adult_visit = defects[["visit_v00"]],
+    age_range = defects[["age_range"]],
+    subjid_unique = defects[["subjid_dup"]] + defects[["subjid_pattern"]] - 1L
+  )
+}
+
+# The same numbers as the rule messages state them, by rule id.
+qa_rule_rows <- function(findings) {
+  hit <- findings[findings$source == "rule", ]
+  hit <- hit[order(hit$rule_id, method = "radix"), ]
+  stats::setNames(
+    as.integer(sub("^.*violated: ([0-9]+) .*$", "\\1", hit$message)),
+    as.character(hit$rule_id)
+  )
+}
+
+# The same shape from a validated object, so the two compare directly.
+qa_locations <- function(x) {
+  msgs <- qa_messages_norm(x)
+  qa_sort_locations(msgs[msgs$source != "rule", ])
+}
+
+qa_sort_locations <- function(x) {
+  out <- data.frame(
+    source = as.character(x$source), column = as.character(x$column),
+    keyword = as.character(x$keyword), row = as.integer(x$row),
+    stringsAsFactors = FALSE
+  )
+  out <- out[order(out$source, out$column, out$keyword, out$row, method = "radix"), ]
+  rownames(out) <- NULL
+  out
+}
+
 # ---- the data ---------------------------------------------------------------
 
 # Every column is generated as text, because that is what a CSV holds and the

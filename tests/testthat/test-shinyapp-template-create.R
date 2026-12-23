@@ -586,7 +586,8 @@ test_that("all three datasets: forms build the identical DTA whether or not an i
     expect_null(built[[nm]]@name)
     expect_null(built[[nm]]@description)
   }
-  expect_equal(DTAtools::metadata(res_with_index$value)@title, DTAtools::metadata(res_no_index$value)@title)
+  # The whole document, not just the names in it.
+  expect_identical(res_with_index$value, res_no_index$value)
 })
 
 # ---- carry_over_default_fields() / apply_metadata_carry_over() -------------
@@ -614,12 +615,14 @@ test_that("apply_metadata_carry_over() copies requested fields but silently drop
     header = "Carried Header",
     template = list(id = "ancestor_tpl", version = "1.0")
   )
+  source_meta@import_issues <- list(list(field = "date", value = "soon", message = "not a date"))
 
   result <- fn(dta, source_meta, c("header", "template", "import_issues"))
 
   expect_equal(DTAtools::metadata(result)@header, "Carried Header")
   # Neither machine-owned field was copied, even though both were requested.
   expect_length(DTAtools::metadata(result)@template, 0)
+  expect_length(DTAtools::metadata(result)@import_issues, 0)
 })
 
 test_that("apply_metadata_carry_over() never copies dtatools_version", {
@@ -892,6 +895,8 @@ test_that("carry-over never copies template or import_issues: a rebased document
   expect_true(doc_a$ok)
   meta_a <- DTAtools::metadata(doc_a$value)
   expect_equal(meta_a@template$id, "doc_a_template")
+  # The ancestor has something in both fields that must not travel.
+  meta_a@import_issues <- list(list(field = "date", value = "soon", message = "not a date"))
 
   # Explicitly ask to carry over "template" and "import_issues" too, on top of
   # the ordinary defaults -- proving they are dropped even when a caller

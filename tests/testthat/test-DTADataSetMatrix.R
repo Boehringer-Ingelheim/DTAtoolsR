@@ -520,6 +520,9 @@ test_that("an untypable cell is an import finding on the cell's column", {
   path <- mxd_file("\tS1\tS2\nr1\t1\tabc\n")
   mxd_both(ds, path, function(d, stream) {
     expect_identical(validation_status(d)$n_import_errors, 1L, info = stream)
+    f <- mxd_findings(d, "import")
+    expect_identical(f$column, "S2", info = stream)
+    expect_equal(f$row, 1L, info = stream)
   })
 })
 
@@ -545,9 +548,13 @@ test_that("a repeated row key is a .matrix:row_key rule error that explain_messa
 
 test_that("a composite row key is tuple-unique", {
   ds <- mxd_ds(k = 2L, headers = list(NULL, NULL), rows = list(key = list("ID", "DESC")), all_required = TRUE)
-  # (a, x) repeats; (a, y) and (b, x) are distinct although each id repeats.
-  path <- mxd_file("ID\tDESC\tS1\na\tx\t1\na\ty\t2\nb\tx\t3\na\tx\t4\n")
-  mxd_both(ds, path, function(d, stream) {
+  # (a, y) and (b, x) are distinct from (a, x) although each id repeats.
+  distinct <- "ID\tDESC\tS1\na\tx\t1\na\ty\t2\nb\tx\t3\n"
+  mxd_both(ds, mxd_file(distinct), function(d, stream) {
+    expect_identical(validation_status(d)$n_rule_errors, 0L, info = stream)
+    expect_true(validation_status(d)$ok, info = stream)
+  })
+  mxd_both(ds, mxd_file(paste0(distinct, "a\tx\t4\n")), function(d, stream) {
     expect_identical(validation_status(d)$n_rule_errors, 1L, info = stream)
   })
 })
@@ -922,26 +929,15 @@ test_that("a matrix prints its row labels, header line, counts and cells in word
 })
 
 test_that("printing a tabular dataset is unchanged by the shared print body", {
+  local_reproducible_output()
   d <- create_example_DTADataSetTabular(2)
+  # The fixture holds what the print method of commit f6189bf, the last one with
+  # its own body, wrote for this dataset.
   expect_identical(
     capture.output(print(d), type = "message"),
-    capture.output(dta_print_tabular(d), type = "message")
+    readLines(mxd_fixture("print-tabular-f6189bf.txt"), encoding = "UTF-8")
   )
   expect_false(suppressMessages(withVisible(print(d)))$visible)
-  # The pre-refactoring method, from the base commit, writes the same lines.
-  base <- tryCatch(
-    suppressWarnings(system2("git", c("show", "f6189bf:R/DTADataSetTabular-class.R"), stdout = TRUE, stderr = FALSE)),
-    error = function(e) character(0)
-  )
-  skip_if(length(base) == 0L, "the base commit is not available")
-  start <- grep("^method\\(print, DTADataSetTabular\\) <- function", base)
-  skip_if(length(start) != 1L, "the base method was not found")
-  end <- start + which(base[start:length(base)] == "}")[1] - 1L
-  old <- eval(parse(text = base[start:end])[[1]][[3]], asNamespace("DTAtools"))
-  expect_identical(
-    capture.output(old(d), type = "message"),
-    capture.output(print(d), type = "message")
-  )
 })
 
 # ---- a table whose header was not recorded (T31) ---------------------------------
@@ -1119,6 +1115,10 @@ test_that("R integer cells: a whole number passes, a fraction or text is an impo
   })
   mxd_both(ds, mxd_file("\tS1\tS2\nr1\t1.5\tabc\n"), function(d, stream) {
     expect_identical(validation_status(d)$n_import_errors, 2L, info = stream)
+    f <- mxd_findings(d, "import")
+    f <- f[order(f$column, method = "radix"), ]
+    expect_identical(f$column, c("S1", "S2"), info = stream)
+    expect_equal(f$row, c(1L, 1L), info = stream)
   })
 })
 

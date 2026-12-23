@@ -253,7 +253,8 @@ The evidence helpers are in `tests/helper-00-qa.R`:
 `qa_messages_norm` `qa_counts` `qa_tier_rows` `qa_parity_seeds`
 
 Fixtures and the closed-form oracle are in `tests/helper-generators.R`:
-`qa_specs` `qa_frame` `qa_oracle` `qa_oracle_counts` `qa_write_csv`
+`qa_specs` `qa_frame` `qa_oracle` `qa_oracle_counts` `qa_oracle_locations`
+`qa_locations` `qa_oracle_rule_rows` `qa_rule_rows` `qa_write_csv`
 `qa_write_large_csv` `qa_dta`. Document parsing is in `tests/helper-parse.R`
 (`qa_docx_text`, `qa_docx_tables`, `qa_html_report`, `qa_read_yaml`) and the
 app harness in `tests/helper-app.R` (`qapp_*`).

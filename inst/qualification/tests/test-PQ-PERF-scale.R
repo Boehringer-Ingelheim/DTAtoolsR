@@ -34,6 +34,8 @@ ps_measure <- function(path, stream, tc_id, tier, rows) {
   }
   list(
     counts = qa_counts(checked),
+    locations = qa_locations(checked),
+    findings = qa_messages_norm(checked),
     table = status$table[[1]],
     axes = c(
       columnspec = as.integer(status$n_columnspec_errors),
@@ -73,6 +75,14 @@ test_that("PQ-PERF-020 | the injected defects are reported exactly, at every tie
       sprintf("at %d rows, each constraint is broken exactly as often as planned", rows),
       qa_oracle_counts(run$table), run$counts
     )
+    qa_step(
+      sprintf("at %d rows, every bad value is reported on its planned row and column", rows),
+      qa_oracle_locations(rows), run$locations
+    )
+    qa_step(
+      sprintf("at %d rows, each planned rule is broken by its planned number of rows", rows),
+      qa_oracle_rule_rows(), qa_rule_rows(run$findings)
+    )
     qa_step(sprintf("and the delivery is invalid at %d rows", rows), FALSE, run$ok)
   }
 })
@@ -93,7 +103,7 @@ test_that("PQ-PERF-021 | the two engines agree at every tier | REQ-PERF-007", {
 
     qa_step(
       sprintf("at %d rows the two engines report the same errors", rows),
-      eager$counts, streamed$counts
+      eager$findings, streamed$findings
     )
     qa_step(
       sprintf("and the same axis counts at %d rows", rows),

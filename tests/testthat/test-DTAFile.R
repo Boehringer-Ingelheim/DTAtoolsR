@@ -1060,7 +1060,8 @@ test_that("a half-written copy does not survive the failure that produced it", {
   probe <- iconv(rawToChar(as.raw(c(0x41, 0x81, 0xff, 0xfe))), from = "SHIFT-JIS", to = "UTF-8")
   skip_if_not(is.na(probe), "this platform's iconv accepts the bytes this test needs rejected")
 
-  before <- list.files(tempdir(), pattern = "^file.*\\.csv$")
+  copies <- function() list.files(dta_temp_dir(), pattern = "^dta_transcode_")
+  before <- copies()
   expect_error(dta_transcode_to_utf8(path, "SHIFT-JIS"), "cannot be decoded as")
   # The same class Arrow's refusal of invalid UTF-8 is given (test-encoding-invalid.R).
   expect_error(dta_transcode_to_utf8(path, "SHIFT-JIS"), class = "dta_encoding_invalid")
@@ -1069,8 +1070,9 @@ test_that("a half-written copy does not survive the failure that produced it", {
   # lines, and the second line of this fixture starts at byte 8.
   expect_error(dta_transcode_to_utf8(path, "SHIFT-JIS"), "offset 8")
 
-  # No copy left behind, and nothing cached that a later call could return.
-  expect_identical(list.files(tempdir(), pattern = "^file.*\\.csv$"), before)
+  # No copy left behind. (Nothing was cached either: a cached copy would have
+  # been returned by the second and third calls instead of the refusal.)
+  expect_identical(copies(), before)
 })
 
 test_that("a NUL byte is named rather than left to rawToChar()", {
@@ -1221,7 +1223,7 @@ test_that("every tabular file type accepts a pattern description", {
   }
 })
 
-test_that("a pattern description survives the factory and a YAML round trip", {
+test_that("a pattern description survives DTAFileFactory() and dta_dataset_from_list()", {
   f <- DTAFileFactory(
     type = "tsv", filename = "gf_.*[.]tsv$", pattern = TRUE,
     min_number_of_files = 1, max_number_of_files = 4,
@@ -1240,107 +1242,106 @@ test_that("a pattern description survives the factory and a YAML round trip", {
     columns = list(list(id = "STUDYID", type = "SAS Char"))
   ))
 
-
-  # ---------------------------------------------------------------------------
-  # DTAFileAny class
-  # ---------------------------------------------------------------------------
-
-  test_that("DTAFileAny constructs and carries its properties", {
-    h <- DTAFileAny(filename = "study_report.pdf")
-
-    expect_s3_class(h, "DTAtools::DTAFile")
-    expect_s3_class(h, "DTAtools::DTAFileAny")
-    # DTAFileAny is NOT a DTAFileTabular
-    expect_false(inherits(h, "DTAtools::DTAFileTabular"))
-    expect_equal(h@filename, "study_report.pdf")
-    expect_null(h@extensions)
-  })
-
-  test_that("DTAFileAny normalises extensions on construction", {
-    # Leading dot stripped, lower-cased, de-duplicated
-    h <- DTAFileAny(filename = "report.pdf", extensions = c(".PDF", "pdf"))
-    expect_equal(h@extensions, "pdf")
-  })
-
-  test_that("DTAFileAny normalises upper-case extension", {
-    h <- DTAFileAny(filename = "report.pdf", extensions = "PDF")
-    expect_equal(h@extensions, "pdf")
-  })
-
-  test_that("DTAFileAny flattens a YAML-style list of extensions", {
-    # YAML sequences parse to lists; the normaliser must unlist them
-    h <- DTAFileAny(filename = "x", extensions = list("PDF", "zip"))
-    expect_equal(h@extensions, c("pdf", "zip"))
-  })
-
-  test_that("DTAFileAny collapses all-blank extensions to NULL", {
-    h1 <- DTAFileAny(filename = "x", extensions = c("", " "))
-    expect_null(h1@extensions)
-
-    h2 <- DTAFileAny(filename = "x", extensions = NULL)
-    expect_null(h2@extensions)
-
-    h3 <- DTAFileAny(filename = "x", extensions = character(0))
-    expect_null(h3@extensions)
-  })
-
-  test_that("matches_filename(DTAFileAny) accepts any ending when extensions is NULL", {
-    # Use a pattern so various endings can match the same base pattern
-    h <- DTAFileAny(filename = "^report\\..*", pattern = TRUE)
-
-    expect_true(any(matches_filename(h, "report.pdf")))
-    expect_true(any(matches_filename(h, "report.csv")))
-    expect_true(any(matches_filename(h, "report.xpt")))
-  })
-
-  test_that("matches_filename(DTAFileAny) accepts only listed extensions", {
-    h <- DTAFileAny(filename = "report.pdf", extensions = c("pdf", "zip"))
-
-    expect_true(matches_filename(h, "report.pdf"))
-    expect_false(matches_filename(h, "report.csv"))
-    expect_false(matches_filename(h, "report.xpt"))
-  })
-
-  test_that("matches_filename(DTAFileAny) satisfies extension via compressed basename", {
-    # report.pdf.gz carries the pdf ending underneath the .gz wrapper
-    h <- DTAFileAny(filename = "report.pdf", extensions = "pdf")
-
-    expect_true(matches_filename(h, "report.pdf.gz"))
-    # but .csv.gz does NOT satisfy extensions = "pdf"
-    expect_false(matches_filename(h, "report.csv.gz"))
-  })
-
-  test_that("matches_filename(DTAFileAny) returns a vector with one element per name/pattern", {
-    # A handler carrying TWO patterns must return length 2, not a scalar TRUE/FALSE.
-    # This is load-bearing: the Shiny app reduces with any(), not isTRUE().
-    h <- DTAFileAny(
-      filename = c("report_a.pdf", "report_b.pdf"),
-      pattern = TRUE
-    )
-    result <- matches_filename(h, "report_a.pdf")
-
-    expect_length(result, 2)
-    expect_true(result[[1]])
-    expect_false(result[[2]])
-  })
-
-  test_that("DTAFileFactory(type='any') returns a DTAFileAny", {
-    h <- DTAFileFactory(type = "any", filename = "audit.log")
-
-    expect_s3_class(h, "DTAtools::DTAFileAny")
-    expect_equal(h@filename, "audit.log")
-  })
-
-  test_that("DTAFileFactory rejects an unsupported type", {
-    expect_error(DTAFileFactory(type = "xls", filename = "x.xls"), "supported")
-  })
-
-  test_that("DTAFileAny is NOT a DTAFileTabular", {
-    h <- DTAFileAny(filename = "raw.zip")
-    expect_false(inherits(h, "DTAtools::DTAFileTabular"))
-  })
-
   expect_equal(ds@files[[1]]@pattern_description, "one file per batch")
+})
+
+# ---------------------------------------------------------------------------
+# DTAFileAny class
+# ---------------------------------------------------------------------------
+
+test_that("DTAFileAny constructs and carries its properties", {
+  h <- DTAFileAny(filename = "study_report.pdf")
+
+  expect_s3_class(h, "DTAtools::DTAFile")
+  expect_s3_class(h, "DTAtools::DTAFileAny")
+  # DTAFileAny is NOT a DTAFileTabular
+  expect_false(inherits(h, "DTAtools::DTAFileTabular"))
+  expect_equal(h@filename, "study_report.pdf")
+  expect_null(h@extensions)
+})
+
+test_that("DTAFileAny normalises extensions on construction", {
+  # Leading dot stripped, lower-cased, de-duplicated
+  h <- DTAFileAny(filename = "report.pdf", extensions = c(".PDF", "pdf"))
+  expect_equal(h@extensions, "pdf")
+})
+
+test_that("DTAFileAny normalises upper-case extension", {
+  h <- DTAFileAny(filename = "report.pdf", extensions = "PDF")
+  expect_equal(h@extensions, "pdf")
+})
+
+test_that("DTAFileAny flattens a YAML-style list of extensions", {
+  # YAML sequences parse to lists; the normaliser must unlist them
+  h <- DTAFileAny(filename = "x", extensions = list("PDF", "zip"))
+  expect_equal(h@extensions, c("pdf", "zip"))
+})
+
+test_that("DTAFileAny collapses all-blank extensions to NULL", {
+  h1 <- DTAFileAny(filename = "x", extensions = c("", " "))
+  expect_null(h1@extensions)
+
+  h2 <- DTAFileAny(filename = "x", extensions = NULL)
+  expect_null(h2@extensions)
+
+  h3 <- DTAFileAny(filename = "x", extensions = character(0))
+  expect_null(h3@extensions)
+})
+
+test_that("matches_filename(DTAFileAny) accepts any ending when extensions is NULL", {
+  # Use a pattern so various endings can match the same base pattern
+  h <- DTAFileAny(filename = "^report\\..*", pattern = TRUE)
+
+  expect_true(any(matches_filename(h, "report.pdf")))
+  expect_true(any(matches_filename(h, "report.csv")))
+  expect_true(any(matches_filename(h, "report.xpt")))
+})
+
+test_that("matches_filename(DTAFileAny) accepts only listed extensions", {
+  h <- DTAFileAny(filename = "report.pdf", extensions = c("pdf", "zip"))
+
+  expect_true(matches_filename(h, "report.pdf"))
+  expect_false(matches_filename(h, "report.csv"))
+  expect_false(matches_filename(h, "report.xpt"))
+})
+
+test_that("matches_filename(DTAFileAny) satisfies extension via compressed basename", {
+  # report.pdf.gz carries the pdf ending underneath the .gz wrapper
+  h <- DTAFileAny(filename = "report.pdf", extensions = "pdf")
+
+  expect_true(matches_filename(h, "report.pdf.gz"))
+  # but .csv.gz does NOT satisfy extensions = "pdf"
+  expect_false(matches_filename(h, "report.csv.gz"))
+})
+
+test_that("matches_filename(DTAFileAny) returns a vector with one element per name/pattern", {
+  # A handler carrying TWO patterns must return length 2, not a scalar TRUE/FALSE.
+  # This is load-bearing: the Shiny app reduces with any(), not isTRUE().
+  h <- DTAFileAny(
+    filename = c("report_a.pdf", "report_b.pdf"),
+    pattern = TRUE
+  )
+  result <- matches_filename(h, "report_a.pdf")
+
+  expect_length(result, 2)
+  expect_true(result[[1]])
+  expect_false(result[[2]])
+})
+
+test_that("DTAFileFactory(type='any') returns a DTAFileAny", {
+  h <- DTAFileFactory(type = "any", filename = "audit.log")
+
+  expect_s3_class(h, "DTAtools::DTAFileAny")
+  expect_equal(h@filename, "audit.log")
+})
+
+test_that("DTAFileFactory rejects an unsupported type", {
+  expect_error(DTAFileFactory(type = "xls", filename = "x.xls"), "supported")
+})
+
+test_that("DTAFileAny is NOT a DTAFileTabular", {
+  h <- DTAFileAny(filename = "raw.zip")
+  expect_false(inherits(h, "DTAtools::DTAFileTabular"))
 })
 
 test_that("a handler without a pattern description still has none", {

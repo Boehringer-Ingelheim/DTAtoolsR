@@ -183,9 +183,14 @@ test_that("handler_* helpers fall back to their documented default on a non-hand
   expect_equal(app_fn("handler_hint")(fake), "")
   expect_equal(app_fn("handler_count_label")(fake), "")
   expect_false(app_fn("handler_matches")(fake, "anything.csv"))
-  # dta_handler_type has no error-guarded fallback branch of its own: an
-  # object that is neither DTAFileTSV nor DTAFileCSV falls through to "csv".
-  expect_equal(app_fn("dta_handler_type")(fake), "csv")
+})
+
+test_that("dta_handler_type() refuses a handler it has no file type for", {
+  fake <- structure(list(), class = "not_a_dta_handler")
+  expect_error(app_fn("dta_handler_type")(fake), "no file type for a")
+  # "csv" would save this one without its separator.
+  delim <- DTAtools::DTAFileDelim("a.psv", sep = "|")
+  expect_error(app_fn("dta_handler_type")(delim), "no file type for a")
 })
 
 # ---- dataset / metadata introspection ---------------------------------------
@@ -255,13 +260,6 @@ test_that("dta_dataset_table_names and dta_dataset_content_count reflect actual 
   expect_equal(app_fn("dta_dataset_content_count")(ds_loaded), 1L)
 })
 
-test_that("dta_dataset_content_count with NULL after unloading detects the vacuous case", {
-  # A tabular dataset with zero tables (never loaded) must count 0, not error.
-  dta <- app_fixture_dta()
-  ds <- app_fn("dta_get_dataset")(dta, "clinical_data")
-
-  expect_equal(app_fn("dta_dataset_content_count")(ds), 0L)
-})
 
 test_that("contact_display formats a name/role pair and falls back for missing parts", {
   contact_display <- app_fn("contact_display")
@@ -1078,6 +1076,31 @@ test_that("dta_specs_signature is stable for the same dataset and differs across
 
   expect_identical(sig(ds_clinical), sig(ds_clinical))
   expect_false(identical(sig(ds_clinical), sig(ds_gf)))
+})
+
+# A Raw-YAML apply keeps a dataset's validation only when both signatures are
+# unchanged, so each must see the smallest change on its side and no other.
+test_that("one changed file entry changes the handlers signature and not the specs one", {
+  ds <- app_fn("dta_get_dataset")(app_fixture_dta(), "clinical_data")
+  renamed <- ds
+  renamed@files[[1]]@filename <- "another_file.csv"
+
+  expect_false(identical(app_fn("dta_handlers_signature")(renamed), app_fn("dta_handlers_signature")(ds)))
+  expect_identical(app_fn("dta_specs_signature")(renamed), app_fn("dta_specs_signature")(ds))
+})
+
+test_that("one changed column or one removed rule changes the specs signature and not the handlers one", {
+  ds <- app_fn("dta_get_dataset")(app_fixture_dta(), "clinical_data")
+  stricter <- ds
+  stricter@specs@columns[[1]]@nullable <- !ds@specs@columns[[1]]@nullable
+  expect_gt(length(ds@specs@rules), 0)
+  fewer <- ds
+  fewer@specs@rules <- ds@specs@rules[-1]
+
+  for (changed in list(stricter, fewer)) {
+    expect_false(identical(app_fn("dta_specs_signature")(changed), app_fn("dta_specs_signature")(ds)))
+    expect_identical(app_fn("dta_handlers_signature")(changed), app_fn("dta_handlers_signature")(ds))
+  }
 })
 
 # ---- validation report --------------------------------------------------------

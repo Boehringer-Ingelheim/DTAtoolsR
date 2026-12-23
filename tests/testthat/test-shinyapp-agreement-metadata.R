@@ -160,41 +160,64 @@ test_that("the real section editor adds, edits, reorders and confirms deletion b
   })
 })
 
-test_that("invalid modal saves notify and preserve both document and entered values", {
+test_that("an invalid modal save notifies, keeps the document and leaves the dialog as it is", {
+  # The mock session ignores these calls, so what the user typed can only be
+  # lost by one of them being made: record them.
+  seen <- new.env()
+  seen$notices <- character()
+  seen$closed <- 0L
+  seen$redrawn <- 0L
+  redraw <- function(...) {
+    seen$redrawn <- seen$redrawn + 1L
+    invisible(NULL)
+  }
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ...) {
+      seen$notices <- c(seen$notices, as.character(ui))
+      invisible(NULL)
+    },
+    removeModal = function(...) {
+      seen$closed <- seen$closed + 1L
+      invisible(NULL)
+    },
+    showModal = redraw,
+    updateTextInput = redraw,
+    updateTextAreaInput = redraw,
+    .package = "shiny"
+  )
+
   shiny::testServer(.shiny_app_dir(), {
     session$setInputs(dta_file = agreement_file_input("clinical_dta.yaml"))
     enter_edit_mode(session)
-    notices <- character()
-    testthat::local_mocked_bindings(
-      showNotification = function(ui, ...) {
-        notices <<- c(notices, as.character(ui))
-        invisible(NULL)
-      },
-      .package = "shiny"
-    )
     before <- rv$dta
     session$setInputs(agreement_add = 1)
+    expect_identical(seen$redrawn, 1L)
+    seen$closed <- 0L
     session$setInputs(agreement_id = "not valid", agreement_title = "Title", agreement_text = "Draft")
     session$setInputs(agreement_save = 1)
     expect_identical(rv$dta, before)
-    expect_true(any(nzchar(notices)))
-    expect_identical(input$agreement_text, "Draft")
+    expect_true(any(nzchar(seen$notices)))
     session$setInputs(agreement_id = "scope", agreement_title = " ")
     session$setInputs(agreement_save = 2)
     expect_identical(rv$dta, before)
-    expect_gte(length(notices), 2)
+    expect_gte(length(seen$notices), 2)
+    expect_identical(c(seen$closed, seen$redrawn), c(0L, 1L))
     session$setInputs(agreement_title = "Scope")
     session$setInputs(agreement_save = 3)
+    # A valid save does close the dialog, so the record above means something.
+    expect_identical(seen$closed, 1L)
     before <- rv$dta
     session$setInputs(agreement_add = 2)
+    seen$closed <- 0L
     session$setInputs(agreement_id = "scope", agreement_title = "Duplicate", agreement_text = "Must not replace")
     session$setInputs(agreement_save = 4)
     expect_identical(rv$dta, before)
-    expect_gte(length(notices), 3)
+    expect_gte(length(seen$notices), 3)
+    expect_identical(seen$closed, 0L)
     session$setInputs(md_study_id = c("invalid", "vector"))
     session$elapse(1000)
     expect_identical(rv$dta, before)
-    expect_gte(length(notices), 4)
+    expect_gte(length(seen$notices), 4)
   })
 })
 

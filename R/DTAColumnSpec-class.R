@@ -751,14 +751,11 @@ method(as_json_schema, DTAColumnSpec) <- function(x) {
     non_null_types <- unique(schema_types[schema_types != "null"])
 
     values <- if (length(non_null_types) > 1) {
-      # No declared type (see as_json_schema_type()): the column's actual
-      # runtime storage is unknown, so the declared values are kept in their
-      # YAML representation rather than coerced to any one of them. `%in%`
-      # (dta_check_column_spec()'s enum check) compares by coercing both sides
-      # to a common type at match time, so an un-coerced numeric `1` still
-      # matches a character column holding "1", and a character "1" still
-      # matches a numeric column holding 1 -- coercing here to a single type
-      # would only ever satisfy one of the two.
+      # No declared type (see as_json_schema_type()): there is no type to
+      # coerce to, so the declared values are kept in their YAML
+      # representation and the exported schema shows them as declared. The
+      # enum check compares with `%in%`, which coerces both sides to a common
+      # type, so a numeric `1` matches a column holding "1" and the reverse.
       values_flat
     } else {
       base_type <- non_null_types[1]

@@ -1,0 +1,7 @@
+<DTADataSetTabular> : demographics
+- Name: Demographics
+i Files: none
+i Specs:
+> columns (4): STUDYID, VISIT, SUBJID, AGE
+> rules (0): not set
+i Tables (1): tab1

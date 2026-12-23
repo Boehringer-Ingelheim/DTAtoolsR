@@ -407,19 +407,27 @@ test_that("the generated fixture's expected result is arithmetic, not a recordin
   path <- file.path(dir, "oracle.csv")
   env$qa_write_large_csv(1000L, path)
 
-  ds <- check(env$qa_dta(path), persist = FALSE, quiet = TRUE)
-  status <- validation_status(ds)
   expected <- env$qa_oracle()
+  # Small read blocks, so that the streaming engine scans the file in many
+  # batches and has to carry the row numbers across them.
+  withr::local_options(DTAtools.stream_block_size = 4096L)
 
-  expect_identical(as.integer(status$n_columnspec_errors), as.integer(expected$n_columnspec_errors))
-  expect_identical(as.integer(status$n_rule_errors), as.integer(expected$n_rule_errors))
-  expect_identical(as.integer(status$n_import_errors), as.integer(expected$n_import_errors))
-  expect_false(status$ok)
-  expect_equal(
-    env$qa_counts(ds),
-    env$qa_oracle_counts(status$table[[1]]),
-    ignore_attr = TRUE
-  )
+  for (stream in c("never", "always")) {
+    ds <- check(env$qa_dta(path, stream = stream), persist = FALSE, quiet = TRUE)
+    status <- validation_status(ds)
+
+    expect_identical(as.integer(status$n_columnspec_errors), as.integer(expected$n_columnspec_errors))
+    expect_identical(as.integer(status$n_rule_errors), as.integer(expected$n_rule_errors))
+    expect_identical(as.integer(status$n_import_errors), as.integer(expected$n_import_errors))
+    expect_false(status$ok)
+    expect_equal(
+      env$qa_counts(ds),
+      env$qa_oracle_counts(status$table[[1]]),
+      ignore_attr = TRUE
+    )
+    expect_identical(env$qa_locations(ds), env$qa_oracle_locations(1000L))
+    expect_identical(env$qa_rule_rows(env$qa_messages_norm(ds)), env$qa_oracle_rule_rows())
+  }
 })
 
 test_that("the report's evidence-inventory section claims only what it contains", {
