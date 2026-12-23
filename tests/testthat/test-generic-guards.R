@@ -182,6 +182,8 @@ test_that("the skip_on_cran() tests above are not silently skipped on CI", {
   # way to observe a package-LOAD failure -- the failure happens while DTAtools
   # is being loaded, so it cannot be seen from a session where it already is --
   # and both are gated on skip_on_cran(), which skips unless NOT_CRAN is set.
+  # Both also need a source tree, so under `R CMD check` they skip whatever
+  # NOT_CRAN says; the CI step described at the end of this comment runs them.
   #
   # `R CMD check` does not set it. These tests used to run under it only because
   # fourteen test files each called Sys.setenv(NOT_CRAN = "true") at file level,

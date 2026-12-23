@@ -77,7 +77,9 @@ qa_defects <- function() {
 
 # Positions are spread across the whole file rather than clustered, so that a
 # large enough file has them in different batches. One row carries at most one
-# injected defect, which is what keeps the oracle additive.
+# injected defect, which is what keeps the oracle additive. The exception is
+# `subjid_pattern`: its rows get the same id, so they also duplicate each other
+# (qa_oracle_rule_rows() counts that).
 qa_defect_plan <- function(n_rows, defects = qa_defects()) {
   total <- sum(defects)
   if (n_rows < total + 2L) {
