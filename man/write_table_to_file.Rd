@@ -93,7 +93,8 @@ read as their declared type (import errors) is refused with a
 \code{dta_import_values_lost} error: those values are missing in the table,
 so the file would not reproduce them and would reach a different validation
 verdict. No file is written, and a file the call was to replace is left
-unchanged.
+unchanged. A CSV or TSV delivery loaded with \code{stream = "always"} keeps
+the delivered text and is written as it was delivered.
 }
 \examples{
 ds <- create_example_DTADataSetTabular(2)

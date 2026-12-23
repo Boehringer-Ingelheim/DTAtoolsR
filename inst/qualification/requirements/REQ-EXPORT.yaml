@@ -483,7 +483,9 @@ requirements:
       values that could not be read as their declared type (import errors) is
       missing them, so no file written from it could do that:
       write_table_to_file() shall abort with class dta_import_values_lost,
-      write no file and leave a file it was to replace unchanged.
+      write no file and leave a file it was to replace unchanged. A delimited
+      delivery loaded with stream = "always" keeps the delivered text and
+      shall be written with it.
     risk: high
     category: integrity
     covers: [write_table_to_file]

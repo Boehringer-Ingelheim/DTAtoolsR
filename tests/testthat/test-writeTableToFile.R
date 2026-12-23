@@ -565,6 +565,19 @@ test_that("write_table_to_file() refuses a table whose unreadable values are mis
   }
   expect_identical(readLines(out), "OLD")
   expect_identical(list.files(dir, all.files = TRUE, no.. = TRUE), "out.csv")
+
+  # The way out the refusal names: a streamed load keeps the delivered text.
+  delivered <- file.path(dir, "delivery.csv")
+  writeLines(c("ID,AGE", "A1,30", "A2,x"), delivered)
+  streamed <- load_file(
+    DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = "delivery.csv"))),
+    file = delivered, handler_index = 1, stream = "always"
+  )
+  write_table_to_file(
+    streamed, names(tables(streamed))[[1]], out,
+    sep = ",", arrange_by = NULL, overwrite = TRUE, quiet = TRUE, get_md5sum = FALSE
+  )
+  expect_identical(readLines(out), c("ID,AGE", "A1,30", "A2,x"))
 })
 
 test_that("write_table_to_file() writes a table whose missing values were missing in the delivery", {

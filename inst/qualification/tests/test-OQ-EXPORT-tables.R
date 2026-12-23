@@ -313,11 +313,11 @@ test_that("OQ-EXPORT-035 | the written file re-read reaches the same validation 
     rules = list(DTARuleColRange(id = "age_range", columns = "AGE", min = 18, max = 70))
   )
   dir <- qa_tempdir()
-  delivery <- function(name, rows) {
+  delivery <- function(name, rows, stream = "never") {
     path <- file.path(dir, name)
     writeLines(c("ID,AGE", rows), path)
     ds <- DTADataSetTabular(id = "et", specs = specs, files = list(DTAFileCSV(filename = name)))
-    load_file(ds, file = path, handler_index = 1, stream = "never")
+    load_file(ds, file = path, handler_index = 1, stream = stream)
   }
   verdict <- function(ds) {
     status <- validation_status(check(ds, persist = FALSE, quiet = TRUE))
@@ -353,6 +353,15 @@ test_that("OQ-EXPORT-035 | the written file re-read reaches the same validation 
   qa_check("writing it is refused", inherits(cond, "dta_import_values_lost"))
   qa_step("the file it was to replace is unchanged", kept, readBin(out, "raw", 1e4))
   qa_step("and no file is added beside it", before, list.files(dir, all.files = TRUE, no.. = TRUE))
+
+  # Loaded in a stream, the delivery keeps its text and is written with it.
+  streamed <- delivery("streamed.csv", c("A1,x"), stream = "always")
+  write_table_to_file(
+    streamed,
+    table = names(tables(streamed))[[1]], filename = out,
+    sep = ",", quiet = TRUE, arrange_by = NULL, overwrite = TRUE
+  )
+  qa_step("streamed, the unreadable value is written as delivered", c("ID,AGE", "A1,x"), readLines(out))
 })
 
 # ---- write_columns_to_yaml() ------------------------------------------------

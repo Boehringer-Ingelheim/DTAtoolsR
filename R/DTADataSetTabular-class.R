@@ -484,7 +484,8 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' \code{dta_import_values_lost} error: those values are missing in the table,
 #' so the file would not reproduce them and would reach a different validation
 #' verdict. No file is written, and a file the call was to replace is left
-#' unchanged.
+#' unchanged. A CSV or TSV delivery loaded with \code{stream = "always"} keeps
+#' the delivered text and is written as it was delivered.
 #' @return Invisibly, a list with \code{tables} (the data as written),
 #'   \code{table} (the table's name), \code{md5sum} (the checksum as a
 #'   single string, or \code{NA_character_} when \code{get_md5sum = FALSE}),
@@ -593,7 +594,8 @@ write_table_to_file <- function(
       c(
         "The table cannot be written without losing values.",
         "x" = "{n_lost} value{?s} could not be read as the declared type and {?is/are} missing in the table, e.g. {.val {lost$raw[[1]]}} in column {.field {lost$column[[1]]}}.",
-        "i" = "Correct the delivery and load it again."
+        "i" = "Correct the delivery and load it again.",
+        "i" = "Or load a CSV or TSV delivery with {.code stream = \"always\"}, which keeps the delivered text."
       ),
       class = "dta_import_values_lost"
     )
