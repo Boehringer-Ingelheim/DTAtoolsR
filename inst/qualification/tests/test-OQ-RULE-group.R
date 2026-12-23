@@ -228,8 +228,9 @@ test_that("OQ-RULE-046 | a malformed constraint is rejected when the rule is bui
     error = function(e) e
   )
   qa_check(
-    "a constraint naming a condition the rule does not define is rejected too",
-    inherits(unknown_condition, "condition")
+    "a constraint naming a condition the rule does not define is rejected too, naming it",
+    inherits(unknown_condition, "condition") &&
+      grepl("nonexistent", paste(conditionMessage(unknown_condition), collapse = " "), fixed = TRUE)
   )
 })
 

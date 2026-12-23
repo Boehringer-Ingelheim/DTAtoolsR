@@ -99,7 +99,7 @@ qp_column_values <- function(name, n) {
 
 # One to three rules, always including a uniqueness rule -- that is the axis the
 # reader contract broke.
-qp_rules <- function(chosen) {
+qp_rules <- function(chosen, extra = sample(2:4, sample(0:2, 1))) {
   candidates <- list(
     DTARuleColUnique(
       id = "id_unique",
@@ -114,7 +114,6 @@ qp_rules <- function(chosen) {
     )
   )
 
-  extra <- sample(2:4, sample(0:2, 1))
   candidates[c(1, extra)]
 }
 

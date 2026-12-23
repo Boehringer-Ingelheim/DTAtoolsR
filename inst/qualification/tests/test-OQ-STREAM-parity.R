@@ -58,6 +58,7 @@ test_that("OQ-STREAM-022 | the file-based campaign varies its shape and delivers
   qa_check("nor exceeds its maximum of seven", max(n_columns) <= 7L)
   qa_check("the number of rules never drops below one", min(n_rules) >= 1L)
   qa_check("nor exceeds three", max(n_rules) <= 3L)
+  qa_check("and both differ from case to case", length(unique(n_columns)) > 1L && length(unique(n_rules)) > 1L)
   # Both deliveries have to occur, or half the reader is untested by this
   # campaign.
   qa_check("at least one generated case is delivered compressed", any(gzipped))
@@ -86,7 +87,7 @@ test_that("OQ-STREAM-023 | the eager and streaming engines agree on a file with 
       path = path,
       declared = basename(path),
       specs = DTAColumnSpecCollection(
-        columns = qp_column_pool()[c("ID", "AGE", "XKEY")], rules = qp_rules(c("ID", "AGE"))
+        columns = qp_column_pool()[c("ID", "AGE", "XKEY")], rules = qp_rules(c("ID", "AGE"), extra = 2:4)
       ),
       rows = n
     )
@@ -165,7 +166,7 @@ test_that("OQ-STREAM-026 | the eager and streaming engines agree on an R-typed t
     case <- list(
       frame = as.data.frame(columns, stringsAsFactors = FALSE),
       specs = DTAColumnSpecCollection(
-        columns = qp_memory_pool()[c("ID", "AGE", "XKEY")], rules = qp_rules(c("ID", "AGE"))
+        columns = qp_memory_pool()[c("ID", "AGE", "XKEY")], rules = qp_rules(c("ID", "AGE"), extra = 2:4)
       ),
       rows = n,
       batch_rows = 3L,
@@ -398,15 +399,19 @@ test_that("OQ-STREAM-031 | inspect() reports the same row context for a streamed
     # A columnspec message carries its row context under context_*; a rule
     # message instead carries a failing-row preview under failing_* (see
     # dta_inspect_tabular_message()). Whichever this message has, compare it.
-    compare_cols <- intersect(
-      grep("^(context_|failing_)", names(eager_info), value = TRUE),
-      grep("^(context_|failing_)", names(lazy_info), value = TRUE)
-    )
-    qa_check(paste("row detail is reported on both engines for", k), length(compare_cols) > 0)
+    detail_of <- function(info) sort(grep("^(context_|failing_)", names(info), value = TRUE), method = "radix")
+    compare_cols <- detail_of(eager_info)
+    qa_check(paste("row detail is reported for", k), length(compare_cols) > 0)
+    qa_step(paste("in the same columns on both engines for", k), compare_cols, detail_of(lazy_info))
     qa_step(
       paste("and it matches between the eager and the streamed engine for", k),
       ip_as_char(eager_info[, compare_cols, drop = FALSE]),
       ip_as_char(lazy_info[, compare_cols, drop = FALSE])
     )
   }
+
+  # A held table whose file is gone cannot be read again.
+  unlink(path)
+  gone <- tryCatch(inspect(lazy, id = lazy_msgs$id[[1]], as_tibble = FALSE), error = function(e) e)
+  qa_check("inspect() then raises, and returns no table", inherits(gone, "error"))
 })

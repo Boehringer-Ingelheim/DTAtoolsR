@@ -130,7 +130,9 @@ test_that("IQ-ENV-006 | every Imports package is installed and satisfies its min
 test_that("IQ-ENV-007 | the Suggests package inventory is recorded without requiring presence | REQ-ENV-007", {
   deps <- qual_dependency_check()
   rows <- deps[deps$field == "Suggests", , drop = FALSE]
-  qa_check("at least one Suggests package is declared", nrow(rows) > 0)
+  declared <- trimws(sub("\\(.*$", "", strsplit(utils::packageDescription("DTAtools")$Suggests, ",")[[1]]))
+  qa_check("at least one Suggests package is declared", length(declared[nzchar(declared)]) > 0)
+  qa_step("every declared Suggests package is in the inventory", declared[nzchar(declared)], rows$package)
 
   inventory <- paste(
     sprintf("%s(%s)", rows$package, ifelse(rows$installed, "present", "absent")),
