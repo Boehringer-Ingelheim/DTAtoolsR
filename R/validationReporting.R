@@ -550,10 +550,14 @@ S7::method(messages, DTA) <- function(
 #'   \code{NA} and whose \code{why} says so: not an error, and not a count of
 #'   zero.
 #'
-#'   The rows of a streamed table are read from its file again. When the file has
-#'   been changed or removed since \code{check()} (its size or modification time
-#'   differs), a message that needs a row stops \code{inspect()} with a
-#'   \code{dta_delivery_changed} error; run \code{check()} again.
+#'   The rows of a streamed table, or of a query over a dataset, are read from
+#'   its files again. When a file has been changed or removed since
+#'   \code{check()} (its size or modification time differs), a message that needs
+#'   a row stops \code{inspect()} with a \code{dta_delivery_changed} error; run
+#'   \code{check()} again. One such table stops \code{inspect()} of every message
+#'   of its dataset at once, and \code{write_validation_report()} then has no
+#'   detail for that dataset; the messages of its other tables can be inspected
+#'   by their \code{id}.
 #' @seealso \code{\link{explain_messages}} for the same findings in plain language.
 #' @usage inspect(x, ...)
 #' @examples
@@ -620,14 +624,17 @@ dta_find_dataset_specs <- function(x, dataset_name) {
 #' allowed values and shows the offending one.
 #'
 #' When \code{inspect()} cannot read a dataset's detail (a streamed file that
-#' was moved or removed after \code{check()}, say), the messages of that dataset
-#' say so rather than claim that nothing offended or that a value is missing:
+#' was changed or removed after \code{check()}, say), the messages of that
+#' dataset say so rather than claim that nothing offended or that a value is
+#' missing:
 #' \emph{"The offending value could not be read: "} followed by the reason, for
 #' a column-spec or import finding that shows a value (a matrix header finding
 #' among them), and \emph{"The offending rows could not be read: "} followed by
 #' the reason, for a rule. The reason is the one of that dataset only.
 #' A finding that shows no value (an absent or undeclared column, a check that
-#' was not run) says what it is as usual. A delivery that cannot be read at all
+#' was not run) says what it is as usual. For a changed or removed file, what
+#' \code{check()} stored still says what each column-spec or import finding
+#' should have been. A delivery that cannot be read at all
 #' aborts.
 #' @param x A checked \code{DTA} or \code{DTADataSet} (anything
 #'   \code{messages()} and \code{inspect()} accept).
@@ -679,6 +686,16 @@ explain_messages <- function(x, id = NULL, n = 20) {
     msg_row <- msgs[i, , drop = FALSE]
     idx <- by_id[[as.character(msg_row$id)]]
     detail <- if (is.null(idx)) msg_row else inspected[idx, , drop = FALSE]
+    group <- dta_inspect_group(msg_row$dataset)
+    # A rewritten or removed delivery leaves what check() stored: the record of
+    # a column-spec or import finding, which names the constraint.
+    if (is.null(idx) && group %in% isolated$changed &&
+      as.character(msg_row$source) %in% c("columnspec", "import")) {
+      ds <- if (inherits(x, "DTAtools::DTA")) x@datasets[[as.character(msg_row$dataset)]] else x
+      detail <- dta_inspect_records_to_df(list(
+        dta_inspect_tabular_message(ds, msg_row, context = FALSE)
+      ))
+    }
     rule_def <- NULL
     if (identical(as.character(msg_row$source), "rule") && !is.na(msg_row$rule_id)) {
       rule_def <- dta_find_rule_def(x, as.character(msg_row$dataset), as.character(msg_row$rule_id))
@@ -688,8 +705,8 @@ explain_messages <- function(x, id = NULL, n = 20) {
       specs = dta_find_dataset_specs(x, as.character(msg_row$dataset)),
       # only a finding whose detail is the bare messages() row is unreadable,
       # and only for the reason its own dataset failed with
-      unreadable = if (is.null(idx) && dta_inspect_group(msg_row$dataset) %in% names(unreadable)) {
-        unreadable[[dta_inspect_group(msg_row$dataset)]]
+      unreadable = if (is.null(idx) && group %in% names(unreadable)) {
+        unreadable[[group]]
       }
     )
   })
@@ -719,11 +736,13 @@ dta_inspect_group <- function(dataset) {
 #' @param x A DTADataSetTabular or DTADataSetList.
 #' @param msgs The `messages()` rows to inspect.
 #' @return A list: `detail`, the `inspect()` rows of the groups that could be
-#'   read (`NULL` when none could), and `failures`, a named character vector
+#'   read (`NULL` when none could), `failures`, a named character vector
 #'   with the reason (its trailing white space trimmed) of each group that
-#'   could not, named by `dta_inspect_group()`.
+#'   could not, named by `dta_inspect_group()`, and `changed`, the names of
+#'   those that could not because their delivery was changed or removed.
 dta_inspect_isolated <- function(x, msgs) {
   failures <- character(0)
+  changed <- character(0)
   detail <- tryCatch(
     inspect(x, id = msgs$id, as_tibble = FALSE),
     error = function(e) {
@@ -739,6 +758,9 @@ dta_inspect_isolated <- function(x, msgs) {
               stop(e2)
             }
             failures[[group]] <<- trimws(conditionMessage(e2))
+            if (inherits(e2, "dta_delivery_changed")) {
+              changed <<- c(changed, group)
+            }
             NULL
           }
         )
@@ -747,7 +769,7 @@ dta_inspect_isolated <- function(x, msgs) {
       if (length(parts) == 0) NULL else dta_rbind_fill(unname(parts))
     }
   )
-  list(detail = detail, failures = failures)
+  list(detail = detail, failures = failures, changed = changed)
 }
 
 #' @keywords internal
@@ -828,7 +850,9 @@ dta_explain_rule_info <- function(rule_def, specs = NULL) {
 #'   of a rule's notes depends on the declared types of its columns.
 #' @param unreadable The reason `inspect()` failed for the whole call, or `NULL`
 #'   when it did not: a rule's offending rows and a column spec's or import's
-#'   offending value are then reported as unreadable rather than as absent.
+#'   offending value are then reported as unreadable rather than as absent, and,
+#'   where the record names no constraint, the finding's own message stands
+#'   for it.
 #' @return A one-row data.frame as described in `explain_messages()`.
 dta_explain_one <- function(msg_row, detail, rule_def, specs = NULL, unreadable = NULL) {
   row1 <- detail[1, , drop = FALSE]
@@ -868,11 +892,17 @@ dta_explain_one <- function(msg_row, detail, rule_def, specs = NULL, unreadable 
     if (!"columnspec_keyword" %in% names(row1) || is.na(row1[["columnspec_keyword"]])) {
       row1[["columnspec_keyword"]] <- as.character(msg_row$keyword)
     }
-    should_be <- .report_columnspec_expected_text(row1, html = FALSE)
-    # Only a finding that shows the offending value needs it read: an absent
-    # column, an undeclared one, a check that was not run have none to show,
+    # Only the detail holds the constraint and the offending value. An absent
+    # column, an undeclared one, a check that was not run have neither to show,
     # and say what they are without it.
-    actual <- if (is.null(unreadable) || row1[["columnspec_keyword"]] %in% .report_columnspec_keywords_without_value) {
+    readable <- is.null(unreadable) ||
+      row1[["columnspec_keyword"]] %in% .report_columnspec_keywords_without_value
+    should_be <- if (readable || "columnspec_columnspec" %in% names(row1)) {
+      .report_columnspec_expected_text(row1, html = FALSE)
+    } else {
+      problem
+    }
+    actual <- if (readable) {
       .report_columnspec_actual_text(row1, html = FALSE)
     } else {
       paste0("The offending value could not be read: ", unreadable)
@@ -1390,9 +1420,9 @@ dta_filter_import_matches <- function(import_errors, msg_row) {
 #'   never saw -- "abc" where the check read `NA`, "1.50" and "1.5" as two
 #'   values where it read one. A table in memory was typed when it was loaded,
 #'   so this changes nothing for it. `NULL` leaves the text as read.
-#' @param validated The change signal `check()` recorded for the table, or
-#'   `NULL`. A dataset whose files no longer give that signal is refused with a
-#'   `dta_delivery_changed` error.
+#' @param validated The source signal `check()` recorded for the table, or
+#'   `NULL`. A table whose files no longer give that signal is refused with a
+#'   `dta_delivery_changed` error (see [dta_refuse_changed_delivery()]).
 #' @return A data.frame, or `NULL` when `tbl` cannot be safely re-read.
 #' @keywords internal
 dta_inspect_table_frame <- function(tbl, columns = NULL, max_row = NULL, specs = NULL, rows = NULL,
@@ -1405,16 +1435,9 @@ dta_inspect_table_frame <- function(tbl, columns = NULL, max_row = NULL, specs =
     return(NULL)
   }
 
-  # A dataset is read again from its files. What a rewritten or removed file
+  # The table is read again from its files. What a rewritten or removed file
   # holds now is not what the findings are about.
-  if (inherits(tbl, "Dataset") && !is.null(validated) &&
-    !identical(validated, dta_table_change_signal(tbl))) {
-    delivered <- basename(dta_dataset_source_files(tbl))
-    cli::cli_abort(
-      "The delivered file {.file {delivered}} was changed or removed after it was validated; run {.fn check} again.",
-      class = "dta_delivery_changed"
-    )
-  }
+  dta_refuse_changed_delivery(tbl, validated)
 
   frame <- dta_read_lazy_frame(tbl, columns = columns, max_row = max_row, rows = rows)
   if (is.null(specs)) {
@@ -1561,7 +1584,7 @@ dta_inspect_rule_needed_columns <- function(rule_def) {
 
 #' @keywords internal
 dta_inspect_tabular_message <- function(x, msg_row, source = c("auto", "memory", "artifact"),
-                                        row_frames = list()) {
+                                        row_frames = list(), context = TRUE) {
   source <- match.arg(source)
   table_name <- as.character(msg_row$target)
   details <- validation_errors(x, table = table_name, source = source)
@@ -1584,7 +1607,8 @@ dta_inspect_tabular_message <- function(x, msg_row, source = c("auto", "memory",
   # would return NULL anyway, so the read is skipped rather than materialising
   # (or scanning) the table for no reason.
   msg_row_no <- suppressWarnings(as.numeric(msg_row$row))
-  has_row <- length(msg_row_no) == 1 && !is.na(msg_row_no) && msg_row_no >= 1
+  # `context = FALSE` reads no table: what check() stored, without the rows.
+  has_row <- context && length(msg_row_no) == 1 && !is.na(msg_row_no) && msg_row_no >= 1
 
   if (identical(as.character(msg_row$source), "columnspec")) {
     columnspec_full <- details$columnspec_errors$full_error
@@ -1658,7 +1682,7 @@ dta_inspect_tabular_message <- function(x, msg_row, source = c("auto", "memory",
       raw_table,
       columns = dta_inspect_rule_needed_columns(rule_def),
       specs = x@specs,
-      validated = x@validation_index[[table_name]]$table_hash
+      validated = x@validation_index[[table_name]]$source_signal
     )
   } else {
     NULL
@@ -1839,7 +1863,7 @@ dta_inspect_context_frame <- function(x, raw_table, table_name, row_cols, msg_ro
     return(dta_inspect_table_frame(
       raw_table,
       columns = row_cols, max_row = msg_row_no, specs = x@specs,
-      validated = x@validation_index[[table_name]]$table_hash
+      validated = x@validation_index[[table_name]]$source_signal
     ))
   }
   shared[, c(dta_inspect_shown_columns(row_cols, names(raw_table)), ".row"), drop = FALSE]
@@ -1883,7 +1907,7 @@ dta_inspect_row_frames <- function(x, msg_rows) {
     out[[table_name]] <- dta_inspect_table_frame(
       tbl,
       columns = wanted, rows = row_no[mine], specs = x@specs,
-      validated = x@validation_index[[table_name]]$table_hash
+      validated = x@validation_index[[table_name]]$source_signal
     )
   }
   out

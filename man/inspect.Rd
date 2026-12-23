@@ -37,10 +37,14 @@ evaluated") comes back as a record whose \code{failing_row_count} is
 \code{NA} and whose \code{why} says so: not an error, and not a count of
 zero.
 
-The rows of a streamed table are read from its file again. When the file has
-been changed or removed since \code{check()} (its size or modification time
-differs), a message that needs a row stops \code{inspect()} with a
-\code{dta_delivery_changed} error; run \code{check()} again.
+The rows of a streamed table, or of a query over a dataset, are read from
+its files again. When a file has been changed or removed since
+\code{check()} (its size or modification time differs), a message that needs
+a row stops \code{inspect()} with a \code{dta_delivery_changed} error; run
+\code{check()} again. One such table stops \code{inspect()} of every message
+of its dataset at once, and \code{write_validation_report()} then has no
+detail for that dataset; the messages of its other tables can be inspected
+by their \code{id}.
 }
 \description{
 Displays detailed, human-friendly diagnostics for one or more validation

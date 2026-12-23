@@ -997,6 +997,8 @@ test_that("the Inputs section does not give a rewritten file's size and time as 
   expect_identical(inputs$`Size (bytes)`, "changed since validation")
   expect_true(is.na(inputs$`Modified (UTC)`))
 
+  # Windows refuses to delete a file Arrow still holds open.
+  invisible(gc())
   unlink(csv)
   expect_identical(.report_inputs_df(dta)$`Size (bytes)`, "file not found")
 })

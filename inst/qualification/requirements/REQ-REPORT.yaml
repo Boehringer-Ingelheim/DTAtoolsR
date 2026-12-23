@@ -190,9 +190,9 @@ requirements:
       table, and either the delivered file it was read from -- with that
       file's size and modification time -- or, for a table held in memory, its
       content-hash stamp, which is a hexadecimal digest of at least 128 bits
-      (at least 32 hexadecimal characters). Where a streamed table's file was
-      changed after the check, the document shall say so instead of giving the
-      size and time of what is there now.
+      (at least 32 hexadecimal characters). Where a file behind a lazily held
+      table was changed after the check, the document shall say so instead of
+      giving the size and time of what is there now.
     risk: high
     category: integrity
     covers: [write_validation_report]

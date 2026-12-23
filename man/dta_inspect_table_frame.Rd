@@ -37,9 +37,9 @@ about costs one scan, where a frame per message cost one scan each and
 made a report of N messages over R rows O(N * R). \code{max_row} is then
 ignored.}
 
-\item{validated}{The change signal \code{check()} recorded for the table, or
-\code{NULL}. A dataset whose files no longer give that signal is refused with a
-\code{dta_delivery_changed} error.}
+\item{validated}{The source signal \code{check()} recorded for the table, or
+\code{NULL}. A table whose files no longer give that signal is refused with a
+\code{dta_delivery_changed} error (see \code{\link[=dta_refuse_changed_delivery]{dta_refuse_changed_delivery()}}).}
 }
 \value{
 A data.frame, or \code{NULL} when \code{tbl} cannot be safely re-read.

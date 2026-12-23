@@ -1243,4 +1243,20 @@ limitations:
       read blocks, 117 MB for an 81 MB file and 464 MB for a 325 MB file. The
       behaviour past the limit is taken from Arrow's source, not measured. The
       figure of a run is arrow_pool_peak_mb of its benchmark; the qualification
-      records it and does not judge it.
+      records it and does not judge it, and judges what Arrow still holds when
+      the last batch is checked.
+
+  - id: LIM-044
+    title: What a rule remembers grows with its distinct groups or keys
+    affects: [REQ-PERF-010]
+    reference: tests/test-PQ-PERF-scale.R (PQ-PERF-025)
+    consequence: >
+      A group rule keeps an entry in R for every distinct group. A uniqueness
+      rule keeps every distinct key: in Arrow's memory while Arrow counts them
+      over a dataset before the scan, and in R where it does not (with
+      fail_fast, for a query or a one-shot stream, for a logical key column, or
+      with DTAtools.stream_arrow_unique = FALSE). The row-key rule of a matrix
+      dataset is a uniqueness rule with one key per row. A delivery with
+      millions of groups or keys needs that memory whatever the batch size. The
+      memory case measures a delivery whose one uniqueness rule Arrow counts,
+      and no group rule.

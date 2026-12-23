@@ -2312,6 +2312,66 @@ dta_table_change_signal <- function(x) {
   NULL
 }
 
+#' @title The Files a Lazily Held Table Reads
+#' @description
+#' A dataset's own files, and for a query those of the data under it, of the
+#' other side of a join and of what a union adds. An in-memory table, a
+#' record-batch reader and anything else without files gives none.
+#' @param x A table representation.
+#' @return A character vector of paths, possibly empty.
+#' @keywords internal
+dta_lazy_source_files <- function(x) {
+  if (inherits(x, "arrow_dplyr_query")) {
+    # arrow offers no accessor; unclass() keeps `$` from being read as a column.
+    query <- unclass(x)
+    parts <- list(query$.data, query$join$right_data, query$union_all$right_data)
+  } else if (inherits(x, "UnionDataset")) {
+    parts <- x$children
+  } else if (inherits(x, "Dataset")) {
+    return(dta_dataset_source_files(x))
+  } else {
+    parts <- list()
+  }
+  as.character(unlist(lapply(parts, dta_lazy_source_files)))
+}
+
+#' @title The Identity of What a Lazily Held Table Reads
+#' @description
+#' Names, sizes and modification times of [dta_lazy_source_files()]. `check()`
+#' records it beside the verdict, and everything that reads the rows again
+#' compares: it says whether the delivery is still the one the verdict is about.
+#' It is not the change signal `check()` skips by, which a query does not have:
+#' another filter over the same files is another table.
+#' @param x A table representation.
+#' @return A single string, or `NULL` for a table that reads no file.
+#' @keywords internal
+dta_table_source_signal <- function(x) {
+  files <- dta_lazy_source_files(x)
+  if (length(files) == 0) {
+    return(NULL)
+  }
+  info <- file.info(files)
+  dta_hash_object(list(files = files, size = info$size, mtime = info$mtime))
+}
+
+#' @title Refuse to Read the Rows of a Changed Delivery
+#' @param x A table representation.
+#' @param validated The source signal `check()` recorded, or `NULL` when the
+#'   table was not checked or reads no file.
+#' @return `NULL`, invisibly; aborts with a `dta_delivery_changed` error when the
+#'   files no longer give `validated`.
+#' @keywords internal
+dta_refuse_changed_delivery <- function(x, validated) {
+  if (is.null(validated) || identical(validated, dta_table_source_signal(x))) {
+    return(invisible(NULL))
+  }
+  delivered <- basename(dta_lazy_source_files(x))
+  cli::cli_abort(
+    "The delivered file{?s} {.file {delivered}} {?was/were} changed or removed after {?it was/they were} validated; run {.fn check} again.",
+    class = "dta_delivery_changed"
+  )
+}
+
 #' @title Is This Table Lazy?
 #' @param x A table representation.
 #' @return `TRUE` when the table is scanned rather than held in memory.

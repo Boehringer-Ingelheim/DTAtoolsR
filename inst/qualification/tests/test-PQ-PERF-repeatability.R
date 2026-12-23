@@ -343,15 +343,18 @@ test_that("PQ-PERF-035 | repeated validations leave nothing behind | REQ-PERF-01
       as.data.frame(arrow::read_csv_arrow(path))
     )
   })
+  # Anything a validation keeps adds up over forty of them; together they may
+  # not hold as much as one copy of the file they read.
+  size_mb <- file.size(path) / 1024^2
   qa_check(
-    sprintf("forty validations hold no more than 10 MB more than before (%.1f MB)", grown),
-    grown < 10,
-    detail = c(grown = grown)
+    sprintf("forty validations hold less than one copy of the delivery more than before (%.1f MB, the file has %.1f)", grown, size_mb),
+    grown < size_mb,
+    detail = c(grown = grown, delivery_mb = size_mb)
   )
   qa_check(
     sprintf("and the same measure sees twenty retained copies (%.1f MB)", control),
-    control > 10,
-    detail = c(control = control)
+    control > size_mb,
+    detail = c(control = control, delivery_mb = size_mb)
   )
 })
 

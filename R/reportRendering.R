@@ -492,13 +492,11 @@
       # Every input is listed, named or not.
       nm <- if (nzchar(table_names[[k]])) table_names[[k]] else paste0("table ", k)
       if (inherits(tbl, "Dataset") || inherits(tbl, "arrow_dplyr_query")) {
-        # A query is a lazy view of a dataset: its files are the dataset's.
-        files <- dta_dataset_source_files(if (inherits(tbl, "Dataset")) tbl else tbl$.data)
+        files <- dta_lazy_source_files(tbl)
         if (length(files) == 0) files <- NA_character_
         kind <- if (inherits(tbl, "Dataset")) "streamed" else "lazy query"
-        validated <- ds@validation_index[[nm]]$table_hash
-        changed <- inherits(tbl, "Dataset") && !is.null(validated) &&
-          !identical(validated, dta_table_change_signal(tbl))
+        validated <- ds@validation_index[[nm]]$source_signal
+        changed <- !is.null(validated) && !identical(validated, dta_table_source_signal(tbl))
         for (path in files) {
           rows[[length(rows) + 1L]] <- input_row(id, nm, kind, path, container = chain_of(nm), changed = changed)
         }

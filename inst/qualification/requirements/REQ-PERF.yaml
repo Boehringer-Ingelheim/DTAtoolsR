@@ -39,7 +39,8 @@ requirements:
       standalone HTML report shall state its verdict and list its findings, the
       Word document shall describe the declared columns and rules it was
       checked against, and the exported data file shall hold its rows as they
-      were checked.
+      were checked: when a file behind a lazily held table was changed or
+      removed after the check, none shall be written.
     risk: high
     category: functional
     covers: [write_validation_report, write_dta, write_table_to_file]
@@ -117,18 +118,27 @@ requirements:
 
   - id: REQ-PERF-010
     text: >
-      The memory R holds during a streamed check shall not grow in proportion
-      to the delivery: a hundredfold increase in rows shall raise the peak of
-      R's heap by less than the size of the larger delivery.
+      The memory a streamed check holds shall not grow with the number of rows:
+      between a delivery and one a hundred times as long, what R holds while the
+      batches are checked and what Arrow holds by the last batch shall each grow
+      by less than 4 bytes per added row, and the peak of R's heap by less than
+      the size of the longer delivery. Excepted are the row errors kept in
+      memory, at most max_errors of each kind, and what a rule has to remember:
+      an entry for every distinct group of a group rule and for every distinct
+      key of a uniqueness rule (LIM-044).
     risk: high
     category: performance
     covers: [validate_file_stream, validation_benchmark]
     source: inst/qualification/docs/validation-plan.md
     notes: >
       This is the property that makes streaming worth having: the engine never
-      holds the table, where the in-memory engine does. It is judged on R's
-      heap only. What Arrow reads ahead of the check is held outside that heap
-      and does grow with the delivery up to Arrow's own limit (LIM-043).
+      holds the table, where the in-memory engine does. Memory in use is judged,
+      read after a full collection at every batch. The Arrow share is judged at
+      the last batch, because what Arrow reads ahead of the check is held in its
+      pool before that and does grow with the delivery, up to Arrow's own limit
+      (LIM-043). Four bytes per row is half of what keeping one text or double
+      value of every row takes; keeping less than that, such as one integer
+      column, would pass.
 
   - id: REQ-PERF-011
     text: >

@@ -433,6 +433,12 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' @title Write DTA Table to File
 #' @description
 #' Write a named DTA table saved in a DTADataSetTabular object to a file.
+#'
+#' A table held lazily (streamed, or a query over a dataset) is read from its
+#' files for this. When \code{check()} has judged it and a file has been
+#' changed or removed since (its size or modification time differs), nothing is
+#' written and the call stops with a \code{dta_delivery_changed} error; run
+#' \code{check()} again.
 #' @importFrom dplyr arrange across everything
 #' @importFrom magrittr %>%
 #' @importFrom utils write.table
@@ -525,6 +531,9 @@ write_table_to_file <- function(
   }
 
   table_data <- DTADataSetTabular@tables[[table]]
+  # A lazy table is read from its files now: after check(), they have to be the
+  # ones that were checked.
+  dta_refuse_changed_delivery(table_data, DTADataSetTabular@validation_index[[table]]$source_signal)
   # Named in a refusal, before arranging turns a lazy table into a query that
   # no longer knows the file it reads.
   source_file <- dta_single_source_file(table_data)
@@ -1923,6 +1932,8 @@ S7::method(check, DTADataSetTabular) <- function(
       x@tables[[table_name]] <- refreshed
       table_hash <- dta_table_change_signal(current_table)
     }
+    # Taken before the scan, so a file rewritten while it runs counts as changed.
+    source_signal <- dta_table_source_signal(current_table)
 
     # A lazy table is a scan plan over files, not data, and the plan holds only
     # while those files are there. Scanning one whose file has since been
@@ -1967,6 +1978,7 @@ S7::method(check, DTADataSetTabular) <- function(
         validated_at = validated_at,
         ok = FALSE,
         table_hash = table_hash,
+        source_signal = source_signal,
         specs_hash = specs_hash,
         n_columnspec_errors = details$n_columnspec_errors,
         n_rule_errors = details$n_rule_errors,
@@ -2083,6 +2095,7 @@ S7::method(check, DTADataSetTabular) <- function(
       validated_at = validated_at,
       ok = isTRUE(details$ok),
       table_hash = table_hash,
+      source_signal = source_signal,
       specs_hash = specs_hash,
       n_columnspec_errors = details$n_columnspec_errors,
       n_rule_errors = details$n_rule_errors,

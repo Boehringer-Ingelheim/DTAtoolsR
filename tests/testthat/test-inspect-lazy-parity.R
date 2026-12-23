@@ -379,6 +379,8 @@ test_that("inspect() refuses the rows of a streamed table once its file is rewri
   # Row 3 holds SEX "X"; row 2 holds AGE 70.
   expect_identical(inspect(ds, id = cell, as_tibble = FALSE)$context_SEX, "X")
   expect_identical(inspect(ds, id = rule, as_tibble = FALSE)$failing_AGE, 70)
+  explained <- suppressMessages(explain_messages(ds))
+  expect_identical(explained$should_be[explained$source == "columnspec"], "Must be one of: M, F.")
 
   changes <- list(
     rewritten = function() writeLines(c(delivered[[1]], "z,1,F", "y,2,F", "x,3,F", "w,4,F"), path),
@@ -390,6 +392,17 @@ test_that("inspect() refuses the rows of a streamed table once its file is rewri
     expect_error(inspect(ds, id = rule), class = "dta_delivery_changed")
     # All messages at once take the shared read.
     expect_error(inspect(ds), class = "dta_delivery_changed")
+    # What was to be there is still told; what is there now is not.
+    now <- suppressMessages(explain_messages(ds))
+    expect_identical(now$should_be, explained$should_be)
+    expect_match(
+      now$actual[now$source == "columnspec"],
+      "^The offending value could not be read: .*pl[.]csv"
+    )
+    expect_match(
+      now$actual[now$source == "rule"],
+      "^The offending rows could not be read: .*pl[.]csv"
+    )
   }
 
   # Checking again makes the findings and the rows one again.
@@ -397,4 +410,74 @@ test_that("inspect() refuses the rows of a streamed table once its file is rewri
   ds <- check(ds, persist = FALSE, quiet = TRUE)
   again <- messages(ds, as_tibble = FALSE)
   expect_identical(inspect(ds, id = again$id, as_tibble = FALSE)$failing_AGE, 80)
+})
+
+test_that("a query over a streamed file is refused once the file changes, as the file itself is", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "pl.csv")
+  writeLines(c("ID,AGE", "a,30", "b,70"), path)
+  specs <- DTAColumnSpecCollection(
+    columns = list(
+      ID = DTAColumnSpec(id = "ID", type = "SAS Char"),
+      AGE = DTAColumnSpec(id = "AGE", type = "SAS Num")
+    ),
+    rules = list(DTARuleFactory("age_range", "col_range", columns = "AGE", min = 18, max = 65))
+  )
+  query <- dplyr::select(arrow::open_dataset(path, format = "csv"), ID, AGE)
+  ds <- DTADataSetTabular(id = "d", specs = specs, tables = list(t = query))
+  export <- file.path(dir, "out.tsv")
+  write <- function(x) write_table_to_file(x, table = "t", filename = export, quiet = TRUE, get_md5sum = FALSE)
+
+  # Not yet checked: there is no verdict a new file could belie.
+  write(ds)
+  expect_identical(readLines(export), c("ID\tAGE", "a\t30", "b\t70"))
+  unlink(export)
+
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  rule <- messages(ds, as_tibble = FALSE)$id
+  expect_identical(as.numeric(inspect(ds, id = rule, as_tibble = FALSE)$failing_AGE), 70)
+
+  writeLines(c("ID,AGE", "y,19", "z,99", "w,20"), path)
+  expect_error(inspect(ds, id = rule), "pl.csv", fixed = TRUE, class = "dta_delivery_changed")
+  expect_error(write(ds), "pl.csv", fixed = TRUE, class = "dta_delivery_changed")
+  expect_false(file.exists(export))
+  inputs <- DTAtools:::.report_inputs_df(DTA(datasets = list(d = ds), metadata = create_example_DTAMetaData()))
+  expect_identical(inputs$`Size (bytes)`, "changed since validation")
+
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  write(ds)
+  expect_identical(readLines(export), c("ID\tAGE", "w\t20", "y\t19", "z\t99"))
+})
+
+test_that("loading a corrected file again leaves nothing to refuse the export over", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "pl.csv")
+  writeLines(c("ID", "a"), path)
+  specs <- DTAColumnSpecCollection(columns = list(ID = DTAColumnSpec(id = "ID", type = "SAS Char")))
+  ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = "pl.csv")))
+  ds <- check(load_file(ds, file = path, handler_index = 1, stream = "always"), persist = FALSE, quiet = TRUE)
+
+  writeLines(c("ID", "b", "c"), path)
+  export <- file.path(dir, "out.tsv")
+  write <- function(x) {
+    write_table_to_file(x, table = names(tables(x))[[1]], filename = export, quiet = TRUE, get_md5sum = FALSE)
+  }
+  expect_error(write(ds), class = "dta_delivery_changed")
+  write(load_file(ds, file = path, handler_index = 1, stream = "always"))
+  expect_identical(readLines(export), c("ID", "b", "c"))
+})
+
+test_that("the files behind a query are found through joins, unions and nesting", {
+  dir <- withr::local_tempdir()
+  for (name in c("a.csv", "b.csv")) writeLines(c("ID,AGE", "x,1"), file.path(dir, name))
+  a <- arrow::open_dataset(file.path(dir, "a.csv"), format = "csv")
+  b <- arrow::open_dataset(file.path(dir, "b.csv"), format = "csv")
+  behind <- function(x) basename(DTAtools:::dta_lazy_source_files(x))
+
+  grouped <- dplyr::summarise(dplyr::group_by(a, ID), n = dplyr::n())
+  expect_identical(behind(dplyr::filter(grouped, n > 0)), "a.csv")
+  expect_identical(behind(dplyr::left_join(a, b, by = "ID")), c("a.csv", "b.csv"))
+  expect_identical(behind(dplyr::union_all(a, b)), c("a.csv", "b.csv"))
+  expect_identical(behind(arrow::open_dataset(list(a, b))), c("a.csv", "b.csv"))
+  expect_identical(behind(dplyr::select(arrow::arrow_table(x = 1), x)), character(0))
 })

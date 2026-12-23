@@ -67,14 +67,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
-- `inspect()` on a streamed table whose file had been rewritten after
-  `check()` showed the new file's rows as those of the old findings, and
-  reported 0 or other counts of failing rows. It now stops with a
-  `dta_delivery_changed` error; `explain_messages()` says the rows could not
-  be read, and the HTML report shows only the messages and warns. The report's
-  "Inputs" table says "changed since validation" for such a file, where it gave
-  the new file's size and time as those of the validated one. Run `check()`
-  again after a delivery changes.
+- `inspect()` on a streamed table, or on a query over a dataset, whose file had
+  been rewritten after `check()` showed the new file's rows as those of the old
+  findings, and `write_table_to_file()` exported them. Both now stop with a
+  `dta_delivery_changed` error, and the export writes nothing.
+  `explain_messages()` says the values and rows could not be read, still naming
+  what each column should have held, and the HTML report shows only the
+  messages and warns. The report's "Inputs" table says "changed since
+  validation" for such a file, where it gave the new file's size and time as
+  those of the validated one. Run `check()` again after a delivery changes.
+
+- `explain_messages()` printed "Must be one of: .", "Must be of type: ." or
+  "Must be at most  character(s)." for a finding whose rows could not be read.
+  "Should be" now states what the check recorded, or else the finding's own
+  message.
 
 - The installation qualification fails on a file under the installed `shiny/`
   or `extdata/` folder that the released file list does not hold (IQ-ENV-025);

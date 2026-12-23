@@ -155,14 +155,13 @@ test_that("PQ-PERF-022 | a compressed delivery reaches the verdict of its plain 
   )
 })
 
-test_that("PQ-PERF-023 | every measured run records its cost | REQ-PERF-011", {
+test_that("PQ-PERF-023 | every measured run records its cost | REQ-PERF-011 | tags: subprocess", {
   dir <- qa_tempdir()
   path <- file.path(dir, "measured.csv")
   qa_write_large_csv(min(qa_tier_rows()), path)
 
   # Readings of this process's own, taken around the run, to hold the
   # recorded figures against.
-  used_before <- sum(gc()[, 2])
   clock <- system.time(run <- ps_measure(path, "always", "PQ-PERF-023", "measure", min(qa_tier_rows())))
   qa_check("a measured run returns its metrics", !is.null(run$metrics) && nrow(run$metrics) == 1)
 
@@ -253,10 +252,47 @@ test_that("PQ-PERF-023 | every measured run records its cost | REQ-PERF-011", {
     within(cpu, .Machine$double.eps, spent + 0.05),
     detail = c(recorded = cpu, call = spent)
   )
+  # The two peaks, in a process where this is the first thing Arrow does, so
+  # that the run sets the pool's high-water mark; and with a block of 190 MB the
+  # check allocates and drops on its way, which only a peak still knows of.
+  own <- withr::with_envvar(
+    qa_child_env(
+      QA_DELIVERY = path,
+      QA_GENERATORS = normalizePath(testthat::test_path("helper-generators.R"), winslash = "/")
+    ),
+    qa_subprocess({
+      eval(parse(text = Sys.getenv("QA_LOAD")))
+      source(Sys.getenv("QA_GENERATORS"))
+      specs <- qa_specs()
+      check_batch <- get("dta_columnspec_errors", asNamespace("DTAtools"))
+      spiked <- FALSE
+      utils::assignInNamespace("dta_columnspec_errors", function(specs, table, ...) {
+        if (!spiked) {
+          spiked <<- TRUE
+          block <- numeric(25e6)
+          invisible(gc())
+          rm(block)
+        }
+        check_batch(specs, table, ...)
+      }, ns = "DTAtools")
+      mark <- function() as.numeric(arrow::default_memory_pool()$max_memory)
+      used <- sum(gc()[, 2])
+      marked <- mark()
+      result <- validate_file_stream(specs, Sys.getenv("QA_DELIVERY"), benchmark = TRUE, verbose = FALSE)
+      list(metrics = attr(result, "benchmark", exact = TRUE), used = used, marked = marked, mark = mark())
+    })
+  )
+  block_mb <- 25e6 * 8 / 1024^2
   qa_check(
-    "the R heap peak is at least what was in use when the run began",
-    within(m$r_peak_mb, 0.9 * used_before, Inf),
-    detail = c(recorded = m$r_peak_mb, before = used_before)
+    "the R heap peak includes the block the check allocated and dropped",
+    own$metrics$r_peak_mb >= own$used + block_mb - 1,
+    detail = c(recorded = own$metrics$r_peak_mb, before = own$used, block = block_mb)
+  )
+  added_mb <- (own$mark - own$marked) / 1024^2
+  qa_check(
+    "the Arrow figure of the call is what the call added to the pool's high-water mark",
+    added_mb > 0 && abs(own$metrics$arrow_call_mb - added_mb) < 0.001 && isTRUE(own$metrics$arrow_call_exact),
+    detail = c(recorded = own$metrics$arrow_call_mb, added = added_mb)
   )
   qa_check(
     "the Arrow pool peak is positive, and covers what the run added to it",
@@ -306,38 +342,67 @@ test_that("PQ-PERF-024 | time grows no faster than twice as fast as the data | R
   }
 })
 
-# The R memory one check adds to a process of its own, loading included, read
-# with gc() by the suite. A fresh process per run, so that nothing an earlier
-# case left on the heap is in the figure. A small read block, so that even the
-# middle tier is many batches.
-ps_heap_rise <- function(path, stream) {
+# What one check adds to the memory of a process of its own, loading included.
+# A fresh process per run, so that nothing an earlier case left behind is in the
+# figures, and a small read block, so that even the middle tier is many batches.
+#
+# Memory in use is read after a full collection as each batch reaches the column
+# checks: R's heap, and what Arrow's pool holds. `peak` is R's high-water mark
+# over the whole run. `hold` makes the check keep what it must not, to show that
+# the readings see it.
+ps_memory <- function(path, stream, hold = "nothing") {
   generators <- normalizePath(testthat::test_path("helper-generators.R"), winslash = "/")
   withr::with_envvar(
-    qa_child_env(QA_DELIVERY = path, QA_STREAM = stream, QA_GENERATORS = generators),
+    qa_child_env(QA_DELIVERY = path, QA_STREAM = stream, QA_HOLD = hold, QA_GENERATORS = generators),
     qa_subprocess(
       {
         eval(parse(text = Sys.getenv("QA_LOAD")))
         source(Sys.getenv("QA_GENERATORS"))
         options(DTAtools.stream_block_size = 262144L)
+        delivery <- Sys.getenv("QA_DELIVERY")
         specs <- qa_specs()
         for (ns in c("arrow", "dplyr", "vroom")) loadNamespace(ns)
+        used <- function() sum(gc(full = TRUE)[, 2])
+        pooled <- function() arrow::default_memory_pool()$bytes_allocated / 1024^2
+        heap <- numeric(0)
+        pool <- numeric(0)
+        kept <- list()
+        check_batch <- get("dta_columnspec_errors", asNamespace("DTAtools"))
+        utils::assignInNamespace("dta_columnspec_errors", function(specs, table, ...) {
+          if (Sys.getenv("QA_HOLD") == "column") {
+            kept[[length(kept) + 1L]] <<- paste0(table$SUBJID)
+          }
+          if (Sys.getenv("QA_HOLD") == "table" && length(kept) == 0L) {
+            kept[[1L]] <<- arrow::read_csv_arrow(delivery, as_data_frame = FALSE)
+          }
+          heap[[length(heap) + 1L]] <<- used()
+          pool[[length(pool) + 1L]] <<- pooled()
+          check_batch(specs, table, ...)
+        }, ns = "DTAtools")
         before <- sum(gc(reset = TRUE, full = TRUE)[, 2])
+        pool_before <- pooled()
         metrics <- NULL
         if (Sys.getenv("QA_STREAM") == "always") {
-          details <- validate_file_stream(specs, Sys.getenv("QA_DELIVERY"), benchmark = TRUE, verbose = FALSE)
+          details <- validate_file_stream(specs, delivery, benchmark = TRUE, verbose = FALSE)
           metrics <- attr(details, "benchmark")
         } else {
-          checked <- check(qa_dta(Sys.getenv("QA_DELIVERY"), specs, stream = "never"), persist = FALSE, quiet = TRUE)
+          checked <- check(qa_dta(delivery, specs, stream = "never"), persist = FALSE, quiet = TRUE)
         }
         g <- gc()
-        list(rise = sum(g[, which(colnames(g) == "max used") + 1L]) - before, metrics = metrics)
+        list(
+          batches = length(heap),
+          in_use = max(heap) - before,
+          pool_at_end = pool[[length(pool)]] - pool_before,
+          peak = sum(g[, which(colnames(g) == "max used") + 1L]) - before,
+          metrics = metrics
+        )
       },
       timeout_sec = 900
     )
   )
 }
 
-test_that("PQ-PERF-025 | the R memory of a streamed check does not grow with the delivery | REQ-PERF-010 | tags: slow,scale-standard,subprocess", {
+test_that("PQ-PERF-025 | the memory a streamed check holds does not grow with the delivery | REQ-PERF-010 | tags: slow,scale-standard,subprocess", {
   qa_skip_unless_scale("standard")
 
   dir <- qa_tempdir()
@@ -346,28 +411,64 @@ test_that("PQ-PERF-025 | the R memory of a streamed check does not grow with the
   for (i in 1:2) qa_write_large_csv(tiers[[i]], paths[[i]])
   # What a process holding the larger delivery would have to add at least.
   size_mb <- file.size(paths[[2]]) / 1024^2
+  # Keeping one text or number of every row takes 8 bytes a row; half of that is
+  # the most the added rows may cost.
+  limit_mb <- 4 * diff(tiers) / 1024^2
 
   # What one process adds over another is the difference the rows make: what
   # the package and a first check cost is in both.
-  grown <- function(stream) {
-    runs <- lapply(paths, ps_heap_rise, stream = stream)
-    for (i in 1:2) {
-      qa_perf("PQ-PERF-025", as.character(tiers[[i]]), tiers[[i]], sprintf("%s (stream = %s)", basename(paths[[i]]), stream), runs[[i]]$metrics)
+  run <- function(i, stream, hold = "nothing") {
+    seen <- ps_memory(paths[[i]], stream, hold)
+    if (hold == "nothing" && !is.null(seen$metrics)) {
+      # The run stops to collect at every batch, so its times are not recorded.
+      recorded <- seen$metrics
+      recorded[c("elapsed_sec", "cpu_user_sec", "cpu_sys_sec", "rows_per_sec")] <- NA_real_
+      qa_perf("PQ-PERF-025", as.character(tiers[[i]]), tiers[[i]], sprintf("%s (stream = %s, memory sampled per batch)", basename(paths[[i]]), stream), recorded)
     }
-    runs[[2]]$rise - runs[[1]]$rise
+    seen
   }
-  streamed <- grown("always")
-  in_memory <- grown("never")
+  small <- run(1, "always")
+  large <- run(2, "always")
+  grown <- function(what) large[[what]] - small[[what]]
 
+  # A reading for every block of the file, or the figures are not of the run.
   qa_check(
-    sprintf("from %d to %d rows, the R heap peak of a streamed check grew by less than the %.0f MB of the delivery", tiers[[1]], tiers[[2]], size_mb),
-    streamed < size_mb,
-    detail = c(grown_mb = streamed, delivery_mb = size_mb)
+    "memory is read throughout the check, at least once for every block of the delivery",
+    large$batches >= floor(file.size(paths[[2]]) / 262144),
+    detail = c(batches = large$batches, size_mb = size_mb)
   )
-  # The measure has to be able to fail: the engine that does hold the table
-  # must be seen to hold it.
   qa_check(
-    "and the same measure shows the in-memory engine holding the delivery",
+    sprintf("from %d to %d rows, what R holds during a streamed check grew by less than %.1f MB", tiers[[1]], tiers[[2]], limit_mb),
+    grown("in_use") < limit_mb,
+    detail = c(grown_mb = grown("in_use"), limit_mb = limit_mb)
+  )
+  qa_check(
+    sprintf("and what Arrow holds by the last batch grew by less than %.1f MB", limit_mb),
+    grown("pool_at_end") < limit_mb,
+    detail = c(grown_mb = grown("pool_at_end"), limit_mb = limit_mb)
+  )
+  qa_check(
+    sprintf("the peak of R's heap grew by less than the %.0f MB of the delivery", size_mb),
+    grown("peak") < size_mb,
+    detail = c(grown_mb = grown("peak"), delivery_mb = size_mb)
+  )
+
+  # Each measure has to be able to fail.
+  column <- run(2, "always", hold = "column")
+  qa_check(
+    "a check keeping one column of every row is seen in what R holds",
+    column$in_use - small$in_use > limit_mb,
+    detail = c(grown_mb = column$in_use - small$in_use, limit_mb = limit_mb)
+  )
+  table <- run(2, "always", hold = "table")
+  qa_check(
+    "a check holding the delivery as an Arrow table is seen in what Arrow holds",
+    table$pool_at_end - small$pool_at_end > limit_mb,
+    detail = c(grown_mb = table$pool_at_end - small$pool_at_end, limit_mb = limit_mb)
+  )
+  in_memory <- run(2, "never")$peak - run(1, "never")$peak
+  qa_check(
+    "and the in-memory engine is seen to hold the delivery in R's peak",
     in_memory > size_mb,
     detail = c(grown_mb = in_memory, delivery_mb = size_mb)
   )
