@@ -413,5 +413,9 @@ test_that("OQ-STREAM-031 | inspect() reports the same row context for a streamed
   # A held table whose file is gone cannot be read again.
   unlink(path)
   gone <- tryCatch(inspect(lazy, id = lazy_msgs$id[[1]], as_tibble = FALSE), error = function(e) e)
-  qa_check("inspect() then raises, and returns no table", inherits(gone, "error"))
+  # Any crash is an error too, so the message has to be about the file.
+  qa_check(
+    "inspect() then raises an error that names the file, and returns no table",
+    inherits(gone, "error") && grepl(basename(path), conditionMessage(gone), fixed = TRUE)
+  )
 })

@@ -101,12 +101,14 @@ test_that("OQ-TYPE-051 | check() reads the number forms of a delivered column as
   ), path)
   ds <- DTADataSetTabular(
     id = "numbers",
-    specs = DTAColumnSpecCollection(columns = list(
-      ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = FALSE),
-      X = DTAColumnSpec(id = "X", type = "SAS Num", nullable = TRUE)
+    specs = DTAColumnSpecCollection(
+      columns = list(
+        ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = FALSE),
+        X = DTAColumnSpec(id = "X", type = "SAS Num", nullable = TRUE)
+      ),
+      # The range shows what was read: 12, 12 and 1000 are outside, 16 is inside.
+      rules = list(DTARuleColRange(id = "x_range", columns = "X", range = c(13, 999)))
     ),
-    # The range shows what was read: 12, 12 and 1000 are outside, 16 is inside.
-    rules = list(DTARuleColRange(id = "x_range", columns = "X", range = c(13, 999)))),
     files = list(DTAFileCSV(filename = "numbers.csv"))
   )
   for (stream in c("never", "always")) {
