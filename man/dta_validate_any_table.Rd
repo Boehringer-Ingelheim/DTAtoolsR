@@ -43,7 +43,9 @@ reason they are here: only retention is capped.}
 \item{use_threads}{Logical. Whether Arrow's Scanner should use multiple
 threads for I/O and decompression. Arrow buffers batches ahead of R in its
 own C++ pool, outside the R heap, so single-threaded scanning is the lever
-when RSS rather than speed is the constraint.}
+when RSS rather than speed is the constraint. It does not apply to the
+extra pass over the key columns that a \code{col_unique} rule may make before
+the scan.}
 
 \item{fail_fast}{Logical. Stop at the first batch that shows any problem
 instead of scanning to the end. The report is then explicitly incomplete

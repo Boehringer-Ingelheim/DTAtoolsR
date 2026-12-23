@@ -64,7 +64,8 @@ answer and hours spent restating it per row.}
 \item{use_threads}{Logical. Whether Arrow's Scanner should use multiple
 threads for I/O and decompression. Arrow buffers batches ahead of R in its
 own C++ pool, outside the R heap. Single-threaded scanning is the lever when
-RSS rather than speed is the constraint.}
+RSS rather than speed is the constraint. It does not apply to the extra pass
+over the key columns that a \code{col_unique} rule may make before the scan.}
 
 \item{verbose}{Logical. Print progress.}
 
@@ -118,7 +119,7 @@ per-batch accumulator.
 \item A uniqueness rule that cannot take that path falls back to an R-side key
 set whose memory grows with the number of distinct keys (roughly 100 bytes
 per key). That happens when the source is not a text-typed dataset (for
-example Parquet, which carries its own types), when the source is a
+example a Parquet dataset that stores non-text types), when the source is a
 consumable reader rather than a re-scannable dataset, or when Arrow
 refuses the cast of a declared-numeric key. Grouped rules likewise hold
 state per distinct group.

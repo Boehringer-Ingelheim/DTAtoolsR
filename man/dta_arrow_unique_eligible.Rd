@@ -18,8 +18,9 @@ columns' declared types, as above.}
 A list with \code{ok} -- a single, non-\code{NA} logical -- and
 \code{numeric_columns}, the key columns whose spec declares a numeric type
 (\code{character(0)} for an all-text key, and always \code{character(0)} when \code{ok} is
-\code{FALSE}). A list rather than a bare logical because the caller needs both
-answers and deriving the second one twice could let them drift.
+\code{FALSE}); and \code{integer_columns}, the subset of those declared as an integer
+type. A list rather than a bare logical because the caller needs these
+answers and deriving them twice could let them drift.
 }
 \description{
 \code{TRUE} only when every one of the following holds; any failure -- including

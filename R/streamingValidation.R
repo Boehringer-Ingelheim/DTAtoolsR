@@ -2385,7 +2385,9 @@ dta_table_column_names <- function(table) {
 #' @param use_threads Logical. Whether Arrow's Scanner should use multiple
 #'   threads for I/O and decompression. Arrow buffers batches ahead of R in its
 #'   own C++ pool, outside the R heap, so single-threaded scanning is the lever
-#'   when RSS rather than speed is the constraint.
+#'   when RSS rather than speed is the constraint. It does not apply to the
+#'   extra pass over the key columns that a `col_unique` rule may make before
+#'   the scan.
 #' @param fail_fast Logical. Stop at the first batch that shows any problem
 #'   instead of scanning to the end. The report is then explicitly incomplete
 #'   and carries a `partial_scan` attribute. Ignored for a table already held in
@@ -2797,9 +2799,8 @@ dta_open_validation_dataset <- function(path,
     grepl("\\.parquet$", path, ignore.case = TRUE)
 
   if (is_parquet) {
-    # Parquet stores its own types, so the spec-driven column types that keep a
-    # delimited reader from inferring "007" as 7 are unnecessary here: the
-    # types were fixed when the cache was written.
+    # Parquet carries its own schema, so no column type is pinned here. A cache
+    # written by cache_as_parquet() holds every column as text.
     return(arrow::open_dataset(path, format = "parquet"))
   }
 
@@ -2961,7 +2962,8 @@ cache_as_parquet <- function(specs,
 #' @param use_threads Logical. Whether Arrow's Scanner should use multiple
 #'   threads for I/O and decompression. Arrow buffers batches ahead of R in its
 #'   own C++ pool, outside the R heap. Single-threaded scanning is the lever when
-#'   RSS rather than speed is the constraint.
+#'   RSS rather than speed is the constraint. It does not apply to the extra pass
+#'   over the key columns that a `col_unique` rule may make before the scan.
 #' @param verbose Logical. Print progress.
 #' @param benchmark Logical. If TRUE, measures runtime and memory for this call
 #'   and attaches the result as the `"benchmark"` attribute on the returned
@@ -2983,7 +2985,7 @@ cache_as_parquet <- function(specs,
 #' * A uniqueness rule that cannot take that path falls back to an R-side key
 #'   set whose memory grows with the number of distinct keys (roughly 100 bytes
 #'   per key). That happens when the source is not a text-typed dataset (for
-#'   example Parquet, which carries its own types), when the source is a
+#'   example a Parquet dataset that stores non-text types), when the source is a
 #'   consumable reader rather than a re-scannable dataset, or when Arrow
 #'   refuses the cast of a declared-numeric key. Grouped rules likewise hold
 #'   state per distinct group.

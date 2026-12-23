@@ -215,8 +215,9 @@ dta_stream_unique_arrow_enabled <- function() {
 #' @return A list with `ok` -- a single, non-`NA` logical -- and
 #'   `numeric_columns`, the key columns whose spec declares a numeric type
 #'   (`character(0)` for an all-text key, and always `character(0)` when `ok` is
-#'   `FALSE`). A list rather than a bare logical because the caller needs both
-#'   answers and deriving the second one twice could let them drift.
+#'   `FALSE`); and `integer_columns`, the subset of those declared as an integer
+#'   type. A list rather than a bare logical because the caller needs these
+#'   answers and deriving them twice could let them drift.
 #' @keywords internal
 dta_arrow_unique_eligible <- function(rule, source, specs = NULL) {
   ineligible <- list(
