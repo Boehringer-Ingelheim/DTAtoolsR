@@ -23,7 +23,7 @@ areas:
     min_tests: 52
   - area: TYPE
     title: Declared types and typing at read
-    min_tests: 47
+    min_tests: 48
   - area: VAL
     title: Validation engine and result accessors
     min_tests: 59
@@ -47,7 +47,7 @@ areas:
     min_tests: 28
   - area: TMPL
     title: Templates, inheritance and controlled vocabulary
-    min_tests: 188
+    min_tests: 191
   - area: EXPORT
     title: Document and data export
     min_tests: 88
