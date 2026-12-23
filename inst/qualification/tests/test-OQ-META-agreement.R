@@ -61,7 +61,17 @@ test_that("OQ-META-022 | new metadata defaults and YAML round trips preserve leg
     "Legacy title", "1.0", NULL, "Header", list(), list(), list(), list(),
     "Correction procedure", "Reviewer", list(id = "legacy", version = "1.0")
   )
-  qa_step("existing positional provenance retains its meaning", list(id = "legacy", version = "1.0"), legacy@template)
+  qa_step(
+    "every positional argument given here keeps its meaning",
+    list(
+      title = "Legacy title", version = "1.0", header = "Header", error_handling = "Correction procedure",
+      authorized_for_corrections = "Reviewer", template = list(id = "legacy", version = "1.0")
+    ),
+    list(
+      title = legacy@title, version = legacy@version, header = legacy@header, error_handling = legacy@error_handling,
+      authorized_for_corrections = legacy@authorized_for_corrections, template = legacy@template
+    )
+  )
   qa_step("empty study defaults to a list", list(), legacy@study)
   qa_step("empty sections defaults to a list", list(), legacy@sections)
   qa_step("new unset properties are omitted", character(), intersect(c("study", "sections"), names(as.list(legacy))))

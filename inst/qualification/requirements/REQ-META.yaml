@@ -74,7 +74,8 @@ requirements:
       A date-valued field supplied as a string that starts with an ISO date but
       carries trailing text shall still become a Date, and shall record one
       import issue carrying the field path, the original string verbatim, the
-      declared type and the reason "trailing_residue".
+      declared type ("Date", the type the text was read into) and the reason
+      "trailing_residue".
     risk: high
     category: integrity
     covers: [DTAMetaData, metadata_import_errors]
