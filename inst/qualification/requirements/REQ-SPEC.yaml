@@ -149,7 +149,7 @@ requirements:
       accepts.
     risk: medium
     category: interface
-    covers: [DTADataSetFactory, DTAFileFactory, DTAColumnSpecStructureFactory]
+    covers: [DTADataSetFactory, DTAFileFactory, DTAColumnSpecStructureFactory, DTARuleFactory]
     source: R/DTADataSet-class.R
 
   # ---- writing a specification back --------------------------------------------

@@ -98,6 +98,7 @@ test_that("DTARuleFactory() aborts on an unrecognised rule type", {
     DTARuleFactory("r5", "not_a_real_type"),
     regexp = "Unknown rule type: not_a_real_type"
   )
+  expect_error(DTARuleFactory("r5", "not_a_real_type"), "col_unique", fixed = TRUE)
 })
 
 test_that("DTARule() stores its declared properties", {

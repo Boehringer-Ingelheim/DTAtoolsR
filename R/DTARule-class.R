@@ -151,7 +151,7 @@ DTARuleFactory <- function(id, type, ...) {
     col_range = DTAtools::DTARuleColRange,
     col_unique = DTAtools::DTARuleColUnique,
     group_condition = DTAtools::DTARuleGroupCondition,
-    cli::cli_abort("Unknown rule type: {type}")
+    cli::cli_abort("Unknown rule type: {type}. Supported types: {names(ctors)}.")
   )
 
   # Exact names only: R would otherwise partially match an abbreviation such as
