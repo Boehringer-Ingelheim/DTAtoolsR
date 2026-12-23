@@ -227,3 +227,12 @@ cont_zip_add_empty <- function(base, names, name = "long.zip", env = parent.fram
   )
   cont_write(name, out, env = env)
 }
+
+# Does `text` show the directory `dir`, in any of the ways a path is spelt?
+cont_names_dir <- function(text, dir) {
+  spellings <- c(
+    dir, normalizePath(dir, winslash = "/", mustWork = FALSE),
+    normalizePath(dir, winslash = "\\", mustWork = FALSE)
+  )
+  any(vapply(spellings, grepl, logical(1), x = text, fixed = TRUE))
+}

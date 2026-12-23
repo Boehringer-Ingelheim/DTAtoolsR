@@ -445,7 +445,7 @@ test_that("OQ-CONT-046 | load_file() refuses a .zip or .xpt for an entry that do
       base = grepl("sdtm_csv.zip", msg, fixed = TRUE),
       container = grepl("is a container", msg, fixed = TRUE),
       hint = grepl("load_delivery(", msg, fixed = TRUE),
-      no_dir = !grepl(dirname(zip), msg, fixed = TRUE)
+      no_dir = !cont_names_dir(msg, dirname(zip))
     )
   )
   x <- cont_catch(load_file(cont_dta("csv"), dataset = "ae", file = cont_fx("sdtm.xpt")))
