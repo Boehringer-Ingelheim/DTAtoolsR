@@ -183,8 +183,12 @@ requirements:
 
   - id: REQ-PERF-015
     text: >
-      Repeated validations shall not accumulate memory or leave temporary files
-      behind.
+      Repeated validations shall not accumulate memory. A validation shall
+      leave the session's settings as it found them and leave no file behind,
+      except the two the package keeps for the session: the UTF-8 copy of a
+      delivery declared in another encoding, written once for that delivery,
+      and the row errors past the in-memory limit, written to directories the
+      result names.
     risk: medium
     category: performance
     covers: [check]

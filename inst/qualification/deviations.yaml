@@ -1217,3 +1217,15 @@ limitations:
       With pattern = TRUE a declaration such as data[.]csv also accepts a file
       whose name merely contains it, such as metadata.csv. Write ^ and $ to
       require the whole name.
+
+  - id: LIM-042
+    title: Written-out row errors and converted copies stay until the R session ends
+    affects: [REQ-PERF-015]
+    reference: tests/test-PQ-PERF-repeatability.R (PQ-PERF-035)
+    consequence: >
+      A validation that finds more row errors than it holds in memory writes the
+      rest to a new directory under the temporary directory, and nothing removes
+      it before the session ends, so every further such validation adds another.
+      A delivery declared in another encoding leaves one UTF-8 copy of the whole
+      file there. A process that runs for long and checks many large or faulty
+      deliveries needs the disk space, or has to be restarted.
