@@ -69,6 +69,17 @@ test_that("OQ-RULE-001 | the accepted operator vocabulary is exactly the documen
     error = function(e) e
   )
   qa_check("an unsupported operator raises a condition", inherits(err, "condition"))
+  # The fifteen names REQ-RULE-001 lists.
+  supported <- c(
+    "equals", "equal", "not_equals", "not_equal", "in", "not_in", "greater", "less",
+    "greater_equal", "less_equal", "min", "max", "range", "pattern", "empty"
+  )
+  text <- if (inherits(err, "condition")) paste(conditionMessage(err), collapse = " ") else ""
+  qa_step(
+    "and the condition names every supported operator",
+    character(0),
+    supported[!vapply(paste0("\\b", supported, "\\b"), grepl, logical(1), x = text)]
+  )
 })
 
 test_that("OQ-RULE-002 | equals and its alias select the matching rows | REQ-RULE-002", {
@@ -96,7 +107,7 @@ test_that("OQ-RULE-005 | not_in selects everything outside the set | REQ-RULE-00
   # Recorded because it is the opposite of how `in` treats it, and a rule
   # author has to know which way round it goes.
   qa_step(
-    "the two non-members and the missing value are selected",
+    "the non-member C and the missing value are selected",
     2L, ro_selected("not_in", c("A", "B"), values)
   )
 })
@@ -122,11 +133,14 @@ test_that("OQ-RULE-007 | greater_equal and less_equal include the bound | REQ-RU
 })
 
 test_that("OQ-RULE-008 | a missing value is never selected by an ordering comparison | REQ-RULE-004", {
+  # Against -1e6 the two numbers are greater and neither is less, so each count
+  # below is that of the numbers alone.
   values <- c(10, 20, NA)
-  for (operator in c("greater", "less", "greater_equal", "less_equal")) {
+  expected <- c(greater = 2L, less = 0L, greater_equal = 2L, less_equal = 0L)
+  for (operator in names(expected)) {
     qa_step(
       sprintf("%s does not select the missing value", operator),
-      TRUE, ro_selected(operator, -1e6, values) <= 2L
+      expected[[operator]], ro_selected(operator, -1e6, values)
     )
   }
 })
@@ -273,6 +287,10 @@ test_that("OQ-RULE-012 | empty selects absent values, and blanks in text columns
     "in a numeric column only the missing value is empty",
     1L, ro_selected("empty", TRUE, c(1, 2, NA))
   )
+  qa_step(
+    "in a factor column a blank level and a missing value are both empty",
+    2L, ro_selected("empty", TRUE, factor(c("a", "", NA)))
+  )
 })
 
 test_that("OQ-RULE-013 | a numeric bound is compared as a number, not as text | REQ-RULE-009", {
@@ -281,16 +299,18 @@ test_that("OQ-RULE-013 | a numeric bound is compared as a number, not as text | 
   # the column to integer -- a decision the whole-column and streaming engines
   # legitimately make differently. The same file would pass on one path and
   # fail on the other.
-  frame <- data.frame(
-    V = c(1e6, 999999),
-    FLAG = c("no", "no"),
-    stringsAsFactors = FALSE
-  )
-  result <- rule_check_col_condition(ro_rule("equals", 1000000), frame)
-  qa_step(
-    "a double compares equal to the integer bound naming the same number",
-    1L, as.integer(sub("^.*: ([0-9]+) rows.*$", "\\1", result$message))
-  )
+  holdings <- list(double = c(1e6, 999999), integer = c(1000000L, 999999L))
+  # The bounds as text, which is where a comparison of texts differs from a
+  # comparison of numbers: R writes the double 1e6 as "1e+06" and the integer
+  # as "1000000".
+  for (holding in names(holdings)) {
+    for (bound in list(1000000, "1000000", "1e6")) {
+      qa_step(
+        sprintf("the %s bound %s selects the one equal row of the %s column", class(bound), format(bound), holding),
+        1L, ro_selected("equals", bound, holdings[[holding]])
+      )
+    }
+  }
 })
 
 test_that("OQ-RULE-014 | a text column keeps its leading zeros in a comparison | REQ-RULE-010", {
@@ -323,6 +343,18 @@ test_that("OQ-RULE-050 | an operator given the wrong number of values is rejecte
   qa_check("range with three values is rejected", rejects("range", c(0, 100, 5)))
   qa_check("in with no values is rejected", rejects("in", character(0)))
   qa_check("empty with a non-logical value is rejected", rejects("empty", "yes"))
+  qa_check(
+    "a consequent with two values is rejected as a condition clause is",
+    inherits(
+      tryCatch(
+        DTARuleColCondition(
+          id = "then_two", condition = list(A = list(equals = "x")), then = list(B = list(equals = c("y", "z")))
+        ),
+        error = function(e) e
+      ),
+      "dta_condition_arity_error"
+    )
+  )
 
   qa_step("in with two values is accepted and selects both", 2L, ro_selected("in", c("A", "B"), c("A", "B", "C")))
   qa_step("range with two values is accepted", 3L, ro_selected("range", c(2, 4), c(1, 2, 3, 4, 5)))

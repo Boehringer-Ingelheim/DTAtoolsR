@@ -403,3 +403,16 @@ qa_counts <- function(x, ...) {
 qa_exact_double <- function(text) {
   as.vector(arrow::Array$create(text)$cast(arrow::float64()))
 }
+
+# Leaves LC_COLLATE set to a locale whose sort() is not the C one, so that a
+# case can tell locale-dependent ordering from C ordering; skips when none is
+# installed. The caller restores the locale.
+qa_skip_unless_linguistic_collation <- function() {
+  for (locale in c("en_US.UTF-8", "de_DE.UTF-8", "English_United States.utf8")) {
+    set <- suppressWarnings(Sys.setlocale("LC_COLLATE", locale))
+    if (nzchar(set) && !identical(sort(c("b", "A", "a", "B")), c("A", "B", "a", "b"))) {
+      return(invisible(locale))
+    }
+  }
+  testthat::skip("no locale with linguistic collation is installed")
+}
