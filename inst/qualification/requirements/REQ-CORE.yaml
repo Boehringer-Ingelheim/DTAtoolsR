@@ -260,3 +260,26 @@ requirements:
       A limitation's affects list reached neither the matrix nor the report,
       so a reviewer reading the matrix could not know that a recorded
       limitation bears on a requirement shown there.
+
+  - id: REQ-CORE-019
+    text: >
+      Each meta check shall fail on a suite that violates its rule, naming what
+      violates it, and no meta check shall fail on a suite that violates none.
+      The rules are: M1, every test title follows the grammar; M2, no test case
+      id is used twice and each agrees with the name of its file; M3, every
+      requirement a test names exists; M4, every requirement is named by a test;
+      M5, every exported symbol is covered by a requirement; M6, every covered
+      symbol is exported; M7, every open deviation is bound by a
+      qa_known_deviation() call, a mention in a comment being none; M8, no
+      snapshot expectation exists; M9, no deviation or limitation id is used
+      twice; M10, every test case the run selected reported a result; M11, every
+      area holds its min_tests; M12, the suite was written for the installed
+      version; M13, every tag is a permitted one; M14, no measured throughput is
+      below the floor the run was given, and an unfiltered run of the
+      performance stage that was given a floor measured a throughput.
+    risk: high
+    category: integrity
+    covers: [run_qualification]
+    source: >
+      inst/qualification/docs/maintaining.md (Writing a test case; When a meta
+      check fails); help of run_qualification() (perf_floor)

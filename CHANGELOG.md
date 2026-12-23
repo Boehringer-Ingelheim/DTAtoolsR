@@ -67,6 +67,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Qualification meta check M2 also fails for a test case whose id does not
+  agree with the name of its file (stage and area), as `maintaining.md` said it
+  did; it only looked for repeated ids.
+
 - `columns_specs_from_word()` no longer drops a table row that has no id but
   other cells filled; it aborts with class `dta_word_import_error` naming the
   row (counted below the header row) and the table. Permitted values that

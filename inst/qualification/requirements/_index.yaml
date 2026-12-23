@@ -14,7 +14,7 @@ package_version: 0.32.0
 areas:
   - area: CORE
     title: The qualification runner itself
-    min_tests: 18
+    min_tests: 33
   - area: ENV
     title: Installed system and environment
     min_tests: 23

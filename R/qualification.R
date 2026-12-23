@@ -806,9 +806,21 @@ qual_meta_checks <- function(req_df, dev_df, lim_df, disc_df, tests_df, exp_df,
     }
   )
 
-  ids <- disc_df$tc_id[disc_df$ok]
-  dup <- unique(ids[duplicated(ids)])
-  add("M2", "Test case ids are unique", length(dup) == 0, paste(dup, collapse = ", "))
+  named <- disc_df[disc_df$ok, , drop = FALSE]
+  dup <- unique(named$tc_id[duplicated(named$tc_id)])
+  # The file of a case carries its stage and area: test-OQ-VAL.R or
+  # test-OQ-VAL-<topic>.R. A filter on an area misses a case filed elsewhere.
+  stem <- sub("\\.[Rr]$", "", named$file)
+  home <- sprintf("test-%s-%s", named$stage, named$area)
+  misfiled <- stem != home & !startsWith(stem, paste0(home, "-"))
+  add(
+    "M2", "Test case ids are unique and agree with their file name",
+    length(dup) == 0 && !any(misfiled),
+    paste(
+      c(dup, sprintf("%s in %s", named$tc_id[misfiled], named$file[misfiled])),
+      collapse = ", "
+    )
+  )
 
   referenced <- unique(unlist(strsplit(disc_df$req_ids[disc_df$ok], " ")))
   referenced <- referenced[nzchar(referenced %||% "")]
