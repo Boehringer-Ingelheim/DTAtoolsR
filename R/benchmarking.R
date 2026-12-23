@@ -1,8 +1,7 @@
-# Package-local flag guarding against nested benchmark measurement. `check()`
-# on a `DTA` calls `check()` on each `DTADataSet`, which calls `check()` on
-# each `DTADataSetTabular` -- if every level reset the R heap peak counter via
-# `gc(reset = TRUE)`, the outermost call's figure would be silently corrupted
-# by whatever the innermost call last reset it to. Kept in its own environment
+# Package-local flag guarding against nested benchmark measurement. Only
+# `check()` on a `DTA` and `validate_file_stream()` open a measurement. A second
+# one opened while the first is in flight would reset the R heap peak counter
+# via `gc(reset = TRUE)` and corrupt the first figure. Kept in its own environment
 # (parent = emptyenv()) rather than an option, because it is process state
 # tracking whether a measurement is already in flight, not user-facing
 # configuration.
@@ -226,7 +225,7 @@ dta_benchmark_report <- function(metrics) {
 
 #' @title Retrieve Benchmark Metrics from a Validation Result
 #' @description
-#' Returns the one-row metrics `data.frame` attached by `check()` or
+#' Returns the one-row metrics `data.frame` attached by `check()` on a `DTA` or by
 #' `validate_file_stream()` when called with `benchmark = TRUE`, or `NULL`
 #' when the result was not benchmarked.
 #' @param x The return value of `check()` or `validate_file_stream()`.

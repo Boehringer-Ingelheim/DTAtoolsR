@@ -3171,7 +3171,7 @@ Further exported helpers:
 | `dta_from_list(x)`, `dta_dataset_from_list(x)` | Build a DTA, or a dataset, from an already parsed list such as `yaml::read_yaml()` returns |
 | `apply_rules(rules, df)`, `validate_rules(specs, table)` | Run rules on a data frame without a dataset: `apply_rules()` returns the results, `validate_rules()` aborts when a rule fails |
 | `write_dataset_metadata(x, file)`, alias `write_file_specification()` | Write the specification of one dataset as `docx`, `pdf` or `md` |
-| `validation_benchmark(x)` | Metrics of a `check()` or `validate_file_stream()` call made with `benchmark = TRUE` |
+| `validation_benchmark(x)` | Metrics of a `check()` on a DTA, or of a `validate_file_stream()` call, made with `benchmark = TRUE` |
 | `set_dta_compute_threads(n)` | Report or set the thread count of arrow's compute kernels |
 | `get_transmission_dates(x)`, `validate_transmission_dates(x)`, `get_version_history_df(x)`, `get_receiver_reviewers(x)`, `get_authorized_for_corrections(x)` | Read the transfer dates, the version history and the contacts from `metadata(dta)` |
 

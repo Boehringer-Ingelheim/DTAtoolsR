@@ -52,8 +52,9 @@ still accumulate. Precomputed rules are skipped per batch and their
 result is spliced in at finalise, in rule order.}
 
 \item{known_columns}{Character. The source's full column names, when the
-caller can read them without consuming the source. Used only when the
-stream yields no rows: rules are then evaluated once against an empty
+caller can read them without consuming the source. Used on every scan to
+report columns the specs do not declare and, when the stream yields no
+rows, to evaluate the rules once against an empty
 table with these columns, so a rule naming a column the table lacks
 still reports "could not be evaluated" exactly as the materialising path
 does -- previously a header-only file certified such rules as passed.}

@@ -19,7 +19,8 @@ dta_validate_any_table(
 \arguments{
 \item{specs}{A \code{DTAColumnSpecCollection}.}
 
-\item{table}{An Arrow \code{Table}, \code{Dataset}, or reader.}
+\item{table}{An Arrow \code{Table}, \code{Dataset}, reader or dplyr query, or a data
+frame or anything else \code{as.data.frame()} accepts.}
 
 \item{verbose}{Logical. Print progress.}
 

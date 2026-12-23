@@ -710,7 +710,8 @@ dta_warn_uncollectable_truncation <- function(details, frame, axis) {
 #'   could not); `"import_typing"` is the typing half on its own, which a
 #'   streaming result carries separately and a materialising one does not.
 #' @return A data frame with one row per error, or `NULL` when the axis has
-#'   none. For the merged import axis, rows flagged by more than one source are
+#'   none (`"import_typing"` of a streamed result, which always carries its
+#'   frame, gives one with no rows). For the merged import axis, rows flagged by more than one source are
 #'   deduplicated by (row, column), matching how the counts were taken.
 #' @examples
 #' specs <- DTAtools::DTAColumnSpecCollection(
@@ -876,8 +877,9 @@ dta_replace_unspecified_columns <- function(df) {
 #'   still accumulate. Precomputed rules are skipped per batch and their
 #'   result is spliced in at finalise, in rule order.
 #' @param known_columns Character. The source's full column names, when the
-#'   caller can read them without consuming the source. Used only when the
-#'   stream yields no rows: rules are then evaluated once against an empty
+#'   caller can read them without consuming the source. Used on every scan to
+#'   report columns the specs do not declare and, when the stream yields no
+#'   rows, to evaluate the rules once against an empty
 #'   table with these columns, so a rule naming a column the table lacks
 #'   still reports "could not be evaluated" exactly as the materialising path
 #'   does -- previously a header-only file certified such rules as passed.
@@ -2365,7 +2367,8 @@ dta_table_column_names <- function(table) {
 #' for one already in memory, returning the same details either way. This is
 #' what lets `check()` accept both without its callers knowing which they have.
 #' @param specs A `DTAColumnSpecCollection`.
-#' @param table An Arrow `Table`, `Dataset`, or reader.
+#' @param table An Arrow `Table`, `Dataset`, reader or dplyr query, or a data
+#'   frame or anything else `as.data.frame()` accepts.
 #' @param verbose Logical. Print progress.
 #' @param batch_rows Integer. Rows per batch when scanning.
 #' @param max_errors Integer, or `NULL` to hold everything in memory. Cap on
