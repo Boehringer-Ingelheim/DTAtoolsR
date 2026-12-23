@@ -54,7 +54,8 @@ qmeta_full <- function() {
     template = list(id = "clinical-transfer", version = "1.0"),
     study = list(id = "DEMO-001", protocol_id = "PROTOCOL-01"),
     sections = list(
-      responsibilities = list(title = "Responsibilities", text = "Review files.\n\nReport discrepancies.")
+      responsibilities = list(title = "Responsibilities", text = "Review files.\n\nReport discrepancies."),
+      retention = list(title = "Retention", text = "Keep the files for ten years.")
     ),
     dtatools_version = "1.2.3"
   )
