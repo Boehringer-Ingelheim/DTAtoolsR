@@ -8,7 +8,9 @@ import_specs_from_json(file)
 }
 \arguments{
 \item{file}{Character. Path to the JSON file containing specifications. An
-http(s) URL, a connection or the JSON text itself is read too.}
+http(s) URL and a connection that is unopened or opened in binary mode are
+read too, and so is the JSON text itself, told from a path by holding an
+opening brace and a double quote.}
 }
 \value{
 A DTAColumnSpecCollection object.

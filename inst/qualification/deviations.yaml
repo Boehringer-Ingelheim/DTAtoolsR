@@ -1220,7 +1220,8 @@ limitations:
 
   - id: LIM-044
     title: YAML reads an unquoted number before the package does, and can change its value
-    affects: [REQ-SPEC-006]
+    affects: [REQ-SPEC-006, REQ-RULE-002, REQ-RULE-003, REQ-RULE-004, REQ-RULE-005,
+      REQ-RULE-006, REQ-RULE-010, REQ-RULE-014, REQ-MATRIX-040]
     reference: R/DTAColumnSpecCollection-class.R (dta_warn_numeric_values_on_text_column); tests/test-OQ-SPEC-yaml.R (OQ-SPEC-006)
     consequence: >
       YAML types an unquoted value before the package sees it, wherever in a

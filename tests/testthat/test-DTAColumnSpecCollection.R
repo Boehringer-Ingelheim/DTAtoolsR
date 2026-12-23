@@ -198,8 +198,24 @@ test_that("the specification readers read what their parser reads without a plai
   }
 })
 
-test_that("a missing JSON file whose name starts like JSON text is still not found", {
-  for (name in c("[draft].json", "{study}.JSON")) {
+test_that("JSON text is read whatever stands before its first brace", {
+  json <- '{"columns":{"A":{"id":"A","type":"SAS Char"}}}'
+  read <- function(text) names(suppressMessages(import_specs_from_json(text))@columns)
+
+  expect_identical(read(c("", json)), "A")
+  expect_identical(read(paste("/* export */", json)), "A")
+  expect_identical(read(paste(json, "// from x.json")), "A")
+  # jsonlite reads past a byte-order mark and says so.
+  expect_warning(marked <- read(paste0("\ufeff", json)), "byte-order-mark")
+  expect_identical(marked, "A")
+})
+
+test_that("a missing JSON file whose name holds braces is still not found", {
+  names <- c(
+    "[draft].json", "{study}.JSON", "{a}", "[a]", "{a}.txt", "{study}/spec",
+    "[v1] spec.json.bak", "\"C:/quoted/spec.json\""
+  )
+  for (name in names) {
     expect_error(import_specs_from_json(name), class = "dta_file_not_found")
   }
 })

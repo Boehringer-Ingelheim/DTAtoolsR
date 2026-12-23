@@ -72,11 +72,11 @@ requirements:
       permitted values of a text column, an unquoted value that YAML reads as
       a number shall not be taken silently: reading the specification shall
       warn, naming the column. Among those of a numeric column, an unquoted
-      decimal number whose whole-number part does not begin with a zero
-      followed by a further digit, and that is at most 2147483647 in
-      magnitude where it has no fraction, shall be read as that number and
-      raise no warning. What YAML makes of other unquoted spellings is a
-      limitation (LIM-044).
+      decimal number that the column's type admits, whose whole-number part
+      does not begin with a zero followed by a further digit, and that is at
+      most 2147483647 in magnitude where it has no fraction, shall be read as
+      that number and raise no warning. What YAML makes of other unquoted
+      spellings is a limitation (LIM-044).
     risk: high
     category: integrity
     covers: [import_specs_from_yaml, DTAColumnSpec]

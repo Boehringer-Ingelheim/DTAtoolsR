@@ -411,12 +411,13 @@ test_that("IQ-ENV-020 | documented package options are in force at their default
   site_defaults <- function(name) {
     found <- list()
     walk <- function(e) {
-      if (is.call(e)) {
-        if (identical(e[[1]], quote(getOption)) && length(e) >= 3 &&
-          identical(e[[2]], name)) {
-          found[[length(found) + 1L]] <<- eval(e[[3]], ns)
-        }
-        # lapply, so an empty argument (x[1, ]) arrives as a missing one
+      if (is.call(e) && identical(e[[1]], quote(getOption)) && length(e) >= 3 &&
+        identical(e[[2]], name)) {
+        found[[length(found) + 1L]] <<- eval(e[[3]], ns)
+      }
+      # The arguments of a nested function are a pairlist, not a call. lapply,
+      # so an empty argument (x[1, ]) arrives as a missing one.
+      if (is.call(e) || is.pairlist(e)) {
         lapply(as.list(e), function(el) if (!missing(el)) walk(el))
       }
     }
@@ -440,14 +441,17 @@ test_that("IQ-ENV-020 | documented package options are in force at their default
   # The list above is complete: every option the package reads is in it, or is
   # one of the two that have no default (unset, temporary files go to tempdir()
   # and no qualification is running).
-  # Every literal that begins "DTAtools.", so that options()[[...]] and a name
-  # pasted onto the prefix are seen as getOption() is.
+  # Every string and name that begins "DTAtools.", in bodies and arguments,
+  # nested functions included, so that options()[[...]], options()$... and a
+  # name pasted onto the prefix are seen as getOption() is. A name assembled
+  # from smaller pieces is not.
   read <- character(0)
   collect <- function(e) {
-    if (is.character(e)) {
-      read <<- union(read, e[!is.na(e) & startsWith(e, "DTAtools.")])
+    if (is.character(e) || is.name(e)) {
+      text <- as.character(e)
+      read <<- union(read, text[!is.na(text) & startsWith(text, "DTAtools.")])
     }
-    if (is.call(e)) {
+    if (is.call(e) || is.pairlist(e)) {
       lapply(as.list(e), function(el) if (!missing(el)) collect(el))
     }
   }

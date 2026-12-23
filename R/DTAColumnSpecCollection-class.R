@@ -503,9 +503,11 @@ dta_rule_from_list <- function(x) {
 # parser reads without such a file passes: a connection, a URL it opens and,
 # for JSON, the text itself.
 dta_require_spec_file <- function(file, format) {
-  # A file name such as "[draft].json" starts like JSON text and is not.
-  json_text <- format == "JSON" && is.character(file) && grepl("^\\s*[[{]", file[1L]) &&
-    !grepl("\\.json$", file[length(file)], ignore.case = TRUE)
+  # A specification written out holds a brace and a quoted key, a path does
+  # not: whatever stands before the brace (a byte-order mark, an empty line, a
+  # comment), the parser gets it.
+  holds <- function(mark) any(grepl(mark, file, fixed = TRUE, useBytes = TRUE))
+  json_text <- format == "JSON" && is.character(file) && holds("{") && holds("\"")
   if (inherits(file, "connection") || json_text) {
     return(invisible(NULL))
   }
@@ -596,7 +598,9 @@ dta_warn_numeric_values_on_text_column <- function(spec, written) {
 #' @importFrom jsonlite fromJSON
 #' @export
 #' @param file Character. Path to the JSON file containing specifications. An
-#'   http(s) URL, a connection or the JSON text itself is read too.
+#'   http(s) URL and a connection that is unopened or opened in binary mode are
+#'   read too, and so is the JSON text itself, told from a path by holding an
+#'   opening brace and a double quote.
 #' @examples
 #' specs <- create_example_DTAColumnSpecCollection()
 #' json_file <- tempfile(fileext = ".json")
