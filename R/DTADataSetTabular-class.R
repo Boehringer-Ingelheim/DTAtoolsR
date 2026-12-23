@@ -313,7 +313,7 @@ method(colspec, DTADataSetTabular) <- function(x, id) {
 #' @title Get DTAColumnSpecCollection (specs) from DTADataSetTabular Object
 #' @description
 #' Method to extract the full DTAColumnSpecCollection from a DTADataSetTabular object.
-#' @param x An object of class DTADataSet.
+#' @param x An object of class DTADataSetTabular.
 #' @param ... Additional arguments (not used).
 #' @return A DTAColumnSpecCollection object.
 #' @examples
@@ -887,7 +887,7 @@ method(rules, DTADataSetTabular) <- function(x, ...) {
 
 #' @title Create Example DTADataSetTabular
 #' @description
-#' S7 method to create and return an example DTADataSetTabular object.
+#' Creates and returns an example DTADataSetTabular object.
 #' @importFrom cli cli_abort
 #' @param index Integer. Index of the example to create.
 #'
@@ -1422,7 +1422,7 @@ method(dta_table_structure, DTADataSetTabular) <- function(x, name, table, ...) 
 
 #' @title Validation Status for DTADataSetTabular
 #' @description Returns a compact status table for validated tables.
-#' @param x A \'DTADataSetTabular\' or \'DTADataSetFile\' object.
+#' @param x A \code{DTADataSetTabular} or \code{DTADataSetFile} object.
 #' @param ... Additional arguments:
 #'   \describe{
 #'     \item{tables}{NULL (default), character table names, or numeric table indices.}
@@ -1508,11 +1508,11 @@ S7::method(validation_status, DTADataSetTabular) <- function(x, tables = NULL) {
 #' @description
 #' Returns detailed validation output for one table, either from in-memory
 #' store or from persisted artifact.
-#' @param x A \'DTADataSetTabular\' or \'DTADataSetFile\' object.
+#' @param x A \code{DTADataSetTabular} or \code{DTADataSetFile} object.
 #' @param ... Additional arguments:
 #'   \describe{
 #'     \item{table}{Character or numeric table identifier.}
-#'     \item{source}{Character. One of \'auto\', \'memory\', or \'artifact\'.}
+#'     \item{source}{Character. One of \code{"auto"}, \code{"memory"}, or \code{"artifact"}.}
 #'   }
 #' @return A list with detailed validation output, of class
 #'   \code{dta_validation_details}. Use \code{as.data.frame()} on it to get one
@@ -1569,13 +1569,13 @@ S7::method(validation_errors, DTADataSetTabular) <- function(
 
 #' @title Clear Validation State
 #' @description Clears in-memory validation state for one or all tables.
-#' @param x A \'DTADataSetTabular\' object.
+#' @param x A \code{DTADataSetTabular} object.
 #' @param ... Additional arguments:
 #'   \describe{
 #'     \item{tables}{NULL (default), character table names, or numeric table indices.}
 #'     \item{remove_artifacts}{Logical. If \'TRUE\', delete artifact files for selected tables.}
 #'   }
-#' @return Invisibly returns \'x\'.
+#' @return Invisibly returns \code{x}.
 #' @usage clear_validation(x, ...)
 #' @name clear_validation
 #' @export
@@ -1612,10 +1612,10 @@ S7::method(clear_validation, DTADataSetTabular) <- function(
 #' Marks validation as outdated for specified tables when specs are changed.
 #' It is not called automatically: call it yourself after changing \code{@specs}
 #' so the next \code{check()} revalidates.
-#' @param x A \'DTADataSetTabular\' object.
+#' @param x A \code{DTADataSetTabular} object.
 #' @param tables NULL (default) to invalidate all tables, or character/numeric
 #'   table identifiers.
-#' @return Invisibly returns \'x\'.
+#' @return Invisibly returns \code{x}.
 #' @keywords internal
 invalidate_by_spec_change <- function(x, tables = NULL) {
   target_tables <- dta_table_id_to_names(x, tables)

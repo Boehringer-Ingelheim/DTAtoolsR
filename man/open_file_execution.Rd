@@ -47,10 +47,9 @@ Each concrete handler supplies its own delimiter, exactly as its
 \code{read_file_execution()} method does, so a handler reads and opens the
 same file the same way.
 
-\code{DTAFileTabular} is a virtual class. This method needs to be
-implemented in derived classes like \code{DTAFileTSV},
-\code{DTAFileCSV} or \code{DTAFileDelim}, each of which knows its own
-delimiter.
+\code{DTAFileTabular} itself has no delimiter, so this method only aborts.
+Derived classes such as \code{DTAFileTSV}, \code{DTAFileCSV} or
+\code{DTAFileDelim} implement it, each with its own delimiter.
 
 Opens a CSV file as a lazy \code{arrow::Dataset} using the parameters
 specified in a \code{DTAFileCSV} object. The comma is fixed, matching this

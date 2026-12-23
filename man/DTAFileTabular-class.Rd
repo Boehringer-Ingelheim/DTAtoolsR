@@ -95,7 +95,8 @@ copy is the size of the decoded text: roughly the size of the source for
 latin1 that is mostly ASCII, up to twice it for text that is wholly
 accented, and the full decoded size for a \code{.gz} source. A very large
 non-UTF-8
-delivery needs that much free space under \code{tempdir()}; declaring
+delivery needs that much free space in the package's temporary directory
+(\code{tempdir()}, or the option \code{DTAtools.temp_dir}); declaring
 \code{"UTF-8"} for a file that really is UTF-8 costs nothing at all. The
 block the conversion works in is
 \code{options(DTAtools.transcode_block_bytes = )}, 4 MiB by default; it

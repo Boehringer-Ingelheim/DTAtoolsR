@@ -13,7 +13,7 @@ create_example_DTADataSetTabular(index = 1)
 An example DTADataSetTabular object.
 }
 \description{
-S7 method to create and return an example DTADataSetTabular object.
+Creates and returns an example DTADataSetTabular object.
 }
 \examples{
 create_example_DTADataSetTabular()

@@ -57,9 +57,9 @@ An Arrow Table with the file's contents.
 Reads a data file using the parameters specified in a
 \code{DTAFile} object or one of its subclasses.
 
-\code{DTAFileTabular} is a virtual class. This method needs to be
-implemented in derived classes like \code{DTAFileTSV},
-\code{DTAFileCSV} or \code{DTAFileDelim}.
+\code{DTAFileTabular} itself has no delimiter, so this method only aborts.
+Derived classes such as \code{DTAFileTSV}, \code{DTAFileCSV} or
+\code{DTAFileDelim} implement it.
 
 Reads a CSV file using the parameters specified in a \code{DTAFileCSV}
 object, via \code{dta_read_delim_normalized()}. Any values declared in

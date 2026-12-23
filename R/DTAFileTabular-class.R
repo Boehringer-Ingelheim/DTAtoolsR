@@ -67,7 +67,8 @@
 #'   latin1 that is mostly ASCII, up to twice it for text that is wholly
 #'   accented, and the full decoded size for a \code{.gz} source. A very large
 #'   non-UTF-8
-#'   delivery needs that much free space under \code{tempdir()}; declaring
+#'   delivery needs that much free space in the package's temporary directory
+#'   (\code{tempdir()}, or the option \code{DTAtools.temp_dir}); declaring
 #'   \code{"UTF-8"} for a file that really is UTF-8 costs nothing at all. The
 #'   block the conversion works in is
 #'   \code{options(DTAtools.transcode_block_bytes = )}, 4 MiB by default; it
@@ -216,9 +217,9 @@ DTAFileTabular <- S7::new_class(
 #' @title Read File for DTAFileTabular Objects
 #' @name read_file_execution
 #' @description
-#' \code{DTAFileTabular} is a virtual class. This method needs to be
-#' implemented in derived classes like \code{DTAFileTSV},
-#' \code{DTAFileCSV} or \code{DTAFileDelim}.
+#' \code{DTAFileTabular} itself has no delimiter, so this method only aborts.
+#' Derived classes such as \code{DTAFileTSV}, \code{DTAFileCSV} or
+#' \code{DTAFileDelim} implement it.
 #' @importFrom cli cli_abort
 #' @return An Arrow Table with the file's contents (the base method only
 #'   aborts: it is implemented by the concrete subclasses).
@@ -233,10 +234,9 @@ method(read_file_execution, DTAFileTabular) <- function(x, ...) {
 #' @title Open File Lazily for DTAFileTabular Objects
 #' @name open_file_execution
 #' @description
-#' \code{DTAFileTabular} is a virtual class. This method needs to be
-#' implemented in derived classes like \code{DTAFileTSV},
-#' \code{DTAFileCSV} or \code{DTAFileDelim}, each of which knows its own
-#' delimiter.
+#' \code{DTAFileTabular} itself has no delimiter, so this method only aborts.
+#' Derived classes such as \code{DTAFileTSV}, \code{DTAFileCSV} or
+#' \code{DTAFileDelim} implement it, each with its own delimiter.
 #' @importFrom cli cli_abort
 #' @return An \code{arrow::Dataset}.
 #' @usage open_file_execution(x, ...)
@@ -697,7 +697,7 @@ dta_refuse_invalid_header_bytes <- function(header_names, path, encoding) {
 #'   [base::iconv()]. A name this platform cannot convert from, and a wide
 #'   encoding (see [dta_encoding_is_wide()]), are both refused before the file
 #'   is opened.
-#' @return The path of a UTF-8 copy under `tempdir()`. Cached for the session
+#' @return The path of a UTF-8 copy in `dta_temp_dir()`. Cached for the session
 #'   on the source's path, size and modification time together with the
 #'   declared encoding, so repeated loads of an unchanged file convert once; a
 #'   new copy of a re-delivered file supersedes the old one, which is deleted.

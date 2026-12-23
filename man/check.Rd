@@ -90,7 +90,7 @@ the agreement's own metadata), \code{\link{DTADataSetTabular}} (validates
 the tables against their column specs and rules),
 \code{\link{DTADataSetFile}} (checks that the delivered files exist, are
 readable and are not empty) and \code{\link{DTADataSet}} (the base method,
-which checks structure only). Each method accepts its own set of named
+which only aborts: a subclass is required). Each method accepts its own set of named
 arguments through \code{...}; they are documented per method below.
 
 The verdict is not the return value. Read it with
@@ -101,9 +101,8 @@ The verdict is not the return value. Read it with
 Validates all datasets within a \code{DTA} object, or a specific dataset.
 Provides comprehensive validation summary across all datasets.
 
-Validates a \code{DTADataSet} object's properties and structure.
-This is the base method; subclasses like \code{DTADataSetTabular}
-override it to add table-specific validation.
+The base method. It validates nothing and aborts: \code{check()} needs a
+subclass such as \code{DTADataSetTabular} or \code{DTADataSetFile}.
 
 Validates all tables or a specific table within a DTADataSetTabular object,
 prints a validation summary to the console, and updates the object's

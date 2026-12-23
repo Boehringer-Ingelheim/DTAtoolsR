@@ -70,7 +70,8 @@
 #' @section Held in memory:
 #' A SAS dataset is always read into memory; there is no lazy reader.
 #' \code{\link{load_file}()} with \code{stream = "auto"} reads it whatever its
-#' size, and says so with a message of class \code{dta_sas7bdat_in_memory};
+#' size, and when the size alone would have streamed it, says so with a message
+#' of class \code{dta_sas7bdat_in_memory};
 #' \code{stream = "always"} and \code{\link{open_file}()} are refused. Expect a
 #' peak of about three times the size of the data, and more for a file SAS wrote
 #' compressed, which can be far larger in memory than on disk. A file near the

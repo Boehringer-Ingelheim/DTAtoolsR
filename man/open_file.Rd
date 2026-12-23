@@ -66,7 +66,8 @@ raise it for a file whose rows are much wider than about 420 bytes, where
 A non-UTF-8 \code{encoding} declared on the handler is honoured here too,
 although Arrow's dataset scanner has no re-encoding step of its own: the
 file is converted once, streaming and in bounded memory, to a UTF-8 copy
-under \code{\link[base]{tempdir}()} which the scan then reads. The copy is
+in \code{tempdir()}, or in the directory the option \code{DTAtools.temp_dir}
+names, which the scan then reads. The copy is
 cached for the session and costs disk rather than memory; see
 \code{\link{DTAFileTabular}}. The wide encodings (UTF-16, UTF-32, UCS-2,
 UCS-4) are the exception -- a newline byte is not a character boundary

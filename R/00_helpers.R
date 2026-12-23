@@ -524,7 +524,7 @@ dta_resolve_stream_mode <- function(
 #' the tables against their column specs and rules),
 #' \code{\link{DTADataSetFile}} (checks that the delivered files exist, are
 #' readable and are not empty) and \code{\link{DTADataSet}} (the base method,
-#' which checks structure only). Each method accepts its own set of named
+#' which only aborts: a subclass is required). Each method accepts its own set of named
 #' arguments through \code{...}; they are documented per method below.
 #'
 #' The verdict is not the return value. Read it with

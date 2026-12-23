@@ -18,11 +18,13 @@ min_number_of_files(x, ...)
 \item{...}{Not used by current methods; reserved for future extensions.}
 }
 \value{
-numeric: number of files
+numeric: number of files. A dataset adds up the minimums its handlers
+set; a handler returns \code{NULL} for an unset bound.
 
-numeric: number of files
+numeric: number of files. A dataset adds up the minimums its handlers
+set; a handler returns \code{NULL} for an unset bound.
 
-The number of files.
+The number of files, or \code{NULL} for a bound that is not set.
 }
 \description{
 S7 generic. Returns the minimum number of files expected — either a

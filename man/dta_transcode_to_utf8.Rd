@@ -15,7 +15,7 @@ encoding (see \code{\link[=dta_encoding_is_wide]{dta_encoding_is_wide()}}), are 
 is opened.}
 }
 \value{
-The path of a UTF-8 copy under \code{tempdir()}. Cached for the session
+The path of a UTF-8 copy in \code{dta_temp_dir()}. Cached for the session
 on the source's path, size and modification time together with the
 declared encoding, so repeated loads of an unchanged file convert once; a
 new copy of a re-delivered file supersedes the old one, which is deleted.

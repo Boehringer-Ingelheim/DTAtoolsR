@@ -211,7 +211,7 @@ if (!exists("min_number_of_files", mode = "function", inherits = FALSE)) {
 #'
 #' @param x An object of class \code{DTAFile} or \code{DTADataSet}.
 #' @param ... Not used by current methods; reserved for future extensions.
-#' @return The number of files.
+#' @return The number of files, or \code{NULL} for a bound that is not set.
 #'
 #' @examples
 #' file_info <- DTAFile("file.txt", number_of_files = 1)
@@ -236,7 +236,7 @@ if (!exists("max_number_of_files", mode = "function", inherits = FALSE)) {
 #'
 #' @param x An object of class \code{DTAFile} or \code{DTADataSet}.
 #' @param ... Not used by current methods; reserved for future extensions.
-#' @return The number of files.
+#' @return The number of files, or \code{NULL} for a bound that is not set.
 #'
 #' @examples
 #' file_info <- DTAFile("file.txt", number_of_files = 1)
@@ -405,8 +405,6 @@ dta_container_regex <- function(glob) {
   paste0("^", paste(parts, collapse = ""), "$")
 }
 
-# NULL when `value` is an acceptable container, else the sentence that says
-# why not. Shared by the constructor and the validator.
 # Why a file entry's count bounds cannot hold, or NULL. Each bound is NULL (no
 # bound) or one finite non-negative whole number -- an unbounded maximum is an
 # unset one, so NA and Inf are refused -- and the minimum is not above the
@@ -462,6 +460,8 @@ dta_entry_count_bounds <- function(h) {
   list(lo = lo, hi = hi)
 }
 
+# NULL when `value` is an acceptable container, else the sentence that says
+# why not. Shared by the constructor and the validator.
 dta_container_value_problem <- function(value) {
   if (is.null(value)) {
     return(NULL)
@@ -940,7 +940,8 @@ method(open_file_execution, DTAFile) <- function(x, ...) {
 #' A non-UTF-8 \code{encoding} declared on the handler is honoured here too,
 #' although Arrow's dataset scanner has no re-encoding step of its own: the
 #' file is converted once, streaming and in bounded memory, to a UTF-8 copy
-#' under \code{\link[base]{tempdir}()} which the scan then reads. The copy is
+#' in \code{tempdir()}, or in the directory the option \code{DTAtools.temp_dir}
+#' names, which the scan then reads. The copy is
 #' cached for the session and costs disk rather than memory; see
 #' \code{\link{DTAFileTabular}}. The wide encodings (UTF-16, UTF-32, UCS-2,
 #' UCS-4) are the exception -- a newline byte is not a character boundary
@@ -1056,7 +1057,8 @@ dta_print_file_count <- function(x) {
 #' @importFrom cli cli_alert_info cli_alert
 #' @param x A DTAtools object.
 #' @param ... Additional arguments (not used).
-#' @return Invisibly, \code{x}.
+#' @return \code{x}, invisibly, for a file handler, the metadata and a column
+#'   structure. What a dataset method returns is not meant to be used.
 #' @examples
 #' # A file handler, and one restricted to particular endings.
 #' print_info(DTAFileCSV(filename = "data.csv"))

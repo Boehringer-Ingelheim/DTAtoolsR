@@ -7,12 +7,12 @@
 validation_errors(x, ...)
 }
 \arguments{
-\item{x}{A \'DTADataSetTabular\' or \'DTADataSetFile\' object.}
+\item{x}{A \code{DTADataSetTabular} or \code{DTADataSetFile} object.}
 
 \item{...}{Additional arguments:
 \describe{
 \item{table}{Character or numeric table identifier.}
-\item{source}{Character. One of \'auto\', \'memory\', or \'artifact\'.}
+\item{source}{Character. One of \code{"auto"}, \code{"memory"}, or \code{"artifact"}.}
 }}
 }
 \value{

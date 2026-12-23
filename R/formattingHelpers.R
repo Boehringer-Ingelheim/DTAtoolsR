@@ -1,7 +1,7 @@
-#' @title Professional Formatting Helpers for Document Export
-#' @description Utility functions for creating professional document styling
-#' @keywords internal
+# Professional formatting helpers for document export.
+
 #' @importFrom officer fp_border fp_par fp_text
+NULL
 
 # Color scheme constants.
 #
