@@ -176,6 +176,8 @@ test_that("OQ-ROBUST-008 | validating writes only where it was pointed | REQ-ROB
   )
   withr::local_dir(elsewhere$working)
   listing <- function(dir) sort(list.files(dir, recursive = TRUE, all.files = TRUE, include.dirs = TRUE), method = "radix")
+  # A file already there, which a run that writes nothing leaves as it is.
+  for (place in elsewhere) writeLines("sentinel", file.path(place, "sentinel.txt"))
 
   # check() with its default persist = TRUE, on both holdings, then an export
   # into the one folder that is named.
@@ -189,7 +191,11 @@ test_that("OQ-ROBUST-008 | validating writes only where it was pointed | REQ-ROB
   qa_check("the export is in the named output folder", "export.tsv" %in% listing(out))
   qa_step("beside the delivery there is still only the delivery", "scoped.csv", listing(delivery))
   for (place in names(elsewhere)) {
-    qa_step(sprintf("nothing is written to the %s directory", place), character(0), listing(elsewhere[[place]]))
+    qa_step(sprintf("nothing is written to the %s directory", place), "sentinel.txt", listing(elsewhere[[place]]))
+    qa_step(
+      sprintf("and the file in it is unchanged (%s)", place),
+      "sentinel", readLines(file.path(elsewhere[[place]], "sentinel.txt"))
+    )
   }
 })
 

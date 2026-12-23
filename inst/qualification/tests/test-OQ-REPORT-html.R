@@ -614,19 +614,8 @@ test_that("OQ-REPORT-017 | the document records the versions and the inputs its 
   streamed <- load_file(streamed, file = streamed_path, handler_index = 1, stream = "always")
   streamed <- check(streamed, persist = FALSE, quiet = TRUE)
 
-  # The first table with one cell changed.
-  other_path <- file.path(dir, "other.csv")
-  utils::write.csv(data.frame(ID = "A002", SEX = "M"), other_path, row.names = FALSE, na = "")
-  other <- DTADataSetTabular(
-    id = "other_input", specs = qrpt_specs(), files = list(DTAFileCSV(filename = "other.csv"))
-  )
-  other <- check(
-    load_file(other, file = other_path, handler_index = 1, stream = "never"),
-    persist = FALSE, quiet = TRUE
-  )
-
   dta <- DTA(
-    datasets = list(memory_input = in_memory, scanned_input = streamed, other_input = other),
+    datasets = list(memory_input = in_memory, scanned_input = streamed),
     metadata = DTAMetaData(title = "Traceable", version = "3.0")
   )
   out <- file.path(dir, "report.html")
@@ -651,7 +640,7 @@ test_that("OQ-REPORT-017 | the document records the versions and the inputs its 
   )), check.names = FALSE)
   qa_step(
     "every input is listed with its dataset and table",
-    c("memory_input mem", "other_input other", "scanned_input big"), sort(paste(inputs$Dataset, inputs$Table), method = "radix")
+    c("memory_input mem", "scanned_input big"), sort(paste(inputs$Dataset, inputs$Table), method = "radix")
   )
   big <- inputs[inputs$Dataset == "scanned_input", , drop = FALSE]
   qa_step("the streamed input names its delivered file", "big.csv", basename(big[["Source file"]]))
@@ -663,9 +652,28 @@ test_that("OQ-REPORT-017 | the document records the versions and the inputs its 
   # A content hash is a hexadecimal digest of at least 128 bits, 32 characters.
   mem <- inputs[inputs$Dataset == "memory_input", , drop = FALSE]
   qa_check("the in-memory table carries a content hash", grepl("[0-9a-f]{32}", mem[["Content hash"]]))
+  # The hash of the same table from a report of its own. Dataset, table and
+  # file name stay the same, so only the cells can tell two of them apart.
+  hash_of <- function(folder, sex) {
+    path <- file.path(dir, folder, "mem.csv")
+    dir.create(dirname(path))
+    utils::write.csv(data.frame(ID = "A001", SEX = sex), path, row.names = FALSE, na = "")
+    ds <- DTADataSetTabular(
+      id = "memory_input", specs = qrpt_specs(), files = list(DTAFileCSV(filename = "mem.csv"))
+    )
+    ds <- check(load_file(ds, file = path, handler_index = 1, stream = "never"), persist = FALSE, quiet = TRUE)
+    one <- DTA(datasets = list(memory_input = ds), metadata = DTAMetaData(title = "Traceable", version = "3.0"))
+    report <- file.path(dir, folder, "report.html")
+    write_validation_report(one, report, quiet = TRUE)
+    cells <- xml2::xml_text(xml2::xml_find_all(
+      xml2::read_html(report), "//section[contains(@class,'report-inputs')]//tbody/tr/td"
+    ))
+    grep("[0-9a-f]{32}", cells, value = TRUE)
+  }
+  qa_step("the same cells read from another directory give the same hash", mem[["Content hash"]], hash_of("copy", "M"))
   qa_check(
     "and a table that differs in one cell has another one",
-    !identical(mem[["Content hash"]], inputs[["Content hash"]][inputs$Dataset == "other_input"])
+    !identical(mem[["Content hash"]], hash_of("changed", "F"))
   )
 })
 

@@ -432,7 +432,9 @@ specs_from_list <- function(
 
   if (length(columns) > 0) {
     dta_columns <- lapply(columns, dta_column_spec_from_list)
-    lapply(dta_columns, dta_warn_numeric_values_on_text_column)
+    # On the values as written: the constructor has already turned a number in
+    # a list that also holds text into text.
+    Map(dta_warn_numeric_values_on_text_column, dta_columns, lapply(columns, `[[`, "values"))
   }
 
   return(DTAColumnSpecCollection(
@@ -514,16 +516,12 @@ dta_require_spec_file <- function(file, format) {
 #' The original spelling is gone by the time the parser hands the list over, so
 #' this cannot be repaired here. It can only be pointed at.
 #' @param spec A `DTAColumnSpec`.
+#' @param written The `values` as the specification holds them: in a list that
+#'   mixes numbers and text, `spec` holds the numbers as text already.
 #' @return `invisible(NULL)`, called for the warning.
 #' @keywords internal
-dta_warn_numeric_values_on_text_column <- function(spec) {
-  values <- spec@values
-  if (is.null(values) || length(values) == 0) {
-    return(invisible(NULL))
-  }
-
-  flat <- unlist(values, use.names = FALSE)
-  if (!is.numeric(flat)) {
+dta_warn_numeric_values_on_text_column <- function(spec, written) {
+  if (!any(rapply(as.list(written), is.numeric, how = "unlist"))) {
     return(invisible(NULL))
   }
 
@@ -540,7 +538,7 @@ dta_warn_numeric_values_on_text_column <- function(spec) {
   }
 
   cli::cli_warn(c(
-    "Column {.field {spec@id}} holds text, but its permitted {.field values} \\
+    "Column {.field {spec@id}} holds text, but permitted {.field values} of it \\
      were read as numbers.",
     x = "YAML reads an unquoted {.code 1.10} as the number {.val {1.1}}, so a \\
          value written {.val 1.10} in the data will not match.",

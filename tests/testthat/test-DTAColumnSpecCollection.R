@@ -74,6 +74,12 @@ test_that("permitted values a YAML parser turned into numbers are flagged", {
 
   expect_warning(specs_from_list(columns), "read as numbers")
 
+  # A number beside text in one list: the constructor turns it into text, so
+  # only the values as written still show it.
+  columns_mixed <- columns
+  columns_mixed[[1]]$values <- list(7L, "A")
+  expect_warning(specs_from_list(columns_mixed), "read as numbers")
+
   # Quoted values are exactly what the author wanted, and say nothing.
   columns_quoted <- columns
   columns_quoted[[1]]$values <- c("1.10", "2.00")

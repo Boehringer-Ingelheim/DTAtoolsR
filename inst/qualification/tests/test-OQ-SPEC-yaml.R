@@ -259,6 +259,18 @@ test_that("OQ-SPEC-006 | a code written with leading zeros stays text | REQ-SPEC
     list(warnings = 1L, column = TRUE, numbers = TRUE),
     list(warnings = length(bare), column = any(grepl("CODE", bare, fixed = TRUE)), numbers = any(grepl("numbers", bare, fixed = TRUE)))
   )
+  mixed <- warnings_of("mixed.yaml", "SAS Char", c("      - 007", '      - "A"'))
+  qa_step(
+    "one unquoted number beside quoted text is not taken silently either",
+    list(warnings = 1L, column = TRUE),
+    list(warnings = length(mixed), column = any(grepl("CODE", mixed, fixed = TRUE)))
+  )
+  # LIM-044: YAML 1.1 reads 007 as the number seven, so its zeros are gone.
+  qa_step(
+    "the spelling of that number is not recovered",
+    c("7", "A"),
+    suppressWarnings(as.character(colspec(import_specs_from_yaml(file.path(dir, "mixed.yaml")), "CODE")@values))
+  )
   qa_step(
     "the control, a numeric column with unquoted values, raises none",
     0L, length(warnings_of("numeric.yaml", "SAS Num", c("      - 7", "      - 10")))
@@ -349,7 +361,16 @@ test_that("OQ-SPEC-021 | a specification written to JSON parses and describes th
       nullable = vapply(c("ID", "AGE"), function(id) colspec(back, id)@nullable, logical(1), USE.NAMES = FALSE)
     )
   )
-  qa_step("and the same rule", "age_range", vapply(rules(back), function(r) r@id, character(1), USE.NAMES = FALSE))
+  qa_step("and one rule", 1L, length(rules(back)))
+  rule <- rules(back)[[1]]
+  qa_step(
+    "the same one, on the same column with the same bounds",
+    list(id = "age_range", range_rule = TRUE, columns = "AGE", bounds = c(18, 70)),
+    list(
+      id = rule@id, range_rule = S7::S7_inherits(rule, DTARuleColRange),
+      columns = as.character(unlist(rule@columns)), bounds = as.numeric(c(rule@min, rule@max))
+    )
+  )
 })
 
 test_that("OQ-SPEC-022 | a column renders as a JSON Schema fragment | REQ-SPEC-016 REQ-SPEC-017", {

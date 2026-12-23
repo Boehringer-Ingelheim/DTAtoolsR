@@ -67,6 +67,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- A specification that lists an unquoted number beside text for a text column,
+  such as `values: [007, "A"]`, warns like one that lists only numbers. The
+  number was turned into text (`"7"`) without a word.
 - `DTARuleFactory()` names the supported rule types when it refuses one, as the
   other factories do.
 - `import_specs_from_yaml()` and `import_specs_from_json()` refuse a file that

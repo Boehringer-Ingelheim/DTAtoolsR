@@ -543,10 +543,10 @@ requirements:
 
   - id: REQ-MATRIX-043
     text: >
-      Structural findings shall be retained ahead of cell findings, in the
-      order header findings, row-count finding, cell findings, so that when
-      max_errors keeps fewer findings than exist the retained ones begin with
-      the structural ones; the counts in validation_status() shall be exact
+      Structural findings shall be retained ahead of cell findings: header
+      findings first, then the row-count finding, and a cell finding only once
+      every structural finding is retained. This says which findings are
+      retained, not the order in which messages() lists them. The counts in validation_status() shall be exact
       whatever max_errors is. The retained findings shall be the same, in the
       same order, whether the table is held in memory or scanned in batches,
       at every cap including 0, and a scanned table's complete ordered set of

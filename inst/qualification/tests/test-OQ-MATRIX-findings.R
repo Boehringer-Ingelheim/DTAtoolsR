@@ -102,18 +102,20 @@ test_that("OQ-MATRIX-041 | structural findings are retained ahead of cell findin
         sprintf("max_errors = %s keeps %s findings (%s)", cap, min(cap, 5), holding),
         as.integer(min(cap, 5)), length(kept)
       )
-      qa_check(
-        sprintf("among them %s (%s)", if (length(wanted)) paste(wanted, collapse = " and ") else "no structural one", holding),
-        all(wanted %in% kept)
+      qa_step(
+        sprintf("among them %s, in that order (%s)", if (length(wanted)) paste(wanted, collapse = " then ") else "no structural one", holding),
+        wanted, kept[kept %in% c(header, row_count)]
       )
       qa_check(
         sprintf("and every other one is a negative cell (%s)", holding),
         all(setdiff(kept, wanted) %in% cells)
       )
-      qa_step(
-        sprintf("and they are those of the in-memory table, in its order (%s, max_errors = %s)", holding, cap),
-        retained[[paste("in memory", cap)]], kept
-      )
+      if (holding != "in memory") {
+        qa_step(
+          sprintf("and they are those of the in-memory table, in its order (%s, max_errors = %s)", holding, cap),
+          retained[[paste("in memory", cap)]], kept
+        )
+      }
     }
   }
 

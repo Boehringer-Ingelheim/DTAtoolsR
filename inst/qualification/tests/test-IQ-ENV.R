@@ -110,7 +110,19 @@ test_that("IQ-ENV-004 | the platform, OS and architecture are recorded | REQ-ENV
   )
 })
 
-test_that("IQ-ENV-005 | every Depends package is installed and satisfies its minimum version | REQ-ENV-005", {
+# The verdict qual_dependency_check() writes into the evidence, by package.
+qa_recorded <- function(field) {
+  rows <- qual_dependency_check()
+  rows <- rows[rows$field == field, ]
+  stats::setNames(rows$satisfied, rows$package)
+}
+qa_entries <- function(declared) {
+  entries <- trimws(strsplit(declared, ",")[[1]])
+  entries <- entries[nzchar(entries)]
+  stats::setNames(entries, trimws(sub("\\(.*$", "", entries)))
+}
+
+test_that("IQ-ENV-005 | every Depends package is installed and satisfies its minimum version | REQ-ENV-005 | tags: white-box", {
   declared <- utils::packageDescription("DTAtools")$Depends
   qa_check("at least the R and S7 Depends entries are declared", length(strsplit(declared, ",")[[1]]) >= 2)
   qa_step("every Depends package is installed and meets its declared minimum", character(0), qa_unmet(declared))
@@ -119,12 +131,36 @@ test_that("IQ-ENV-005 | every Depends package is installed and satisfies its min
     "a minimum nothing meets, and a package that is not there, are named",
     c("stats (>= 999.0)", "noSuchPackage"), qa_unmet("stats (>= 999.0), utils, noSuchPackage")
   )
+  packages <- names(qa_entries(declared))
+  qa_step(
+    "the record that goes into the evidence calls each of them satisfied",
+    stats::setNames(rep(TRUE, length(packages)), packages), qa_recorded("Depends")
+  )
 })
 
-test_that("IQ-ENV-006 | every Imports package is installed and satisfies its minimum version | REQ-ENV-006", {
+test_that("IQ-ENV-006 | every Imports package is installed and satisfies its minimum version | REQ-ENV-006 | tags: white-box", {
   declared <- utils::packageDescription("DTAtools")$Imports
   qa_check("at least one Imports entry is declared", !is.null(declared) && nzchar(declared))
   qa_step("every Imports package is installed and meets its declared minimum", character(0), qa_unmet(declared))
+  entries <- qa_entries(declared)
+  qa_step(
+    "the record that goes into the evidence calls each of them satisfied",
+    stats::setNames(rep(TRUE, length(entries)), names(entries)), qa_recorded("Imports")
+  )
+
+  # That record has to be able to say no: every package version is read as
+  # 0.0.1, which is below any declared minimum.
+  # Only while the record is made: qual_safe() also serves the run itself.
+  as_old <- testthat::with_mocked_bindings(
+    qa_recorded("Imports"),
+    qual_safe = function(expr, default = NA) "0.0.1", .package = "DTAtools"
+  )
+  has_minimum <- grepl("(", entries, fixed = TRUE)
+  qa_check("at least one Imports entry declares a minimum", any(has_minimum))
+  qa_step(
+    "then exactly the entries with a minimum are recorded as not satisfied",
+    stats::setNames(!has_minimum, names(entries)), as_old
+  )
 })
 
 test_that("IQ-ENV-007 | the Suggests package inventory is recorded without requiring presence | REQ-ENV-007", {
@@ -428,9 +464,12 @@ test_that("IQ-ENV-020 | documented package options are in force at their default
   }
   for (obj in mget(ls(ns, all.names = TRUE), ns, ifnotfound = list(NULL))) scan(obj)
   qa_step(
-    "the package reads no option that is not listed here",
-    character(0), setdiff(read, c(names(defaults), "DTAtools.temp_dir", "DTAtools.qualification"))
+    "the package reads exactly the options listed here",
+    sort(c(names(defaults), "DTAtools.temp_dir", "DTAtools.qualification"), method = "radix"),
+    sort(read, method = "radix")
   )
+  withr::local_options(DTAtools.temp_dir = NULL)
+  qa_step("unset, DTAtools.temp_dir leaves temporary files in tempdir()", tempdir(), dta_temp_dir())
 
   for (name in names(defaults)) {
     withr::local_options(stats::setNames(list(NULL), name))
@@ -473,9 +512,10 @@ test_that("IQ-ENV-021 | the output directory and tempdir() are writable | REQ-EN
 
 test_that("IQ-ENV-022 | free disk space is recorded | REQ-ENV-022", {
   free_bytes <- qa_env_free_disk_bytes(tempdir())
+  qa_skip_unless_recorded(free_bytes, paste("the free disk space of", tempdir()))
   qa_check(
     "free disk space at the write location is recorded",
-    !is.na(free_bytes) && free_bytes > 0,
+    free_bytes > 0,
     detail = sprintf("%.1f GB free", free_bytes / 1024^3)
   )
 })
@@ -505,7 +545,7 @@ test_that("IQ-ENV-023 | pandoc and a headless browser are recorded without being
 })
 
 test_that("IQ-ENV-024 | a PDF export backend is recorded without being required | REQ-ENV-024", {
-  # Unguarded: an error or a warning from the probe fails the case.
+  # Unguarded: an error from the probe fails the case.
   backend <- dta_pdf_backend()
   qa_check(
     "dta_pdf_backend() reports NULL, or a list naming the first of the backends it found",

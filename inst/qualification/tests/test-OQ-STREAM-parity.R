@@ -410,8 +410,12 @@ test_that("OQ-STREAM-031 | inspect() reports the same row context for a streamed
     )
   }
 
-  # A held table whose file is gone cannot be read again.
+  # A held table whose file is gone cannot be read again. The reader of an
+  # earlier read keeps the file open until it is collected, and Windows does not
+  # delete an open file.
+  invisible(gc())
   unlink(path)
+  qa_check("the delivered file is deleted", !file.exists(path))
   gone <- tryCatch(inspect(lazy, id = lazy_msgs$id[[1]], as_tibble = FALSE), error = function(e) e)
   # Any crash is an error too, so the message has to be about the file.
   qa_check(

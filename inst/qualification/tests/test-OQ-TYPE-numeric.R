@@ -92,7 +92,7 @@ test_that("OQ-TYPE-031 | missing and unconvertible never both hold for the same 
   )
 })
 
-test_that("OQ-TYPE-051 | check() reads the number forms of a delivered column as the guide writes them | REQ-TYPE-012", {
+test_that("OQ-TYPE-051 | check() reads the number forms of a delivered column as documented | REQ-TYPE-012", {
   dir <- qa_tempdir()
   path <- file.path(dir, "numbers.csv")
   writeLines(c(
@@ -106,8 +106,8 @@ test_that("OQ-TYPE-051 | check() reads the number forms of a delivered column as
         ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = FALSE),
         X = DTAColumnSpec(id = "X", type = "SAS Num", nullable = TRUE)
       ),
-      # The range shows what was read: 12, 12 and 1000 are outside, 16 is inside.
-      rules = list(DTARuleColRange(id = "x_range", columns = "X", range = c(13, 999)))
+      # The range shows what was read: 12, 12, 1000 and 16 are all outside it.
+      rules = list(DTARuleColRange(id = "x_range", columns = "X", range = c(17, 999)))
     ),
     files = list(DTAFileCSV(filename = "numbers.csv"))
   )
@@ -120,8 +120,8 @@ test_that("OQ-TYPE-051 | check() reads the number forms of a delivered column as
     )
     outside <- as.data.frame(inspect(checked, id = msgs$id[msgs$source == "rule"]))
     qa_step(
-      sprintf("+12 and 012 are read as 12 and 1e3 as 1000; 0x10, as 16, is inside (%s)", stream),
-      list(row = 1:3, value = c(12, 12, 1000)),
+      sprintf("+12 and 012 are read as 12, 1e3 as 1000 and 0x10 as 16 (%s)", stream),
+      list(row = 1:4, value = c(12, 12, 1000, 16)),
       list(row = as.integer(outside[["failing_.row"]]), value = as.numeric(outside[["failing_X"]]))
     )
     qa_step(

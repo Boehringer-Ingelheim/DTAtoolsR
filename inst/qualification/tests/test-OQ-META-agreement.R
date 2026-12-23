@@ -48,8 +48,9 @@ test_that("OQ-META-019 | study identity is structured and independent of present
   )
   path <- file.path(qa_tempdir(), "dm.csv")
   writeLines(c("STUDYID", "OTHER-STUDY", "DEMO-001"), path)
-  loaded <- load_file(datasets(dta, "dm"), file = path, handler_index = 1)
-  found <- messages(check(loaded, quiet = TRUE, persist = FALSE), as_tibble = FALSE)
+  # Loaded and checked through the DTA object, which holds the metadata.
+  checked <- check(load_file(dta, "dm", path, handler_index = 1), quiet = TRUE, persist = FALSE)
+  found <- messages(datasets(checked, "dm"), as_tibble = FALSE)
   qa_step(
     "of the two rows only the one holding the study identifier of the metadata is a finding",
     list(row = 2L, column = "STUDYID"),

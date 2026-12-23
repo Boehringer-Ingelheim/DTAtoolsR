@@ -404,6 +404,14 @@ qa_exact_double <- function(text) {
   as.vector(arrow::Array$create(text)$cast(arrow::float64()))
 }
 
+# Skips when the platform gives no figure for a quantity that is to be
+# recorded: a case that could not record it has neither passed nor failed.
+qa_skip_unless_recorded <- function(value, what) {
+  if (is.na(value)) {
+    testthat::skip(paste("could not determine", what))
+  }
+}
+
 # Leaves LC_COLLATE set to a locale whose sort() is not the C one, so that a
 # case can tell locale-dependent ordering from C ordering; skips when none is
 # installed. The caller restores the locale.

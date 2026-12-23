@@ -133,8 +133,8 @@ qp_case <- function(seed) {
   names(columns) <- chosen
 
   # XKEY is declared as text in every case and holds the values whose numeric
-  # and textual identities differ. No specification mentions XPAD: an unread
-  # column must not change a verdict either.
+  # and textual identities differ. No specification mentions XPAD: both
+  # engines report it as undeclared, and its contents change nothing else.
   columns$XKEY <- if (n == 0) {
     character(0)
   } else {
@@ -334,7 +334,7 @@ qp_memory_values <- function(name, n) {
 
 # The columns beside the drawn ones, in the R types a constructed table carries.
 # XKEY is numeric, declared, and read by a uniqueness rule; no specification
-# mentions the rest, which are here because a column a rule never touches must not change a verdict
+# mentions the rest, which are reported as undeclared and whose contents must change nothing else
 # either -- including the types that only exist in R (`Date`, `POSIXct`,
 # `factor`, `logical`, and `integer64` where bit64 is installed).
 qp_memory_extras <- function(n) {

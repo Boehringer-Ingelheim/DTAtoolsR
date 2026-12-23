@@ -257,8 +257,8 @@ requirements:
     category: functional
     covers: [DTARuleGroupCondition, rule_check_group_condition]
     source: >
-      R/evaluateRules.R; for the order, one delivery gives one report on every
-      machine (inst/qualification/docs/validation-plan.md, as REQ-PERF-014)
+      R/evaluateRules.R (the groups are sorted in byte order); CHANGELOG.md,
+      "Grouped-rule violations report in byte order, identically everywhere"
 
   - id: REQ-RULE-023
     text: >

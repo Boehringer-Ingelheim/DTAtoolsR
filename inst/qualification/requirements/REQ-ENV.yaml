@@ -219,8 +219,9 @@ requirements:
       reviewer expects from the documentation is the behaviour this
       installation actually exhibits. Two options have no default:
       DTAtools.temp_dir (unset, temporary files go to tempdir()) and
-      DTAtools.qualification (unset, no qualification is running). The package
-      shall read no other option.
+      DTAtools.qualification (unset, no qualification is running). The
+      package's R code shall read no other option; the application's own
+      DTAtools.template_dir is not part of this requirement.
     risk: medium
     category: functional
     source: >
@@ -253,11 +254,15 @@ requirements:
       The free disk space available at the location the qualification run
       will write to shall be recorded as installation evidence, without
       constraining how much is required, so that a later stage which runs out
-      of space has a documented starting point to explain why.
+      of space has a documented starting point to explain why. Where the
+      platform gives no figure for that location (a network share on Windows),
+      the case shall be reported as not executed.
     risk: low
     category: installation
     covers: [run_qualification]
-    source: platform free-space reporting (wmic on Windows, df elsewhere); informational only
+    source: >
+      platform free-space reporting (System.IO.DriveInfo through PowerShell on
+      Windows, df elsewhere); informational only
 
   - id: REQ-ENV-023
     text: >

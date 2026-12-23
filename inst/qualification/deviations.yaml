@@ -1217,3 +1217,13 @@ limitations:
       With pattern = TRUE a declaration such as data[.]csv also accepts a file
       whose name merely contains it, such as metadata.csv. Write ^ and $ to
       require the whole name.
+
+  - id: LIM-044
+    title: An unquoted number among the permitted values of a text column loses its spelling
+    affects: [REQ-SPEC-006]
+    reference: R/DTAColumnSpecCollection-class.R (dta_warn_numeric_values_on_text_column); tests/test-OQ-SPEC-yaml.R (OQ-SPEC-006)
+    consequence: >
+      YAML types an unquoted number before the package sees it, so on a text
+      column values: [007, "A"] permits 7 and A and rejects the delivered text
+      007, and 1.10 is permitted as 1.1. Reading the specification warns,
+      naming the column. Quote every permitted value of a text column.
