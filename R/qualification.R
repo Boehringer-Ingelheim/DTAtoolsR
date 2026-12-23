@@ -575,7 +575,8 @@ qual_requirements_df <- function(root, api = NULL) {
   if (length(problems)) {
     cli::cli_abort(c(
       "The qualification requirements do not satisfy their schema.",
-      stats::setNames(problems, rep("x", length(problems)))
+      # Ids and parser messages are the file's text, not cli markup.
+      stats::setNames(.cli_escape(problems), rep("x", length(problems)))
     ))
   }
   if (length(rows) == 0) {
@@ -1879,6 +1880,11 @@ run_qualification <- function(output_dir,
   }
   if (!is.null(filter) && (!is.character(filter) || length(filter) != 1 || is.na(filter))) {
     cli::cli_abort("{.arg filter} must be {.code NULL} or a single regular expression.")
+  }
+  # Compiled before anything is written: its first use is inside a stage, where
+  # an error leaves behind a bundle that holds nothing but a log.
+  if (!is.null(filter) && !isTRUE(qual_safe(!anyNA(grepl(filter, "")), FALSE))) {
+    cli::cli_abort("{.arg filter} {.val {filter}} is not a valid regular expression.")
   }
   for (pkg in c("testthat", "withr")) {
     if (!requireNamespace(pkg, quietly = TRUE)) {

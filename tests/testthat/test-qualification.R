@@ -838,3 +838,102 @@ test_that("a missing or unreadable file manifest fails IQ-ENV-016 instead of ski
   expect_identical(status_with(NULL), "fail")
   expect_identical(status_with("0000  some/file"), "fail")
 })
+
+# ---- what the report and the abort messages do with the text they are given --
+
+test_that("a schema violation quotes ids and parser messages instead of evaluating them", {
+  root <- withr::local_tempdir()
+  dir.create(file.path(root, "requirements"))
+  writeLines(
+    c("area: BAD", "title: t", "requirements:", "  - id: \"REQ-{Sys.getenv('QA_PROBE')}\""),
+    file.path(root, "requirements", "REQ-BAD.yaml")
+  )
+  writeLines(c("\"{x\": 1", "\"{x\": 2"), file.path(root, "requirements", "REQ-DUP.yaml"))
+  withr::local_envvar(QA_PROBE = "evaluated")
+
+  err <- expect_error(qual_requirements_df(root), "do not satisfy their schema")
+
+  expect_match(conditionMessage(err), "REQ-{Sys.getenv('QA_PROBE')}", fixed = TRUE)
+  expect_match(conditionMessage(err), "{x", fixed = TRUE)
+  expect_false(grepl("REQ-evaluated", conditionMessage(err), fixed = TRUE))
+})
+
+test_that("an invalid filter aborts before an evidence bundle is created", {
+  out <- withr::local_tempdir()
+
+  expect_error(
+    run_qualification(out, stages = "IQ", scale = "quick", formats = "md", filter = "OQ-(VAL", quiet = TRUE),
+    "not a valid regular expression"
+  )
+  expect_identical(list.files(out), character(0))
+})
+
+test_that("the HTML and Word reports keep evidence text as it was recorded", {
+  skip_if_not(rmarkdown::pandoc_available())
+  tester <- "x^2^ --no-manual a---b ... \"q\" [1]"
+
+  res <- run_qualification(
+    withr::local_tempdir(),
+    stages = character(0), scale = "quick", formats = c("md", "html", "docx"),
+    tester = tester, quiet = TRUE
+  )
+
+  report <- file.path(res$bundle_dir, "report", "qualification-report")
+  html <- gsub("&quot;", "\"", readLines(paste0(report, ".html"), encoding = "UTF-8"), fixed = TRUE)
+  expect_true(any(grepl(tester, html, fixed = TRUE)))
+  docx <- officer::docx_summary(officer::read_docx(paste0(report, ".docx")))
+  expect_true(tester %in% docx$text)
+})
+
+test_that("a PDF asked for without the Word report still goes by way of Word", {
+  skip_if_not(rmarkdown::pandoc_available())
+  dir <- withr::local_tempdir()
+  dir.create(file.path(dir, "report"))
+  converted <- character(0)
+  local_mocked_bindings(
+    qual_report_md = function(x) "# report",
+    dta_pdf_backend = function() list(name = "word"),
+    .convert_docx_to_pdf = function(docx_file, pdf_file) {
+      converted <<- officer::docx_summary(officer::read_docx(docx_file))$text
+      writeBin(charToRaw("%PDF-1.7\n"), pdf_file)
+      # A converter that warns has still made its file.
+      warning("slow backend")
+    }
+  )
+
+  rendered <- qual_write_report(list(), dir, c("md", "pdf"))
+
+  expect_true("report" %in% converted)
+  expect_identical(readBin(rendered$pdf, "raw", n = 4L), charToRaw("%PDF"))
+  expect_true(is.na(rendered$docx))
+  expect_identical(
+    list.files(file.path(dir, "report")),
+    c("qualification-report.md", "qualification-report.pdf")
+  )
+})
+
+test_that("a renderer that warns keeps its file, and the warning is in the log", {
+  dir <- withr::local_tempdir()
+  dir.create(file.path(dir, "report"))
+  logged <- character(0)
+  local_mocked_bindings(
+    qual_report_md = function(x) "# report",
+    qual_log = function(...) logged <<- c(logged, paste(unlist(list(...)), collapse = " "))
+  )
+  local_mocked_bindings(
+    pandoc_available = function(...) TRUE,
+    render = function(input, output_format, output_file, output_dir = dirname(input), ...) {
+      out <- file.path(output_dir, output_file)
+      writeLines("x", out)
+      warning("font not found")
+      out
+    },
+    .package = "rmarkdown"
+  )
+
+  rendered <- qual_write_report(list(), dir, c("md", "html"))
+
+  expect_identical(basename(rendered$html), "qualification-report.html")
+  expect_true(file.exists(rendered$html))
+  expect_true("render html warning: font not found" %in% logged)
+})

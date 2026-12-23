@@ -75,7 +75,8 @@ requirements:
     text: >
       qualification_requirements() shall return every requirement shipped with
       the package, and shall abort rather than return a partial set when any
-      requirement file violates the schema.
+      requirement file violates the schema, with a message that quotes what the
+      files hold as they hold it.
     risk: medium
     category: interface
     covers: [qualification_requirements]
@@ -152,7 +153,9 @@ requirements:
       its "test-" prefix and ".R" suffix, so that an anchored filter such as
       "^OQ-A" selects only the files whose name begins with OQ-A, "OQ-B$"
       only the file whose name ends with OQ-B, and a name that merely contains
-      the pattern elsewhere or continues beyond an end anchor is not selected.
+      the pattern elsewhere or continues beyond an end anchor is not selected. A
+      filter that is not a regular expression shall abort the run before an
+      evidence bundle is created.
     risk: medium
     category: functional
     covers: [run_qualification]
@@ -283,3 +286,12 @@ requirements:
     source: >
       inst/qualification/docs/maintaining.md (Writing a test case; When a meta
       check fails); help of run_qualification() (perf_floor)
+
+  - id: REQ-CORE-020
+    text: >
+      The HTML and Word reports shall show recorded text as the Markdown report
+      records it, without typographic substitution, superscripts or formulas.
+    risk: medium
+    category: integrity
+    covers: [run_qualification]
+    source: inst/qualification/docs/validation-plan.md (evidence, original and accurate)
