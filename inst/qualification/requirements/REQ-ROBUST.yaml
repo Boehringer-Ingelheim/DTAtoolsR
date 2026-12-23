@@ -69,7 +69,7 @@ requirements:
     risk: high
     category: integrity
     covers: [write_table_to_file]
-    source: README section "Write validated data to file"
+    source: README section "Write a table to file"
 
   # ---- isolation ------------------------------------------------------------------
 

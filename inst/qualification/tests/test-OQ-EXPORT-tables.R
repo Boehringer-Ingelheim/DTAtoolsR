@@ -313,11 +313,13 @@ test_that("OQ-EXPORT-035 | the written file re-read reaches the same validation 
     rules = list(DTARuleColRange(id = "age_range", columns = "AGE", min = 18, max = 70))
   )
   dir <- qa_tempdir()
-  delivery <- function(name, rows, stream = "never") {
-    path <- file.path(dir, name)
-    writeLines(c("ID,AGE", rows), path)
+  loaded <- function(name, stream = "never") {
     ds <- DTADataSetTabular(id = "et", specs = specs, files = list(DTAFileCSV(filename = name)))
-    load_file(ds, file = path, handler_index = 1, stream = stream)
+    load_file(ds, file = file.path(dir, name), handler_index = 1, stream = stream)
+  }
+  delivery <- function(name, rows, stream = "never") {
+    writeLines(c("ID,AGE", rows), file.path(dir, name))
+    loaded(name, stream)
   }
   verdict <- function(ds) {
     status <- validation_status(check(ds, persist = FALSE, quiet = TRUE))
@@ -335,24 +337,91 @@ test_that("OQ-EXPORT-035 | the written file re-read reaches the same validation 
 
   out <- file.path(dir, "roundtrip.csv")
   write_table_to_file(source, table = names(tables(source))[[1]], filename = out, sep = ",", quiet = TRUE, arrange_by = NULL)
-  back <- delivery("roundtrip.csv", readLines(out)[-1])
-  qa_step("the file written from it fails in the same way", expected, verdict(back))
+  qa_step("the file written from it fails in the same way", expected, verdict(loaded("roundtrip.csv")))
 
   # "x" is no number: the typed table holds nothing in that cell.
-  unreadable <- delivery("unreadable.csv", c("A1,x"))
+  unreadable <- delivery("unreadable.csv", c("A1,x", "A2,40"))
   qa_step(
     "a table with an unreadable value fails on the import axis",
     list(ok = FALSE, columnspec = 0L, rule = 0L, import = 1L), verdict(unreadable)
   )
+  export <- function(ds, ...) {
+    write_table_to_file(
+      ds,
+      table = names(tables(ds))[[1]], filename = out,
+      sep = ",", overwrite = TRUE, quiet = TRUE, ...
+    )
+  }
+  refused <- function(ds, ...) {
+    inherits(tryCatch(export(ds, ...), error = function(e) e), "dta_import_values_lost")
+  }
   kept <- readBin(out, "raw", 1e4)
   before <- list.files(dir, all.files = TRUE, no.. = TRUE)
-  cond <- tryCatch(
-    write_table_to_file(unreadable, table = names(tables(unreadable))[[1]], filename = out, sep = ",", overwrite = TRUE, quiet = TRUE),
-    error = function(e) e
-  )
-  qa_check("writing it is refused", inherits(cond, "dta_import_values_lost"))
+  for (compression in c("none", "gzip")) {
+    for (arrange_by in list(NULL, "all", "AGE")) {
+      qa_check(
+        sprintf(
+          "writing it is refused (compression %s, arranged by %s)",
+          compression, if (is.null(arrange_by)) "nothing" else arrange_by
+        ),
+        refused(unreadable, compression = compression, arrange_by = arrange_by)
+      )
+    }
+  }
+  # The record of the value is on the table, not only on the data set that
+  # read it.
+  handed <- delivery("clean.csv", "A1,30")
+  handed@tables[[1]] <- unreadable@tables[[1]]
+  qa_check("and refused for a data set the table was handed to", refused(handed))
   qa_step("the file it was to replace is unchanged", kept, readBin(out, "raw", 1e4))
-  qa_step("and no file is added beside it", before, list.files(dir, all.files = TRUE, no.. = TRUE))
+  qa_step(
+    "and no file is added beside it",
+    sort(c(before, "clean.csv"), method = "radix"),
+    sort(list.files(dir, all.files = TRUE, no.. = TRUE), method = "radix")
+  )
+
+  # Edited in R. The record stays on the table; it stops the export only while
+  # its column is there and has a missing value.
+  edited <- function(frame) DTADataSetTabular(id = "et", specs = specs, tables = list(t1 = frame))
+  frame <- as.data.frame(tables(unreadable)[[1]])
+  repaired <- frame
+  repaired$AGE[repaired$ID == "A1"] <- 30
+  export(edited(repaired), arrange_by = NULL)
+  qa_step("repaired, the value is written", c("ID,AGE", "A1,30", "A2,40"), readLines(out))
+  export(edited(frame[frame$ID != "A1", ]), arrange_by = NULL)
+  qa_step("with its row removed, the other row is written", c("ID,AGE", "A2,40"), readLines(out))
+  without <- unreadable
+  without@tables[[1]] <- dplyr::compute(dplyr::select(unreadable@tables[[1]], "ID"))
+  export(without, arrange_by = NULL)
+  qa_step("with its column removed, the rest is written", c("ID", "A1", "A2"), readLines(out))
+  # The same edits keeping what was unreadable: still refused, so the two
+  # written files above are not written for want of a record.
+  qa_check("with the other row removed, it is refused", refused(edited(frame[frame$ID != "A2", ])))
+  both <- unreadable
+  both@tables[[1]] <- dplyr::compute(dplyr::select(unreadable@tables[[1]], "ID", "AGE"))
+  qa_check("with both columns selected, it is refused", refused(both))
+  blank <- as.data.frame(tables(delivery("blank.csv", c("A1,x", "A2,")))[[1]])
+  blank$AGE[blank$ID == "A1"] <- 30
+  qa_check(
+    "repaired, but with another blank in the column, it is refused",
+    refused(edited(blank))
+  )
+
+  # Typed again after an edit, a table keeps what the first typing found: "y"
+  # is still missing after column A was given a new bad value and then repaired.
+  two <- DTAColumnSpecCollection(columns = list(
+    A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = TRUE),
+    B = DTAColumnSpec(id = "B", type = "SAS Num", nullable = TRUE)
+  ))
+  typed <- function(frame) DTADataSetTabular(id = "tw", specs = two, tables = list(t1 = frame))
+  first <- as.data.frame(tables(typed(data.frame(A = c("x", "2"), B = c("1", "y"))))[[1]])
+  first$A[1] <- "40 kg"
+  again <- as.data.frame(tables(typed(first))[[1]])
+  again$A[1] <- 40
+  qa_check("typed twice, the value the first typing left unread is still refused", refused(typed(again)))
+  again$B[2] <- 7
+  export(typed(again), arrange_by = NULL)
+  qa_step("and written once it is filled in", c("A,B", "40,1", "2,7"), readLines(out))
 
   # Loaded in a stream, the delivery keeps its text and is written with it.
   streamed <- delivery("streamed.csv", c("A1,x"), stream = "always")

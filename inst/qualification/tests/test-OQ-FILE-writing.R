@@ -191,11 +191,13 @@ test_that("OQ-FILE-044 | the overwrite guard blocks an existing file unless over
 
 test_that("OQ-FILE-045 | a written table read back reaches the identical validation verdict | REQ-FILE-029", {
   dir <- qa_tempdir()
-  delivery <- function(name, lines) {
-    path <- file.path(dir, name)
-    writeLines(lines, path)
+  loaded <- function(name) {
     ds <- DTADataSetTabular(id = "s", specs = fw_specs(), files = list(DTAFileCSV(filename = name)))
-    load_file(ds, file = path, handler_index = 1, stream = "never")
+    load_file(ds, file = file.path(dir, name), handler_index = 1, stream = "never")
+  }
+  delivery <- function(name, lines) {
+    writeLines(lines, file.path(dir, name))
+    loaded(name)
   }
   verdict <- function(ds) {
     status <- validation_status(check(ds, persist = FALSE, quiet = TRUE))
@@ -215,6 +217,6 @@ test_that("OQ-FILE-045 | a written table read back reaches the identical validat
   write_table_to_file(source, table = names(tables(source))[[1]], filename = p_out, sep = ",", arrange_by = NULL, quiet = TRUE)
   qa_step(
     "the verdict and every axis count survive the write/read round trip unchanged",
-    expected, verdict(delivery("roundtrip.csv", readLines(p_out)))
+    expected, verdict(loaded("roundtrip.csv"))
   )
 })

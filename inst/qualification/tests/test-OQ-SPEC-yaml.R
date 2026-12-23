@@ -20,12 +20,75 @@ sy_ids <- c(
   "STUDYID", "VISIT", "AGE", "GENDER", "INCLUDE", "HEIGHT", "WEIGHT", "BMI",
   "STATUS", "CONSENT", "CONSENT_DATE", "AE_TERM", "SAE_TERM", "SUBJECT_ID"
 )
-sy_rules <- c(
-  "rule_equal_example", "rule_unequal_example", "rule_range_example",
-  "rule_dependency_example", "rule_unique_example",
-  "check_col_condition_example", "group_condition_pass_example",
-  "group_condition_fail_example"
+sy_labels <- stats::setNames(c(
+  "Study Identifier", "Visit", "Age", "Gender", "Include in analysis",
+  "Height (cm)", "Weight (kg)", "Body Mass Index", "Visit Status",
+  "Consent Given", "Consent Date", "Adverse Event Term",
+  "Serious Adverse Event Term", "Subject Identifier"
+), sy_ids)
+sy_descriptions <- stats::setNames(c(
+  "Unique study ID", "Visit code", "Age in years", "Gender of subject",
+  "Flag for inclusion", "Height in centimeters", "Weight in kilograms",
+  "Calculated BMI", "Status of visit", "Consent status", "Date of consent",
+  "Adverse event term", "Serious adverse event term", "Unique subject ID"
+), sy_ids)
+# Each rule as the file writes it: what it applies to, its limits and outcome.
+sy_grouped <- function(description, conditions, constraint, if_name, then_name) {
+  list(
+    type = "group_condition", description = description, group_by = "SUBJECT_ID",
+    conditions = conditions,
+    constraints = list(list(
+      id = constraint, type = "requires", "if" = if_name, then = then_name,
+      if_scope = "any", then_scope = "all"
+    ))
+  )
+}
+sy_when <- function(column, value, then) {
+  list(type = "col_condition", condition = stats::setNames(list(list(equals = value)), column), then = then)
+}
+sy_bodies <- list(
+  rule_equal_example = sy_when("VISIT", "V03", list(STATUS = list(equals = "COMPLETED"))),
+  rule_unequal_example = sy_when("VISIT", "V03", list(STATUS = list(not_equals = "DROPPED"))),
+  rule_range_example = list(type = "col_range", columns = "AGE", min = 18, max = 65),
+  rule_dependency_example = sy_when("CONSENT", "YES", list(CONSENT_DATE = list(empty = FALSE))),
+  rule_unique_example = list(type = "col_unique", columns = c("SUBJECT_ID", "VISIT")),
+  check_col_condition_example = sy_when("VISIT", "V03", list(
+    STATUS = list(equals = "COMPLETED"),
+    VISIT = list(`in` = c("V03", "EOT")),
+    AGE = list(min = 10, max = 100),
+    WEIGHT = list(greater_equal = 5)
+  )),
+  group_condition_pass_example = sy_grouped(
+    "Grouped pass showcase - every row with a visit must have status",
+    list(
+      c_has_visit = list(VISIT = list(empty = FALSE)),
+      c_has_status = list(STATUS = list(empty = FALSE))
+    ),
+    "visit_requires_status", "c_has_visit", "c_has_status"
+  ),
+  group_condition_fail_example = sy_grouped(
+    "Grouped fail showcase - consented records need a consent date",
+    list(
+      c_consent_yes = list(CONSENT = list(equals = "YES")),
+      c_consent_date_present = list(CONSENT_DATE = list(empty = FALSE))
+    ),
+    "consent_requires_date_grouped", "c_consent_yes", "c_consent_date_present"
+  )
 )
+# A loaded rule in the same shape: unset parts left out, numbers as doubles.
+sy_plain <- function(x) {
+  if (is.list(x)) {
+    return(lapply(Filter(Negate(is.null), x), sy_plain))
+  }
+  if (is.numeric(x)) as.numeric(x) else x
+}
+sy_rule_contents <- function(rules) {
+  contents <- lapply(unname(rules), function(r) {
+    parts <- S7::props(r)
+    sy_plain(parts[names(parts) != "id"])
+  })
+  stats::setNames(contents, vapply(unname(rules), function(r) r@id, character(1)))
+}
 
 test_that("OQ-SPEC-001 | the shipped specification reads into a complete transfer object | REQ-SPEC-001", {
   dta <- read_dta_from_yaml(sy_example("clinical_dta.yaml"))
@@ -52,8 +115,16 @@ test_that("OQ-SPEC-001 | the shipped specification reads into a complete transfe
   )
   qa_step("it carries the column specifications, in file order", sy_ids, names(columns(ds)))
   qa_step(
-    "it carries the rules",
-    sy_rules, unname(vapply(rules(specs(ds)), function(r) r@id, character(1)))
+    "each with the label and the description the file gives it",
+    list(label = sy_labels, description = sy_descriptions),
+    list(
+      label = vapply(columns(ds), function(c) c@label, character(1)),
+      description = vapply(columns(ds), function(c) c@description, character(1))
+    )
+  )
+  qa_step(
+    "it carries the rules, with their limits and outcomes, in file order",
+    sy_bodies, sy_rule_contents(rules(specs(ds)))
   )
   qa_step(
     "and the transfer carries the metadata the file declares",
@@ -171,7 +242,9 @@ test_that("OQ-SPEC-004 | the parsed form of a specification builds the same obje
       STATUS = c("COMPLETED", "DROPPED", "PENDING"),
       CONSENT = c("YES", "NO")
     ),
-    rules = sy_rules
+    label = sy_labels,
+    description = sy_descriptions,
+    rules = sy_bodies
   )
   handler <- list(filename = "clinical_data.*.csv$", pattern = TRUE, min = 1, max = 1, csv = TRUE)
 
@@ -190,7 +263,9 @@ test_that("OQ-SPEC-004 | the parsed form of a specification builds the same obje
         numeric(1)
       ),
       values = lapply(with_values, function(c) as.character(unlist(c@values))),
-      rules = unname(vapply(rules(collection), function(r) r@id, character(1)))
+      label = vapply(columns, function(c) c@label, character(1)),
+      description = vapply(columns, function(c) c@description, character(1)),
+      rules = sy_rule_contents(rules(collection))
     )
   }
   handlers <- function(x) {

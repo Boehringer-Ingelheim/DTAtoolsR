@@ -33,6 +33,9 @@ A list with \code{table} (the typed table, same class as the input, with
 the issues attached and -- for an Arrow table -- the content stamp) and
 \code{issues} (a data.frame in the shape of \code{\link[=dta_empty_import_errors]{dta_empty_import_errors()}},
 carrying the exact error count in its \code{"n_import_errors"} attribute).
+A table with issues also carries a \code{"dta_import_lost"} attribute: the
+columns, counts and a first value that this and every earlier typing of it
+could not read, for \code{\link[=write_table_to_file]{write_table_to_file()}}.
 }
 \description{
 The typed import choke point. The declared type of every column is applied to

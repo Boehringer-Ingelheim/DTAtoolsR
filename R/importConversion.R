@@ -583,6 +583,9 @@ dta_coerce_column <- function(values, target) {
 #'   the issues attached and -- for an Arrow table -- the content stamp) and
 #'   `issues` (a data.frame in the shape of [dta_empty_import_errors()],
 #'   carrying the exact error count in its `"n_import_errors"` attribute).
+#'   A table with issues also carries a `"dta_import_lost"` attribute: the
+#'   columns, counts and a first value that this and every earlier typing of it
+#'   could not read, for [write_table_to_file()].
 #' @keywords internal
 dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_per_column = dta_import_max_rows_per_column) {
   was_arrow <- inherits(table, "Table") || inherits(table, "ArrowTabular")
@@ -597,6 +600,8 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
   # exceed `.Machine$integer.max` on a wide dirty table, and an integer
   # accumulator silently becomes `NA` there. See `dta_narrow_count()`.
   n_total <- 0
+  # One row per column this typing could not read, with the exact count.
+  lost <- list()
   changed <- FALSE
 
   # Per-column work happens on the bare list and the data.frame is rebuilt once
@@ -661,6 +666,12 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
       reason = kept_reason,
       stringsAsFactors = FALSE
     )
+    lost[[length(lost) + 1L]] <- data.frame(
+      column = column,
+      n = as.double(n_offending),
+      raw = parts[[length(parts)]]$raw[[1]],
+      stringsAsFactors = FALSE
+    )
   }
 
   issues <- if (length(parts) == 0) {
@@ -691,6 +702,10 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
 
   if (nrow(issues) > 0) {
     attr(df, "dta_import_issues") <- issues
+    # Appended, never replaced: the issues describe this typing only, and a
+    # column an earlier one could not read stays guarded in
+    # write_table_to_file().
+    attr(df, "dta_import_lost") <- do.call(rbind, c(list(attr(df, "dta_import_lost", exact = TRUE)), lost))
   }
 
   # Stamped AFTER the issues are attached, so the digest covers them. `check()`

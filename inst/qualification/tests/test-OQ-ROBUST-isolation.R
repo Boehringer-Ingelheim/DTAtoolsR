@@ -67,6 +67,20 @@ test_that("OQ-ROBUST-004 | a refused overwrite leaves the existing file untouche
 test_that("OQ-ROBUST-005 | a write that cannot complete leaves nothing that looks complete | REQ-ROBUST-005", {
   dir <- qa_tempdir()
 
+  # A path whose parent does not exist: the write cannot begin, and leaves
+  # neither a file nor a checksum sidecar, nor makes the directory.
+  good <- rs_checked(qa_tempdir())
+  target <- file.path(dir, "no-such-directory", "export.tsv")
+  err <- tryCatch(
+    write_table_to_file(good, table = names(tables(good))[[1]], filename = target, quiet = TRUE),
+    error = function(e) e
+  )
+  qa_check("a write into a directory that does not exist raises a condition", inherits(err, "condition"))
+  qa_step(
+    "and leaves no file, no checksum sidecar and no directory",
+    c(FALSE, FALSE, FALSE), file.exists(c(target, paste0(target, ".md5"), dirname(target)))
+  )
+
   # A value that cannot be turned into text, in the column after ID: the write
   # fails after it has begun, with the header already written.
   method <- "as.character.qa_robust_poison"

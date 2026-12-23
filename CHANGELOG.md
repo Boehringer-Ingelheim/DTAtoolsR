@@ -71,11 +71,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   A value that cannot be read as its declared type (text in a `SAS Num` column,
   say) is missing in the loaded table, and it was written as an empty cell, so
   the written file could validate clean where the delivery had failed. The call
-  now stops with class `dta_import_values_lost`, names the number of such values
-  and the first one, and writes nothing. Correct the delivery and load it again
-  (the import errors can stay with a table that is edited in R), or load a CSV
-  or TSV delivery with `stream = "always"`: it keeps the delivered text of such
-  a value, and that text is what is written.
+  now stops with class `dta_import_values_lost`, names the number of such values,
+  the first one and the columns, and writes nothing. It refuses only while such a
+  column is still in the table and still has a missing value, so a table repaired
+  in R (the value filled in, the row or the column dropped) is written. A column
+  that was repaired but holds another blank is refused too: fill or remove its
+  missing values, or correct the delivery and load it again. A CSV or TSV
+  delivery loaded with `stream = "always"` keeps the delivered text of such a
+  value, and that text is what is written.
 - The installation qualification fails on a file under the installed `shiny/`
   or `extdata/` folder that the released file list does not hold (IQ-ENV-025);
   only altered and missing files were detected.

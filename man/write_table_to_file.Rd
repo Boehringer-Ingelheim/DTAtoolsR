@@ -88,15 +88,25 @@ written). Called mainly for the side effect of writing the file.
 Write a named DTA table saved in a DTADataSetTabular object to a file.
 }
 \details{
-A typed table that carries import errors (values that could not be read as
-their declared type) is refused with a \code{dta_import_values_lost} error:
-those values were typed as missing, so the file would not reproduce them and
+A typed table is refused with a \code{dta_import_values_lost} error when a
+column in which typing it left values unread (they could not be read as
+their declared type) is still in the table and still holds a missing value:
+such a value was typed as missing, so the file would not reproduce it and
 would reach a different validation verdict. No file is written, and a file
-the call was to replace is left unchanged. These are the import errors that
-\code{\link{check}()} counts. They can stay with a table that is edited in R,
-so load the corrected delivery instead. A CSV or TSV delivery loaded with
+the call was to replace is left unchanged. The record does not say which
+missing value is which once a table has been edited, so a column that was
+repaired but holds another blank is refused too: remove its missing values,
+or correct the delivery and load it again. A CSV or TSV delivery loaded with
 \code{stream = "always"} keeps the delivered text of such a value, and that
 text is what is written.
+
+The record travels with the table as an attribute and names the columns, so
+it stays when values are repaired in R and when the table is typed again;
+loading the delivery again starts a new one. Until then
+\code{\link{check}()} can go on reporting repaired values as import errors.
+Renaming a column, selecting columns with \code{[}, building the data frame
+anew from its columns, or combining tables (at most the first one's record
+is kept) loses the record or part of it, and the refusal with it.
 }
 \examples{
 ds <- create_example_DTADataSetTabular(2)

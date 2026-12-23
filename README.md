@@ -49,8 +49,7 @@ once installed).
 - File-presence validation (`DTADataSetFile`) for non-tabular deliverables
 - Detailed, queryable validation results (`results()`, `messages()`,
   `inspect()`, `explain_messages()`)
-- Export validated tables to disk with optional compression and MD5
-  checksums
+- Export tables to disk with optional compression and MD5 checksums
 - Generate Word documentation tables directly from specifications, or the
   whole agreement as a document (`write_dta()`)
 - Generate a standalone, self-contained HTML validation report
@@ -846,11 +845,14 @@ datasets(dta_mixed, "clinical_data")
 dta_mixed[["delivery_manifest"]]
 ```
 
-### Write validated data to file
+### Write a table to file
 
-Use `write_table_to_file()` to export a validated table with optional
-sorting, compression, and an MD5 checksum sidecar file. This ensures only
-tables that have already passed validation are written to disk.
+Use `write_table_to_file()` to export a table with optional sorting,
+compression, and an MD5 checksum sidecar file. It does not require the table
+to have passed validation. It does refuse, with a `dta_import_values_lost`
+error, a table in which values that could not be read as their declared type
+are still missing: writing them as empty cells would change what the file
+says. See `?write_table_to_file`.
 
 ```r
 write_table_to_file(
@@ -1705,7 +1707,7 @@ row-level validation.
 | `colspec(x, id)`               | Single DTAColumnSpec by column ID                            |
 | `rules(x)`                     | List of DTARule objects from a collection or dataset          |
 | `metadata(x)`                  | DTAMetaData from a DTA object                                |
-| `write_table_to_file(...)`     | Write a validated table to disk (TSV/CSV, gzip, MD5)         |
+| `write_table_to_file(...)`     | Write a table to disk (TSV/CSV, gzip, MD5)                   |
 | `write_columns_to_yaml(x, file)` | Serialise specs to YAML                                    |
 | `write_columns_to_json(x, file)` | Serialise specs to JSON                                    |
 | `write_dta(x, file, format)`   | Write the whole DTA as a document (docx, pdf, md)            |

@@ -479,15 +479,25 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #'   start of the file.
 #' @param ... Additional arguments passed to write.table.
 #' @details
-#' A typed table that carries import errors (values that could not be read as
-#' their declared type) is refused with a \code{dta_import_values_lost} error:
-#' those values were typed as missing, so the file would not reproduce them and
+#' A typed table is refused with a \code{dta_import_values_lost} error when a
+#' column in which typing it left values unread (they could not be read as
+#' their declared type) is still in the table and still holds a missing value:
+#' such a value was typed as missing, so the file would not reproduce it and
 #' would reach a different validation verdict. No file is written, and a file
-#' the call was to replace is left unchanged. These are the import errors that
-#' \code{\link{check}()} counts. They can stay with a table that is edited in R,
-#' so load the corrected delivery instead. A CSV or TSV delivery loaded with
+#' the call was to replace is left unchanged. The record does not say which
+#' missing value is which once a table has been edited, so a column that was
+#' repaired but holds another blank is refused too: remove its missing values,
+#' or correct the delivery and load it again. A CSV or TSV delivery loaded with
 #' \code{stream = "always"} keeps the delivered text of such a value, and that
 #' text is what is written.
+#'
+#' The record travels with the table as an attribute and names the columns, so
+#' it stays when values are repaired in R and when the table is typed again;
+#' loading the delivery again starts a new one. Until then
+#' \code{\link{check}()} can go on reporting repaired values as import errors.
+#' Renaming a column, selecting columns with \code{[}, building the data frame
+#' anew from its columns, or combining tables (at most the first one's record
+#' is kept) loses the record or part of it, and the refusal with it.
 #' @return Invisibly, a list with \code{tables} (the data as written),
 #'   \code{table} (the table's name), \code{md5sum} (the checksum as a
 #'   single string, or \code{NA_character_} when \code{get_md5sum = FALSE}),
@@ -586,17 +596,24 @@ write_table_to_file <- function(
     path = source_file
   )
 
-  # A value the import could not read as its declared type is missing in the
-  # typed table. Writing it would turn a bad value into an empty cell, and the
-  # file would validate where the delivery did not.
-  lost <- dta_carried_import_issues(table_data)
-  if (!is.null(lost)) {
-    n_lost <- dta_import_error_count(lost)
+  # A value the import could not read as its declared type is NA in the typed
+  # table, and writing it would turn a bad value into an empty cell. Typing
+  # records on the table where that happened; the record stays through edits,
+  # so it stops the export only for a column that is still there and still has
+  # a missing value.
+  lost <- attr(table_data, "dta_import_lost", exact = TRUE)
+  # A column that is no longer in the table reads as NULL: nothing missing.
+  blank <- vapply(lost$column, function(column) any(is.na(table_data[[column]])), logical(1))
+  if (any(blank)) {
+    lost <- lost[blank, ]
+    columns <- unique(lost$column)
+    n_lost <- dta_narrow_count(sum(lost$n))
     cli::cli_abort(
       c(
-        "The table cannot be written without losing values.",
-        "x" = "{n_lost} value{?s} could not be read as the declared type and {?was/were} typed as missing, e.g. {.val {lost$raw[[1]]}} in column {.field {lost$column[[1]]}}.",
-        "i" = "Correct the delivery and load it again; editing the typed table does not clear this.",
+        "The table cannot be written: values may be lost.",
+        "x" = "{n_lost} value{?s} could not be read as the declared type when the table was typed, e.g. {.val {lost$raw[[1]]}} in column {.field {columns[[1]]}}.",
+        "x" = "{cli::qty(columns)}Column{?s} {.field {columns}} still {?has/have} missing values.",
+        "i" = "{cli::qty(columns)}Correct the delivery and load it again, or remove the missing values of {?that column/those columns}: fill them in, drop their rows or drop the column{?s}.",
         "i" = "Or load a CSV or TSV delivery with {.code stream = \"always\"}, which keeps such a value as text."
       ),
       class = "dta_import_values_lost"

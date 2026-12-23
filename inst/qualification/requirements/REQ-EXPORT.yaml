@@ -479,13 +479,17 @@ requirements:
     text: >
       A table written by write_table_to_file() and loaded back into a fresh
       dataset against the same column specification shall reach the same
-      validation verdict as the table it was written from. A typed table that
-      carries import errors (values that could not be read as their declared
-      type) fails check() on values no file written from it would hold:
-      write_table_to_file() shall abort with class dta_import_values_lost,
-      write no file and leave a file it was to replace unchanged. A delimited
-      delivery loaded with stream = "always" keeps the delivered text of such
-      a value, and write_table_to_file() shall write that text.
+      validation verdict as the table it was written from, save for import
+      errors check() still records for values since replaced or removed. A
+      column in which typing a table left values unread (they could not be read
+      as their declared type) and that still holds a missing value may hold such
+      a value: write_table_to_file() shall then abort with class
+      dta_import_values_lost, write no file and leave a file it was to replace
+      unchanged. A column no longer in the table, or holding no missing value,
+      shall not stop the export. Typing the table again shall not discard what
+      an earlier typing left unread. A delimited delivery loaded with
+      stream = "always" keeps the delivered text of such a value, and
+      write_table_to_file() shall write that text.
     risk: high
     category: integrity
     covers: [write_table_to_file]

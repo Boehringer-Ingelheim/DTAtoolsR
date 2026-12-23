@@ -592,3 +592,171 @@ test_that("write_table_to_file() writes a table whose missing values were missin
   write_table_to_file(ds, "t1", out, sep = ",", arrange_by = NULL, quiet = TRUE, get_md5sum = FALSE)
   expect_identical(readLines(out), c("ID,AGE", "A1,30", "A2,"))
 })
+
+# A typed table with one unreadable value ("x" for A2), as a data set and as the
+# data frame a user takes out of it to repair it. The record of the value stays
+# on that frame through every edit below.
+wt_lost <- function(third = "50") {
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 4, nullable = FALSE),
+    AGE = DTAColumnSpec(id = "AGE", type = "SAS Num", nullable = TRUE)
+  ))
+  make <- function(frame) DTADataSetTabular(id = "d", specs = specs, tables = list(t1 = frame))
+  ds <- make(data.frame(ID = c("A1", "A2", "A3"), AGE = c("30", "x", third), stringsAsFactors = FALSE))
+  list(ds = ds, make = make, frame = as.data.frame(tables(ds)[["t1"]]))
+}
+wt_written <- function(ds, ...) {
+  out <- withr::local_tempfile(fileext = ".csv")
+  write_table_to_file(ds, "t1", out, sep = ",", quiet = TRUE, get_md5sum = FALSE, ...)
+  readLines(out)
+}
+wt_refusal <- function(ds, ...) {
+  cond <- expect_error(wt_written(ds, ...), class = "dta_import_values_lost")
+  gsub("\\s+", " ", cli::ansi_strip(conditionMessage(cond)))
+}
+wt_assign <- function(ds, table) {
+  ds@tables[["t1"]] <- table
+  ds
+}
+
+test_that("write_table_to_file() writes a table whose unreadable value was repaired in R", {
+  lost <- wt_lost()
+  repaired <- c("ID,AGE", "A1,30", "A2,40", "A3,50")
+  fixed <- lost$frame
+  fixed$AGE[2] <- 40
+  # The record is still on the frame, or the routes below would test nothing.
+  expect_false(is.null(attr(fixed, "dta_import_lost")))
+
+  expect_identical(wt_written(lost$make(fixed), arrange_by = NULL), repaired)
+  expect_identical(wt_written(wt_assign(lost$ds, arrow::as_arrow_table(fixed)), arrange_by = NULL), repaired)
+  mutated <- dplyr::mutate(lost$frame, AGE = ifelse(ID == "A2", 40, AGE))
+  expect_identical(wt_written(lost$make(mutated), arrange_by = NULL), repaired)
+
+  replaced <- lost$frame
+  replaced$AGE <- c(1, 2, 3)
+  expect_identical(wt_written(lost$make(replaced), arrange_by = NULL), c("ID,AGE", "A1,1", "A2,2", "A3,3"))
+})
+
+test_that("write_table_to_file() writes a table whose bad row or column was removed in R", {
+  lost <- wt_lost()
+  kept <- c("ID,AGE", "A1,30", "A3,50")
+
+  subset <- lost$frame[-2, ]
+  filtered <- dplyr::filter(lost$frame, ID != "A2")
+  without <- dplyr::compute(dplyr::select(lost$ds@tables[["t1"]], ID))
+  # Each still carries the record, or it would be written for want of one.
+  for (table in list(subset, filtered, as.data.frame(without))) {
+    expect_false(is.null(attr(table, "dta_import_lost")))
+  }
+  expect_identical(wt_written(lost$make(subset), arrange_by = NULL), kept)
+  expect_identical(wt_written(lost$make(filtered), arrange_by = NULL), kept)
+  expect_identical(wt_written(wt_assign(lost$ds, without), arrange_by = NULL), c("ID", "A1", "A2", "A3"))
+})
+
+test_that("write_table_to_file() still refuses while a recorded column has a missing value", {
+  lost <- wt_lost()
+  # Sorted, filtered keeping the bad row, and left missing on purpose.
+  expect_match(wt_refusal(lost$ds, arrange_by = "AGE", arrange_desc = TRUE), '"x" in column AGE', fixed = TRUE)
+  wt_refusal(lost$make(lost$frame[c(3, 2), ]))
+  wt_refusal(lost$make(lost$frame))
+
+  # Assigned to a data set that was built clean, so the data set itself holds
+  # no import issue: the record is read from the table.
+  clean <- lost$make(data.frame(ID = "A1", AGE = "1"))
+  expect_length(clean@import_issues, 0L)
+  wt_refusal(wt_assign(clean, lost$ds@tables[["t1"]]))
+
+  # Repaired, but the column holds another blank: which one was "x" is unknown.
+  other <- wt_lost(third = " ")
+  fixed <- other$frame
+  fixed$AGE[2] <- 40
+  message <- wt_refusal(other$make(fixed))
+  expect_match(message, "1 value could not be read", fixed = TRUE)
+  expect_match(message, "Column AGE still has missing values", fixed = TRUE)
+  expect_match(message, "remove the missing values of that column", fixed = TRUE)
+  fixed$AGE[3] <- 50
+  expect_identical(wt_written(other$make(fixed), arrange_by = NULL), c("ID,AGE", "A1,30", "A2,40", "A3,50"))
+
+  # A missing date or 64-bit integer in the column counts as missing too.
+  dates <- lost$frame
+  dates$AGE <- as.Date(c("2024-01-01", NA, "2024-01-03"))
+  wt_refusal(lost$make(dates))
+  wide <- arrow::as_arrow_table(lost$frame)
+  wide$AGE <- arrow::Array$create(c("5000000000", NA, "1"))$cast(arrow::int64())
+  expect_s3_class(as.data.frame(wide)$AGE, "integer64")
+  expect_false(is.null(attr(as.data.frame(wide), "dta_import_lost")))
+  wt_refusal(wt_assign(lost$ds, wide))
+})
+
+test_that("write_table_to_file() counts the unreadable values of the columns still affected", {
+  # A keeps only the first dta_import_max_rows_per_column records of its
+  # unreadable values; the count must be the true one all the same.
+  n <- dta_import_max_rows_per_column + 2L
+  specs <- DTAColumnSpecCollection(columns = list(
+    A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = TRUE),
+    B = DTAColumnSpec(id = "B", type = "SAS Num", nullable = TRUE)
+  ))
+  ds <- DTADataSetTabular(id = "d", specs = specs, tables = list(
+    t1 = data.frame(A = rep("x", n), B = c("y", "z", "w", rep("1", n - 3L)))
+  ))
+  frame <- as.data.frame(tables(ds)[["t1"]])
+  make <- function(frame) DTADataSetTabular(id = "d", specs = specs, tables = list(t1 = frame))
+
+  expect_match(wt_refusal(ds), sprintf("%d values could not be read", n + 3L), fixed = TRUE)
+  expect_match(wt_refusal(ds), "Columns A and B still have missing values", fixed = TRUE)
+  b_repaired <- frame
+  b_repaired$B[1:3] <- 1
+  expect_match(wt_refusal(make(b_repaired)), sprintf("%d values could not be read", n), fixed = TRUE)
+  a_repaired <- frame
+  a_repaired$A <- 1
+  expect_match(wt_refusal(make(a_repaired)), "3 values could not be read", fixed = TRUE)
+})
+
+test_that("write_table_to_file() refuses a spaced column and a matrix column alike", {
+  dir <- withr::local_tempdir()
+  writeLines(c("Subject ID,Body Weight", "A1,x", "A2,3"), file.path(dir, "s.csv"))
+  specs <- DTAColumnSpecCollection(columns = list(
+    DTAColumnSpec(id = "Subject ID", type = "SAS Char"),
+    DTAColumnSpec(id = "Body Weight", type = "SAS Num", nullable = TRUE)
+  ))
+  ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = "s.csv")))
+  ds <- load_file(ds, file = file.path(dir, "s.csv"), handler_index = 1, stream = "never", name = "t1")
+  expect_match(wt_refusal(ds), "Column Body Weight still has missing values", fixed = TRUE)
+
+  writeLines(c("\tS 1\tS2", "r1\t1\tx"), file.path(dir, "m.tsv"))
+  matrix <- DTADataSetMatrix(
+    id = "m",
+    specs = DTAColumnSpecCollection(columns = list(
+      ID = DTAColumnSpecRowLabel(DTAColumnSpec(id = "ID", type = "SAS Char", nullable = FALSE), header = "")
+    )),
+    matrix = list(cells = list(type = "SAS Num", nullable = TRUE)),
+    files = list(DTAFileTSV(filename = "m.tsv"))
+  )
+  matrix <- load_file(matrix, file.path(dir, "m.tsv"), name = "t1", stream = "never")
+  expect_match(wt_refusal(matrix), "Column S2 still has missing values", fixed = TRUE)
+})
+
+test_that("write_table_to_file() keeps what an earlier typing could not read", {
+  specs <- DTAColumnSpecCollection(columns = list(
+    A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = TRUE),
+    B = DTAColumnSpec(id = "B", type = "SAS Num", nullable = TRUE)
+  ))
+  make <- function(frame) DTADataSetTabular(id = "d", specs = specs, tables = list(t1 = frame))
+  typed <- function(frame) as.data.frame(tables(make(frame))[["t1"]])
+
+  # "y" in B, then a new bad value in A, which replaces what check() records.
+  first <- typed(data.frame(A = c("x", "2"), B = c("1", "y")))
+  first$A[1] <- "40 kg"
+  again <- typed(first)
+  again$A[1] <- 40
+  message <- wt_refusal(make(again))
+  expect_match(message, "1 value could not be read", fixed = TRUE)
+  expect_match(message, '"y" in column B', fixed = TRUE)
+  again$B[2] <- 7
+  expect_identical(wt_written(make(again), arrange_by = NULL), c("A,B", "40,1", "2,7"))
+
+  # The same column twice: both unreadable values are counted.
+  once <- typed(data.frame(A = c("x", "2"), B = c("1", "3")))
+  once$A[2] <- "zz"
+  expect_match(wt_refusal(make(once)), "2 values could not be read", fixed = TRUE)
+})
