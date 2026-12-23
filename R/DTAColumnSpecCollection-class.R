@@ -227,7 +227,7 @@ method(print, DTAColumnSpecCollection) <- function(x, ...) {
 #' collection <- create_example_DTAColumnSpecCollection()
 #' names(collection)
 #' @name names
-#' @usage names(x, ...)
+#' @usage names(x)
 #' @export
 if (!exists("names", mode = "function")) {
   names <- new_generic("names", "x")
@@ -377,7 +377,8 @@ import_specs_from_yaml <- function(file) {
 #' @title Create DTAColumnSpecCollection from Components
 #' @description
 #' Constructs a DTAColumnSpecCollection object from separate components: columns and rules.
-#' Supports both named and unnamed lists of column specifications.
+#' The list of columns may be unnamed, or named; a name must then be the
+#' column's `id`.
 #'
 #' @importFrom cli cli_abort
 #' @param columns A list of column specification lists. Each must contain at
@@ -609,8 +610,11 @@ dta_word_nullable_word <- function(text, words) {
 #' @title Create DTAColumnSpecCollection from DTA Word Document
 #' @description
 #' Parses a table in a Word document into a DTAColumnSpecCollection. The table
-#' layout is the one [export_specs_table()] writes, so a specification exported
-#' to Word, reviewed there, and read back arrives at the same columns.
+#' layout is the one [export_specs_table()] writes, so a specification can be
+#' exported to Word, reviewed there and read back. The table carries each
+#' column's id, label, type, format, length, nullable, description, permitted
+#' values and pattern. `examples` and `colclass` are not written to it, and
+#' rules are not either.
 #'
 #' A column's permitted values and pattern travel in its Description cell, on
 #' lines of their own: `#@values: "A"; "B"` and `#@pattern: ^[A-Z]{3}$`. A
@@ -692,9 +696,9 @@ dta_word_nullable_word <- function(text, words) {
 #'
 #'   A description cell may carry markers on their own lines:
 #'   \code{#@values: a;b;c} gives the permitted values (separated by
-#'   \code{value_sep}) and \code{#@pattern: <regex>} gives a pattern. Both
-#'   markers, and everything after them, are removed from the stored
-#'   description.
+#'   \code{value_sep}) and \code{#@pattern: <regex>} gives a pattern. The
+#'   marker lines are removed from the stored description; its other lines are
+#'   kept.
 #' @param value_sep Character. Separator dividing the values. Default: ";"
 #' @return A DTAColumnSpecCollection object.
 columns_specs_from_word <- function(
@@ -963,9 +967,9 @@ method(as.list, DTAColumnSpecCollection) <- function(x, ...) {
 
 #' @title Create Example DTAColumnSpecCollection
 #' @description
-#' S7 method to create and return an example DTAColumnSpecCollection object.
+#' Creates and returns an example DTAColumnSpecCollection object.
 #' @importFrom cli cli_abort
-#' @param index Integer. Index of the example to create.
+#' @param index Integer. Which example to return, 1 or 2.
 #'
 #' @return An example DTAColumnSpecCollection object.
 #' @examples

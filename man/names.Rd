@@ -4,7 +4,7 @@
 \alias{names}
 \title{Get Names Method}
 \usage{
-names(x, ...)
+names(x)
 }
 \arguments{
 \item{x}{An object of class DTAColumnSpecCollection.}

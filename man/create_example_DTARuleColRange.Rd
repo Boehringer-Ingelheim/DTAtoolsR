@@ -7,7 +7,7 @@
 create_example_DTARuleColRange(index = 1)
 }
 \arguments{
-\item{index}{rule selector}
+\item{index}{Which example to return; only 1.}
 }
 \value{
 An example \code{DTARuleColRange} object.

@@ -25,7 +25,8 @@ An object of class DTAColumnSpecCollection.
 }
 \description{
 Constructs a DTAColumnSpecCollection object from separate components: columns and rules.
-Supports both named and unnamed lists of column specifications.
+The list of columns may be unnamed, or named; a name must then be the
+column's \code{id}.
 }
 \examples{
 # Load example YAML file from package extdata
