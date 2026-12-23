@@ -412,8 +412,9 @@ test_that("OQ-REPORT-010 | several datasets each contribute one overview row and
 
   msg_rows <- xml2::xml_find_all(doc, "//tr[contains(@class,'msg-row')]")
   qa_step(
-    "and every dataset's own name is carried on its own message rows",
-    c("ds1", "ds2"), sort(unique(xml2::xml_attr(msg_rows, "data-dataset")))
+    "two of them carry the first dataset's name and three the second's",
+    c(ds1 = 2L, ds2 = 3L),
+    c(table(xml2::xml_attr(msg_rows, "data-dataset")))
   )
 })
 
