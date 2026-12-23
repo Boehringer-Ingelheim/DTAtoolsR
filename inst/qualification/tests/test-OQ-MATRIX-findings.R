@@ -59,73 +59,116 @@ test_that("OQ-MATRIX-040 | every kind of finding is on the axis the requirement 
   })
 })
 
-test_that("OQ-MATRIX-041 | structural findings are retained ahead of cell findings and the counts are exact at every cap | REQ-MATRIX-043", {
+test_that("OQ-MATRIX-041 | structural findings are retained ahead of cell findings and the counts are exact at every cap | REQ-MATRIX-043 REQ-MATRIX-054", {
   ds <- mx_ds(
     columns = list(pattern = "^S[0-9]$"), rows = list(count = list(min = 10)),
     cells = list(type = "SAS Int", nullable = FALSE, range = list(min = 0))
   )
   # Five findings: the label "bad" (header), 2 rows against a minimum of 10
-  # (row count) and three negative cells: S1 in row 1, "bad" in rows 1 and 2.
-  path <- mx_path("\tS1\tbad\nr1\t-1\t-2\nr2\t5\t-3\n")
-  structural <- c("propertyNames", "minItems")
+  # (row count) and three negative cells: "bad" in row 1, S1 and "bad" in row 2.
+  # Scanned row by row the first cell is (1, bad), column by column it would be
+  # (2, S1), so the one cell kept at max_errors = 3 tells the two apart.
+  path <- mx_path("\tS1\tbad\nr1\t5\t-2\nr2\t-3\t-4\n")
 
-  # The complete ordered set: header finding, row-count finding, then the
-  # cells in file order (row 1: S1, bad; row 2: bad).
-  complete <- c("propertyNames", "minItems", "minimum", "minimum", "minimum")
-  heads <- list()
-  for (stream in MX_STREAMS) {
-    for (cap in c(0, 1, 2, 3, Inf)) {
-      d <- mx_checked(ds, path, stream, max_errors = cap)
-      kept <- as.data.frame(messages(d))$keyword
-      heads[[paste(stream, cap)]] <- kept
+  # One finding as "row column keyword"; a header or row-count finding has no
+  # row, the row count no column either.
+  header <- "NA bad propertyNames"
+  row_count <- "NA NA minItems"
+  cells <- c("1 bad minimum", "2 S1 minimum", "2 bad minimum")
+  triples <- function(x) paste(x$row, x$column, x$keyword)
+
+  holdings <- list(
+    "in memory" = list(stream = "never"),
+    "scanned" = list(stream = "always"),
+    "scanned one row per batch" = list(stream = "always", batch_rows = 1L)
+  )
+  run <- function(holding, cap) {
+    do.call(mx_checked, c(list(ds, path), holdings[[holding]], list(max_errors = cap)))
+  }
+  retained <- list()
+  for (cap in c(0, 1, 2, 3, Inf)) {
+    for (holding in names(holdings)) {
+      d <- run(holding, cap)
+      kept <- triples(as.data.frame(messages(d)))
+      retained[[paste(holding, cap)]] <- kept
       qa_step(
-        sprintf("the count of column-specification errors is 5 at max_errors = %s (%s)", cap, stream),
+        sprintf("the count of column-specification errors is 5 at max_errors = %s (%s)", cap, holding),
         5L, as.integer(validation_status(d)$n_columnspec_errors)
       )
-      if (cap %in% c(1, 2)) {
-        # The retained findings begin with the structural ones, in order.
-        qa_step(
-          sprintf("what is kept at max_errors = %s begins with the structural findings in order (%s)", cap, stream),
-          structural[seq_len(cap)], kept[seq_len(cap)]
-        )
-      }
-      if (is.infinite(cap)) {
-        qa_step(sprintf("with no cap all five are kept (%s)", stream), sort(complete, method = "radix"), sort(kept, method = "radix"))
-      }
+      # The header finding is kept first, the row count second, and cells only
+      # fill what is left.
+      wanted <- c(header, row_count)[seq_len(min(cap, 2))]
+      qa_step(
+        sprintf("max_errors = %s keeps %s findings (%s)", cap, min(cap, 5), holding),
+        as.integer(min(cap, 5)), length(kept)
+      )
+      qa_check(
+        sprintf("among them %s (%s)", if (length(wanted)) paste(wanted, collapse = " and ") else "no structural one", holding),
+        all(wanted %in% kept)
+      )
+      qa_check(
+        sprintf("and every other one is a negative cell (%s)", holding),
+        all(setdiff(kept, wanted) %in% cells)
+      )
+      qa_step(
+        sprintf("and they are those of the in-memory table, in its order (%s, max_errors = %s)", holding, cap),
+        retained[[paste("in memory", cap)]], kept
+      )
     }
   }
-  # The same retained findings, in the same order, on both holdings.
-  for (cap in c(0, 1, 2, 3, Inf)) {
-    qa_step(
-      sprintf("the retained findings at max_errors = %s agree between the holdings", cap),
-      heads[[paste("never", cap)]], heads[[paste("always", cap)]]
-    )
-  }
-  # A scanned table reassembles the complete ordered set at every cap.
+
+  # A scanned table reassembles the complete ordered set at every cap: header,
+  # row count, then the cells in the order the in-memory table lists them.
+  in_memory <- retained[["in memory Inf"]]
+  cells_in_memory <- in_memory[in_memory %in% cells]
   for (cap in c(0, 1, 2, 3)) {
-    d <- mx_checked(ds, path, "always", max_errors = cap)
-    full <- collect_full_errors(validation_errors(d, table = "m"), axis = "columnspec")
-    qa_step(
-      sprintf("collect_full_errors() returns all five in order at max_errors = %s", cap),
-      complete, as.character(full$keyword)
-    )
+    for (holding in names(holdings)[-1L]) {
+      d <- run(holding, cap)
+      full <- triples(collect_full_errors(validation_errors(d, table = "m"), axis = "columnspec"))
+      qa_step(
+        sprintf("collect_full_errors() starts with header and row count at max_errors = %s (%s)", cap, holding),
+        c(header, row_count), full[1:2]
+      )
+      qa_step(
+        sprintf("then returns the three cells (%s)", holding),
+        cells, sort(full[-(1:2)], method = "radix")
+      )
+      qa_step(
+        sprintf("in the order the in-memory table lists them (%s)", holding),
+        cells_in_memory, full[-(1:2)]
+      )
+    }
   }
 })
 
-test_that("OQ-MATRIX-054 | explain_messages() describes a header finding by the offending text, not as a missing value | REQ-MATRIX-056", {
-  ds <- mx_ds(columns = list(pattern = "^S[0-9]$"))
-  path <- mx_path("	S1	bad
-r1	1	2
-")
-  mx_each(ds, path, function(d, stream) {
-    out <- suppressMessages(explain_messages(d))
-    qa_step(sprintf("one finding is explained (%s)", stream), 1L, nrow(out))
-    qa_step(sprintf("its actual text names the offending label (%s)", stream), TRUE, grepl("bad", out$actual[[1]], fixed = TRUE))
-    qa_step(
-      sprintf("and does not call it missing or absent (%s)", stream),
-      FALSE, grepl("missing|not present|absent", out$actual[[1]], ignore.case = TRUE)
-    )
-  })
+test_that("OQ-MATRIX-054 | explain_messages() describes a header finding by the offending text or the observed count, not as a missing value | REQ-MATRIX-056", {
+  # One file for each kind of finding without a data row: what it is, the
+  # dataset, the file, and what the actual field has to say (a pattern). The
+  # observed counts differ from their bounds, so repeating the bound fails.
+  pattern <- list(pattern = "^S[0-9]$")
+  cases <- list(
+    list("a column label against the pattern", mx_ds(columns = pattern), "\tS1\tbad\nr1\t1\t2\n", "bad"),
+    list("an empty column label", mx_ds(columns = pattern), "\tS1\t\nr1\t1\t2\n", "empty"),
+    list("a wrong row-label header", mx_ds(row_header = "gene"), "probe_id\tS1\nr1\t1\n", "probe_id"),
+    list("too few columns", mx_ds(columns = list(count = list(min = 5))), "\tS1\tS2\tS3\nr1\t1\t2\t3\n", "\\b3\\b"),
+    list("too many columns", mx_ds(columns = list(count = list(max = 2))), "\tS1\tS2\tS3\tS4\nr1\t1\t2\t3\t4\n", "\\b4\\b"),
+    list("too few rows", mx_ds(rows = list(count = list(min = 7))), "\tS1\nr1\t1\nr2\t2\n", "\\b2\\b"),
+    list("too many rows", mx_ds(rows = list(count = list(max = 1))), "\tS1\nr1\t1\nr2\t2\nr3\t3\n", "\\b3\\b")
+  )
+  for (case in cases) {
+    mx_each(case[[2]], mx_path(case[[3]]), function(d, stream) {
+      out <- suppressMessages(explain_messages(d))
+      qa_step(sprintf("%s: one finding is explained (%s)", case[[1]], stream), 1L, nrow(out))
+      qa_check(
+        sprintf("%s: its actual text says %s (%s)", case[[1]], case[[4]], stream),
+        grepl(case[[4]], out$actual[[1]])
+      )
+      qa_step(
+        sprintf("%s: and does not call it missing or absent (%s)", case[[1]], stream),
+        FALSE, grepl("missing|not present|absent", out$actual[[1]], ignore.case = TRUE)
+      )
+    })
+  }
 })
 
 # ---- stale state ------------------------------------------------------------------------
