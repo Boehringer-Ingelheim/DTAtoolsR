@@ -7,7 +7,8 @@
 import_specs_from_yaml(file)
 }
 \arguments{
-\item{file}{Character. Path to the YAML file containing specifications.}
+\item{file}{Character. Path to the YAML file containing specifications. A URL
+or a connection is read too.}
 }
 \value{
 An object of class DTAColumnSpecCollection.

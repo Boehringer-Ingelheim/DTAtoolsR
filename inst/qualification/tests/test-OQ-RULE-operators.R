@@ -355,6 +355,19 @@ test_that("OQ-RULE-050 | an operator given the wrong number of values is rejecte
       "dta_condition_arity_error"
     )
   )
+  qa_check(
+    "and a condition of a grouped rule with two values",
+    inherits(
+      tryCatch(
+        DTARuleGroupCondition(
+          id = "group_two", group_by = "S", conditions = list(two = list(B = list(equals = c("y", "z")))),
+          constraints = list(list(type = "mutually_exclusive", left = "two", right = "two"))
+        ),
+        error = function(e) e
+      ),
+      "dta_condition_arity_error"
+    )
+  )
 
   qa_step("in with two values is accepted and selects both", 2L, ro_selected("in", c("A", "B"), c("A", "B", "C")))
   qa_step("range with two values is accepted", 3L, ro_selected("range", c(2, 4), c(1, 2, 3, 4, 5)))

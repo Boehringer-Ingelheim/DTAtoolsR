@@ -7,7 +7,8 @@
 import_specs_from_json(file)
 }
 \arguments{
-\item{file}{Character. Path to the JSON file containing specifications.}
+\item{file}{Character. Path to the JSON file containing specifications. An
+http(s) URL, a connection or the JSON text itself is read too.}
 }
 \value{
 A DTAColumnSpecCollection object.

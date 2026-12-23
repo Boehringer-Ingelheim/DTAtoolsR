@@ -198,21 +198,44 @@ test_that("OQ-STREAM-027 | a text key that differs only in numeric formatting is
     rules = list(DTARuleColUnique(id = "xkey_unique", columns = "XKEY"))
   )
 
-  # The second file writes one text twice, which shows that the rule runs.
-  for (second in c("1.50", "1.5")) {
+  # A specification that declares no column accepts the rule all the same, and
+  # validate_file_stream() evaluates it on a key nobody declared.
+  keyed <- DTAColumnSpecCollection(
+    columns = list(), rules = list(DTARuleColUnique(id = "xkey_unique", columns = "XKEY"))
+  )
+
+  # The second file writes one text twice, which shows that the rule runs. Both
+  # are written before any engine reads: on Windows a streamed file stays open
+  # until it is collected, and cannot be written again.
+  paths <- vapply(c("1.50", "1.5"), function(second) {
     path <- file.path(dir, sprintf("text_key_%s.csv", second))
     writeLines(c("ID,XKEY,XPAD", "A001,1.5,p1", sprintf("A002,%s,p2", second), "A003,2,p3"), path)
-    case <- list(path = path, declared = basename(path), specs = specs, rows = 3)
-    eager <- qp_run(case, "never")
-    lazy <- qp_run(case, "always")
+    path
+  }, character(1))
 
-    qa_step(sprintf("validation status agrees between the two engines (1.5 and %s)", second), eager$status, lazy$status)
-    qa_step(sprintf("sorted error detail agrees between the two engines (1.5 and %s)", second), eager$errors, lazy$errors)
-    qa_step(
-      sprintf("XPAD is reported as undeclared, and the key only when a text repeats (1.5 and %s)", second),
-      c("columnspec NA XPAD", if (second == "1.5") "rule xkey_unique NA"),
-      sort(paste(eager$errors$source, eager$errors$rule_id, eager$errors$column), method = "radix")
-    )
+  # With the Arrow precompute off, the streaming engine answers the rule batch
+  # by batch.
+  for (precompute in c(TRUE, FALSE)) {
+    withr::local_options(DTAtools.stream_arrow_unique = precompute)
+    for (second in c("1.50", "1.5")) {
+      path <- paths[[second]]
+      case <- list(path = path, declared = basename(path), specs = specs, rows = 3)
+      eager <- qp_run(case, "never")
+      lazy <- qp_run(case, "always")
+      of <- sprintf("(1.5 and %s, precompute %s)", second, precompute)
+
+      qa_step(paste("validation status agrees between the two engines", of), eager$status, lazy$status)
+      qa_step(paste("sorted error detail agrees between the two engines", of), eager$errors, lazy$errors)
+      qa_step(
+        paste("XPAD is reported as undeclared, and the key only when a text repeats", of),
+        c("columnspec NA XPAD", if (second == "1.5") "rule xkey_unique NA"),
+        sort(paste(eager$errors$source, eager$errors$rule_id, eager$errors$column), method = "radix")
+      )
+      qa_step(
+        paste("an undeclared key is a duplicate only when its text repeats", of),
+        if (second == "1.5") 1L else 0L, validate_file_stream(keyed, path, verbose = FALSE)$n_rule_errors
+      )
+    }
   }
 })
 

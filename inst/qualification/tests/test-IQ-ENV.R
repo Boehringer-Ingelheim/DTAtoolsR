@@ -440,13 +440,14 @@ test_that("IQ-ENV-020 | documented package options are in force at their default
   # The list above is complete: every option the package reads is in it, or is
   # one of the two that have no default (unset, temporary files go to tempdir()
   # and no qualification is running).
+  # Every literal that begins "DTAtools.", so that options()[[...]] and a name
+  # pasted onto the prefix are seen as getOption() is.
   read <- character(0)
   collect <- function(e) {
+    if (is.character(e)) {
+      read <<- union(read, e[!is.na(e) & startsWith(e, "DTAtools.")])
+    }
     if (is.call(e)) {
-      if (deparse(e[[1]])[[1]] %in% c("getOption", "base::getOption") && length(e) >= 2 &&
-        is.character(e[[2]]) && startsWith(e[[2]], "DTAtools.")) {
-        read <<- union(read, e[[2]])
-      }
       lapply(as.list(e), function(el) if (!missing(el)) collect(el))
     }
   }

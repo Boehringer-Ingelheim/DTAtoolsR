@@ -20,9 +20,11 @@
 # the doubles 1.5 and 1.5 in memory -- a duplicate -- and the strings "1.5"
 # and "1.50" when streamed -- not a duplicate. Same file, two verdicts, no
 # error anywhere. `XKEY` below holds such values and is in every generated
-# case. It is a declared column (text in the file campaign), because a rule may
-# only read a declared one. The reduced, named form of the case is its own test
-# in test-OQ-STREAM-parity.R (REQ-STREAM-021), not a generator.
+# case. It is a declared column (text in the file campaign), because a
+# specification that declares columns refuses a rule naming any other. The
+# reduced, named form of the case, the undeclared key of a specification with no
+# column included, is its own test in test-OQ-STREAM-parity.R (REQ-STREAM-021),
+# not a generator.
 
 # Every generated file is written under one qa_tempdir() for the whole
 # campaign rather than one per case: the campaign can run to 1000 cases at the

@@ -288,20 +288,21 @@ requirements:
       identically by both engines, as the text it holds: values that differ
       only in numeric formatting (such as "1.5" and "1.50") shall be two
       distinct keys on both, and the same text twice shall be a duplicate on
-      both.
+      both. validate_file_stream() given specifications that declare no column
+      shall key the column their rule names as the text the file holds.
     risk: high
     category: functional
-    covers: [check, rule_check_unique]
+    covers: [check, rule_check_unique, validate_file_stream]
     source: tests/testthat/test-streaming-parity.R
     notes: >
       This is the reduced form of the divergence REQ-STREAM-018 documents,
       kept as its own case so that a failure names the mechanism (a key column
       typed differently by the two engines) rather than pointing at a seed a
       reader has to reproduce and diagnose from scratch. The divergence was
-      first seen on an undeclared column, which no rule can read any more:
-      REQ-SPEC-027 refuses a rule naming an undeclared column, and a
-      specification that declares no column is not validated at all
-      (REQ-VAL-020).
+      first seen on an undeclared column. A specification that declares columns
+      refuses a rule naming any other (REQ-SPEC-027). One that declares none
+      accepts it, and validate_file_stream() and validate_table() evaluate it;
+      only check() reports such a dataset as unspecified (REQ-VAL-020).
 
   - id: REQ-STREAM-022
     text: >

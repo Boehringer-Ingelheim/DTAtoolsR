@@ -179,3 +179,35 @@ test_that("a specification file that does not exist is refused naming the path, 
     expect_true(grepl("specs-to-import.yaml", conditionMessage(err), fixed = TRUE))
   }
 })
+
+test_that("the specification readers read what their parser reads without a plain path", {
+  yaml <- tempfile(fileext = ".yaml")
+  writeLines(c("columns:", "  A:", "    id: A", "    type: SAS Char"), yaml)
+  json <- '{"columns":{"A":{"id":"A","type":"SAS Char"}}}'
+  url <- paste0("file://", if (.Platform$OS.type == "windows") "/", normalizePath(yaml, winslash = "/"))
+
+  inputs <- list(
+    function() import_specs_from_yaml(url),
+    function() import_specs_from_yaml(file(yaml)),
+    function() import_specs_from_json(json),
+    function() import_specs_from_json(c("{", sub("^\\{", "", json)))
+  )
+  for (read in inputs) {
+    specs <- suppressMessages(read())
+    expect_identical(names(specs@columns), "A")
+  }
+})
+
+test_that("a missing JSON file whose name starts like JSON text is still not found", {
+  for (name in c("[draft].json", "{study}.JSON")) {
+    expect_error(import_specs_from_json(name), class = "dta_file_not_found")
+  }
+})
+
+test_that("a specification reader refuses no path or two with a package error", {
+  for (read in list(import_specs_from_yaml, import_specs_from_json)) {
+    for (bad in list(character(0), c("a", "b"), NULL, 1)) {
+      expect_error(read(bad), class = "dta_file_argument_invalid")
+    }
+  }
+})

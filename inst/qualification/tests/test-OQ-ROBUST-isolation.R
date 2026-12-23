@@ -158,7 +158,9 @@ test_that("OQ-ROBUST-007 | validating leaves the session exactly as it was | REQ
   qa_step("the locale is unchanged", locale_before, Sys.getlocale())
   qa_step("the working directory is unchanged", wd_before, getwd())
   env_after <- environment_now()
-  qa_step("no environment variable is added or removed", names(env_before), names(env_after))
+  # Differences only: the evidence must not list the machine's variables.
+  qa_step("no environment variable is added", character(0), setdiff(names(env_after), names(env_before)))
+  qa_step("none is removed", character(0), setdiff(names(env_before), names(env_after)))
   kept <- intersect(names(env_before), names(env_after))
   qa_step("and none is altered", character(0), kept[env_before[kept] != env_after[kept]])
 })

@@ -322,7 +322,8 @@ method(rules, DTAColumnSpecCollection) <- function(x, ...) {
 #' @importFrom cli cli_abort cli_alert
 #' @export
 #'
-#' @param file Character. Path to the YAML file containing specifications.
+#' @param file Character. Path to the YAML file containing specifications. A URL
+#'   or a connection is read too.
 #' @return An object of class DTAColumnSpecCollection.
 #' @examples
 #' # Sample YAML file content
@@ -496,11 +497,26 @@ dta_rule_from_list <- function(x) {
   do.call(DTARuleFactory, x)
 }
 
-# A missing file is refused here, with the class the other readers use: left to
-# the parser, yaml raises a translated connection error that does not name the
-# path, and jsonlite reads the path itself as JSON text.
+# A path that names no file is refused here, with the class the other readers
+# use: left to the parser, yaml raises a translated connection error that does
+# not name the path, and jsonlite reads the path itself as JSON text. What the
+# parser reads without such a file passes: a connection, a URL it opens and,
+# for JSON, the text itself.
 dta_require_spec_file <- function(file, format) {
-  if (is.character(file) && !file.exists(file)) {
+  # A file name such as "[draft].json" starts like JSON text and is not.
+  json_text <- format == "JSON" && is.character(file) && grepl("^\\s*[[{]", file[1L]) &&
+    !grepl("\\.json$", file[length(file)], ignore.case = TRUE)
+  if (inherits(file, "connection") || json_text) {
+    return(invisible(NULL))
+  }
+  if (!is.character(file) || length(file) != 1L) {
+    cli::cli_abort(
+      "{.arg file} must be one {format} file path, URL or connection.",
+      class = "dta_file_argument_invalid"
+    )
+  }
+  url <- if (format == "JSON") "^https?://" else "^(file|https?|ftps?)://"
+  if (!grepl(url, file) && !file.exists(file)) {
     cli::cli_abort("{format} file does not exist: {.file {file}}", class = "dta_file_not_found")
   }
   invisible(NULL)
@@ -579,7 +595,8 @@ dta_warn_numeric_values_on_text_column <- function(spec, written) {
 #' of the YAML counterpart is \code{\link{import_specs_from_yaml}}.
 #' @importFrom jsonlite fromJSON
 #' @export
-#' @param file Character. Path to the JSON file containing specifications.
+#' @param file Character. Path to the JSON file containing specifications. An
+#'   http(s) URL, a connection or the JSON text itself is read too.
 #' @examples
 #' specs <- create_example_DTAColumnSpecCollection()
 #' json_file <- tempfile(fileext = ".json")

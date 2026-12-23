@@ -97,7 +97,7 @@ test_that("OQ-TYPE-051 | check() reads the number forms of a delivered column as
   path <- file.path(dir, "numbers.csv")
   writeLines(c(
     "ID,X", "1,+12", "2,012", "3,1e3", "4,0x10", "5,\"   \"", "6,",
-    "7,NaN", "8,N/A", "9,NULL", "10,\"1,5\"", "11,abc"
+    "7,NaN", "8,N/A", "9,NULL", "10,\"1,5\"", "11,abc", "12,Inf", "13,-Inf", "14,TRUE"
   ), path)
   ds <- DTADataSetTabular(
     id = "numbers",
@@ -106,7 +106,8 @@ test_that("OQ-TYPE-051 | check() reads the number forms of a delivered column as
         ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = FALSE),
         X = DTAColumnSpec(id = "X", type = "SAS Num", nullable = TRUE)
       ),
-      # The range shows what was read: 12, 12, 1000 and 16 are all outside it.
+      # The range shows what was read: 12, 12, 1000, 16 and the two infinities
+      # are all outside it.
       rules = list(DTARuleColRange(id = "x_range", columns = "X", range = c(17, 999)))
     ),
     files = list(DTAFileCSV(filename = "numbers.csv"))
@@ -115,13 +116,13 @@ test_that("OQ-TYPE-051 | check() reads the number forms of a delivered column as
     checked <- check(load_file(ds, file = path, handler_index = 1, stream = stream), persist = FALSE, quiet = TRUE)
     msgs <- as.data.frame(messages(checked))
     qa_step(
-      sprintf("the texts that are no number are import errors, rows 7 to 11 (%s)", stream),
-      7:11, sort(as.integer(msgs$row[msgs$source == "import"]))
+      sprintf("the texts that are no number are import errors, rows 7 to 11 and 14 (%s)", stream),
+      c(7:11, 14L), sort(as.integer(msgs$row[msgs$source == "import"]))
     )
     outside <- as.data.frame(inspect(checked, id = msgs$id[msgs$source == "rule"]))
     qa_step(
-      sprintf("+12 and 012 are read as 12, 1e3 as 1000 and 0x10 as 16 (%s)", stream),
-      list(row = 1:4, value = c(12, 12, 1000, 16)),
+      sprintf("+12 and 012 are read as 12, 1e3 as 1000, 0x10 as 16, the infinities as such (%s)", stream),
+      list(row = c(1:4, 12:13), value = c(12, 12, 1000, 16, Inf, -Inf)),
       list(row = as.integer(outside[["failing_.row"]]), value = as.numeric(outside[["failing_X"]]))
     )
     qa_step(
