@@ -355,3 +355,46 @@ test_that("the shared read shows each message its own columns, whatever order th
     expect_identical(unname(unlist(lapply(shown, as.character))), c("2", "a2", "b2", "c2", "d2", "e2", "f2"), info = stream)
   }
 })
+
+test_that("inspect() refuses the rows of a streamed table once its file is rewritten or removed", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "pl.csv")
+  delivered <- c("ID,AGE,SEX", "a,30,M", "b,70,M", "c,40,X")
+  writeLines(delivered, path)
+  specs <- DTAColumnSpecCollection(
+    columns = list(
+      ID = DTAColumnSpec(id = "ID", type = "SAS Char"),
+      AGE = DTAColumnSpec(id = "AGE", type = "SAS Num"),
+      SEX = DTAColumnSpec(id = "SEX", type = "SAS Char", values = c("M", "F"))
+    ),
+    rules = list(DTARuleFactory("age_range", "col_range", columns = "AGE", min = 18, max = 65))
+  )
+  ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = "pl.csv")))
+  ds <- load_file(ds, file = path, handler_index = 1, stream = "always")
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  msgs <- messages(ds, as_tibble = FALSE)
+  cell <- msgs$id[msgs$source == "columnspec"]
+  rule <- msgs$id[msgs$source == "rule"]
+
+  # Row 3 holds SEX "X"; row 2 holds AGE 70.
+  expect_identical(inspect(ds, id = cell, as_tibble = FALSE)$context_SEX, "X")
+  expect_identical(inspect(ds, id = rule, as_tibble = FALSE)$failing_AGE, 70)
+
+  changes <- list(
+    rewritten = function() writeLines(c(delivered[[1]], "z,1,F", "y,2,F", "x,3,F", "w,4,F"), path),
+    removed = function() unlink(path)
+  )
+  for (change in changes) {
+    change()
+    expect_error(inspect(ds, id = cell), class = "dta_delivery_changed")
+    expect_error(inspect(ds, id = rule), class = "dta_delivery_changed")
+    # All messages at once take the shared read.
+    expect_error(inspect(ds), class = "dta_delivery_changed")
+  }
+
+  # Checking again makes the findings and the rows one again.
+  writeLines(c(delivered[[1]], "a,30,M", "d,80,M"), path)
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  again <- messages(ds, as_tibble = FALSE)
+  expect_identical(inspect(ds, id = again$id, as_tibble = FALSE)$failing_AGE, 80)
+})

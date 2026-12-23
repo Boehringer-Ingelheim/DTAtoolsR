@@ -36,6 +36,11 @@ the table cannot answer (\code{check()} reports it as "could not be
 evaluated") comes back as a record whose \code{failing_row_count} is
 \code{NA} and whose \code{why} says so: not an error, and not a count of
 zero.
+
+The rows of a streamed table are read from its file again. When the file has
+been changed or removed since \code{check()} (its size or modification time
+differs), a message that needs a row stops \code{inspect()} with a
+\code{dta_delivery_changed} error; run \code{check()} again.
 }
 \description{
 Displays detailed, human-friendly diagnostics for one or more validation

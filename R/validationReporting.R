@@ -549,6 +549,11 @@ S7::method(messages, DTA) <- function(
 #'   evaluated") comes back as a record whose \code{failing_row_count} is
 #'   \code{NA} and whose \code{why} says so: not an error, and not a count of
 #'   zero.
+#'
+#'   The rows of a streamed table are read from its file again. When the file has
+#'   been changed or removed since \code{check()} (its size or modification time
+#'   differs), a message that needs a row stops \code{inspect()} with a
+#'   \code{dta_delivery_changed} error; run \code{check()} again.
 #' @seealso \code{\link{explain_messages}} for the same findings in plain language.
 #' @usage inspect(x, ...)
 #' @examples
@@ -1385,15 +1390,29 @@ dta_filter_import_matches <- function(import_errors, msg_row) {
 #'   never saw -- "abc" where the check read `NA`, "1.50" and "1.5" as two
 #'   values where it read one. A table in memory was typed when it was loaded,
 #'   so this changes nothing for it. `NULL` leaves the text as read.
+#' @param validated The change signal `check()` recorded for the table, or
+#'   `NULL`. A dataset whose files no longer give that signal is refused with a
+#'   `dta_delivery_changed` error.
 #' @return A data.frame, or `NULL` when `tbl` cannot be safely re-read.
 #' @keywords internal
-dta_inspect_table_frame <- function(tbl, columns = NULL, max_row = NULL, specs = NULL, rows = NULL) {
+dta_inspect_table_frame <- function(tbl, columns = NULL, max_row = NULL, specs = NULL, rows = NULL,
+                                    validated = NULL) {
   if (!dta_table_is_lazy(tbl)) {
     return(as.data.frame(tbl))
   }
 
   if (inherits(tbl, "RecordBatchReader")) {
     return(NULL)
+  }
+
+  # A dataset is read again from its files. What a rewritten or removed file
+  # holds now is not what the findings are about.
+  if (inherits(tbl, "Dataset") && !is.null(validated) &&
+    !identical(validated, dta_table_change_signal(tbl))) {
+    cli::cli_abort(
+      "The delivered file was changed or removed after it was validated; run {.fn check} again.",
+      class = "dta_delivery_changed"
+    )
   }
 
   frame <- dta_read_lazy_frame(tbl, columns = columns, max_row = max_row, rows = rows)
@@ -1637,7 +1656,8 @@ dta_inspect_tabular_message <- function(x, msg_row, source = c("auto", "memory",
     dta_inspect_table_frame(
       raw_table,
       columns = dta_inspect_rule_needed_columns(rule_def),
-      specs = x@specs
+      specs = x@specs,
+      validated = x@validation_index[[table_name]]$table_hash
     )
   } else {
     NULL
@@ -1815,7 +1835,11 @@ dta_inspect_shown_columns <- function(row_cols, available) {
 dta_inspect_context_frame <- function(x, raw_table, table_name, row_cols, msg_row_no, row_frames) {
   shared <- row_frames[[table_name]]
   if (is.null(shared)) {
-    return(dta_inspect_table_frame(raw_table, columns = row_cols, max_row = msg_row_no, specs = x@specs))
+    return(dta_inspect_table_frame(
+      raw_table,
+      columns = row_cols, max_row = msg_row_no, specs = x@specs,
+      validated = x@validation_index[[table_name]]$table_hash
+    ))
   }
   shared[, c(dta_inspect_shown_columns(row_cols, names(raw_table)), ".row"), drop = FALSE]
 }
@@ -1857,7 +1881,8 @@ dta_inspect_row_frames <- function(x, msg_rows) {
     )))
     out[[table_name]] <- dta_inspect_table_frame(
       tbl,
-      columns = wanted, rows = row_no[mine], specs = x@specs
+      columns = wanted, rows = row_no[mine], specs = x@specs,
+      validated = x@validation_index[[table_name]]$table_hash
     )
   }
   out
