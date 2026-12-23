@@ -197,7 +197,7 @@ test_that("the skip_on_cran() tests above are not silently skipped on CI", {
   # itself never skips -- both branches assert.
   # The source-tree tests also skip under R CMD check (no R/*.R in the
   # install). A CI step must run `devtools::test(filter =
-  # "generic-guards|source-portability|templateGuide-collect")` from the
+  # "generic-guards|source-portability|templateGuide-collect|rulePhrasing")` from the
   # checkout with DTATOOLS_REQUIRE_SOURCE_TREE=true; then a missing tree fails.
   if (identical(Sys.getenv("DTATOOLS_REQUIRE_SOURCE_TREE"), "true")) {
     expect_gt(length(source_r_files()), 0)

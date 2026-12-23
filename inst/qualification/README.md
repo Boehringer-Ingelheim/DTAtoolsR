@@ -56,7 +56,7 @@ run_qualification("out", perf_floor = 20000)
 
 ### What it needs
 
-R, the package and its dependencies, plus `testthat`. The package has to be
+R, the package and its dependencies, plus `testthat` and `withr`. The package has to be
 installed from a built tarball or a binary: an installation made straight from
 a source directory has no vignette and fails the installation stage. Everything
 else is optional and its absence is recorded rather than fatal:
@@ -110,10 +110,13 @@ failing.
   SUMMARY.txt      the verdict, the counts, and how to verify the bundle
   run.log          every event as it happened
   report/          the Validation Summary Report (.md, and .html/.docx/.pdf when possible)
-  results/         results.json plus CSVs: tests, expectations, traceability,
-                   requirements, coverage, deviations, meta checks, environment
+  results/         results.json, run.json, environment.json, sessioninfo.txt and
+                   CSVs: tests, expectations, traceability, requirements,
+                   coverage, deviations, limitations, meta checks and, when
+                   collected, performance and unit tests
   artifacts/       files individual test cases chose to keep
-  SHA256SUMS       a hash of every other file in the bundle
+  SHA256SUMS       a hash of the other files in the bundle (MD5SUMS on a version
+                   of R older than 4.5)
 ```
 
 The report is the document a reviewer reads and signs. The CSVs and
@@ -152,7 +155,8 @@ From inside the bundle directory:
 sha256sum -c SHA256SUMS
 ```
 
-The manifest covers every file except itself and is written last. The report
+On R older than 4.5 the file is `MD5SUMS`; use `md5sum -c MD5SUMS`. The manifest
+covers every file except itself and dot-files, and is written last. The report
 also quotes the hash of `results.json`, computed before the report was
 rendered, which ties the document to the data it describes.
 
@@ -160,13 +164,14 @@ rendered, which ties the document to the data it describes.
 
 | Path | Contents |
 | --- | --- |
-| `requirements/` | one file per functional area; each requirement is one testable statement with a risk rating and the exported symbols it constrains |
+| `requirements/` | one file per functional area; each requirement has an id, a text, a risk rating and the exported symbols it constrains |
 | `requirements/_api.yaml` | the frozen list of exported symbols the installation stage checks against |
 | `deviations.yaml` | known defects and documented limitations |
+| `risk-assessment.yaml` | severity, probability, detectability and intended test depth per area |
 | `docs/` | the Validation Plan and supporting documents |
 | `docs/maintaining.md` | what to change in this suite when the package changes, and how |
 | `tests/` | the test cases, one file per stage and area |
-| `fx/` | small hand-built inputs (short names keep paths under the 100-byte tar limit); anything large is generated at run time |
+| `fx/` | small fixed inputs, some written by scripts in `.github/scripts/` (short names keep paths under the 100-byte tar limit); anything large is generated at run time |
 | `baseline/` | the hash manifest of the installed files, checked by the installation stage |
 
 ## How a test case is written

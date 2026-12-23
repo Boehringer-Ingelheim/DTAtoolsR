@@ -75,10 +75,9 @@ qa_defects <- function() {
   )
 }
 
-# Positions are spread across the whole file rather than clustered, so that at
-# any batch size the defects fall in different batches and the boundary
-# behaviour of the streaming engine is exercised rather than assumed. One row
-# carries at most one injected defect, which is what keeps the oracle additive.
+# Positions are spread across the whole file rather than clustered, so that a
+# large enough file has them in different batches. One row carries at most one
+# injected defect, which is what keeps the oracle additive.
 qa_defect_plan <- function(n_rows, defects = qa_defects()) {
   total <- sum(defects)
   if (n_rows < total + 2L) {
@@ -119,8 +118,8 @@ qa_oracle <- function(defects = qa_defects()) {
   )
   # `age_text` is deliberately absent from this line. A value the reader cannot
   # parse is reported on the import axis only; the range rule reading that
-  # column treats it as missing rather than as a violation, so one bad cell is
-  # never counted on two axes.
+  # column treats it as missing rather than as a violation. AGE is nullable
+  # here, so the cell is not a `type` finding as well.
   rules <- c(
     age_range = as.integer(defects[["age_range"]] > 0),
     subjid_unique = as.integer(defects[["subjid_dup"]] > 0),

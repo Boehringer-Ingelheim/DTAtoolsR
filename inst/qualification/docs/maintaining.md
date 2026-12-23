@@ -175,6 +175,14 @@ editor backup, a path `.Rbuildignore` matches) or that it cannot hash.
 One path is deliberately excluded and must stay excluded:
 `qualification/baseline/` (a manifest cannot describe itself).
 
+### You changed a fixture
+
+The files under `fx/container/` and `fx/sas/` are written by
+`.github/scripts/build_container_fixtures.R` and
+`.github/scripts/build_sas7bdat_fixtures.R`. Edit the script and run it again
+rather than editing a file; nothing runs them for you. Then regenerate the
+`inst/` manifest (above).
+
 ### You changed the Shiny app
 
 The APP tests drive the real server function through `shiny::testServer()`, so
@@ -266,7 +274,7 @@ Fixtures and the closed-form oracle are in `tests/helper-generators.R`:
 (`qa_docx_text`, `qa_docx_tables`, `qa_html_report`, `qa_read_yaml`) and the
 app harness in `tests/helper-app.R` (`qapp_*`).
 
-### Rules that are enforced
+### Rules
 
 - **Never write outside `qa_tempdir()` or `qa_artifact_dir()`.** On a target
   system the suite runs from a read-only library, and testthat sets the working

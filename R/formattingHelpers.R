@@ -150,8 +150,9 @@ TEXT_WIDTH <- list(portrait = 6.3, landscape = 9.7)
 
 #' Scale a flextable's column widths proportionally to a total width
 #'
-#' `width = NULL` leaves the table as built: user templates passed to
-#' `export_with_template()` have page geometry the package cannot assume.
+#' `width = NULL` leaves the table as built. `export_with_template()` builds its
+#' block tables that way, and `.tv_block_fit()` then rescales them to the text
+#' width of the template section they land in.
 #' @keywords internal
 .fit_table_width <- function(ft, width = TEXT_WIDTH$portrait) {
   if (is.null(width)) {

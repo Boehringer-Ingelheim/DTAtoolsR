@@ -56,8 +56,8 @@ at \code{scale = "quick"}.}
 performance stage must reach. \code{NULL} records throughput without judging
 it, which is the right default when the target hardware is unknown.}
 
-\item{seed}{Integer. Seed for the randomised differential cases, so a run is
-reproducible.}
+\item{seed}{Integer. Random seed set before the run and recorded in its
+\code{results/run.json}. The streaming parity campaign uses fixed seeds of its own.}
 
 \item{quiet}{Logical. Suppress the progress and summary output.}
 }

@@ -108,7 +108,7 @@ test_that("full-document round trip (dta_to_yaml_text -> dta_read_yaml_text) pre
 # ---- .dta_stringify_dates() recursion (verified by reading the function) ---
 
 test_that(".dta_stringify_dates() recurses into a nested list (pinned): a Date nested two levels deep is converted to an ISO string", {
-  # Read inst/shiny/dta_app/R/utils_dta.R:1577-1584: the function checks
+  # Read .dta_stringify_dates() in the app's utils_dta.R: the function checks
   # inherits(x, "Date") first, and otherwise, when x is a list, recurses via
   # lapply(x, .dta_stringify_dates) -- which recurses again on any element that
   # is itself a list. So it DOES walk into nested lists, e.g.

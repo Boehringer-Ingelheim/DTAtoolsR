@@ -1134,7 +1134,7 @@ test_that("a latin1 header name is decoded exactly once on the lazy path", {
 })
 
 test_that("real UTF-16 and UTF-32 files are refused with advice that works (every stream mode)", {
-  # KNOWN LIMITATION: the refusal in dta_transcode_to_utf8() is a plain
+  # KNOWN LIMITATION: the refusal in dta_refuse_wide_encoding() is a plain
   # cli_abort() with no condition class, so the message fragments below are the
   # only handle on it. If a class is ever added, switch these to
   # expect_error(..., class = "<that class>").

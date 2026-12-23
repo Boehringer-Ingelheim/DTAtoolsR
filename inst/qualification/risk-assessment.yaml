@@ -203,7 +203,9 @@ assessment:
     rationale: >
       Silent by nature: a wrong version or an altered file behaves normally
       until it does not, and nothing else in the system is checking.
-    depth: Full inventory with file-level checksums against a released manifest.
+    depth: >
+      Inventory of the installation, and checksums of the files installed from
+      inst/ against a released manifest.
 
   - area: ROBUST
     title: Error handling, integrity and isolation
@@ -213,7 +215,7 @@ assessment:
     rationale: >
       A function that writes outside its output directory, or leaves the
       session's options changed, damages work that has nothing to do with it.
-    depth: Bad input per exported function; before-and-after isolation checks.
+    depth: Bad input to a selection of exported functions; before-and-after isolation checks.
 
   - area: REPORT
     title: The standalone HTML validation report
@@ -236,9 +238,8 @@ assessment:
       qualified above, so a defect here is a usability problem rather than a
       data-integrity one.
     depth: >
-      Server logic without a browser, plus a launch check. Browser scenarios
-      run where a browser is available and are reported as not executed
-      otherwise.
+      Server logic without a browser, plus a launch check. The suite holds no
+      browser scenario.
 
   - area: CORE
     title: The qualification runner itself

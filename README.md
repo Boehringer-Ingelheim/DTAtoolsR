@@ -848,9 +848,9 @@ dta_mixed[["delivery_manifest"]]
 
 ### Write validated data to file
 
-Use `write_table_to_file()` to export a validated table with optional
-sorting, compression, and an MD5 checksum sidecar file. This ensures only
-tables that have already passed validation are written to disk.
+Use `write_table_to_file()` to export a table with optional sorting,
+compression, and an MD5 checksum sidecar file. It does not check whether the
+table passed validation: read `validation_status()` first.
 
 ```r
 write_table_to_file(

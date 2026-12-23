@@ -86,9 +86,9 @@ dta_benchmark_begin <- function(enabled) {
 #'
 #' `proc.time()` is read *first*, before anything else, so that none of the
 #' bookkeeping below -- including the closing `gc()` -- is charged to the
-#' measured region. The active flag is reset via `on.exit(add = TRUE)` so a
-#' measurement that errors still leaves the nesting guard usable for the next
-#' call.
+#' measured region. The `on.exit()` reset of the active flag only covers an
+#' error inside this function: a measured body that errors never gets here, so
+#' each caller registers its own reset.
 #' @param state The state list returned by [dta_benchmark_begin()], or `NULL`.
 #' @param rows Numeric. Row count to attach to the metrics (for
 #'   `rows_per_sec`), or `NA_real_` when no trustworthy count is available at
