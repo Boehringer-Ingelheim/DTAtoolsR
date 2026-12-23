@@ -64,12 +64,12 @@ implemented in derived classes like \code{DTAFileTSV},
 Reads a CSV file using the parameters specified in a \code{DTAFileCSV}
 object, via \code{dta_read_delim_normalized()}. Any values declared in
 \code{missing_values} are honoured as missing, in addition to the empty
-string, which is always treated as missing.
+string and \code{"NA"}, which are always treated as missing.
 
 Reads a delimited file using the parameters specified in a
 \code{DTAFileDelim} object, via \code{dta_read_delim_normalized()}. Any
-values declared in \code{missing_values} are honoured as missing, in
-addition to the empty string, which is always treated as missing.
+values declared in \code{missing_values} are honoured as missing, in addition to the empty
+string and \code{"NA"}, which are always treated as missing.
 
 Reads a SAS dataset with \pkg{haven} and returns it as an Arrow Table, after
 normalising it as described in \code{\link{DTAFileSAS7BDAT}}.
@@ -77,7 +77,7 @@ normalising it as described in \code{\link{DTAFileSAS7BDAT}}.
 Reads a TSV file using the parameters specified in a \code{DTAFileTSV}
 object, via \code{dta_read_delim_normalized()}. Any values declared in
 \code{missing_values} are honoured as missing, in addition to the empty
-string, which is always treated as missing.
+string and \code{"NA"}, which are always treated as missing.
 
 Reads a SAS transport file with \pkg{haven} and returns it as an Arrow Table,
 after normalising it as described in \code{\link{DTAFileSAS7BDAT}}.

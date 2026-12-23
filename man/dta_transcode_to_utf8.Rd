@@ -69,7 +69,9 @@ fact about how fast iconv runs and not about what the copy contains.
 A block whose bytes are not valid in the declared encoding, or which holds a
 \code{0x00} byte (no delimited file has any use for one, and it is the signature
 of a binary file or of a wide encoding declared as a narrow one), aborts the
-conversion naming the byte offset at which the trouble starts.
+conversion naming the byte offset at which the trouble starts. The
+exception: \code{0x00} bytes at the very end of a piece, as at the end of a last
+line without a terminator, are dropped by \code{rawToChar()} and not reported.
 }
 
 \section{Cost}{

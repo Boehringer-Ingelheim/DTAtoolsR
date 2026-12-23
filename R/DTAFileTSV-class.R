@@ -23,11 +23,12 @@
 #' @param info Character or list or \code{NULL}; additional information about the file.
 #' @param has_header Logical; \code{TRUE} if the first row is a header. Default
 #'   is \code{TRUE}.
-#' @param quote Character or \code{NULL}; quoting character for fields. Default
-#'   is \code{'"'}.
+#' @param quote Character; the quoting character for fields, or \code{""} for
+#'   no quoting. Default is \code{'"'}.
 #' @param missing_values Character. Values the file writes for a missing cell
 #'   (for instance \code{"."} in the SAS convention), honoured in addition to
-#'   the empty string. The default \code{""} declares nothing and keeps the
+#'   the empty string and \code{"NA"}, which are always treated as missing.
+#'   The default \code{""} declares nothing and keeps the
 #'   reader's own missing set.
 #' @param newlines_in_values Logical; \code{TRUE} if a quoted field may contain
 #'   a line break. Default \code{FALSE}. See \code{\link{DTAFileTabular}}.
@@ -97,7 +98,7 @@ DTAFileTSV <- S7::new_class(
 #' Reads a TSV file using the parameters specified in a \code{DTAFileTSV}
 #' object, via \code{dta_read_delim_normalized()}. Any values declared in
 #' \code{missing_values} are honoured as missing, in addition to the empty
-#' string, which is always treated as missing.
+#' string and \code{"NA"}, which are always treated as missing.
 #'
 #'
 #' @return An Arrow Table with the file's contents.
@@ -123,8 +124,8 @@ method(read_file_execution, DTAFileTSV) <- function(x, ...) {
 #' Opens a TSV file as a lazy \code{arrow::Dataset} using the parameters
 #' specified in a \code{DTAFileTSV} object. The tab is fixed, matching this
 #' handler's eager reader. Any values declared in \code{missing_values} are
-#' honoured as missing, in addition to the empty string, which is always
-#' treated as missing.
+#' honoured as missing, in addition to the empty
+#' string and \code{"NA"}, which are always treated as missing.
 #' @return An \code{arrow::Dataset}.
 #' @usage open_file_execution(x, ...)
 method(open_file_execution, DTAFileTSV) <- function(x, ...) {

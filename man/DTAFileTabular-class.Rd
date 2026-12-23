@@ -59,8 +59,8 @@ set.}
 \item{has_header}{Logical; \code{TRUE} if the first row is a header. Default
 is \code{TRUE}.}
 
-\item{quote}{Character or \code{NULL}; quoting character for fields. Default
-is \code{'"'}.}
+\item{quote}{Character; the quoting character for fields, or \code{""} for
+no quoting. Default is \code{'"'}.}
 
 \item{newlines_in_values}{Logical; \code{TRUE} if a quoted field may contain
 a line break. Default is \code{FALSE}, which is Arrow's own default and

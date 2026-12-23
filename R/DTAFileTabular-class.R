@@ -33,8 +33,8 @@
 #'   (\code{"\\t"}).
 #' @param has_header Logical; \code{TRUE} if the first row is a header. Default
 #'   is \code{TRUE}.
-#' @param quote Character or \code{NULL}; quoting character for fields. Default
-#'   is \code{'"'}.
+#' @param quote Character; the quoting character for fields, or \code{""} for
+#'   no quoting. Default is \code{'"'}.
 #' @param newlines_in_values Logical; \code{TRUE} if a quoted field may contain
 #'   a line break. Default is \code{FALSE}, which is Arrow's own default and
 #'   what every file written by a well-behaved exporter satisfies.
@@ -411,8 +411,9 @@ dta_encoding_is_utf8 <- function(encoding) {
 #' plausible-looking wrong answer about someone's data is worse than a clear
 #' no.
 #' @param encoding A single encoding name.
-#' @return `TRUE` for the UTF-16/32 and UCS-2/4 families, in the spellings
-#'   `iconv` accepts for them.
+#' @return `TRUE` when the name starts with `utf` or `ucs` followed by `16`,
+#'   `32`, `2` or `4`, with `-`, `_` or nothing between. Other aliases, such as
+#'   `UNICODE`, are not recognised.
 #' @keywords internal
 dta_encoding_is_wide <- function(encoding) {
   grepl("^(utf|ucs)[-_]?(16|32|2|4)", tolower(encoding))
@@ -660,7 +661,9 @@ dta_refuse_invalid_header_bytes <- function(header_names, path, encoding) {
 #' A block whose bytes are not valid in the declared encoding, or which holds a
 #' `0x00` byte (no delimited file has any use for one, and it is the signature
 #' of a binary file or of a wide encoding declared as a narrow one), aborts the
-#' conversion naming the byte offset at which the trouble starts.
+#' conversion naming the byte offset at which the trouble starts. The
+#' exception: `0x00` bytes at the very end of a piece, as at the end of a last
+#' line without a terminator, are dropped by `rawToChar()` and not reported.
 #'
 #' @section Cost:
 #' One pass, single-threaded, of an order of 20 MB/s. Measured on this
