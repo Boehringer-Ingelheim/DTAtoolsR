@@ -56,7 +56,7 @@ areas:
     min_tests: 22
   - area: APP
     title: The interactive application
-    min_tests: 91
+    min_tests: 93
   - area: ROBUST
     title: Error handling, integrity and isolation
     min_tests: 19

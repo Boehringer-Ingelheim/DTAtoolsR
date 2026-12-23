@@ -88,13 +88,11 @@ test_that("OQ-CORE-001 | the evidence bundle contains every required file | REQ-
     sort(on_disk), sort(listed)
   )
 
-  # And the hashes must be of the files as they stand, not of anything else.
-  first <- listed[[1]]
-  qa_step(
-    sprintf("the recorded hash of %s matches the file", first),
-    qa_hash_file(file.path(bundle$bundle_dir, first)),
-    sub("  .*$", "", readLines(manifest)[[1]])
-  )
+  # And the hashes must be of the files as they stand, not of anything else:
+  # every one of them, the run log among them.
+  recorded <- sub("  .*$", "", readLines(manifest))
+  actual <- vapply(file.path(bundle$bundle_dir, listed), qa_hash_file, character(1), USE.NAMES = FALSE)
+  qa_step("every recorded hash matches its file", character(0), listed[actual != recorded])
 })
 
 test_that("OQ-CORE-002 | an existing evidence bundle is never overwritten | REQ-CORE-002", {
@@ -110,7 +108,7 @@ test_that("OQ-CORE-002 | an existing evidence bundle is never overwritten | REQ-
   # collide. Forcing the collision means occupying the directory the next run
   # will want: the ids for the next few seconds are claimed in advance, which
   # makes the collision certain rather than a race.
-  claimed <- qual_run_id(time = Sys.time() + seq(0, 20))
+  claimed <- setdiff(qual_run_id(time = Sys.time() + seq(0, 20)), basename(first$bundle_dir))
   for (id in claimed) {
     dir.create(file.path(out, id), showWarnings = FALSE, recursive = TRUE)
   }
@@ -122,8 +120,12 @@ test_that("OQ-CORE-002 | an existing evidence bundle is never overwritten | REQ-
     error = function(e) e
   )
   qa_check(
-    "a run whose bundle directory already exists aborts",
-    inherits(err, "condition")
+    "a run whose bundle directory already exists aborts, saying so",
+    inherits(err, "error") && grepl("already exists", conditionMessage(err), fixed = TRUE)
+  )
+  qa_step(
+    "nothing is written into the occupied directory",
+    character(0), list.files(file.path(out, claimed), recursive = TRUE, all.files = TRUE)
   )
   qa_step(
     "the first run's results are untouched",
@@ -243,13 +245,32 @@ test_that("OQ-CORE-004 | the verdict is FAIL whenever any evidence says so | REQ
     "PASS", qual_verdict(clean, meta_ok, unrun[unrun$state != "open", ], FALSE)
   )
 
-  # A failing step must not stop the file: the second case in the fixture runs
-  # after the first one fails, or a run would report only its first defect.
+  # A failure must stop neither the steps of its case nor the cases after it,
+  # or a run would report only its first defect.
   dir <- qa_core_fixture(qa_tempdir())
-  tests <- qual_tests_df(qa_core_run(dir), "OQ")
+  writeLines(
+    c(
+      "test_that(\"OQ-XX-007 | a step after a failing one | REQ-XX-002\", {",
+      "  qa_step(\"deliberate mismatch\", 5L, 4L)",
+      "  qa_step(\"the step after it\", 1L, 1L)",
+      "})",
+      "",
+      "test_that(\"OQ-XX-008 | a case after the failing one | REQ-XX-001\", {",
+      "  qa_step(\"one is one\", 1L, 1L)",
+      "})"
+    ),
+    file.path(dir, "test-OQ-XX-order.R")
+  )
+  results <- qa_core_run(dir)
+  tests <- qual_tests_df(results, "OQ")
+  exps <- qual_expectations_df(results, "OQ")
   qa_step(
     "a failing case does not stop the ones after it",
-    c("OQ-XX-001", "OQ-XX-002"), sort(tests$tc_id)
+    c("OQ-XX-001", "OQ-XX-002", "OQ-XX-007", "OQ-XX-008"), sort(tests$tc_id)
+  )
+  qa_step(
+    "nor does a failing step the steps after it",
+    c("failure", "success"), exps$type[exps$tc_id == "OQ-XX-007"]
   )
   qa_step(
     "the failing case is recorded as failed",
@@ -354,10 +375,22 @@ test_that("OQ-CORE-006 | a registered deviation is reported as reproduced while 
     )
   )
 
+  # What the verdict and the report read of those two expectations.
+  held <- qual_deviation_status(
+    data.frame(id = c("DEV-901", "DEV-902"), status = c("open", "open")), exps
+  )
+  qa_step(
+    "the register entries are reported as reproduced and not reproduced",
+    c("reproduced", "not_reproduced"), held$status_run
+  )
+
   # And the other half of the contract: an unregistered id is a mistake in the
   # test, not a silent pass.
   err <- tryCatch(qa_known_deviation("DEV-999", TRUE), error = function(e) e)
-  qa_check("an unregistered deviation id aborts", inherits(err, "condition"))
+  qa_check(
+    "an unregistered deviation id aborts, saying it is not open",
+    inherits(err, "error") && grepl("is not an open deviation", conditionMessage(err), fixed = TRUE)
+  )
 })
 
 test_that("OQ-CORE-007 | the requirements load completely or not at all | REQ-CORE-007", {
@@ -368,21 +401,26 @@ test_that("OQ-CORE-007 | the requirements load completely or not at all | REQ-CO
     c("id", "area", "text", "risk", "category", "covers"),
     intersect(c("id", "area", "text", "risk", "category", "covers"), names(reqs))
   )
-  # The expected set is read out of the shipped file by an independent means --
-  # a regex over its text rather than the YAML loader under test -- so that a
+  # The expected set is read out of the shipped files by an independent means --
+  # a regex over their text rather than the YAML loader under test -- so that a
   # loader which silently drops entries is caught, and so that adding a
   # requirement does not require editing a number here. The floor in
-  # _index.yaml is what stops the area being emptied.
-  core_file <- file.path(qa_suite_root(), "requirements", "REQ-CORE.yaml")
-  declared <- sub("^[[:space:]]*- id:[[:space:]]*", "", grep(
-    "^[[:space:]]*- id:[[:space:]]*REQ-CORE-[0-9]{3}[[:space:]]*$",
-    readLines(core_file, warn = FALSE),
-    value = TRUE
-  ))
-  qa_check("the shipped CORE file declares requirements at all", length(declared) > 0)
+  # _index.yaml is what stops an area being emptied.
+  files <- list.files(
+    file.path(qa_suite_root(), "requirements"), "^REQ-.*[.]yaml$",
+    full.names = TRUE
+  )
+  declared <- unlist(lapply(files, function(file) {
+    sub("^[[:space:]]*- id:[[:space:]]*", "", grep(
+      "^[[:space:]]*- id:[[:space:]]*REQ-[A-Z]+-[0-9]{3}[[:space:]]*$",
+      readLines(file, warn = FALSE),
+      value = TRUE
+    ))
+  }))
+  qa_check("the shipped files declare requirements at all", length(declared) > 0)
   qa_step(
-    "every requirement the CORE file declares is returned, and no other",
-    sort(declared), sort(qualification_requirements(area = "CORE")$id)
+    "every requirement the files declare is returned, and no other",
+    sort(declared, method = "radix"), sort(reqs$id, method = "radix")
   )
   qa_check(
     "every requirement names at least one exported symbol",
@@ -392,14 +430,34 @@ test_that("OQ-CORE-007 | the requirements load completely or not at all | REQ-CO
   # A malformed requirement file must stop the run rather than shrink the set
   # it reports on: a silently truncated requirement list would report full
   # coverage of a subset.
-  broken <- qa_tempdir()
-  dir.create(file.path(broken, "requirements"))
-  writeLines(
-    c("area: BAD", "title: Broken", "requirements:", "  - id: REQ-BAD-001", "    text: no risk or category given"),
-    file.path(broken, "requirements", "REQ-BAD.yaml")
+  # One fault per fixture, so that each check is the only one that can refuse.
+  complete <- c(
+    text = "    text: complete", risk = "    risk: low",
+    category = "    category: functional", covers = "    covers: [check]"
   )
-  err <- tryCatch(qual_requirements_df(broken), error = function(e) e)
-  qa_check("a requirement missing its risk rating aborts the read", inherits(err, "condition"))
+  read_with <- function(lines) {
+    dir <- qa_tempdir()
+    dir.create(file.path(dir, "requirements"))
+    writeLines(
+      c("area: BAD", "title: Broken", "requirements:", "  - id: REQ-BAD-001", lines),
+      file.path(dir, "requirements", "REQ-BAD.yaml")
+    )
+    tryCatch(qual_requirements_df(dir), error = function(e) e)
+  }
+  qa_step("control: the complete fixture is read", "REQ-BAD-001", read_with(complete)$id)
+  refusals <- c(
+    text = "text is empty", risk = "risk must be one of",
+    category = "category is not one of the permitted values",
+    covers = "covers must name at least one exported symbol"
+  )
+  for (field in names(refusals)) {
+    err <- read_with(complete[names(complete) != field])
+    said <- if (inherits(err, "error")) gsub("[[:space:]]+", " ", cli::ansi_strip(conditionMessage(err))) else ""
+    qa_check(
+      sprintf("a requirement missing its %s aborts the read, naming that fault", field),
+      grepl("do not satisfy their schema", said, fixed = TRUE) && grepl(refusals[[field]], said, fixed = TRUE)
+    )
+  }
 
   # What the files hold is quoted in the abort, never read as markup.
   quoted <- qa_tempdir()

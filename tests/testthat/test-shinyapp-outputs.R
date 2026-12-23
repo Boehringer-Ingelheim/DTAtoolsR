@@ -5,8 +5,9 @@
 #
 # The list of outputs comes from two places: what the running server registered,
 # taken from the testServer() session at every read, so that a computed id is
-# listed under its real name, and every literal `output$<id> <-` in the app's
-# code, which also finds a registration that no test here reaches. The last test
+# listed under its real name, and every literal id in an `output$<id> <-` or a
+# `delivery_flag("<id>", ...)` call in the app's code, which also finds a
+# registration that no test here reaches. The last test
 # compares the two with what was read: a new output fails it until it is read
 # here or named in `not_read` with its reason. A new place that computes an id
 # fails it too, until it is added to `computed_sites`. The tests share `seen`
@@ -39,6 +40,14 @@ app_output_ids <- function() {
         } else {
           computed <<- c(computed, deparse1(lhs[[3L]]))
         }
+      }
+    }
+    # delivery_flag(id, flag) registers output[[id]].
+    if (is.call(e) && identical(e[[1L]], as.name("delivery_flag"))) {
+      if (is.character(e[[2L]])) {
+        literal <<- c(literal, e[[2L]])
+      } else {
+        computed <<- c(computed, deparse1(e[[2L]]))
       }
     }
     if (is.call(e) || is.expression(e) || is.pairlist(e)) {
@@ -254,6 +263,29 @@ test_that("the matrix layout editor and its refusal message render", {
   })
 })
 
+# The first sheet of an xlsx file as a character table, a blank cell as "".
+sheet_table <- function(path) {
+  dir <- withr::local_tempdir()
+  utils::unzip(path, exdir = dir)
+  nodes <- function(member, name) {
+    xml2::xml_find_all(
+      xml2::read_xml(file.path(dir, "xl", member)), paste0("//*[local-name()='", name, "']")
+    )
+  }
+  strings <- xml2::xml_text(nodes("sharedStrings.xml", "si"))
+  rows <- lapply(nodes("worksheets/sheet1.xml", "row"), function(row) {
+    cells <- xml2::xml_children(row)
+    value <- xml2::xml_text(cells)
+    shared <- xml2::xml_attr(cells, "t") %in% "s"
+    value[shared] <- strings[as.integer(value[shared]) + 1L]
+    stats::setNames(value, sub("[0-9]+$", "", xml2::xml_attr(cells, "r")))
+  })
+  columns <- lapply(names(rows[[1L]]), function(at) {
+    vapply(rows[-1L], function(row) if (at %in% names(row)) row[[at]] else "", "")
+  })
+  as.data.frame(stats::setNames(columns, rows[[1L]]))
+}
+
 # The text of every element `xpath` finds in one member of a zipped document.
 zipped_text <- function(path, member, xpath) {
   dir <- withr::local_tempdir()
@@ -261,11 +293,83 @@ zipped_text <- function(path, member, xpath) {
   xml2::xml_text(xml2::xml_find_all(xml2::read_xml(file.path(dir, member)), xpath))
 }
 
+test_that("the downloads keep every dataset's entries and say where a column finding is", {
+  local_packaged_library()
+  spec <- withr::local_tempfile(fileext = ".yaml")
+  writeLines(c(
+    "metadata: {title: Two datasets, version: \"1\"}",
+    "datasets:",
+    "  - id: people",
+    "    type: tabular",
+    "    files: {filename: \"people.*[.]csv\", type: csv, pattern: true}",
+    "    columns:",
+    "      - {id: ID, type: SAS Char, nullable: false}",
+    "      - {id: AGE, type: SAS Num, label: Age in years}",
+    "      - {id: SEX, type: SAS Char, values: [F, M], description: Sex as reported}",
+    "    rules:",
+    "      - {id: adults, type: col_range, columns: AGE, min: 18, max: 65}",
+    "  - id: visits",
+    "    type: tabular",
+    "    files: {filename: \"visits.csv\", type: csv}",
+    "    columns:",
+    "      - {id: VISIT, type: SAS Char, label: Visit code}",
+    "      - {id: DAY, type: SAS Num}",
+    "    rules:",
+    "      - {id: first_month, type: col_range, columns: DAY, min: 1, max: 30}"
+  ), spec)
+  # Data row 2 lacks the required ID, data row 3 holds a SEX that is not allowed.
+  data <- file.path(withr::local_tempdir(), "people_batch.csv")
+  writeLines(c("ID,AGE,SEX", "S1,30,F", ",40,M", "S3,50,X"), data)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(spec, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(data, "people_batch.csv"))
+    session$setInputs(check_all = 1)
+    written <- function(id) {
+      read_outputs(session, id)
+      session$getOutput(id)
+    }
+
+    table <- utils::read.csv(written("dl_msgs_csv"), colClasses = "character")
+    expect_identical(
+      as.list(table[order(table$Row), c("Dataset", "Table", "Row", "Column")]),
+      list(
+        Dataset = c("people", "people"), Table = c("people_batch", "people_batch"),
+        Row = c("2", "3"), Column = c("ID", "SEX")
+      )
+    )
+    # The schema's words: a missing text is no string, X is no permitted value.
+    expect_match(table$Message[order(table$Row)][1], "must be string", fixed = TRUE)
+    expect_match(table$Message[order(table$Row)][2], "allowed values", fixed = TRUE)
+
+    input <- yaml::yaml.load_file(spec)$datasets
+    whole <- yaml::yaml.load_file(written("dl_yaml"))$datasets
+    expect_length(whole, 2L)
+    for (i in 1:2) {
+      for (part in c("columns", "rules")) {
+        expect_length(whole[[i]][[part]], length(input[[i]][[part]]))
+        # Every key the input states, with its value.
+        for (j in seq_along(input[[i]][[part]])) {
+          stated <- input[[i]][[part]][[j]]
+          expect_equal(whole[[i]][[part]][[j]][names(stated)], stated)
+        }
+      }
+    }
+  })
+})
+
 test_that("every download holds what the document and its data hold", {
   local_packaged_library()
   input_spec <- yaml::yaml.load_file(app_fixture_path("clinical_dta.yaml"))
   title <- input_spec$metadata$title
   column_ids <- vapply(input_spec$datasets[[1]]$columns, `[[`, "", "id")
+  # Every dataset's column or rule ids, as the YAML lists them.
+  ids <- function(spec, what) {
+    lapply(spec$datasets, function(d) vapply(d[[what]], `[[`, "", "id"))
+  }
+  # The planted data breaks every rule of the dataset but this one, which only
+  # asks that a subject with a visit has a status.
+  broken <- setdiff(ids(input_spec, "rules")[[1L]], "group_condition_pass_example")
 
   shiny::testServer(app_server_dir(), {
     session$setInputs(dta_file = app_file_input("clinical_dta.yaml"))
@@ -278,18 +382,23 @@ test_that("every download holds what the document and its data hold", {
     }
 
     for (table in list(
-      utils::read.csv(written("dl_msgs_csv")),
-      utils::read.delim(written("dl_msgs_tsv"))
+      utils::read.csv(written("dl_msgs_csv"), colClasses = "character"),
+      utils::read.delim(written("dl_msgs_tsv"), colClasses = "character"),
+      sheet_table(written("dl_msgs_xlsx"))
     )) {
       expect_identical(table$Dataset, rep("clinical_data", 7L))
       expect_identical(table$Source, rep("rule", 7L))
+      expect_setequal(table$Rule, broken)
+      # Each message is the one of the rule beside it, and says it was broken.
+      for (i in seq_len(nrow(table))) {
+        expect_match(table$Message[i], paste0("'", table$Rule[i], "'"), fixed = TRUE)
+        expect_match(table$Message[i], "violat")
+      }
+      # The range rule names the column and the bounds the YAML gives it.
+      range_message <- table$Message[table$Rule == "rule_range_example"]
+      expect_match(range_message, "AGE", fixed = TRUE)
+      expect_match(range_message, "[18, 65]", fixed = TRUE)
     }
-    xlsx <- written("dl_msgs_xlsx")
-    expect_length(zipped_text(xlsx, "xl/worksheets/sheet1.xml", "//*[local-name()='row']"), 8L)
-    expect_true(all(
-      c("Dataset", "clinical_data", "rule") %in%
-        zipped_text(xlsx, "xl/sharedStrings.xml", "//*[local-name()='t']")
-    ))
 
     report <- xml2::read_html(written("dl_msgs_html"))
     expect_length(xml2::xml_find_all(report, "//tr[contains(@class, 'msg-row')]"), 7L)
@@ -300,6 +409,8 @@ test_that("every download holds what the document and its data hold", {
     whole <- yaml::yaml.load_file(written("dl_yaml"))
     expect_identical(whole$metadata$title, title)
     expect_identical(vapply(whole$datasets, `[[`, "", "id"), "clinical_data")
+    expect_identical(ids(whole, "columns"), ids(input_spec, "columns"))
+    expect_identical(ids(whole, "rules"), ids(input_spec, "rules"))
     one <- yaml::yaml.load_file(written("dl_ds_yaml"))
     expect_identical(one$id, "clinical_data")
     expect_identical(vapply(one$columns, `[[`, "", "id"), column_ids)
