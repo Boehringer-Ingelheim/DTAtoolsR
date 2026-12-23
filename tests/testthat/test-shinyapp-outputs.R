@@ -338,6 +338,9 @@ test_that("the downloads keep every dataset's entries and say where a column fin
         Row = c("2", "3"), Column = c("ID", "SEX")
       )
     )
+    # The schema's words: a missing text is no string, X is no permitted value.
+    expect_match(table$Message[order(table$Row)][1], "must be string", fixed = TRUE)
+    expect_match(table$Message[order(table$Row)][2], "allowed values", fixed = TRUE)
 
     input <- yaml::yaml.load_file(spec)$datasets
     whole <- yaml::yaml.load_file(written("dl_yaml"))$datasets

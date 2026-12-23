@@ -225,20 +225,6 @@ test_that("OQ-APP-021 | a document built from a template takes its base metadata
     vapply(refused, resolve, "", template_path = template)
   )
 
-  # Nor is a name the folder holds that leads out of it: a link (on Windows a
-  # junction, which needs no privilege) to another folder.
-  dir.create(file.path(lib, "linked"))
-  dir.create(file.path(lib, "elsewhere"))
-  link <- if (.Platform$OS.type == "windows") Sys.junction else file.symlink
-  qa_check(
-    "control: the link is made",
-    link(file.path(lib, "elsewhere"), file.path(lib, "linked", "gf_dataset.yaml"))
-  )
-  qa_step(
-    "a link out of the folder is not answered with the bundled file of its name",
-    "", resolve("gf_dataset.yaml", file.path(lib, "linked", "t.yaml"))
-  )
-
   # The application applies it: two templates alike but for their id, label and
   # reference, which names two files with the same content.
   qapp_clean_session_files()
@@ -253,6 +239,33 @@ test_that("OQ-APP-021 | a document built from a template takes its base metadata
     qw_create(session, output, "oq_climb")
     qa_check("the one outside the folder creates no document", is.null(rv$dta))
   })
+})
+
+test_that("OQ-APP-099 | a dataset reference through a link out of the template's folder is neither followed nor replaced by a bundled file | REQ-APP-015", {
+  qapp_skip_unless_app_installed()
+  root <- qa_tempdir()
+  folder <- file.path(root, "templates")
+  outside <- file.path(root, "elsewhere")
+  dir.create(folder)
+  dir.create(outside)
+  writeLines("id: inside", file.path(folder, "inside.yaml"))
+  writeLines("id: outside", file.path(outside, "ds.yaml"))
+  # Links to a folder; on Windows a junction, which needs no privilege. One has
+  # an ordinary name, one the name of a file bundled with the package.
+  link <- if (.Platform$OS.type == "windows") Sys.junction else file.symlink
+  qa_skip_unless_linked(
+    link(outside, file.path(folder, "away")) && link(outside, file.path(folder, "gf_dataset.yaml"))
+  )
+  qa_check("control: the file is there through the link", file.exists(file.path(folder, "away", "ds.yaml")))
+
+  resolve <- qapp_fn("resolve_template_dataset_path")
+  template <- file.path(folder, "t.yaml")
+  qa_step("control: a file in the folder resolves", "inside.yaml", basename(resolve("inside.yaml", template)))
+  qa_step(
+    "neither the file behind the link nor the bundled file of a linked name is resolved",
+    c(through = "", named = ""),
+    c(through = resolve("away/ds.yaml", template), named = resolve("gf_dataset.yaml", template))
+  )
 })
 
 test_that("OQ-APP-022 | a vocabulary replaces a column's pending values and clears its pattern, and an unresolvable one is reported | REQ-APP-017", {

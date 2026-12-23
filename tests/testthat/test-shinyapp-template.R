@@ -461,6 +461,11 @@ test_that("a link beside the template that leads outside it is not replaced by a
 
   fn <- app_fn("resolve_template_dataset_path")
   expect_identical(fn("gf_dataset.yaml", file.path(folder, "t.yaml")), "")
+  # Nor is a file reached through a link to a folder, whatever its name.
+  writeLines("id: x", file.path(outside, "ds.yaml"))
+  link_folder <- if (.Platform$OS.type == "windows") Sys.junction else file.symlink
+  expect_true(link_folder(outside, file.path(folder, "away")))
+  expect_identical(fn("away/ds.yaml", file.path(folder, "t.yaml")), "")
   # And when the link leads nowhere.
   unlink(outside, recursive = TRUE)
   expect_identical(fn("gf_dataset.yaml", file.path(folder, "t.yaml")), "")
