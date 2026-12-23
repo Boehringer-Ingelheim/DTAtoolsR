@@ -556,7 +556,7 @@ dta_resolve_stream_mode <- function(
 #' @name check
 #' @export
 # The generic is defined in this file, rather than in an individual class file,
-# because R files are collated alphabetically and several class files need it
+# because this file is collated first (see `Collate:`) and several class files need it
 # to exist already when they register their methods.
 #
 # `inherits = FALSE` is load-bearing, not tidiness.
@@ -589,8 +589,10 @@ if (!exists("check", mode = "function", inherits = FALSE)) {
 #' prefixes of type and format are supported and match, then dispatches to the appropriate
 #' backend-specific constructor.
 #'
-#' @param type Character. The type specification, potentially prefixed with a backend identifier.
-#' @param format Character. The format specification, potentially prefixed with a backend identifier.
+#' @param type Character. The type specification, prefixed with its backend
+#'   (\code{"SAS "} or \code{"R "}).
+#' @param format Character. The format specification, prefixed with its backend
+#'   like \code{type}.
 #' @param length Integer or NULL. The length specification for the column (optional).
 #'
 #' @return An object of class \code{DTAColumnSpecStructureSAS} for the
@@ -1032,11 +1034,10 @@ dta_abort_duplicate_keys <- function(given, what) {
 #' @title Create a DTAFile Object
 #'
 #' @description
-#' Constructs a DTAFile object for a specified backend (e.g., SAS or R),
-#' based on the provided type and file path.
+#' Constructs the DTAFile handler of one file type.
 #'
-#' `type` may name any format in either supported list: the readable formats a
-#' tabular dataset needs (`csv`, `tsv`, `sas7bdat`, `xpt`) or `any`, the reader-less
+#' `type` names a file type: one of the readable formats a tabular dataset needs
+#' (`csv`, `tsv`, `sas7bdat`, `xpt`) or `any`, the reader-less
 #' handler a \code{\link{DTADataSetFile}} uses for a deliverable that is never
 #' parsed. Which of those a given dataset will accept is enforced by the dataset
 #' itself -- \code{\link{DTADataSetTabular}} requires every handler to be
@@ -1053,7 +1054,7 @@ dta_abort_duplicate_keys <- function(given, what) {
 #'   the file type does not take or one written twice is an error of class
 #'   \code{dta_file_unknown_key} or \code{dta_duplicate_key}.
 #'
-#' @return An object derived from class \code{DTAFile}, depending on the backend specified.
+#' @return An object derived from class \code{DTAFile}, depending on the file type.
 #'
 #' @examples
 #' DTAFileFactory(type = "csv", filename = "clinical_data.csv")

@@ -1107,6 +1107,10 @@ my-templates/
   .claude/skills/dta-template-authoring/
 ```
 
+`ci` chooses the CI files: `"github"` (the default), `"bitbucket"`
+(`bitbucket-pipelines.yml`), `"jenkins"` (`Jenkinsfile`), or a vector of
+these.
+
 The two JSON Schemas and `.vscode/settings.json` make the Red Hat YAML
 extension in VS Code mark a wrong `kind`, an unquoted `version` or a misspelt
 key while a template is written; `validate_template()` stays the authority.

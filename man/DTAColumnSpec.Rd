@@ -33,11 +33,14 @@ break).}
 
 \item{length}{Numeric or NULL. The max character length.}
 
-\item{nullable}{Logical or NULL. Whether the column can be null.}
+\item{nullable}{Logical or NULL. Whether the column may hold missing values;
+NULL behaves like \code{FALSE}.}
 
 \item{pattern}{Character or NULL. The pattern of the column: a
 Perl-compatible regular expression, matched with a match limit (a value that
-reaches it is reported as not checked). It may contain a date mask such as
+reaches it is reported as not checked). A value passes when the pattern
+matches anywhere in it, so write \code{^} and \code{$} to match the whole
+value. It may contain a date mask such as
 \code{<<yyyy-MM-dd>>}, matching only a date or time written that way whose
 components are each in range: the day is not checked against the month and
 \code{yyyy} is 2000-2099 (see the \code{pattern} argument of

@@ -46,8 +46,12 @@
 #' datasets. A dataset is either a \code{\link{DTADataSetTabular}}, whose files
 #' are parsed and validated against a
 #' \code{\link{DTAColumnSpecCollection}} of \code{\link{DTAColumnSpec}} objects
-#' and a list of \code{\link{DTARule}} objects, or a
-#' \code{\link{DTADataSetFile}}, whose files are only checked for arrival.
+#' and a list of \code{\link{DTARule}} objects, a
+#' \code{\link{DTADataSetMatrix}}, a tabular dataset laid out as a matrix of row
+#' labels and data columns, or a
+#' \code{\link{DTADataSetFile}}, whose files are only checked for arrival. A
+#' \code{\link{DTAContainer}} names a zip archive or SAS transport file in which
+#' files are delivered.
 #' Each dataset declares its files through a \code{\link{DTAFile}} handler:
 #' \code{\link{DTAFileCSV}}, \code{\link{DTAFileTSV}} or
 #' \code{\link{DTAFileDelim}} for delimited text that is read,
@@ -79,5 +83,28 @@
 #'     anyway. See \code{\link{set_dta_compute_threads}()}.}
 #'   \item{\code{DTAtools.benchmark}}{Attach runtime and memory metrics to each
 #'     validation; see \code{\link{validation_benchmark}()}.}
+#'   \item{\code{DTAtools.stream_batch_rows}}{The default of
+#'     \code{check(batch_rows =)} for a streamed table, 131072. On a delimited
+#'     file the read block usually sets the batch size; see
+#'     \code{\link{check}()}.}
+#'   \item{\code{DTAtools.progress_seconds}}{Seconds between the progress lines
+#'     of a streamed scan that prints them, 30 by default.}
+#'   \item{\code{DTAtools.temp_dir}}{An existing directory for the large
+#'     temporary copies (the UTF-8 copy of a file in another encoding, the spill
+#'     of row errors); \code{tempdir()} otherwise.}
+#'   \item{\code{DTAtools.transcode_block_bytes}}{Bytes per pass of the
+#'     conversion to UTF-8, 4 MiB by default.}
+#'   \item{\code{DTAtools.stream_arrow_numeric},
+#'     \code{DTAtools.stream_arrow_numeric_min_rows},
+#'     \code{DTAtools.stream_arrow_unique}}{Switches for the Arrow fast paths of
+#'     a streamed scan: number parsing (on, for batches of at least 20000 rows)
+#'     and \code{col_unique} key tracking (on). See \code{\link{check}()}.}
+#'   \item{\code{DTAtools.container_max_members},
+#'     \code{DTAtools.container_max_bytes},
+#'     \code{DTAtools.container_max_member_bytes},
+#'     \code{DTAtools.container_max_ratio}}{Limits on opening a zip archive or
+#'     SAS transport file; see \code{\link{load_delivery}()}.}
+#'   \item{\code{DTAtools.template_dir}}{Library roots the app searches first
+#'     for creation templates.}
 #' }
 "_PACKAGE"

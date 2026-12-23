@@ -133,7 +133,7 @@ DTA <- S7::new_class(
     if (length(dupes) > 0) {
       # Interpolated, not pasted: a dataset name is arbitrary text, and a
       # literal "{" in it would otherwise be parsed as a cli expression -- see
-      # the same reasoning in print(DTA) and method(datasets, DTA) above.
+      # the same reasoning in print(DTA) and method(datasets, DTA) below.
       cli_abort(
         "@datasets has duplicate name{?s}: {.val {dupes}}. check() reads and
         writes @datasets[[name]], so a repeated name is validated twice under
@@ -1369,8 +1369,9 @@ method(check, DTA) <- function(
 
   # Overall summary
   total_invalid <- sum(summary_df$n_invalid, na.rm = TRUE)
-  # An import error fails the run on its own axis, even when every table's `ok`
-  # is TRUE. Metadata import errors count on that same axis.
+  # A table with import errors is not `ok` (dta_details_ok()). Metadata import
+  # errors count on the same axis and fail the run although no table's `ok`
+  # covers them.
   total_import_errors <- sum(summary_df$n_import_errors, na.rm = TRUE) +
     n_metadata_import_errors
   # A target with `ok = NA` was never actually judged pass or fail -- see
@@ -1568,7 +1569,7 @@ method(print, DTA) <- function(x, ...) {
 #' @description
 #' Creates an example DTA object for demonstration purposes.
 #' @param index Index of the example to create. Only \code{1} is currently
-#'   available; any other value is an error (or, for \code{2}, \code{NULL}).
+#'   available; any other value is an error.
 #' @importFrom cli cli_abort
 #' @return An object of class DTA with example data
 #' @examples
