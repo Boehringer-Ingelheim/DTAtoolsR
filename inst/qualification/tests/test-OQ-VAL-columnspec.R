@@ -86,7 +86,7 @@ test_that("OQ-VAL-001 | a declared column absent from the table is reported for 
     frame <- data.frame(ID = sprintf("A%03d", seq_len(n)), stringsAsFactors = FALSE)
     ds <- vs_check(frame, specs, dir)
     qa_step(
-      sprintf("an absent column costs one error per row, at %d rows", n),
+      sprintf("an absent column costs one error per row, and one for a table without rows, at %d rows", n),
       expected, as.integer(validation_status(ds)$n_columnspec_errors)
     )
     qa_step(
