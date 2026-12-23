@@ -4070,10 +4070,11 @@ dta_row_label_header_value <- function(mode, text = NULL) {
 # operation -- an in-place update of that column -- and is left alone.
 #
 # CARRYOVER: the editor form exposes only a subset of DTAColumnSpec's
-# properties. `examples` and `colclass` have no field in the UI, so rebuilding
-# the spec from form values alone would silently drop them on every save.
-# They are looked up on the column being edited (by old_id when renaming,
-# else by id) and passed through unchanged.
+# properties. `colclass` has no field in the UI, so rebuilding the spec from
+# form values alone would silently drop it on every save: it is looked up on
+# the column being edited (by old_id when renaming, else by id) and passed
+# through unchanged. `examples` has a field; a caller that passes NULL keeps
+# the column's own.
 dta_set_column <- function(dta, dataset, id, label = NULL, backend = "SAS",
                            type = NULL, format = NULL, length = NULL,
                            nullable = NULL, values = NULL, pattern = NULL,

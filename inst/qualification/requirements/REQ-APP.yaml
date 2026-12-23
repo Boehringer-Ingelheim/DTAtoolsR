@@ -22,7 +22,7 @@ requirements:
     text: >
       run_dta_app() shall accept launch.browser (default TRUE), an optional
       port, and further arguments passed through to shiny::runApp(), and
-      shall require the shiny, bslib and DT packages.
+      shall require the shiny, bslib, DT and shinyjs packages.
     risk: low
     category: interface
     covers: [run_dta_app]
@@ -220,7 +220,9 @@ requirements:
       contacts in the new document's metadata. A datasets[] reference in the
       template shall resolve only to a file inside the directory the template
       itself was found in, or to a bundled file named without a path; a
-      reference that is absolute, or that climbs out of that directory, shall
+      bundled file shall not stand in for a reference that has a path, nor for
+      a name that directory holds. A reference that is absolute, that climbs
+      out of that directory or that leads out of it through a link shall
       resolve to nothing rather than to the file it names.
     risk: medium
     category: functional
@@ -285,9 +287,10 @@ requirements:
 
   - id: REQ-APP-020
     text: >
-      Saving a column through the editor form shall carry that column's
-      `examples` and `colclass` forward unchanged, because the form exposes no
-      field for either.
+      Saving a column through the editor form shall write its `examples` as the
+      form's Examples field holds them, one per line, so that a cleared field
+      removes them, and shall carry the column's `colclass`, for which the form
+      has no field, forward unchanged.
     risk: medium
     category: functional
     covers: [run_dta_app]
@@ -297,7 +300,8 @@ requirements:
       form's fields alone, so a column carrying examples or a colclass -- set
       by importing a specification written outside the app -- lost them the
       first time anyone touched that column in the editor, without the form
-      ever showing what was about to be dropped.
+      ever showing what was about to be dropped. The examples have had a field
+      since.
 
   - id: REQ-APP-021
     text: >

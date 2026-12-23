@@ -14,9 +14,9 @@
 #'
 #' @details
 #' Requires the suggested packages **shiny**, **bslib**, **DT** and
-#' **shinyjs** (the app attaches it unconditionally on start-up). If any of **shiny**,
-#' **bslib** or **DT** is missing, an informative error explains what to
-#' install. The packages **shinyAce** (YAML editor tab) and **writexl** (Excel
+#' **shinyjs** (the app attaches it unconditionally on start-up). If any of them
+#' is missing, one error names every missing package and says how to install
+#' them. The packages **shinyAce** (YAML editor tab) and **writexl** (Excel
 #' download of the message table) are optional; the corresponding feature is
 #' unavailable without them.
 #'

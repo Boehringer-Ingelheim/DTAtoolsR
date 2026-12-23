@@ -2750,7 +2750,7 @@ validation axes, import errors included.
 run_dta_app()
 ```
 
-The app needs the suggested packages **shiny**, **bslib** and **DT**; if any is
+The app needs the suggested packages **shiny**, **bslib**, **DT** and **shinyjs**; if any is
 missing, `run_dta_app()` says which to install.
 
 ---

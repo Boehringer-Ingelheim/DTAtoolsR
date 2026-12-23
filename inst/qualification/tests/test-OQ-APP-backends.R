@@ -699,6 +699,7 @@ test_that("OQ-APP-070 | saving the layout of an R matrix keeps its cell type wit
     for (k in 1:3) {
       id <- c("mx_num", "mx_int", "mx_chr")[[k]]
       save_layout(k)
+      qa_check(paste(id, "- the unchanged save is accepted"), is.null(rv$mx_msg))
       qa_step(
         paste(id, "- saved unchanged, the layout is as it was, with its type still prefixed R"),
         before[[id]], matrix_of(id)
