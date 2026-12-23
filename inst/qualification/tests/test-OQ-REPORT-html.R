@@ -613,8 +613,19 @@ test_that("OQ-REPORT-017 | the document records the versions and the inputs its 
   streamed <- load_file(streamed, file = streamed_path, handler_index = 1, stream = "always")
   streamed <- check(streamed, persist = FALSE, quiet = TRUE)
 
+  # The first table with one cell changed.
+  other_path <- file.path(dir, "other.csv")
+  utils::write.csv(data.frame(ID = "A002", SEX = "M"), other_path, row.names = FALSE, na = "")
+  other <- DTADataSetTabular(
+    id = "other_input", specs = qrpt_specs(), files = list(DTAFileCSV(filename = "other.csv"))
+  )
+  other <- check(
+    load_file(other, file = other_path, handler_index = 1, stream = "never"),
+    persist = FALSE, quiet = TRUE
+  )
+
   dta <- DTA(
-    datasets = list(memory_input = in_memory, scanned_input = streamed),
+    datasets = list(memory_input = in_memory, scanned_input = streamed, other_input = other),
     metadata = DTAMetaData(title = "Traceable", version = "3.0")
   )
   out <- file.path(dir, "report.html")
@@ -639,7 +650,7 @@ test_that("OQ-REPORT-017 | the document records the versions and the inputs its 
   )), check.names = FALSE)
   qa_step(
     "every input is listed with its dataset and table",
-    c("memory_input mem", "scanned_input big"), sort(paste(inputs$Dataset, inputs$Table), method = "radix")
+    c("memory_input mem", "other_input other", "scanned_input big"), sort(paste(inputs$Dataset, inputs$Table), method = "radix")
   )
   big <- inputs[inputs$Dataset == "scanned_input", , drop = FALSE]
   qa_step("the streamed input names its delivered file", "big.csv", basename(big[["Source file"]]))
@@ -651,6 +662,10 @@ test_that("OQ-REPORT-017 | the document records the versions and the inputs its 
   # A content hash is a hexadecimal digest of at least 128 bits, 32 characters.
   mem <- inputs[inputs$Dataset == "memory_input", , drop = FALSE]
   qa_check("the in-memory table carries a content hash", grepl("[0-9a-f]{32}", mem[["Content hash"]]))
+  qa_check(
+    "and a table that differs in one cell has another one",
+    !identical(mem[["Content hash"]], inputs[["Content hash"]][inputs$Dataset == "other_input"])
+  )
 })
 
 test_that("OQ-REPORT-018 | the document name is the main heading, with the title beneath and the organisation in the header | REQ-REPORT-016", {
