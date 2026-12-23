@@ -10,11 +10,17 @@ test_that("OQ-APP-020 | the report is refused until something has been checked |
   app <- qapp_skip_unless_app_installed()
   qapp_clean_session_files()
   dir <- qa_tempdir()
+  # Of the eight rules of clinical_dta.yaml this delivery breaks seven; the one
+  # it keeps only asks that a subject with a visit has a status.
+  broken <- c(
+    "check_col_condition_example", "group_condition_fail_example", "rule_dependency_example",
+    "rule_equal_example", "rule_range_example", "rule_unequal_example", "rule_unique_example"
+  )
 
   shiny::testServer(app, {
     session$setInputs(dta_client_id = strrep("m", 32))
     session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
-    session$setInputs(up_1_1 = qapp_file_input("clinical_data_error_all.csv"))
+    session$setInputs(up_1_1 = qapp_file_input("clinical_data_error_rules.csv"))
 
     # Nothing has been checked yet. A report produced now would carry an
     # overview with no verdict in it, which reads as a delivery nobody found
@@ -24,7 +30,7 @@ test_that("OQ-APP-020 | the report is refused until something has been checked |
         output$dl_msgs_html
         "produced"
       },
-      error = function(e) "refused"
+      shiny.silent.error = function(e) "refused"
     )
     qa_step("a report before any check is refused", "refused", unchecked)
 
@@ -36,15 +42,20 @@ test_that("OQ-APP-020 | the report is refused until something has been checked |
     qa_check("after a check the report is produced", file.exists(written))
 
     parsed <- qa_html_report(written)
+    cells <- lapply(seq_len(parsed$n_messages), function(i) unlist(parsed$messages[i, ]))
+    qa_step("it lists the seven findings", 7L, parsed$n_messages)
     qa_step(
-      "it is well-formed HTML naming the dataset that was checked",
-      TRUE, grepl("clinical", paste(readLines(written, warn = FALSE), collapse = " "), fixed = TRUE)
+      "each naming the dataset that was checked",
+      rep(TRUE, 7L), vapply(cells, function(row) "clinical_data" %in% row, logical(1))
+    )
+    qa_step(
+      "one for each broken rule",
+      broken, sort(unlist(lapply(cells, intersect, x = broken)), method = "radix")
     )
     qa_step(
       "and it is standalone, fetching nothing over the network",
       character(0), parsed$external_refs
     )
-    qa_check("while reporting the findings the check made", parsed$n_messages > 0)
   })
 })
 
@@ -130,8 +141,37 @@ qw_parties <- function(meta) {
   list(supplier = party(meta@supplier), receiver = party(meta@receiver))
 }
 
-test_that("OQ-APP-021 | a document built from a template takes its base metadata and the chosen party profile, and a dataset reference cannot leave the template's folder | REQ-APP-015", {
+test_that("OQ-APP-021 | a document built from a template takes its base metadata and the chosen party profile, and a dataset reference with a path cannot leave the template's folder | REQ-APP-015", {
   app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+
+  # A bundled creation template first, with the template sources as installed.
+  shiny::testServer(app, {
+    session$setInputs(dta_client_id = strrep("n", 32))
+    session$setInputs(create_from_template = 1)
+    invisible(output$template_picker_ui)
+    session$setInputs(template_select_name = "biomarker_gf", template_select_version = "1.0")
+    session$setInputs(template_select_next = 1)
+    qapp_fill_template_vocab(session, rv)
+    session$setInputs(tmpl_party_supplier = "supplier_acme", tmpl_carry_source = "none")
+    session$setInputs(template_create_confirm = 1)
+
+    qa_check("a document is created from the bundled template", !is.null(rv$dta))
+    meta <- metadata(rv$dta)
+    qa_step(
+      "with the title its base metadata states",
+      "BIOMARKER GF DATA TRANSFER SPECIFICATIONS (DTS)", meta@title
+    )
+    qa_step(
+      "the chosen bundled profile fills the supplier slot and leaves the receiver",
+      list(
+        supplier = list(organisation = "ACME Labs", contacts = c("Jane Doe", "John Roe")),
+        receiver = list(organisation = "Our company", contacts = character(0))
+      ),
+      qw_parties(meta)
+    )
+  })
+
   lib <- qapp_with_library()
   qw_write_templates(lib)
 
@@ -152,8 +192,9 @@ test_that("OQ-APP-021 | a document built from a template takes its base metadata
     )
   })
 
-  # Where a datasets[] reference leads. The files outside the template's folder
-  # exist and are valid, so only their place can refuse them.
+  # Where a datasets[] reference leads. outside.yaml exists and is valid, so
+  # only its place can refuse it. No gf_dataset.yaml lies at either path below
+  # that names one; a file of that name is bundled with the package.
   resolve <- qapp_fn("resolve_template_dataset_path")
   template <- file.path(lib, "templates", "oq_parent.dta-template.yaml")
   real <- function(path) normalizePath(path, winslash = "/", mustWork = TRUE)
@@ -174,7 +215,8 @@ test_that("OQ-APP-021 | a document built from a template takes its base metadata
     vapply(refused, resolve, "", template_path = template)
   )
 
-  # The application applies it: two templates that differ in that reference only.
+  # The application applies it: two templates alike but for their id, label and
+  # reference, which names two files with the same content.
   qapp_clean_session_files()
   shiny::testServer(app, {
     session$setInputs(dta_client_id = strrep("n", 32))
@@ -185,7 +227,7 @@ test_that("OQ-APP-021 | a document built from a template takes its base metadata
   shiny::testServer(app, {
     session$setInputs(dta_client_id = strrep("n", 32))
     qw_create(session, output, "oq_climb")
-    qa_check("the same file named outside the folder creates no document", is.null(rv$dta))
+    qa_check("the one outside the folder creates no document", is.null(rv$dta))
   })
 })
 
@@ -299,6 +341,10 @@ test_that("OQ-APP-024 | a blank version is refused and changes nothing | REQ-APP
 
     version_before <- as.character(metadata(rv$dta)@version)
     history_before <- nrow(get_version_history_df(metadata(rv$dta)))
+    # The lock is two things: whether editing is on, and whether the loaded
+    # document still awaits its new version.
+    lock <- function() c(editing = isTRUE(editing()), unversioned = isTRUE(rv$version_locked))
+    qa_step("a loaded document starts locked", c(editing = FALSE, unversioned = TRUE), lock())
 
     session$setInputs(create_new_version = 1)
     session$setInputs(new_version_value = "   ")
@@ -319,6 +365,10 @@ test_that("OQ-APP-024 | a blank version is refused and changes nothing | REQ-APP
       "and the refusal is reported to the user",
       isFALSE(rv$new_version_msg$ok)
     )
+    qa_step("and the document stays locked", c(editing = FALSE, unversioned = TRUE), lock())
+    session$setInputs(new_version_value = "9.9")
+    session$setInputs(new_version_confirm = 2)
+    qa_step("control: a named version unlocks it", c(editing = TRUE, unversioned = FALSE), lock())
   })
 })
 

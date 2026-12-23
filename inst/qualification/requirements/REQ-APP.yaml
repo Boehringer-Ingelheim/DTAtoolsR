@@ -285,9 +285,10 @@ requirements:
 
   - id: REQ-APP-020
     text: >
-      Saving a column through the editor form shall carry that column's
-      `examples` and `colclass` forward unchanged, because the form exposes no
-      field for either.
+      Saving a column through the editor form shall write its `examples` as the
+      form's Examples field holds them, one per line, so that a cleared field
+      removes them, and shall carry the column's `colclass`, for which the form
+      has no field, forward unchanged.
     risk: medium
     category: functional
     covers: [run_dta_app]
@@ -297,7 +298,8 @@ requirements:
       form's fields alone, so a column carrying examples or a colclass -- set
       by importing a specification written outside the app -- lost them the
       first time anyone touched that column in the editor, without the form
-      ever showing what was about to be dropped.
+      ever showing what was about to be dropped. The examples have had a field
+      since.
 
   - id: REQ-APP-021
     text: >
