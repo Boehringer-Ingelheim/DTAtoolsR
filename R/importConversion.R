@@ -669,8 +669,9 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
     )
     lost[[length(lost) + 1L]] <- data.frame(
       column = column,
-      # What an earlier typing lost in this column counts only as far as it is
-      # still missing, so no value is counted twice.
+      # What an earlier typing lost in this column counts only as far as values
+      # are still missing. That is an upper bound where the column also holds
+      # other blanks: they cannot be told from the values lost earlier.
       n = as.double(min(n_offending + sum(earlier$n[earlier$column == column]), sum(is.na(coerced$values)))),
       raw = parts[[length(parts)]]$raw[[1]],
       stringsAsFactors = FALSE
