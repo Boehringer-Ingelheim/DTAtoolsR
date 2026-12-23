@@ -221,11 +221,12 @@ requirements:
     risk: high
     category: functional
     covers: [rule_check_unique]
-    source: R/evaluateRules.R
+    source: "observation of the software; recorded as LIM-041"
     notes: >
-      Pinned as observed. It follows base R's duplicated(), and it is the
-      stricter reading, but it is not the only defensible one: a key of unknown
-      value is arguably not equal to another key of unknown value.
+      No document of the package states how a uniqueness rule treats a missing
+      key. This statement was taken from the behaviour (base R's duplicated())
+      and is the stricter of the two defensible readings: a key of unknown value
+      is arguably not equal to another key of unknown value.
 
   - id: REQ-RULE-020
     text: >

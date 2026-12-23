@@ -37,17 +37,17 @@ requirements:
   - id: REQ-VAL-003
     text: >
       A column declared in the specification but absent from the table shall be
-      reported with the keyword "required".
+      reported with the keyword "required", once for each row of the table.
     risk: high
     category: functional
     covers: [check, messages]
-    source: R/columnSpecChecks.R
+    source: >
+      README.md, streaming validation (on_missing_column: the default "scan"
+      reports a missing column once per row); JSON Schema "required", which is
+      evaluated for each object, here each row
     notes: >
-      Pinned: the absence is reported once per ROW rather than once per table,
-      because the generated schema describes an array of rows and the validator
-      evaluates the requirement for each. At transfer scale a single missing
-      column therefore produces one error per row. Recorded as observed
-      behaviour, not endorsed as a good one.
+      The count grows with the table, one error per row for one absent column.
+      Recorded as LIM-040.
 
   - id: REQ-VAL-004
     text: >

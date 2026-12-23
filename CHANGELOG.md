@@ -71,6 +71,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   agree with the name of its file (stage and area), as `maintaining.md` said it
   did; it only looked for repeated ids.
 
+- The qualification requirements that had been taken from the software's
+  behaviour now name a source or are recorded as limitations (LIM-040 to
+  LIM-042, and LIM-001 and LIM-002 name them), so the traceability matrix shows
+  which verified statements rest on observation. REQ-TYPE-012 writes out its
+  table of values.
+
 - `columns_specs_from_word()` no longer drops a table row that has no id but
   other cells filled; it aborts with class `dta_word_import_error` naming the
   row (counted below the header row) and the table. Permitted values that

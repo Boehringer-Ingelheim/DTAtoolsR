@@ -30,6 +30,11 @@ you should be able to say **which sentence of which requirement** the new
 expected value comes from. If you cannot, stop: either the requirement needs
 updating first, or you are recording behaviour rather than specifying it.
 
+If you do record behaviour, because nothing states what should happen, say so
+twice: in the requirement's `source:` and in a limitation (`LIM-nnn`) whose
+`affects` names the requirement. The report does not print `notes:`, so a
+limitation is the only way its reader learns it.
+
 ---
 
 ## What to change, by what you changed

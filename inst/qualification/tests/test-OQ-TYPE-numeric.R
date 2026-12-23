@@ -8,12 +8,7 @@
 # would be to get wrong -- a hex literal, a factor, a hidden decimal --
 # rather than exercising it incidentally through a rule.
 #
-# The 13-case matrix is copied verbatim from the value/missing/unconvertible
-# table this package's own unit suite carries at
-# tests/testthat/helper-validation-corpus.R:304-347 (`vc_numeric_edges()`).
-# It is copied rather than sourced: these files are installed with the
-# package and run standalone, and the developer test tree is not part of
-# that installation.
+# The 13 inputs and their three outcomes are the ones REQ-TYPE-012 writes out.
 
 # ---- fixtures ---------------------------------------------------------------
 

@@ -176,13 +176,20 @@ requirements:
 
   - id: REQ-TYPE-012
     text: >
-      Strict numeric conversion shall classify "42", " 42 ", "-3.5", "1e3",
-      "0x10", "Inf", "NaN", "", "   ", NA, "abc", "1,5" and "TRUE" each into
-      its documented value, missing flag and unconvertible flag.
+      Strict numeric conversion shall read "42" and " 42 " as 42, "-3.5" as
+      -3.5, "1e3" as 1000, "0x10" as 16 and "Inf" as infinity, none of them
+      missing or unconvertible; shall mark "", "   " and NA missing and not
+      unconvertible, with no value; shall mark "abc", "1,5" and "TRUE"
+      unconvertible and not missing, with no value; and shall mark "NaN"
+      unconvertible and not missing, with the value NaN.
     risk: high
     category: functional
     covers: [apply_rules, check]
-    source: R/evaluateRules.R
+    source: >
+      Hand calculation (decimal, exponent and hexadecimal notation); README.md
+      (a blank value is missing) and vignettes/DTAtools.Rmd (a cell of white
+      space only is missing for the numeric types); REQ-MATRIX-026 and -029
+      (surrounding blanks, hexadecimal); LIM-002 ("NaN")
 
   - id: REQ-TYPE-013
     text: >
@@ -211,12 +218,11 @@ requirements:
     risk: low
     category: functional
     covers: [apply_rules, check]
-    source: R/evaluateRules.R
+    source: "observation of the software; recorded as LIM-002"
     notes: >
       Pinned rather than endorsed: "NaN" parses to the double NaN, and
       is.na(NaN) is TRUE, so it is classified as unconvertible and reported
-      on the import axis rather than treated as a missing value. Registered
-      as LIM-002.
+      on the import axis rather than treated as a missing value.
 
   # ---- the R backend ------------------------------------------------------------
 
