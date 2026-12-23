@@ -67,6 +67,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- `write_table_to_file()` refuses a table from which the import left values out.
+  A value that cannot be read as its declared type (text in a `SAS Num` column,
+  say) is missing in the loaded table, and it was written as an empty cell, so
+  the written file could validate clean where the delivery had failed. The call
+  now stops with class `dta_import_values_lost`, names the number of such values
+  and the first one, and writes nothing. Correct the delivery and load it again.
+  Tables loaded lazily keep the delivered text and are written as before.
 - The installation qualification fails on a file under the installed `shiny/`
   or `extdata/` folder that the released file list does not hold (IQ-ENV-025);
   only altered and missing files were detected.

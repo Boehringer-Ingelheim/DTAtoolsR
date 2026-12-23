@@ -167,7 +167,10 @@ et_md_tables <- function(lines) {
     rows <- rows[!grepl("^\\|( :?-{3,}:? \\|)+$", rows)]
     out[[length(out) + 1L]] <- lapply(rows, function(r) {
       inner <- substr(r, 3L, nchar(r) - 2L)
-      et_md_unescape(strsplit(inner, " | ", fixed = TRUE)[[1]])
+      # A sentinel cell, dropped again: strsplit() discards a trailing empty
+      # string, so a row whose last cell is empty would lose it.
+      cells <- strsplit(paste0(inner, " | ."), " | ", fixed = TRUE)[[1]]
+      et_md_unescape(cells[-length(cells)])
     })
   }
   out
@@ -512,6 +515,16 @@ test_that("OQ-EXPORT-010 | format = \"md\" writes a numbered GFM file with the W
     qa_check(paste0("the fact '", pair, "' is in a fact table"), pair %in% pairs)
   }
 
+  # GFM pads a short row and truncates a long one, so every row has to carry
+  # exactly the cells its header names, an empty one included.
+  qa_step(
+    "every table row has as many cells as its header",
+    character(0),
+    unlist(lapply(et_md_tables(lines), function(t) {
+      vapply(t[lengths(t) != length(t[[1]])], function(r) paste(r, collapse = " / "), character(1))
+    }))
+  )
+
   contacts <- rbind(
     et_md_table(lines, c("Name", "Role", "Department", "Contact", "Responsibilities"))
   )
@@ -523,6 +536,12 @@ test_that("OQ-EXPORT-010 | format = \"md\" writes a numbered GFM file with the W
     "both contact tables together list all six contacts",
     sort(c("Alice Smith", "Bob Johnson", "Carol Lee", "David Kim", "Emily Turner", "Michael Brown")),
     sort(all_contacts[, 1])
+  )
+  # The specification gives Michael Brown no signature, reviewer or backup
+  # flag, so that cell is empty.
+  qa_step(
+    "a contact without a responsibility has an empty cell, not another column's value",
+    "", unname(all_contacts[all_contacts[, 1] == "Michael Brown", 5])
   )
   emily <- all_contacts[all_contacts[, 1] == "Emily Turner", ]
   qa_step(
@@ -624,6 +643,12 @@ test_that("OQ-EXPORT-012 | write_dta refuses to overwrite an existing file and l
   cond <- tryCatch(write_dta(et_dta(), file = out, quiet = TRUE), error = function(e) e)
   qa_check("a condition was raised", inherits(cond, "condition"))
   qa_step("the original file content is unchanged", original, readLines(out))
+
+  write_dta(et_dta(), file = out, overwrite = TRUE, quiet = TRUE)
+  qa_check(
+    "overwrite = TRUE replaces it with the agreement",
+    "Clinical Data Specification" %in% officer::docx_summary(officer::read_docx(out))$text
+  )
 })
 
 test_that("OQ-EXPORT-013 | write_dataset_metadata refuses to overwrite an existing file and leaves it untouched | REQ-EXPORT-009", {
@@ -636,6 +661,13 @@ test_that("OQ-EXPORT-013 | write_dataset_metadata refuses to overwrite an existi
   cond <- tryCatch(write_dataset_metadata(ds, file = out, quiet = TRUE), error = function(e) e)
   qa_check("a condition was raised", inherits(cond, "condition"))
   qa_step("the original file content is unchanged", original, readLines(out))
+
+  write_dataset_metadata(ds, file = out, overwrite = TRUE, quiet = TRUE)
+  qa_check(
+    "overwrite = TRUE replaces it with the dataset specification",
+    "Dataset Specification: Clinical data table (clinical_data)" %in%
+      officer::docx_summary(officer::read_docx(out))$text
+  )
 })
 
 # ---- write_dataset_metadata() / write_file_specification() ------------------
@@ -1133,39 +1165,139 @@ test_that("OQ-EXPORT-026 | columns_specs_from_word reads back the table export_s
 # ---- document exports write atomically ---------------------------------------
 
 test_that("OQ-EXPORT-044 | a document export that fails leaves an existing destination file byte-for-byte unchanged | REQ-EXPORT-032 | tags: white-box", {
-  dir <- qa_tempdir()
-  out <- file.path(dir, "existing.pdf")
-  original <- charToRaw("PRE-EXISTING PDF BYTES, NOT REGENERATED")
-  writeBin(original, out)
+  dta <- et_minimal_dta()
+  dataset <- dta[["demo"]]
+  template <- et_write_template("Title: {DTA_TITLE}", qa_tempdir())
+  original <- charToRaw("PRE-EXISTING BYTES, NOT REGENERATED")
 
-  # Only one backend is reported, and it produces bytes that do not start
-  # with the %PDF signature -- conversion reaches the staging file, fails
-  # .is_pdf_file()'s check, and write_dta() must abort without ever touching
-  # `out`.
+  # The bytes a mocked PDF backend writes. No PDF engine is involved.
+  converted <- "%PDF-1.4 converted"
   testthat::local_mocked_bindings(
     .pdf_backends_available = function() "pandoc",
     .pdf_conversion_available = function() TRUE,
     .pandoc_docx_to_pdf = function(docx_file, pdf_file) {
-      writeBin(charToRaw("not a pdf"), pdf_file)
+      writeBin(charToRaw(converted), pdf_file)
       invisible(pdf_file)
     }
   )
 
-  cond <- tryCatch(
-    write_dta(et_minimal_dta(), file = out, format = "pdf", overwrite = TRUE, quiet = TRUE),
-    error = function(e) e
+  # Every writer of the three functions, and how to know its finished document.
+  word <- function(f) any(grepl("Minimal PDF Fixture", officer::docx_summary(officer::read_docx(f))$text, fixed = TRUE))
+  markdown <- function(f) any(grepl("**Minimal PDF Fixture**", et_md_lines(f), fixed = TRUE))
+  word_ds <- function(f) any(grepl("Dataset Specification: demo", officer::docx_summary(officer::read_docx(f))$text, fixed = TRUE))
+  markdown_ds <- function(f) "**Dataset Specification: demo**" %in% et_md_lines(f)
+  pdf <- function(f) identical(readBin(f, "raw", 1e3), charToRaw(converted))
+  writers <- list(
+    "write_dta() as Word" = list(ext = "docx", done = word, run = function(f) {
+      write_dta(dta, file = f, overwrite = TRUE, quiet = TRUE)
+    }),
+    "write_dta() as Markdown" = list(ext = "md", done = markdown, run = function(f) {
+      write_dta(dta, file = f, overwrite = TRUE, quiet = TRUE)
+    }),
+    "write_dta() as PDF" = list(ext = "pdf", done = pdf, run = function(f) {
+      write_dta(dta, file = f, overwrite = TRUE, quiet = TRUE)
+    }),
+    "write_dta() from a template, as Word" = list(ext = "docx", done = word, run = function(f) {
+      write_dta(dta, file = f, template = template, overwrite = TRUE, quiet = TRUE)
+    }),
+    "write_dta() from a template, as PDF" = list(ext = "pdf", done = pdf, run = function(f) {
+      write_dta(dta, file = f, template = template, overwrite = TRUE, quiet = TRUE)
+    }),
+    "write_dataset_metadata() as Word" = list(ext = "docx", done = word_ds, run = function(f) {
+      write_dataset_metadata(dataset, file = f, overwrite = TRUE, quiet = TRUE)
+    }),
+    "write_dataset_metadata() as Markdown" = list(ext = "md", done = markdown_ds, run = function(f) {
+      write_dataset_metadata(dataset, file = f, overwrite = TRUE, quiet = TRUE)
+    }),
+    "write_dataset_metadata() as PDF" = list(ext = "pdf", done = pdf, run = function(f) {
+      write_dataset_metadata(dataset, file = f, overwrite = TRUE, quiet = TRUE)
+    }),
+    "export_with_template()" = list(ext = "docx", done = word, run = function(f) {
+      export_with_template(dta, template, f, overwrite = TRUE, fallback = FALSE, quiet = TRUE)
+    }),
+    "export_with_template() falling back" = list(ext = "docx", done = word, run = function(f) {
+      export_with_template(dta, template, f, overwrite = TRUE, quiet = TRUE)
+    })
   )
-  qa_check("the export raises rather than silently replacing the destination", inherits(cond, "condition"))
-  qa_step(
-    "the file already at the destination is byte-for-byte unchanged",
-    original,
-    readBin(out, what = "raw", n = file.info(out)$size)
+
+  # What is at the destination and beside it after one writer has run.
+  attempt <- function(writer, dir) {
+    dest <- file.path(dir, paste0("existing.", writer$ext))
+    writeBin(original, dest)
+    # The fallback to the built-in layout warns; that warning is the expected
+    # one and is asserted by OQ-EXPORT-024.
+    cond <- tryCatch(
+      withCallingHandlers(
+        {
+          writer$run(dest)
+          NULL
+        },
+        dta_template_fallback = function(w) invokeRestart("muffleWarning")
+      ),
+      error = function(e) e
+    )
+    list(
+      dest = dest,
+      message = if (is.null(cond)) "no error" else conditionMessage(cond),
+      unchanged = identical(readBin(dest, "raw", 1e6), original),
+      listing = list.files(dir, all.files = TRUE, no.. = TRUE)
+    )
+  }
+
+  # Without a failure every writer replaces the file. This is what makes the
+  # "unchanged" below mean something.
+  for (name in names(writers)) {
+    ran <- attempt(writers[[name]], qa_tempdir())
+    qa_step(
+      paste0(name, ": an undisturbed export replaces the file with the finished document"),
+      list(message = "no error", done = TRUE),
+      list(message = ran$message, done = writers[[name]]$done(ran$dest))
+    )
+  }
+
+  # A failure after the writer has produced its output and before that output
+  # is moved into place. The real staging helper runs; only what it is handed
+  # to write is made to fail afterwards. A writer that writes to the
+  # destination itself, past the helper or inside it, changes the bytes.
+  staged <- utils::getFromNamespace(".dta_write_staged", "DTAtools")
+  testthat::local_mocked_bindings(
+    .dta_write_staged = function(path, write, check = NULL) {
+      staged(path, function(stage) {
+        write(stage)
+        stop("qaInjectedFailure")
+      }, check)
+    }
   )
-  qa_step(
-    "no staging file is left behind next to the destination",
-    "existing.pdf",
-    basename(list.files(dir))
-  )
+  for (name in names(writers)) {
+    ran <- attempt(writers[[name]], qa_tempdir())
+    qa_check(
+      paste0(name, ": the failed export raises the injected failure"),
+      grepl("qaInjectedFailure", ran$message, fixed = TRUE),
+      detail = ran$message
+    )
+    qa_step(
+      paste0(name, ": the file already there is byte-for-byte unchanged, with nothing left beside it"),
+      list(unchanged = TRUE, listing = basename(ran$dest)),
+      ran[c("unchanged", "listing")]
+    )
+  }
+
+  # A conversion that runs but yields no PDF is refused the same way.
+  converted <- "not a pdf"
+  testthat::local_mocked_bindings(.dta_write_staged = staged)
+  for (name in grep("PDF", names(writers), value = TRUE)) {
+    ran <- attempt(writers[[name]], qa_tempdir())
+    qa_check(
+      paste0(name, ": a conversion that produces no PDF is refused"),
+      grepl("PDF conversion failed", ran$message, fixed = TRUE),
+      detail = ran$message
+    )
+    qa_step(
+      paste0(name, ": and leaves the file and its folder as they were"),
+      list(unchanged = TRUE, listing = basename(ran$dest)),
+      ran[c("unchanged", "listing")]
+    )
+  }
 })
 
 # ---- rules are described in plain English (REQ-EXPORT-036, REQ-EXPORT-039) ----

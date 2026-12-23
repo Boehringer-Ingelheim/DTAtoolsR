@@ -83,6 +83,9 @@ test_that("OQ-FILE-041 | compression = 'gzip' writes a file the package's own re
   p_gz <- file.path(dir, "out.csv.gz")
 
   write_table_to_file(ds, table = "tab1", filename = p_gz, sep = ",", arrange_by = NULL, compression = "gzip", quiet = TRUE)
+  # The two identification bytes of RFC 1952: a plain file under this name
+  # would read back below just as well.
+  qa_step("the file is a gzip stream", as.raw(c(0x1f, 0x8b)), readBin(p_gz, "raw", 2L))
 
   # A ".gz"-named handler matches this file by the compression-suffix rule
   # (REQ-FILE-009), and reading it back should reproduce the same text the
@@ -156,54 +159,62 @@ test_that("OQ-FILE-043 | the returned md5sum is the bare checksum string when ge
 
 test_that("OQ-FILE-044 | the overwrite guard blocks an existing file unless overwrite = TRUE | REQ-FILE-028", {
   dir <- qa_tempdir()
-  ds <- create_example_DTADataSetTabular(2)
-  p <- file.path(dir, "guarded.csv")
-
-  write_table_to_file(ds, table = "tab1", filename = p, sep = ",", arrange_by = NULL, quiet = TRUE)
-  first_write_time <- file.info(p)$mtime
-
-  err <- tryCatch(
-    write_table_to_file(ds, table = "tab1", filename = p, sep = ",", arrange_by = NULL, quiet = TRUE),
-    error = function(e) e
+  ds <- DTADataSetTabular(
+    id = "over", specs = fw_specs(),
+    tables = list(t1 = data.frame(ID = c("A0000001", "A0000002"), AGE = c(30, 40), stringsAsFactors = FALSE))
   )
-  qa_check("a second write without overwrite = TRUE aborts", inherits(err, "condition"))
+  p <- file.path(dir, "guarded.csv")
+  writeLines(c("ID,AGE", "OLD00001,1"), p)
+  original <- readBin(p, "raw", 1e4)
+  write <- function(...) {
+    write_table_to_file(ds, table = "t1", filename = p, sep = ",", arrange_by = NULL, quiet = TRUE, ...)
+  }
+
+  err <- tryCatch(write(), error = function(e) e)
+  qa_check("a write without overwrite = TRUE aborts", inherits(err, "condition"))
   qa_step(
     "the message says the file already exists and names the escape hatch",
     TRUE,
     grepl("already exists", conditionMessage(err), fixed = TRUE) &&
       grepl("overwrite = TRUE", conditionMessage(err), fixed = TRUE)
   )
-  qa_step("the original file is untouched by the aborted attempt", first_write_time, file.info(p)$mtime)
+  qa_step("the original file is untouched by the aborted attempt", original, readBin(p, "raw", 1e4))
 
-  res_ow <- write_table_to_file(ds, table = "tab1", filename = p, sep = ",", arrange_by = NULL, overwrite = TRUE, quiet = TRUE)
-  qa_check("overwrite = TRUE replaces the file without error", file.exists(p) && nrow(res_ow$tables) == 3L)
+  write(overwrite = TRUE)
+  qa_step(
+    "overwrite = TRUE replaces it: the file holds the table and nothing of the old content",
+    c("ID,AGE", "A0000001,30", "A0000002,40"), readLines(p)
+  )
 })
 
 # ---- the write/read round trip ---------------------------------------------------------
 
 test_that("OQ-FILE-045 | a written table read back reaches the identical validation verdict | REQ-FILE-029", {
   dir <- qa_tempdir()
-  specs <- fw_specs()
+  delivery <- function(name, lines) {
+    path <- file.path(dir, name)
+    writeLines(lines, path)
+    ds <- DTADataSetTabular(id = "s", specs = fw_specs(), files = list(DTAFileCSV(filename = name)))
+    load_file(ds, file = path, handler_index = 1, stream = "never")
+  }
+  verdict <- function(ds) {
+    status <- validation_status(check(ds, persist = FALSE, quiet = TRUE))
+    list(
+      ok = status$ok, columnspec = as.integer(status$n_columnspec_errors),
+      rule = as.integer(status$n_rule_errors), import = as.integer(status$n_import_errors)
+    )
+  }
 
-  p_src <- file.path(dir, "src.csv")
-  writeLines(c("ID,AGE", "A0000001,30", "A0000002,40"), p_src)
-  ds1 <- DTADataSetTabular(id = "s1", specs = specs, files = list(DTAFileCSV(filename = "src.csv")))
-  ds1 <- load_file(ds1, file = p_src, handler_index = 1, stream = "never")
-  ds1 <- check(ds1, persist = FALSE, quiet = TRUE)
-  before <- validation_status(ds1)
+  # By hand: the second ID is ten characters where eight are allowed, and the
+  # third row lacks the required ID.
+  source <- delivery("src.csv", c("ID,AGE", "A0000001,30", "A000000002,40", ",50"))
+  expected <- list(ok = FALSE, columnspec = 2L, rule = 0L, import = 0L)
+  qa_step("the source table fails with the violations planted in it", expected, verdict(source))
 
   p_out <- file.path(dir, "roundtrip.csv")
-  write_table_to_file(ds1, table = names(tables(ds1))[[1]], filename = p_out, sep = ",", arrange_by = NULL, quiet = TRUE)
-
-  ds2 <- DTADataSetTabular(id = "s2", specs = specs, files = list(DTAFileCSV(filename = "roundtrip.csv")))
-  ds2 <- load_file(ds2, file = p_out, handler_index = 1, stream = "never")
-  ds2 <- check(ds2, persist = FALSE, quiet = TRUE)
-  after <- validation_status(ds2)
-
+  write_table_to_file(source, table = names(tables(source))[[1]], filename = p_out, sep = ",", arrange_by = NULL, quiet = TRUE)
   qa_step(
     "the verdict and every axis count survive the write/read round trip unchanged",
-    list(ok = before$ok, columnspec = as.integer(before$n_columnspec_errors), rule = as.integer(before$n_rule_errors), import = as.integer(before$n_import_errors)),
-    list(ok = after$ok, columnspec = as.integer(after$n_columnspec_errors), rule = as.integer(after$n_rule_errors), import = as.integer(after$n_import_errors))
+    expected, verdict(delivery("roundtrip.csv", readLines(p_out)))
   )
-  qa_step("...and the verdict is the one actually expected (a clean pass), not merely a stable one", TRUE, before$ok)
 })

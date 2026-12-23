@@ -505,3 +505,44 @@ test_that("write_table_to_file() writes a wide encoding, and a byte order mark o
   expect_true(identical(head2, as.raw(c(0xff, 0xfe))) || identical(head2, as.raw(c(0xfe, 0xff))))
   expect_identical(bom[-(1:2)], if (identical(head2, as.raw(c(0xff, 0xfe)))) le else be)
 })
+
+test_that("write_table_to_file() refuses a table whose unreadable values are missing in it", {
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 4, nullable = FALSE),
+    AGE = DTAColumnSpec(id = "AGE", type = "SAS Num", nullable = TRUE)
+  ))
+  # "x" is not a number: the typed table holds NA there, and a file written
+  # from it would validate although the delivery did not.
+  ds <- DTADataSetTabular(id = "d", specs = specs, tables = list(
+    t1 = data.frame(ID = c("A1", "A2"), AGE = c("30", "x"), stringsAsFactors = FALSE)
+  ))
+  dir <- withr::local_tempdir()
+  out <- file.path(dir, "out.csv")
+  writeLines("OLD", out)
+
+  for (compression in c("none", "gzip")) {
+    for (arrange_by in list("all", NULL)) {
+      expect_error(
+        write_table_to_file(ds, "t1", out,
+          sep = ",", arrange_by = arrange_by, compression = compression, overwrite = TRUE, quiet = TRUE
+        ),
+        class = "dta_import_values_lost"
+      )
+    }
+  }
+  expect_identical(readLines(out), "OLD")
+  expect_identical(list.files(dir, all.files = TRUE, no.. = TRUE), "out.csv")
+})
+
+test_that("write_table_to_file() writes a table whose missing values were missing in the delivery", {
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 4, nullable = FALSE),
+    AGE = DTAColumnSpec(id = "AGE", type = "SAS Num", nullable = TRUE)
+  ))
+  ds <- DTADataSetTabular(id = "d", specs = specs, tables = list(
+    t1 = data.frame(ID = c("A1", "A2"), AGE = c("30", " "), stringsAsFactors = FALSE)
+  ))
+  out <- withr::local_tempfile(fileext = ".csv")
+  write_table_to_file(ds, "t1", out, sep = ",", arrange_by = NULL, quiet = TRUE, get_md5sum = FALSE)
+  expect_identical(readLines(out), c("ID,AGE", "A1,30", "A2,"))
+})

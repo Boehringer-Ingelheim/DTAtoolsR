@@ -154,6 +154,9 @@ test_that("OQ-EXPORT-030 | compression = \"gzip\" writes a file that decompresse
     sep = ",", na = "NA", overwrite = TRUE, quiet = TRUE, compression = "gzip", arrange_by = NULL
   )
 
+  # gzfile() reads an uncompressed file just as readily, so the compression
+  # itself is asserted on the two identification bytes of RFC 1952.
+  qa_step("the file is a gzip stream", as.raw(c(0x1f, 0x8b)), readBin(out, "raw", 2L))
   back <- read.table(gzfile(out), sep = ",", header = TRUE, na.strings = "NA", stringsAsFactors = FALSE)
   qa_step(
     "the gzipped file decompresses to the same values as the table it was written from",
@@ -165,16 +168,35 @@ test_that("OQ-EXPORT-030 | compression = \"gzip\" writes a file that decompresse
 
 test_that("OQ-EXPORT-031 | write_table_to_file refuses to overwrite an existing file and leaves it untouched | REQ-EXPORT-023", {
   dir <- qa_tempdir()
-  out <- file.path(dir, "existing.csv")
-  writeLines("ORIGINAL,CONTENT", out)
-  original <- readLines(out)
+  for (compression in c("none", "gzip")) {
+    out <- file.path(dir, paste0("existing-", compression))
+    writeLines("ORIGINAL,CONTENT", out)
+    original <- readBin(out, "raw", 1e4)
+    write <- function(...) {
+      write_table_to_file(
+        et_dataset(),
+        table = "t1", filename = out, sep = ",", na = "NA",
+        quiet = TRUE, arrange_by = NULL, compression = compression, ...
+      )
+    }
 
-  cond <- tryCatch(
-    write_table_to_file(et_dataset(), table = "t1", filename = out, quiet = TRUE, arrange_by = NULL),
-    error = function(e) e
-  )
-  qa_check("a condition was raised", inherits(cond, "condition"))
-  qa_step("the original file content is unchanged", original, readLines(out))
+    cond <- tryCatch(write(), error = function(e) e)
+    qa_check(paste(compression, "- a condition was raised"), inherits(cond, "condition"))
+    qa_step(paste(compression, "- the original file is unchanged"), original, readBin(out, "raw", 1e4))
+
+    # gzfile() opens an uncompressed file as well, so one reader serves both.
+    write(overwrite = TRUE)
+    qa_step(
+      paste(compression, "- overwrite = TRUE replaces it with the table"),
+      et_as_text(et_table_frame()),
+      et_as_text(read.table(gzfile(out), sep = ",", header = TRUE, na.strings = "NA", stringsAsFactors = FALSE))
+    )
+    qa_step(
+      paste(compression, "- in the compression asked for"),
+      compression == "gzip",
+      identical(readBin(out, "raw", 2L), as.raw(c(0x1f, 0x8b)))
+    )
+  }
 })
 
 # ---- write_table_to_file(): md5 sidecar -------------------------------------
@@ -236,75 +258,94 @@ test_that("OQ-EXPORT-034 | a write that fails leaves the destination exactly as 
     table = "t1", filename = plain,
     sep = ",", quiet = TRUE, arrange_by = NULL
   )
-  before <- readLines(plain)
-  qa_check("a good export is in place to be overwritten", length(before) > 1)
+  contents <- function() {
+    files <- list.files(dir, all.files = TRUE, no.. = TRUE)
+    stats::setNames(lapply(file.path(dir, files), readBin, what = "raw", n = 1e4), files)
+  }
+  before <- contents()
+  qa_step("a good export and its checksum are in place", c("plain.csv", "plain.csv.md5"), names(before))
 
-  cond1 <- tryCatch(
-    write_table_to_file(
-      et_poison_dataset(),
-      table = "t1", filename = plain,
-      sep = ",", overwrite = TRUE, quiet = TRUE, arrange_by = NULL
-    ),
-    error = function(e) e
-  )
-  qa_check("the plain write fails, as the poisoned column is designed to make it", inherits(cond1, "condition"))
   # A header-only file is worse than no file: it still reads as a table, with
   # no rows, and a table with no rows breaks no constraint and so validates
-  # perfectly clean. The write now goes to a temporary file beside the
-  # destination and is renamed into place only once the whole table converted.
-  qa_step("the delivery that was already there is byte-for-byte unchanged", before, readLines(plain))
-  qa_step(
-    "and no partial file is left beside it",
-    character(0),
-    Filter(function(f) endsWith(f, ".part"), list.files(dir))
-  )
-
-  gzipped <- file.path(dir, "gzipped.csv.gz")
-  cond2 <- tryCatch(
-    write_table_to_file(
-      et_poison_dataset(),
-      table = "t1", filename = gzipped,
-      sep = ",", overwrite = TRUE, quiet = TRUE, arrange_by = NULL, compression = "gzip"
-    ),
-    error = function(e) e
-  )
-  qa_check("the gzip write fails the same way", inherits(cond2, "condition"))
-  qa_step("and creates nothing at a destination that did not exist", FALSE, file.exists(gzipped))
-
-  # The same must hold for the plain branch at a fresh path: a failure there
-  # leaves nothing, rather than a file a later reader would take for an export.
-  fresh <- file.path(dir, "fresh.csv")
-  invisible(tryCatch(
-    write_table_to_file(
-      et_poison_dataset(),
-      table = "t1", filename = fresh,
-      sep = ",", quiet = TRUE, arrange_by = NULL
-    ),
-    error = function(e) e
-  ))
-  qa_step("the plain branch likewise creates nothing when it cannot finish", FALSE, file.exists(fresh))
+  # perfectly clean. The poisoned column fails after write.table() has written
+  # the header.
+  fail <- function(filename, compression) {
+    tryCatch(
+      write_table_to_file(
+        et_poison_dataset(),
+        table = "t1", filename = filename, sep = ",",
+        overwrite = TRUE, quiet = TRUE, arrange_by = NULL, compression = compression
+      ),
+      error = function(e) conditionMessage(e)
+    )
+  }
+  for (attempt in list(
+    list("over the existing export", plain, "none"),
+    list("to a new plain path", file.path(dir, "fresh.csv"), "none"),
+    list("to a new gzip path", file.path(dir, "gzipped.csv.gz"), "gzip")
+  )) {
+    outcome <- fail(attempt[[2]], attempt[[3]])
+    qa_check(
+      paste(attempt[[1]], "- the write fails on the poisoned value"),
+      is.character(outcome) && grepl("qa_export_poison", outcome, fixed = TRUE)
+    )
+    # Every file in the folder, by name and by bytes: nothing replaced, nothing
+    # added, neither the destination nor a staging file nor a checksum.
+    qa_step(paste(attempt[[1]], "- the folder is exactly as it was"), before, contents())
+  }
 })
 
 # ---- write_table_to_file(): verdict round trip -----------------------------
 
 test_that("OQ-EXPORT-035 | the written file re-read reaches the same validation verdict as the table it came from | REQ-EXPORT-026", {
-  ds_checked <- check(et_dataset(), persist = FALSE, quiet = TRUE)
-
+  specs <- DTAColumnSpecCollection(
+    columns = list(
+      ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 4, nullable = FALSE),
+      AGE = DTAColumnSpec(id = "AGE", type = "SAS Num", nullable = TRUE)
+    ),
+    rules = list(DTARuleColRange(id = "age_range", columns = "AGE", min = 18, max = 70))
+  )
   dir <- qa_tempdir()
+  delivery <- function(name, rows) {
+    path <- file.path(dir, name)
+    writeLines(c("ID,AGE", rows), path)
+    ds <- DTADataSetTabular(id = "et", specs = specs, files = list(DTAFileCSV(filename = name)))
+    load_file(ds, file = path, handler_index = 1, stream = "never")
+  }
+  verdict <- function(ds) {
+    status <- validation_status(check(ds, persist = FALSE, quiet = TRUE))
+    list(
+      ok = status$ok, columnspec = as.integer(status$n_columnspec_errors),
+      rule = as.integer(status$n_rule_errors), import = as.integer(status$n_import_errors)
+    )
+  }
+
+  # By hand: "ABCDE" is longer than 4, the third row lacks the required ID,
+  # and 90 is above the range.
+  source <- delivery("source.csv", c("A1,30", "ABCDE,40", ",50", "A4,90"))
+  expected <- list(ok = FALSE, columnspec = 2L, rule = 1L, import = 0L)
+  qa_step("the source table fails with the violations planted in it", expected, verdict(source))
+
   out <- file.path(dir, "roundtrip.csv")
-  write_table_to_file(et_dataset(), table = "t1", filename = out, sep = ",", na = "", overwrite = TRUE, quiet = TRUE, arrange_by = NULL)
+  write_table_to_file(source, table = names(tables(source))[[1]], filename = out, sep = ",", quiet = TRUE, arrange_by = NULL)
+  back <- delivery("roundtrip.csv", readLines(out)[-1])
+  qa_step("the file written from it fails in the same way", expected, verdict(back))
 
-  ds2 <- DTADataSetTabular(
-    id = "et2", specs = et_table_specs(),
-    files = list(DTAFileCSV(filename = basename(out)))
-  )
-  ds2 <- load_file(ds2, file = out, handler_index = 1, stream = "never")
-  ds2 <- check(ds2, persist = FALSE, quiet = TRUE)
-
+  # "x" is no number: the typed table holds nothing in that cell.
+  unreadable <- delivery("unreadable.csv", c("A1,x"))
   qa_step(
-    "the re-read file reaches the same verdict as the table it was written from",
-    validation_status(ds_checked)$ok, validation_status(ds2)$ok
+    "a table with an unreadable value fails on the import axis",
+    list(ok = FALSE, columnspec = 0L, rule = 0L, import = 1L), verdict(unreadable)
   )
+  kept <- readBin(out, "raw", 1e4)
+  before <- list.files(dir, all.files = TRUE, no.. = TRUE)
+  cond <- tryCatch(
+    write_table_to_file(unreadable, table = names(tables(unreadable))[[1]], filename = out, sep = ",", overwrite = TRUE, quiet = TRUE),
+    error = function(e) e
+  )
+  qa_check("writing it is refused", inherits(cond, "dta_import_values_lost"))
+  qa_step("the file it was to replace is unchanged", kept, readBin(out, "raw", 1e4))
+  qa_step("and no file is added beside it", before, list.files(dir, all.files = TRUE, no.. = TRUE))
 })
 
 # ---- write_columns_to_yaml() ------------------------------------------------

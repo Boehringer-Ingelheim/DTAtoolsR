@@ -478,6 +478,13 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #'   byte order mark (\code{"UTF-16"}, \code{"UTF-32"}) writes it once, at the
 #'   start of the file.
 #' @param ... Additional arguments passed to write.table.
+#' @details
+#' A table that was typed when it was loaded and holds values that could not be
+#' read as their declared type (import errors) is refused with a
+#' \code{dta_import_values_lost} error: those values are missing in the table,
+#' so the file would not reproduce them and would reach a different validation
+#' verdict. No file is written, and a file the call was to replace is left
+#' unchanged.
 #' @return Invisibly, a list with \code{tables} (the data as written),
 #'   \code{table} (the table's name), \code{md5sum} (the checksum as a
 #'   single string, or \code{NA_character_} when \code{get_md5sum = FALSE}),
@@ -575,6 +582,22 @@ write_table_to_file <- function(
     as.data.frame(table_data, check.names = FALSE),
     path = source_file
   )
+
+  # A value the import could not read as its declared type is missing in the
+  # typed table. Writing it would turn a bad value into an empty cell, and the
+  # file would validate where the delivery did not.
+  lost <- dta_carried_import_issues(table_data)
+  if (!is.null(lost)) {
+    n_lost <- dta_import_error_count(lost)
+    cli::cli_abort(
+      c(
+        "The table cannot be written without losing values.",
+        "x" = "{n_lost} value{?s} could not be read as the declared type and {?is/are} missing in the table, e.g. {.val {lost$raw[[1]]}} in column {.field {lost$column[[1]]}}.",
+        "i" = "Correct the delivery and load it again."
+      ),
+      class = "dta_import_values_lost"
+    )
+  }
 
   # Unquoted output is only a table again if no cell or column name contains
   # the separator, a line break or a quote: write.table() writes them raw, and

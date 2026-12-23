@@ -87,6 +87,14 @@ written). Called mainly for the side effect of writing the file.
 \description{
 Write a named DTA table saved in a DTADataSetTabular object to a file.
 }
+\details{
+A table that was typed when it was loaded and holds values that could not be
+read as their declared type (import errors) is refused with a
+\code{dta_import_values_lost} error: those values are missing in the table,
+so the file would not reproduce them and would reach a different validation
+verdict. No file is written, and a file the call was to replace is left
+unchanged.
+}
 \examples{
 ds <- create_example_DTADataSetTabular(2)
 out_file <- tempfile(fileext = ".tsv")
