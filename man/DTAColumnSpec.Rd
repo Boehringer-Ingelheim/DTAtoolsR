@@ -38,9 +38,10 @@ break).}
 \item{pattern}{Character or NULL. The pattern of the column: a
 Perl-compatible regular expression, matched with a match limit (a value that
 reaches it is reported as not checked). It may contain a date mask such as
-\code{<<yyyy-MM-dd>>}, matching only an in-range date or time written
-that way (see the \code{pattern} argument of \code{\link{DTAFile}} for the
-tokens); a malformed mask is refused here.}
+\code{<<yyyy-MM-dd>>}, matching only a date or time written that way whose
+components are each in range: the day is not checked against the month and
+\code{yyyy} is 2000-2099 (see the \code{pattern} argument of
+\code{\link{DTAFile}} for the tokens); a malformed mask is refused here.}
 
 \item{values}{Character or numeric vector, or NULL. The permitted values of
 the column. A list is accepted and flattened to a vector.}

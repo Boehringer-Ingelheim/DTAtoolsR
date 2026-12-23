@@ -272,7 +272,7 @@ as written and validate it by pattern. A source value that cannot be
 represented in its declared type becomes `NA`, and the event is recorded as an
 **import error** carrying the original text and the reason — a validation
 failure in its own right, independent of the schema and rule axes. Column
-constraints are compiled to JSON Schema and evaluated row-wise; rule
+constraints are expressed as JSON Schema keywords and evaluated in vectorised R; rule
 evaluation runs after column validation on the typed table. `check()` skips
 tables whose data and specifications are unchanged since the last run, and
 `force = TRUE` overrides.

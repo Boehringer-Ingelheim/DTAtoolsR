@@ -1109,8 +1109,8 @@ messages(dta)</code></pre>
     <h3 id="section-3-1-h">📖 Rules Overview</h3>
     <p>
       Rules check that columns make sense <em>together</em>, not just individually.
-      They are defined under a <code>rules:</code> key inside your dataset spec and run
-      after all column spec checks have passed.
+      They are defined under a <code>rules:</code> key inside your dataset spec and are
+      evaluated in the same run as the column checks, whether or not those pass.
     </p>
 
     <p>DTAtools supports four built-in rule types:</p>
@@ -1454,7 +1454,13 @@ condition_rule <- DTARuleColCondition(
 
 # Attach rules to specs
 specs_with_rules <- DTAColumnSpecCollection(
-  columns = list(...),
+  columns = list(
+    PATIENT_ID   = col_id,
+    AGE          = col_age,
+    VISIT        = col_visit,
+    CONSENT      = DTAColumnSpec(id = "CONSENT", type = "SAS Char"),
+    CONSENT_DATE = DTAColumnSpec(id = "CONSENT_DATE", type = "SAS Char")
+  ),
   rules   = list(age_rule, unique_rule, condition_rule)
 )</code></pre>
     </div>
@@ -1681,8 +1687,8 @@ dta &lt;- check(dta, batch_rows = 262144L, max_errors = 1000L)</code></pre>
           </tr>
           <tr>
             <td>A large <em>compressed</em> file (<code>.csv.gz</code>)</td>
-            <td><code>"always"</code>, explicitly</td>
-            <td><code>"auto"</code> compares the size <em>on disk</em>, which is far smaller than the materialised size — so it under-triggers here.</td>
+            <td><code>"auto"</code></td>
+            <td><code>"auto"</code> multiplies a <code>.gz</code> file's size on disk by an expansion estimate (4×) before comparing it with the threshold.</td>
           </tr>
           <tr>
             <td>You just want a verdict, with no <code>DTA</code> object</td>

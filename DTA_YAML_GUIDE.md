@@ -1,6 +1,6 @@
 # Writing a DTAtools Data Transfer Specification (YAML)
 
-Self-contained authoring reference (DTAtools, `dev` branch, Nov 2026). A
+Self-contained authoring reference for DTAtools. A
 specification is **one YAML file** that is both the human-readable Data
 Transfer Agreement (DTA) document and the machine contract that every
 delivered file is validated against. You will not have the package, its docs or
@@ -215,9 +215,10 @@ CSV is comma-separated, TSV tab-separated; `.gz` files are read transparently.
 package does the decoding). They take none of `encoding`, `has_header`, `quote`,
 `missing_values` and `newlines_in_values` — passing one to the factory is
 refused (`dta_file_unknown_key`), and the lint reports it as an unknown file
-field — and the file is always read into memory, never streamed. A `sas7bdat`
-or `xpt` handler declared inside a `type: file` dataset is coerced to a
-reader-less `any` handler, since that dataset never parses its files.
+field — and the file is always read into memory, never streamed. Inside a
+`type: file` dataset a handler of any other type is turned into a reader-less
+`any` handler, since that dataset never parses its files; it keeps its filename,
+pattern, file counts, `info` and `container`.
 
 An `xpt` entry reads a transport file that holds exactly one dataset. A
 transport library that holds several is split by `load_delivery()` (below), so a
@@ -629,6 +630,17 @@ true statement:
 
 Write descriptions that a data manager at the supplier can act on: unit, source
 system, derivation, CDISC/SDTM variable it maps to, blank-when conditions.
+
+### Date masks in patterns
+
+A column `pattern`, a rule's `pattern` condition and a file entry's `filename`
+with `pattern: true` may embed a date or time mask in `<<...>>`, for example
+`"^<<yyyy-MM-dd>>$"` or `"^lab_<<yyyyMMdd>>\\.csv$"`. The rest stays an
+ordinary regular expression. The tokens are `yyyy`, `yy`, `MMMM`, `MMM`, `MM`,
+`dd`, `d`, `HH`, `H`, `mm` and `ss`; other characters inside the mask are
+literal. Each component is checked against its own range only: the day is not
+checked against the month (`2024-02-30` passes) and `yyyy` means 2000-2099. A
+malformed mask is refused.
 
 ---
 

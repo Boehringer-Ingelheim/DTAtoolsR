@@ -204,8 +204,10 @@ DTA                              ← top-level agreement container
     |   |   └── rules (list of DTARule)
     │   │       ├── DTARuleColCondition × N  ← if/then cross-column logic
     │   │       ├── DTARuleColRange × N      ← numeric range constraint
-    │   │       └── DTARuleColUnique × N     ← uniqueness (single or
-    |   |                                              composite key)
+    │   │       ├── DTARuleColUnique × N     ← uniqueness (single or
+    |   |       |                                      composite key)
+    │   │       └── DTARuleGroupCondition × N ← conditions across the rows
+    |   |                                              of a group
     |   |
     │   └── tables (named list)  ← actual data as Arrow Tables
     │       └── <table_name>     ← populated via load_file() or constructor
@@ -1039,7 +1041,7 @@ write_validation_report(dta, "validation_report.html")
 YAML, upload a data file per dataset, run validation, browse the errors, edit
 the metadata and export the document — including the HTML validation report,
 via a "Report" download button alongside the CSV/TSV/XLSX exports. It needs
-the suggested packages **shiny**, **bslib** and **DT**. Datasets of every type
+the suggested packages **shiny**, **bslib**, **DT** and **shinyjs**. Datasets of every type
 — tabular, matrix and file — can be added and edited there; a matrix dataset
 gets a Row labels editor and a Matrix layout editor for its data columns, size
 and cell values.
@@ -1079,8 +1081,9 @@ DTATOOLS_TEMPLATE_SOURCES = "acme=git:https://bitbucket.example.com/scm/proj/dta
 `create_template_repo()` scaffolds a new private template repository to point
 that variable at — a small, cross-referencing worked example of the four
 template kinds, each in its own folder, a comprehensive authoring `README.md`
-at the root, and a ready-to-run validation CI workflow, not a blank directory
-to fill in from nothing:
+at the root, and a validation CI workflow to copy and complete (its DTAtools
+install step is a placeholder that fails until you replace it), not a blank
+directory to fill in from nothing:
 
 ```text
 my-templates/
@@ -1156,7 +1159,9 @@ Column specifications can contain:
 - `length`: (optional) maximum character length
 - `nullable`: (mandatory) whether the column may be empty (`true`/`false` or
   `Yes`/`No`)
-- `pattern`: (optional) a regex the values must match
+- `pattern`: (optional) a regex the values must match; it may contain a date
+  mask such as `<<yyyy-MM-dd>>` (see "Date masks in patterns" in
+  [`DTA_YAML_GUIDE.md`](DTA_YAML_GUIDE.md))
 - `values`: (optional) a closed list of allowed values
 - `examples`: (optional) example values; each must match `pattern`, and they
   cannot be combined with `values`
@@ -1645,8 +1650,9 @@ run. `qualification_requirements()` lists the requirements being verified.
 
 ## Technical
 
-`DTAtools` is built on the S7 object system and uses JSON Schema for fast,
-row-level validation.
+`DTAtools` is built on the S7 object system. Column constraints are expressed as
+JSON Schema keywords, which `as_json_schema()` writes out, and are evaluated
+directly in vectorised R.
 
 ### Core Classes
 
@@ -1709,7 +1715,7 @@ row-level validation.
 | `write_dta(x, file, format)`   | Write the whole DTA as a document (docx, pdf, md)            |
 | `write_validation_report(x, file, max_repeats, …)` | Write a standalone, self-contained HTML validation report |
 | `dta_pdf_backend()`            | Report the DOCX-to-PDF backend this machine will use, or NULL |
-| `export_with_template(x, template, file)` | Fill a user-authored Word template from a DTA     |
+| `export_with_template(dta, template, output)` | Fill a user-authored Word template from a DTA |
 | `dta_template_placeholders(x)` | List the `{PLACEHOLDER}` tokens a Word template can use, or resolve them for a DTA |
 | `export_specs_table(x, file)`  | Export spec table to Word                                    |
 | `export_column_value_table(x, file, id)` | Export a column's allowed values to Word           |

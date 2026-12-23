@@ -51,8 +51,9 @@ column constraint), **rule** errors (a row breaks an inter-column rule), and
 declares for its column). See
 [Import Errors](#import-errors-values-that-do-not-fit-their-declared-type).
 
-`DTAtools` is built on the S7 object system and uses JSON Schema for fast,
-row-level validation.
+`DTAtools` is built on the S7 object system. Column constraints are expressed as
+JSON Schema keywords, which `as_json_schema()` writes out, and are evaluated
+directly in vectorised R.
 
 ---
 
@@ -145,7 +146,7 @@ DTA                              ← top-level agreement container
 
 1. `load_file(dta, dataset, file)` — reads a file into the dataset using its file
    handler, typing each column as the specification declares it
-2. `check(dta)` or `check(ds)` — runs the import, JSON Schema and rule checks;
+2. `check(dta)` or `check(ds)` — runs the import, column spec and rule checks;
    returns the updated object
 3. `results(x)` — one-row-per-table summary (pass/fail, error counts per axis)
 4. `messages(x)` — one-row-per-error detail table (`source`, column, row, rule, message, `id`)
@@ -245,6 +246,10 @@ directly to a column entry in a YAML specification.
 
 > **Note:** `values` and `pattern` are mutually exclusive — a column either has
 > a closed value list or a regex pattern, not both.
+
+A `pattern` may contain a date mask such as `<<yyyy-MM-dd>>`. Each component is
+checked against its own range only: the day is not checked against the month
+(`2024-02-30` passes) and `yyyy` means 2000-2099.
 
 Values must fit the declared `format` (for example, `SAS $10.` allows at most
 ten characters), but `BEST` formats are not enforced because they adapt their
@@ -611,7 +616,7 @@ inline_ds
 1. **Import errors** — a value that cannot be represented in the type its column
    declares. The value is stored as `NA` and the original text is retained. See
    [Import Errors](#import-errors-values-that-do-not-fit-their-declared-type).
-2. **Column spec errors** — JSON Schema validation of every row against column types,
+2. **Column spec errors** — every row is checked against the column types,
    `nullable`, `values`, `pattern`, and `length`.
 3. **Rule errors** — inter-column rules (`col_condition`, `col_range`,
    `col_unique`, `group_condition`).
@@ -690,7 +695,7 @@ from, and are prefixed by that axis:
 |----------|-------------------------------------------------------------------------------|
 | `import` | `import_row`, `import_column`, `import_raw` (the original text), `import_declared_type`, `import_reason` |
 | `columnspec` | `context_*` (the actual row values), `columnspec_keyword`, `columnspec_message`       |
-| `rule`   | `rule_id`, `failing_row_count`, `failing_*` (preview of violating rows)       |
+| `rule`   | `rule_id`, `failing_row_count`, `failing_*` (preview of violating rows), `rule_definition_class`; a `group_condition` rule adds `group_violation_*` |
 
 Because the columns differ by source, select the `id` you want by source rather
 than assuming a position. `messages()` is sorted by dataset, target, source and
@@ -751,7 +756,7 @@ detail_rule[, c(
 The package ships with a CSV that deliberately violates several column
 constraints. The error file has:
 
-- A missing `HEIGHT` column (required by spec, since `nullable: false`)
+- A missing `HEIGHT` column (every declared column must be present)
 - An invalid `GENDER` value `"Alien"` (not in the allowed list)
 - A non-numeric `BMI` cell, `"heavy"`, in a `SAS Num` column
 - An invalid `STUDYID` `"9999-9999"` (not in allowed values)
@@ -1387,7 +1392,7 @@ or a mix, and routes every file by name to the datasets whose file entries
 match it, exactly as if the files had been delivered loose. The example below
 puts the CSV file of the bundled clinical specification into a zip and loads the
 zip. The `last_delivery` attribute records what became of every file: loaded,
-opened (a container that was expanded), unused, ignored or refused.
+opened (a container that was expanded), unused, ignored, refused or ambiguous.
 
 ```{r delivery-zip}
 spec <- system.file("extdata", "clinical_dta.yaml", package = "DTAtools")
@@ -2748,8 +2753,8 @@ validation axes, import errors included.
 run_dta_app()
 ```
 
-The app needs the suggested packages **shiny**, **bslib** and **DT**; if any is
-missing, `run_dta_app()` says which to install.
+The app needs the suggested packages **shiny**, **bslib**, **DT** and
+**shinyjs**; if any is missing, `run_dta_app()` says which to install.
 
 ---
 
@@ -3158,6 +3163,17 @@ datasets:
 | `run_dta_app()`             | Launch the bundled Shiny application                        |
 
 Table names are read with `names(tables(x))`.
+
+Further exported helpers:
+
+| Function | Purpose |
+|---|---|
+| `dta_from_list(x)`, `dta_dataset_from_list(x)` | Build a DTA, or a dataset, from an already parsed list such as `yaml::read_yaml()` returns |
+| `apply_rules(rules, df)`, `validate_rules(specs, table)` | Run rules on a data frame without a dataset: `apply_rules()` returns the results, `validate_rules()` aborts when a rule fails |
+| `write_dataset_metadata(x, file)`, alias `write_file_specification()` | Write the specification of one dataset as `docx`, `pdf` or `md` |
+| `validation_benchmark(x)` | Metrics of a `check()` or `validate_file_stream()` call made with `benchmark = TRUE` |
+| `set_dta_compute_threads(n)` | Report or set the thread count of arrow's compute kernels |
+| `get_transmission_dates(x)`, `validate_transmission_dates(x)`, `get_version_history_df(x)`, `get_receiver_reviewers(x)`, `get_authorized_for_corrections(x)` | Read the transfer dates, the version history and the contacts from `metadata(dta)` |
 
 ---
 
