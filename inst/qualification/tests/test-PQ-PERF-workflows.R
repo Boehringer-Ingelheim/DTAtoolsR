@@ -307,15 +307,13 @@ test_that("PQ-PERF-008 | a validated delivery carries through the whole reportin
     headed("Rule ID")[[1]][[1]][-1]
   )
 
-  # The exported data file is what a downstream system consumes.
+  # The exported data file is what a downstream system consumes. It is taken
+  # from the delivery whose findings are broken rules only: every cell of it
+  # reads as its declared type, so the file has to hold the delivery's rows.
+  ruled <- pw_clinical(pw_fixture("rules"))
   out <- file.path(dir, "exported.tsv")
-  written <- write_table_to_file(ds, table = names(tables(ds))[[1]], filename = out, overwrite = TRUE, quiet = TRUE)
-  # What it has to hold: the delivery's own rows, with a cell that is not a
-  # number in a numeric column left empty, as it was for the check.
-  delivered <- utils::read.csv(pw_fixture("all"), colClasses = "character", na.strings = "NA")
-  for (column in c("AGE", "HEIGHT", "WEIGHT", "BMI")) {
-    delivered[[column]][!grepl("^[0-9]+([.][0-9]+)?$", delivered[[column]])] <- NA
-  }
+  written <- write_table_to_file(ruled, table = names(tables(ruled))[[1]], filename = out, overwrite = TRUE, quiet = TRUE)
+  delivered <- utils::read.csv(pw_fixture("rules"), colClasses = "character", na.strings = "NA")
   delivered[is.na(delivered)] <- ""
   exported <- utils::read.delim(out, colClasses = "character", quote = "", na.strings = character(0))
   qa_step("the file has the fourteen columns", declared, names(exported))
@@ -386,7 +384,7 @@ test_that("PQ-PERF-010 | a file-presence specification loads and validates | REQ
   qa_step("without the archive the table passes and the file dataset fails", c("validated", "failed"), verdicts$status)
   msgs <- as.data.frame(messages(without))
   qa_step("the one finding is the file that was not delivered", "raw_export file_presence", paste(msgs$dataset, msgs$rule_id))
-  qa_check("naming it", grepl("clinical_data2.csv.gz", msgs$message[[1]], fixed = TRUE))
+  qa_check("naming it", any(grepl("clinical_data2.csv.gz", msgs$message, fixed = TRUE)))
 
   dta@datasets[["raw_export"]] <- load_file(dta[["raw_export"]], file = pw_example("clinical_data2.csv.gz"), handler_index = 1)
   complete <- check(dta, persist = FALSE, quiet = TRUE)

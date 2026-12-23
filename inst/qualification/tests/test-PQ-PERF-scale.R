@@ -30,13 +30,14 @@ ps_measure <- function(path, stream, tc_id, tier, rows) {
   if (!is.null(metrics) && nrow(metrics) > 0) {
     # The row count comes from the caller, which wrote the file: the engine
     # reports NA at this level by design (LIM-009).
-    qa_perf(tc_id, tier, as.numeric(rows), basename(path), metrics)
+    # The file is labelled with the engine: a case may measure both.
+    qa_perf(tc_id, tier, as.numeric(rows), sprintf("%s (stream = %s)", basename(path), stream), metrics)
   }
   list(
     counts = qa_counts(checked),
     locations = qa_locations(checked),
     findings = qa_messages_norm(checked),
-    table = status$table[[1]],
+    rows_read = attr(validation_errors(checked, table = 1), "n_rows_scanned"),
     axes = c(
       columnspec = as.integer(status$n_columnspec_errors),
       rule = as.integer(status$n_rule_errors),
@@ -60,6 +61,9 @@ test_that("PQ-PERF-020 | the injected defects are reported exactly, at every tie
 
     run <- ps_measure(path, "always", "PQ-PERF-020", as.character(rows), rows)
 
+    # A scan that stopped short would lose only a few redundant findings.
+    qa_step(sprintf("at %d rows, the scan read every row", rows), as.numeric(rows), as.numeric(run$rows_read))
+
     # The counts are arithmetic from the injection plan, not a recording of a
     # previous run. Ten million rows must produce the same nine, three and two.
     qa_step(
@@ -73,7 +77,7 @@ test_that("PQ-PERF-020 | the injected defects are reported exactly, at every tie
     )
     qa_step(
       sprintf("at %d rows, each constraint is broken exactly as often as planned", rows),
-      qa_oracle_counts(run$table), run$counts
+      qa_oracle_counts(sprintf("scale-%d", rows)), run$counts
     )
     qa_step(
       sprintf("at %d rows, every bad value is reported on its planned row and column", rows),
@@ -125,10 +129,21 @@ test_that("PQ-PERF-022 | a compressed delivery reaches the verdict of its plain 
 
   # Compression is a property of the delivery, never of its contents. A
   # supplier choosing to compress must not change what the check finds.
+  runs <- list(
+    plain = ps_measure(plain, "always", "PQ-PERF-022", "plain", rows),
+    compressed = ps_measure(gzipped, "always", "PQ-PERF-022", "gzip", rows)
+  )
+  for (name in names(runs)) {
+    run <- runs[[name]]
+    qa_step(sprintf("%s: the scan read all %d rows", name, rows), as.numeric(rows), as.numeric(run$rows_read))
+    qa_step(sprintf("%s: every bad value on its planned row and column", name), qa_oracle_locations(rows), run$locations)
+    qa_step(sprintf("%s: each rule broken by its planned number of rows", name), qa_oracle_rule_rows(), qa_rule_rows(run$findings))
+  }
+  # The two files are two tables, so their names are all that may differ.
+  said <- function(run) run$findings[setdiff(names(run$findings), "target")]
   qa_step(
-    sprintf("at %d rows the compressed and plain deliveries agree", rows),
-    ps_measure(plain, "always", "PQ-PERF-022", "plain", rows)$axes,
-    ps_measure(gzipped, "always", "PQ-PERF-022", "gzip", rows)$axes
+    sprintf("at %d rows the compressed and plain deliveries report the same, finding by finding", rows),
+    said(runs$plain), said(runs$compressed)
   )
 })
 
@@ -137,7 +152,10 @@ test_that("PQ-PERF-023 | every measured run records its cost | REQ-PERF-011", {
   path <- file.path(dir, "measured.csv")
   qa_write_large_csv(min(qa_tier_rows()), path)
 
-  run <- ps_measure(path, "always", "PQ-PERF-023", "measure", min(qa_tier_rows()))
+  # Readings of this process's own, taken around the run, to hold the
+  # recorded figures against.
+  used_before <- sum(gc()[, 2])
+  clock <- system.time(run <- ps_measure(path, "always", "PQ-PERF-023", "measure", min(qa_tier_rows())))
   qa_check("a measured run returns its metrics", !is.null(run$metrics) && nrow(run$metrics) == 1)
 
   # LIM-004, pinned: the same measurement is not available from check() on the
@@ -212,14 +230,42 @@ test_that("PQ-PERF-023 | every measured run records its cost | REQ-PERF-011", {
     "and says the suite derived it, because the engine reported none",
     "suite", unique(perf$throughput_source)
   )
+  m <- run$metrics
+  within <- function(value, low, high) length(value) == 1 && is.finite(value) && value >= low && value <= high
+  # The clock of R ticks in hundredths of a second or so.
   qa_check(
-    "the elapsed time is a finite positive number",
-    is.finite(run$metrics$elapsed_sec) && run$metrics$elapsed_sec >= 0
+    "the elapsed time is positive and no longer than the call took",
+    within(m$elapsed_sec, .Machine$double.eps, clock[["elapsed"]] + 0.05),
+    detail = c(recorded = m$elapsed_sec, call = clock[["elapsed"]])
+  )
+  cpu <- m$cpu_user_sec + m$cpu_sys_sec
+  spent <- sum(clock[c("user.self", "sys.self")])
+  qa_check(
+    "the processor time is positive and no more than the call used",
+    within(cpu, .Machine$double.eps, spent + 0.05),
+    detail = c(recorded = cpu, call = spent)
   )
   qa_check(
-    "and the Arrow pool peak was observed",
-    is.finite(run$metrics$arrow_pool_peak_mb) || is.na(run$metrics$arrow_pool_peak_mb)
+    "the R heap peak is at least what was in use when the run began",
+    within(m$r_peak_mb, 0.9 * used_before, Inf),
+    detail = c(recorded = m$r_peak_mb, before = used_before)
   )
+  qa_check(
+    "the Arrow pool peak is positive, and covers what the run added to it",
+    within(m$arrow_pool_peak_mb, .Machine$double.eps, Inf) && within(m$arrow_call_mb, 0, m$arrow_pool_peak_mb),
+    detail = c(peak = m$arrow_pool_peak_mb, call = m$arrow_call_mb)
+  )
+  # Resident memory is read through ps; without it the two fields are empty.
+  if (requireNamespace("ps", quietly = TRUE)) {
+    now <- as.numeric(ps::ps_memory_info()[["rss"]]) / 1024^2
+    qa_check(
+      "resident memory at the start and the end is of the size this process has",
+      within(m$rss_start_mb, now / 4, now * 4) && within(m$rss_end_mb, now / 4, now * 4),
+      detail = c(start = m$rss_start_mb, end = m$rss_end_mb, now = now)
+    )
+  } else {
+    qa_step("without ps, resident memory is recorded as unknown", c(TRUE, TRUE), is.na(c(m$rss_start_mb, m$rss_end_mb)))
+  }
 })
 
 test_that("PQ-PERF-024 | time grows no faster than twice as fast as the data | REQ-PERF-009 | tags: slow,scale-standard", {
