@@ -79,7 +79,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   by figures from `benchmarks/bench_streaming.R`, which now runs every
   measurement in a fresh process, and the statement that a streamed check is
   twice as slow is removed. A second copy of part of the 0.18.1 section of this
-  file is removed.
+  file is removed. The README no longer says that `write_table_to_file()` writes
+  only tables that passed validation: it does not check the validation state.
+  Stale comments, test titles and statements in the qualification suite's
+  documents are corrected too.
 
 - The installation qualification fails on a file under the installed `shiny/`
   or `extdata/` folder that the released file list does not hold (IQ-ENV-025);
