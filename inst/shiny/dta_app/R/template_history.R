@@ -13,7 +13,7 @@
 # rebase_plan() uses (template_diff.R). A forgotten or wrong hand-written note
 # cannot make a library version's history lie, because there is no such note.
 #
-# Three kinds of entry ("initial", below, is the oldest version with nothing
+# Four kinds of entry ("initial", below, is the oldest version with nothing
 # to compare against):
 #
 #   "version"   the template's OWN versions, each against its predecessor,
@@ -28,6 +28,8 @@
 #               template's own version number never moved. A PINNED
 #               dependency produces no such entry: the cut-off either changes
 #               nothing or leaves the pin unresolvable, and both are skipped.
+#   "manual"    an earlier version written by hand in `prior_versions:`, with
+#               its note.
 #
 # `@latest` is only ever an alias here: every entry names concrete versions.
 #

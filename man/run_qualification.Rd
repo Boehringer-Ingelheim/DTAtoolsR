@@ -49,7 +49,8 @@ report's approval block.}
 
 \item{include_unit_tests}{One of \code{"auto"}, \code{"never"} or \code{"always"}. Whether
 to also run the developer test suite as supplementary evidence. It is only
-reachable when the package was installed with its tests.}
+reachable when the package was installed with its tests. \code{"auto"} skips it
+at \code{scale = "quick"}.}
 
 \item{perf_floor}{Optional numeric. A throughput in rows per second that the
 performance stage must reach. \code{NULL} records throughput without judging

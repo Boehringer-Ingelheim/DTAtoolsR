@@ -78,8 +78,8 @@ finds it.
 
 An otherwise-empty directory is reported as an \code{"error"} (code
 \code{"no_templates"}), not accepted silently: the packaged
-\code{validate-templates.yml} workflow's entire CI job is
-\code{validate_template(".", strict = TRUE)}, and \code{strict = TRUE} only aborts on
+\code{validate-templates.yml} workflow's CI job is \code{lint_template_repo(".")},
+which runs every check of this function and by default only fails on
 an error row. Point that job at the wrong path -- a typo, a stale working
 directory, a checkout that put the templates one level down -- and, without
 this check, the job goes green having validated nothing: exactly the
