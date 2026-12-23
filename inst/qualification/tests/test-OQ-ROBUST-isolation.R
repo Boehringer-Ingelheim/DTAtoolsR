@@ -16,7 +16,7 @@ rs_specs <- function() {
   )
 }
 
-rs_checked <- function(dir, name = "iso.csv") {
+rs_checked <- function(dir, name = "iso.csv", stream = "never", persist = FALSE) {
   path <- file.path(dir, name)
   utils::write.csv(
     data.frame(
@@ -30,8 +30,17 @@ rs_checked <- function(dir, name = "iso.csv") {
     id = "iso", specs = rs_specs(),
     files = list(DTAFileCSV(filename = basename(path)))
   )
-  ds <- load_file(ds, file = path, handler_index = 1, stream = "never")
-  check(ds, persist = FALSE, quiet = TRUE)
+  ds <- load_file(ds, file = path, handler_index = 1, stream = stream)
+  check(ds, persist = persist, quiet = TRUE)
+}
+
+# Validate one delivery every way there is: held in memory, scanned in batches
+# (with the store check() persists by default) and straight from the file.
+rs_validate_every_way <- function(dir, name) {
+  rs_checked(dir, name)
+  rs_checked(dir, name, stream = "always", persist = TRUE)
+  validate_file_stream(rs_specs(), file.path(dir, name), verbose = FALSE)
+  invisible(NULL)
 }
 
 test_that("OQ-ROBUST-004 | a refused overwrite leaves the existing file untouched | REQ-ROBUST-004", {
@@ -117,12 +126,19 @@ test_that("OQ-ROBUST-006 | the recorded checksum follows the bytes on disk | REQ
 test_that("OQ-ROBUST-007 | validating leaves the session exactly as it was | REQ-ROBUST-007", {
   dir <- qa_tempdir()
 
+  # Loading a dependency sets options of its own; that is not the validation.
+  for (pkg in c("arrow", "dplyr", "readr")) requireNamespace(pkg, quietly = TRUE)
+  environment_now <- function() {
+    env <- Sys.getenv()
+    stats::setNames(as.character(env), names(env))[sort(names(env), method = "radix")]
+  }
+
   options_before <- options()
   locale_before <- Sys.getlocale()
   wd_before <- getwd()
-  env_before <- Sys.getenv()
+  env_before <- environment_now()
 
-  invisible(rs_checked(dir, "session.csv"))
+  rs_validate_every_way(dir, "session.csv")
 
   # Comparing the whole option list, not a chosen few: a package that set an
   # option nobody thought to look for would still change how unrelated code
@@ -141,28 +157,40 @@ test_that("OQ-ROBUST-007 | validating leaves the session exactly as it was | REQ
   qa_step("and none is altered", character(0), changed)
   qa_step("the locale is unchanged", locale_before, Sys.getlocale())
   qa_step("the working directory is unchanged", wd_before, getwd())
-  qa_step(
-    "and no environment variable is added",
-    character(0), setdiff(names(Sys.getenv()), names(env_before))
-  )
+  env_after <- environment_now()
+  qa_step("no environment variable is added or removed", names(env_before), names(env_after))
+  kept <- intersect(names(env_before), names(env_after))
+  qa_step("and none is altered", character(0), kept[env_before[kept] != env_after[kept]])
 })
 
 test_that("OQ-ROBUST-008 | validating writes only where it was pointed | REQ-ROBUST-008", {
-  dir <- qa_tempdir()
-  watched <- qa_tempdir()
-  writeLines("sentinel", file.path(watched, "sentinel.txt"))
-  before <- list.files(watched, recursive = TRUE)
-
-  invisible(rs_checked(dir, "scoped.csv"))
-
-  # A directory the run was never told about must be untouched. This is the
-  # difference between a tool that can be run on a shared server and one that
-  # cannot.
-  qa_step("an unrelated directory is untouched", before, list.files(watched, recursive = TRUE))
-  qa_step(
-    "and its contents are unchanged",
-    "sentinel", readLines(file.path(watched, "sentinel.txt"))
+  # Places the run is not told to write to: the folder the delivery is in, the
+  # working directory, and the user's R directories. (All of them sit below the
+  # temporary directory, so the package is only free to write there under a
+  # name of its own.)
+  delivery <- qa_tempdir()
+  elsewhere <- list(working = qa_tempdir(), cache = qa_tempdir(), config = qa_tempdir(), data = qa_tempdir())
+  out <- qa_tempdir()
+  withr::local_envvar(
+    R_USER_CACHE_DIR = elsewhere$cache, R_USER_CONFIG_DIR = elsewhere$config, R_USER_DATA_DIR = elsewhere$data
   )
+  withr::local_dir(elsewhere$working)
+  listing <- function(dir) sort(list.files(dir, recursive = TRUE, all.files = TRUE, include.dirs = TRUE), method = "radix")
+
+  # check() with its default persist = TRUE, on both holdings, then an export
+  # into the one folder that is named.
+  rs_validate_every_way(delivery, "scoped.csv")
+  in_memory <- rs_checked(delivery, "scoped.csv", persist = TRUE)
+  write_table_to_file(
+    in_memory,
+    table = names(tables(in_memory))[[1]], filename = file.path(out, "export.tsv"), quiet = TRUE
+  )
+
+  qa_check("the export is in the named output folder", "export.tsv" %in% listing(out))
+  qa_step("beside the delivery there is still only the delivery", "scoped.csv", listing(delivery))
+  for (place in names(elsewhere)) {
+    qa_step(sprintf("nothing is written to the %s directory", place), character(0), listing(elsewhere[[place]]))
+  }
 })
 
 test_that("OQ-ROBUST-009 | validating does not disturb the random number stream | REQ-ROBUST-009", {
@@ -176,7 +204,7 @@ test_that("OQ-ROBUST-009 | validating does not disturb the random number stream 
   expected <- stats::runif(3)
 
   set.seed(4242)
-  invisible(rs_checked(dir, "rng.csv"))
+  rs_validate_every_way(dir, "rng.csv")
   observed <- stats::runif(3)
 
   qa_step(
