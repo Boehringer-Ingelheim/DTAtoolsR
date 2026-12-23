@@ -23,21 +23,10 @@ load_file(x, ...)
 }
 \arguments{
 \item{x}{A \code{DTA}, \code{DTADataSetTabular} or \code{DTADataSetFile}
-object -- this page documents every \code{load_file()} method.}
+object.}
 
-\item{...}{Additional named arguments:
-\describe{
-\item{file}{Path to the delivered file.}
-\item{handler_index}{Single character or numeric index selecting the
-file handler within the dataset. Defaults to \code{1}.}
-\item{name}{Optional name under which the file is recorded. Must equal
-\code{basename(file)} -- with the extension, unlike the tabular
-method, because that is the key every report for this class uses. A
-file dataset is keyed by the delivered file's own name, so \code{name}
-cannot rename it; passing anything else aborts. Defaults to
-\code{basename(file)}.}
-\item{stream}{Accepted and ignored; a file dataset reads nothing.}
-}}
+\item{...}{Arguments of the individual methods; see the "Arguments for"
+sections below.}
 }
 \value{
 The updated object.
@@ -181,6 +170,73 @@ archive that ends before its data does with \code{dta_archive_truncated}, by
 message is the condition's \code{parent}. Match on the class, not on the
 message. A row of the wrong width further down a file is refused without a
 class of its own.
+}
+
+\section{Arguments for a DTA}{
+
+\describe{
+\item{dataset}{Single character dataset name or numeric dataset index.}
+\item{file}{Path to the input file to be read.}
+\item{handler_index}{Single character or numeric index selecting the file
+handler within the dataset. Defaults to \code{1}.}
+\item{name}{Optional name under which the loaded item is stored. When
+omitted, each dataset type applies its own default: a tabular dataset
+names the table after the file with any compression suffix and then
+its extension stripped (so \code{x.csv} and \code{x.csv.gz} name the
+same table), a file dataset keeps the full file name, which is the key
+it reports under.}
+\item{stream}{One of \code{"auto"} (the default), \code{"always"} or
+\code{"never"}, or a single logical. Decides whether the table is read
+into memory or kept lazy and scanned in batches -- see the generic's
+documentation above.}
+}
+}
+
+\section{Arguments for the DTADataSet base class}{
+
+\describe{
+\item{handler_index}{Single character or numeric index selecting the
+file handler within the dataset. Defaults to \code{1}.}
+\item{file}{Path to the input file to be read.}
+\item{name}{Optional name under which the loaded table should be stored.
+Defaults to \code{tools::file_path_sans_ext(basename(file))}.}
+}
+}
+
+\section{Arguments for a tabular dataset}{
+
+\describe{
+\item{file}{file to be loaded}
+\item{handler_index}{Single character or numeric index selecting the file
+handler within the dataset. Defaults to \code{1}.}
+\item{name}{Name the table is stored under. Defaults to the file's base
+name with any compression suffix and then the extension removed, so
+\code{x.csv} and \code{x.csv.gz} name the same table and a compressed
+redelivery replaces the earlier one instead of adding a second.
+Loading under a name that is already bound drops that table's
+validation state, so no report shows the replaced table's verdict.}
+\item{stream}{whether to keep the file lazy rather than reading it into
+memory. See \code{\link{load_file}}. A SAS dataset or transport file
+(\code{\link{DTAFileSAS7BDAT}}, \code{\link{DTAFileXPT}}) cannot be
+streamed: \code{"auto"} reads it into memory with a message, and
+\code{"always"} is refused.}
+}
+}
+
+\section{Arguments for a file dataset}{
+
+\describe{
+\item{file}{Path to the delivered file.}
+\item{handler_index}{Single character or numeric index selecting the
+file handler within the dataset. Defaults to \code{1}.}
+\item{name}{Optional name under which the file is recorded. Must equal
+\code{basename(file)} -- with the extension, unlike the tabular
+method, because that is the key every report for this class uses. A
+file dataset is keyed by the delivered file's own name, so \code{name}
+cannot rename it; passing anything else aborts. Defaults to
+\code{basename(file)}.}
+\item{stream}{Accepted and ignored; a file dataset reads nothing.}
+}
 }
 
 \examples{

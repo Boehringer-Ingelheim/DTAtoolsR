@@ -239,7 +239,7 @@ method(names, DTAColumnSpecCollection) <- function(x) {
 #' @title Get Column by ID Method
 #' @description
 #' Method to get a column format by its ID from the collection.
-#' @param x An object of class DTAColumnSpecCollection.
+#' @param x A \code{DTAColumnSpecCollection} or \code{DTADataSetTabular} object.
 #' @param ... Additional named arguments:
 #'   \describe{
 #'     \item{id}{The column to retrieve: its ID (a single string) or its
@@ -301,7 +301,7 @@ method(colspec, DTAColumnSpecCollection) <- function(x, id) {
 #' @title Get Rules
 #' @description
 #' Method to get Rules from DTAColumnSpecCollection
-#' @param x An object of class DTAColumnSpecCollection.
+#' @param x A \code{DTAColumnSpecCollection} or \code{DTADataSetTabular} object.
 #' @param ... Not used by current methods; reserved for future extensions.
 #' @return A list of DTARule objects, or NULL if no rules are defined.
 #' @examples

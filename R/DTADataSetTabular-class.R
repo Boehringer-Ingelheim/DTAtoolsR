@@ -296,11 +296,6 @@ DTADataSetTabular <- S7::new_class(
 #' @title Get Column by ID Method
 #' @description
 #' Method to get a column format by its ID from the collection.
-#' @param x An object of class DTADataSetTabular
-#' @param ... Additional named arguments:
-#'   \describe{
-#'     \item{id}{Character. The ID of the column to retrieve.}
-#'   }
 #' @return A DTAColumnSpec object corresponding to the specified ID.
 #' @examples
 #' ds <- create_example_DTADataSetTabular(2)
@@ -879,7 +874,6 @@ method(columns, DTADataSetTabular) <- function(x) {
 #' @title Get Rules
 #' @description
 #' Method to get Rules from DTADataSet.
-#' @param x An object of class DTADataSetTabular
 #' @return A list of DTARule objects, or NULL if no rules are defined.
 #' @examples
 #' ds <- create_example_DTADataSetTabular(2)
@@ -1026,8 +1020,7 @@ method(print_short_info, DTADataSetTabular) <- function(x, ...) {
 #' @title Load a file into a DTADataSetTabular
 #' @description
 #' Load the content of the file into dataset
-#' @param x An object of class DTADataSetTabular
-#' @param ... Additional named arguments:
+#' @section Arguments for a tabular dataset:
 #'   \describe{
 #'     \item{file}{file to be loaded}
 #'     \item{handler_index}{Single character or numeric index selecting the file
@@ -1647,8 +1640,7 @@ invalidate_by_spec_change <- function(x, tables = NULL) {
 #' Validates all tables or a specific table within a DTADataSetTabular object,
 #' prints a validation summary to the console, and updates the object's
 #' validation state.
-#' @param x A \code{DTADataSetTabular} object.
-#' @param ... Additional named arguments:
+#' @section Arguments for a tabular dataset:
 #'   \describe{
 #'     \item{tables}{NULL (default), character table names, or numeric table
 #'       indices. If NULL and `tab` is also NULL, checks all tables.}
@@ -1683,7 +1675,7 @@ invalidate_by_spec_change <- function(x, tables = NULL) {
 #'       \code{\link{collect_full_errors}()} reassembles. It applies to a table
 #'       held in memory as well, where it bounds retained detail only: there is
 #'       no spill there, so the dropped rows are recovered only by checking
-#'       again with a larger cap. A table constructed in R and checked straight
+#'       again with a larger cap and \code{force = TRUE}. A table constructed in R and checked straight
 #'       away, whose complete detail is wanted, should therefore pass
 #'       \code{max_errors = Inf} -- it is already in memory, so the cap buys
 #'       nothing and costs the detail.}

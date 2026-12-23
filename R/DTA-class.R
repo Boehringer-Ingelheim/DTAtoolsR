@@ -503,7 +503,8 @@ method(`[`, DTA) <- function(x, i) {
 #'
 #' @param x A \code{DTA}, \code{DTADataSetTabular} or \code{DTADataSetFile}
 #'   object.
-#' @param ... Additional arguments passed to the method.
+#' @param ... Arguments of the individual methods; see the "Arguments for"
+#'   sections below.
 #' @return The updated object.
 #' @seealso \code{\link{check}()}, whose \code{batch_rows} and \code{max_errors}
 #'   arguments tune the scan of a streamed table. On a delimited file a batch is
@@ -521,8 +522,7 @@ load_file <- new_generic("load_file", "x")
 #' @description
 #' Reads a file into one dataset contained in a \code{DTA} object by dataset
 #' name or index.
-#' @param x An object of class \code{DTA}.
-#' @param ... Additional named arguments:
+#' @section Arguments for a DTA:
 #'   \describe{
 #'     \item{dataset}{Single character dataset name or numeric dataset index.}
 #'     \item{file}{Path to the input file to be read.}
@@ -946,8 +946,7 @@ dta_emit_summary_message <- function(summary_message) {
 #'     whatever it is set to.}
 #' }
 #'
-#' @param x An object of class \code{DTA}.
-#' @param ... Additional named arguments:
+#' @section Arguments for a DTA:
 #'   \describe{
 #'     \item{datasets}{Optional. A character vector of dataset names or numeric
 #'       indices to validate. If NULL (default), validates all datasets.}
@@ -958,6 +957,10 @@ dta_emit_summary_message <- function(summary_message) {
 #'     \item{artifact_dir}{Character or NULL. Directory for persisted artifacts.
 #'       If NULL, uses default validation artifact directory per dataset.}
 #'     \item{quiet}{Logical. If TRUE, suppresses console output. Default is FALSE.}
+#'     \item{validation_run}{Character or NULL (default). The identifier recorded
+#'       as \code{validation_run} for every target of this call, including the
+#'       ones skipped as unchanged (see \code{\link{results}()}). NULL generates
+#'       one. The dataset methods take the argument too.}
 #'     \item{batch_rows}{Integer. Rows per batch when scanning a table that was
 #'       loaded with \code{stream = "always"} (see \code{\link{load_file}}).
 #'       Ignored for tables held in memory. Defaults to
@@ -981,7 +984,7 @@ dta_emit_summary_message <- function(summary_message) {
 #'       much detail is kept, never what the answer is. It applies to a table
 #'       held in memory as well, where it bounds retained detail only: there is
 #'       no spill there, so the dropped rows are recovered only by checking
-#'       again with a larger cap. A table constructed in R and checked straight
+#'       again with a larger cap and \code{force = TRUE}. A table constructed in R and checked straight
 #'       away, whose complete detail is wanted, should therefore pass
 #'       \code{max_errors = Inf} -- it is already in memory, so the cap buys
 #'       nothing and costs the detail.}

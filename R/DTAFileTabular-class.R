@@ -220,9 +220,6 @@ DTAFileTabular <- S7::new_class(
 #' implemented in derived classes like \code{DTAFileTSV},
 #' \code{DTAFileCSV} or \code{DTAFileDelim}.
 #' @importFrom cli cli_abort
-#' @param x A \code{DTAFileTabular} object containing file reading parameters.
-#' @param ... A single `file` argument: character string specifying the path
-#'   to the file to be read.
 #' @return An Arrow Table with the file's contents (the base method only
 #'   aborts: it is implemented by the concrete subclasses).
 #' @usage read_file_execution(x, ...)
@@ -241,9 +238,6 @@ method(read_file_execution, DTAFileTabular) <- function(x, ...) {
 #' \code{DTAFileCSV} or \code{DTAFileDelim}, each of which knows its own
 #' delimiter.
 #' @importFrom cli cli_abort
-#' @param x A \code{DTAFileTabular} object containing file reading parameters.
-#' @param ... A single `file` argument: character string specifying the path
-#'   to the file to be opened.
 #' @return An \code{arrow::Dataset}.
 #' @usage open_file_execution(x, ...)
 method(open_file_execution, DTAFileTabular) <- function(x, ...) {

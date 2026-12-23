@@ -160,10 +160,6 @@ DTAFileSAS7BDAT <- S7::new_class(
 #' @description
 #' Reads a SAS dataset with \pkg{haven} and returns it as an Arrow Table, after
 #' normalising it as described in \code{\link{DTAFileSAS7BDAT}}.
-#' @param x A \code{DTAFileSAS7BDAT} object.
-#' @param ... A `file` argument giving the path to the file to be read, and an
-#'   optional `specs` argument: a `DTAColumnSpecCollection`. When supplied, it
-#'   decides how a SAS date, datetime or time column is rendered.
 #' @return An Arrow Table with the dataset's contents.
 #' @usage read_file_execution(x, ...)
 method(read_file_execution, DTAFileSAS7BDAT) <- function(x, ...) {

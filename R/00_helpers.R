@@ -543,8 +543,8 @@ dta_resolve_stream_mode <- function(
 #' so no table of that call is given a verdict.
 #' @param x An object to check: a \code{\link{DTA}}, or any
 #'   \code{\link{DTADataSet}} subclass.
-#' @param ... Named arguments for the individual methods; see the per-method
-#'   descriptions below.
+#' @param ... Arguments of the individual methods; see the "Arguments for"
+#'   sections below.
 #' @return The validated object, invisibly, with its validation state updated
 #'   and a \code{"last_validation_summary"} attribute attached. The exact shape
 #'   is documented per method below.

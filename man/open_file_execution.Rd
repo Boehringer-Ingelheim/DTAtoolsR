@@ -14,11 +14,18 @@ open_file_execution(x, ...)
 open_file_execution(x, ...)
 }
 \arguments{
-\item{x}{A \code{DTAFileTSV} object containing file reading parameters.}
+\item{x}{A \code{DTAFile} object (or subclass).}
 
-\item{...}{A \code{file} argument giving the path to the file, and an optional
-\code{specs} argument: a \code{DTAColumnSpecCollection}. When supplied, every
-column is read as text; without it, column types are inferred.}
+\item{...}{Arguments of the concrete methods:
+\describe{
+\item{file}{Path of the file to open. Required; when not named, the first
+unnamed argument is used.}
+\item{specs}{A \code{DTAColumnSpecCollection} or \code{NULL} (the
+default). Supplying it pins the columns as text at parse time; without
+it, column types are inferred.}
+\item{column_names}{Character vector or \code{NULL}: names to use instead
+of the file's header.}
+}}
 }
 \value{
 An \code{arrow::Dataset}.

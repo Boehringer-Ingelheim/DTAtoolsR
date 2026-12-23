@@ -19,12 +19,23 @@ read_file_execution(x, ...)
 read_file_execution(x, ...)
 }
 \arguments{
-\item{x}{A \code{DTAFileTSV} object containing file reading parameters.}
+\item{x}{A \code{DTAFile} object (or subclass) containing file reading
+parameters.}
 
-\item{...}{A \code{file} argument giving the path to the file to be read, and an
-optional \code{specs} argument: a \code{DTAColumnSpecCollection}. When supplied,
-every column is read as text and the declared types are applied
-afterwards, in R; without it, column types are inferred.}
+\item{...}{Arguments of the concrete methods:
+\describe{
+\item{file}{Path of the file to read. Required; when not named, the first
+unnamed argument is used.}
+\item{specs}{A \code{DTAColumnSpecCollection} or \code{NULL} (the
+default). For a delimited file, supplying it makes every column be
+returned as text, so nothing is guessed; the declared types are applied
+later, by \code{\link{load_file}()} and \code{\link{check}()}. Without it,
+column types are inferred. For a SAS dataset or transport file it decides
+how a SAS date, datetime or time column is rendered.}
+\item{column_names}{Character vector or \code{NULL}: names to use instead
+of a delimited file's header. A SAS dataset or transport file refuses it
+with class \code{dta_column_names_unsupported}.}
+}}
 }
 \value{
 An Arrow Table containing the file's contents.

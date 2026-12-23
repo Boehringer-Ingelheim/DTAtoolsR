@@ -106,11 +106,6 @@ DTAFileDelim <- S7::new_class(
 #' values declared in \code{missing_values} are honoured as missing, in
 #' addition to the empty string, which is always treated as missing.
 #'
-#' @param x A \code{DTAFileDelim} object containing file reading parameters.
-#' @param ... A `file` argument giving the path to the file to be read, and an
-#'   optional `specs` argument: a `DTAColumnSpecCollection`. When supplied,
-#'   every column is read as text and the declared types are applied
-#'   afterwards, in R; without it, column types are inferred.
 #'
 #' @return An Arrow Table with the file's contents.
 ##' @name read_file_execution
@@ -136,10 +131,6 @@ method(read_file_execution, DTAFileDelim) <- function(x, ...) {
 #' declared on the \code{DTAFileDelim} object -- the same one its eager reader
 #' uses. Any values declared in \code{missing_values} are honoured as missing,
 #' in addition to the empty string, which is always treated as missing.
-#' @param x A \code{DTAFileDelim} object containing file reading parameters.
-#' @param ... A `file` argument giving the path to the file, and an optional
-#'   `specs` argument: a `DTAColumnSpecCollection`. When supplied, every
-#'   column is read as text; without it, column types are inferred.
 #' @return An \code{arrow::Dataset}.
 #' @usage open_file_execution(x, ...)
 method(open_file_execution, DTAFileDelim) <- function(x, ...) {

@@ -1746,18 +1746,21 @@ an expansion estimate (4×) before the comparison, so a compressed table large
 enough to matter streams by default. Either explicit `stream` value still
 overrides the guess.
 
-`check()` takes the two scan knobs, both ignored for a table already in memory:
-`batch_rows` (rows per batch, default
-`getOption("DTAtools.stream_batch_rows", 131072L)`) and `max_errors` (how much
-per-cell detail is held in RAM — it changes neither the counts nor the
-verdict, and rows past the cap spill to a session-temporary store that
-`collect_full_errors()` reassembles).
+`check()` takes two scan knobs. `batch_rows` (rows per batch, default
+`getOption("DTAtools.stream_batch_rows", 131072L)`) is ignored for a table
+already in memory. `max_errors` (how much per-cell detail is kept, default
+`getOption("DTAtools.max_errors", 10000L)`) applies to every table and changes
+neither the counts nor the verdict. For a streamed table the rows past the cap
+spill to a session-temporary store that `collect_full_errors()` reassembles. A
+table in memory has no such store: check it again with a larger cap and
+`force = TRUE` (unchanged data is otherwise skipped), or pass
+`max_errors = Inf` the first time to keep every row.
 
 ### Choosing between them
 
 | Situation | Use | Why |
 |---|---|---|
-| The file fits in memory comfortably | `"never"`, or the default | About twice as fast, and import errors are reported at load |
+| The file fits in memory comfortably | `"never"`, or the default | Import errors are reported at load |
 | The file is larger than memory, or close to it | `"always"` | The only option that works at all |
 | You will validate the same table many times | `"never"` | Every scan re-parses from disk; an in-memory table is parsed once |
 | A large compressed file (`.csv.gz`) | `"auto"` handles it | The size test multiplies a `.gz`'s on-disk bytes by an expansion estimate |
@@ -1805,7 +1808,7 @@ as.data.frame(details)[, c("source", "row", "column", "keyword")]
 
 ### What is bounded, and what is not
 
-Nothing in the scan grows with the number of rows:
+The scan never holds the whole table. What bounds each part of it:
 
 | what | bounded by |
 |------|------------|
@@ -1816,14 +1819,15 @@ Nothing in the scan grows with the number of rows:
 | grouped rules | the number of distinct groups |
 | error detail held in RAM | `max_errors` (the rest spills to disk, nothing is lost) |
 
-Measured across a sixteen-fold increase in input, the working set held by the
-scan stayed flat at about 19 MB, while the in-memory path's grew from 51 MB to
-272 MB.
+Process memory still grows with the file, but more slowly than it does in
+memory. In `benchmarks/bench_streaming.R` (20 columns, 2 % bad rows, one
+uniqueness and one grouped rule, each run in a fresh R process), going from
+50,000 to 800,000 rows took peak resident memory from 417 to 656 MB for the
+streamed check and from 416 to 1199 MB for the in-memory one; a process that
+had only loaded the package stood at 283 MB. R's own heap peaked at 317 MB in
+the streamed check at both 200,000 and 800,000 rows.
 
-**This buys feasibility, not speed.** Scanning runs roughly twice as slow as
-validating a table already in memory, because each batch pays its own dispatch
-and typing overhead. Use it when *holding* the file is the problem; for a file
-that fits comfortably, `check()` is faster and there is nothing to gain here.
+Use it when *holding* the file is the problem.
 
 ### Stopping early
 

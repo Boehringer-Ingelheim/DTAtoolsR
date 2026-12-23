@@ -574,16 +574,14 @@ streaming load the dataset's `@import_issues` is empty until `check()` has run.
 
 | Situation | Use | Why |
 |---|---|---|
-| The file fits in memory comfortably | `"never"`, or just the default | About twice as fast, and import errors are reported immediately at load |
-| The file is larger than memory, or close to it | `"always"` | The only option that works at all; memory stays flat regardless of row count |
+| The file fits in memory comfortably | `"never"`, or just the default | Import errors are reported immediately at load |
+| The file is larger than memory, or close to it | `"always"` | The table is never held in memory |
 | You will validate the same table many times | `"never"` | Every scan re-parses from disk; an in-memory table is parsed once |
 | A large compressed file (`.csv.gz`) | `"auto"` handles it | The size test multiplies a `.gz`'s on-disk bytes by an expansion estimate (4×), so a big compressed table streams by default |
 | You just want a verdict, with no `DTA` object | `validate_file_stream()` | Same scan and same result shape, without building the object model |
 | You do not know, and sizes vary | `"auto"` (the default) | Small files stay fast; a file that would not fit switches by itself |
 
-The short version: **stream when *holding* the file is the problem.** It buys
-feasibility, not speed — scanning runs roughly twice as slow as validating a
-table already in memory, because every batch pays its own overhead.
+The short version: **stream when *holding* the file is the problem.**
 
 When tuning matters, `check()` takes the scan knobs:
 
@@ -606,21 +604,21 @@ details$n_columnspec_errors   # per-axis counts, as check() reports them
 as.data.frame(details)    # one row per error: source, row, column, keyword, message
 ```
 
-Nothing in the scan grows with the number of rows. Memory is bounded by the
-batch size for the column checks and by `max_errors` for the per-cell detail
-held in RAM; the scan reads only the columns the specs and rules actually
-consult. A uniqueness rule over text keys runs inside Arrow's engine — the
-distinct keys never enter R at all — so a per-row-unique subject ID is
-checkable at any file size (`options(DTAtools.stream_arrow_unique = FALSE)`
-opts out). Grouped rules hold state per distinct group. There are no abort
-budgets: a scan runs to its verdict. Measured across a 16-fold increase in
-input, the working set stayed flat at ~19 MB while the in-memory path grew
-from 51 MB to 272 MB.
+The scan never holds the whole table. The column checks see one batch at a
+time, `max_errors` caps the per-cell detail held in RAM, and the scan reads
+only the columns the specs and rules actually consult. A uniqueness rule over
+text keys runs inside Arrow's engine — the distinct keys never enter R at all
+(`options(DTAtools.stream_arrow_unique = FALSE)` opts out). Grouped rules hold
+state per distinct group. There are no abort budgets: a scan runs to its
+verdict.
 
-**This buys feasibility, not speed.** Scanning runs about twice as slow as
-validating a table already in memory, because every batch pays its own
-overhead. Use it when *holding* the file is the problem; otherwise `check()`
-is the faster choice.
+Process memory still grows with the file, but more slowly than it does in
+memory. In `benchmarks/bench_streaming.R` (20 columns, 2 % bad rows, one
+uniqueness and one grouped rule, each run in a fresh R process), going from
+50,000 to 800,000 rows took peak resident memory from 417 to 656 MB for the
+streamed check and from 416 to 1199 MB for the in-memory one; a process that
+had only loaded the package stood at 283 MB. R's own heap peaked at 317 MB in
+the streamed check at both 200,000 and 800,000 rows.
 
 Two options are worth knowing:
 

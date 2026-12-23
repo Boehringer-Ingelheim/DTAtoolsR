@@ -207,7 +207,7 @@ if (!exists("min_number_of_files", mode = "function", inherits = FALSE)) {
 #' @title Get min number of files
 #' @description Returns the min number of files specified in a `DTAFile` object.
 #'
-#' @param x An object of class `DTAFile`.
+#' @param x An object of class \code{DTAFile} or \code{DTADataSet}.
 #' @param ... Not used by current methods; reserved for future extensions.
 #' @return The number of files.
 #'
@@ -232,7 +232,7 @@ if (!exists("max_number_of_files", mode = "function", inherits = FALSE)) {
 #' @title Get max number of files
 #' @description Returns the max number of files specified in a `DTAFile` object.
 #'
-#' @param x An object of class `DTAFile`.
+#' @param x An object of class \code{DTAFile} or \code{DTADataSet}.
 #' @param ... Not used by current methods; reserved for future extensions.
 #' @return The number of files.
 #'
@@ -727,8 +727,20 @@ dta_check_readable_file <- function(x, file, namecheck, .caller) {
 #'
 #' @param x A \code{DTAFile} object (or subclass) containing file reading
 #'   parameters.
-#' @param ... Additional arguments; the concrete methods expect a single
-#'   unnamed/named `file` argument giving the path to the file to be read.
+#' @param ... Arguments of the concrete methods:
+#'   \describe{
+#'     \item{file}{Path of the file to read. Required; when not named, the first
+#'       unnamed argument is used.}
+#'     \item{specs}{A \code{DTAColumnSpecCollection} or \code{NULL} (the
+#'       default). For a delimited file, supplying it makes every column be
+#'       returned as text, so nothing is guessed; the declared types are applied
+#'       later, by \code{\link{load_file}()} and \code{\link{check}()}. Without it,
+#'       column types are inferred. For a SAS dataset or transport file it decides
+#'       how a SAS date, datetime or time column is rendered.}
+#'     \item{column_names}{Character vector or \code{NULL}: names to use instead
+#'       of a delimited file's header. A SAS dataset or transport file refuses it
+#'       with class \code{dta_column_names_unsupported}.}
+#'   }
 #'
 #' @return An Arrow Table containing the file's contents.
 #'
@@ -842,9 +854,16 @@ method(read_file, DTAFile) <- function(x, file, namecheck = TRUE, specs = NULL, 
 #' same file the same way.
 #'
 #' @param x A \code{DTAFile} object (or subclass).
-#' @param ... A \code{file} argument giving the path, and an optional
-#'   \code{specs} argument (a \code{DTAColumnSpecCollection}) whose declared
-#'   types pin the columns at parse time.
+#' @param ... Arguments of the concrete methods:
+#'   \describe{
+#'     \item{file}{Path of the file to open. Required; when not named, the first
+#'       unnamed argument is used.}
+#'     \item{specs}{A \code{DTAColumnSpecCollection} or \code{NULL} (the
+#'       default). Supplying it pins the columns as text at parse time; without
+#'       it, column types are inferred.}
+#'     \item{column_names}{Character vector or \code{NULL}: names to use instead
+#'       of the file's header.}
+#'   }
 #' @return An \code{arrow::Dataset}.
 #'
 #' @section Methods:

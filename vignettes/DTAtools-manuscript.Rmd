@@ -60,7 +60,7 @@ specification. DTAtools encodes Data Transfer Agreements as human-readable
 YAML and validates tabular deliveries against them in R — column types,
 nullability, controlled vocabularies, regular expressions, and cross-column
 logic — reporting every deviation on three independent axes. A streaming
-validation mode checks files larger than memory with a bounded working set.
+validation mode checks files without holding the whole table in memory.
 
 # Introduction
 
@@ -171,7 +171,7 @@ document, evaluated by the same `check()` call, and reported on the same
 `load_file(stream = "always")` holds a delivery as a lazy Arrow Dataset
 instead of an in-memory table; `check()` then scans it in batches, and
 `validate_file_stream()` performs the same scan without constructing the
-object model at all. Nothing in the scan grows with the number of rows: memory
+object model at all. The scan never holds the whole table: memory
 is bounded by the batch size for column checks, by the number of distinct keys
 for uniqueness rules, and by the number of distinct groups for grouped rules.
 Both paths find the same errors and reach the same verdict.

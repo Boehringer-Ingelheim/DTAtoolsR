@@ -90,21 +90,16 @@ validate a single row.
 The result is the same \code{details} structure the in-memory path returns, so
 \code{results()}, \code{messages()} and \code{inspect()} accept it unchanged.
 
-Nothing here scales with the number of rows. Memory is bounded by the batch
-size for the column-spec checks, by the number of distinct keys for
-uniqueness rules, by the number of distinct groups for grouped rules, and by
-\code{max_errors} for the retained error detail.
+The whole table is never held. Memory is bounded by the batch size for the
+column-spec checks, by the number of distinct keys for uniqueness rules, by
+the number of distinct groups for grouped rules, and by \code{max_errors} for the
+retained error detail.
 }
 \section{Choosing between this and the in-memory path}{
 
-This buys feasibility, not speed. Measured over a 16-fold increase in input,
-the working set this holds stayed flat at about 19 MB while the in-memory
-path's grew from 51 MB to 272 MB -- but scanning ran roughly twice as slow,
-because each batch pays its own dispatch and typing overhead.
-
-So: use this when the file is large enough that holding it is the problem.
-For a file that fits in memory comfortably, \code{validate_table()} is the faster
-choice and there is nothing to gain here.
+Use this when the file is large enough that holding it is the problem.
+Process memory still grows with the file, though more slowly than in memory:
+\code{benchmarks/bench_streaming.R} in the source repository measures it.
 }
 
 \section{Memory at scale}{

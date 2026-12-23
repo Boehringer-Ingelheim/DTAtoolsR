@@ -14,26 +14,11 @@ check(x, ...)
 check(x, ...)
 }
 \arguments{
-\item{x}{A \code{DTA}, \code{DTADataSet}, \code{DTADataSetTabular} or
-\code{DTADataSetFile} object -- this page documents every \code{check()} method.}
+\item{x}{An object to check: a \code{\link{DTA}}, or any
+\code{\link{DTADataSet}} subclass.}
 
-\item{...}{Additional named arguments:
-\describe{
-\item{tables}{Optional. Character target names or numeric target indices
-to validate. If NULL (default), validates all targets.}
-\item{force}{Logical. If TRUE, forces re-validation even if the file is
-unchanged since the last check. Default is FALSE.}
-\item{persist}{Logical. If TRUE (default), persists validation
-artifacts to disk.}
-\item{artifact_dir}{Character or NULL. Optional output directory for
-persisted validation artifacts.}
-\item{quiet}{Logical. If TRUE, suppresses console output. Default is FALSE.}
-\item{batch_rows, max_errors, fail_fast, on_missing_column, use_threads}{
-Accepted and ignored. They tune the scan of a tabular table; a file
-dataset reads no rows. They are declared so \code{check()} on a
-\code{DTA} can forward one argument list to every dataset it holds
-without branching on the dataset's class.}
-}}
+\item{...}{Arguments of the individual methods; see the "Arguments for"
+sections below.}
 }
 \value{
 The validated object, invisibly, with its validation state updated
@@ -216,6 +201,173 @@ whose declared \code{encoding} is not UTF-8 is converted to the UTF-8
 copy a lazy scan reads (see \code{\link{DTAFileTabular}()}), 4 MiB by
 default. It bounds the converter's buffer; the copy is identical
 whatever it is set to.}
+}
+}
+
+\section{Arguments for a DTA}{
+
+\describe{
+\item{datasets}{Optional. A character vector of dataset names or numeric
+indices to validate. If NULL (default), validates all datasets.}
+\item{force}{Logical. If TRUE, forces re-validation even if unchanged.
+Default is FALSE.}
+\item{persist}{Logical. If TRUE (default), persists validation artifacts
+to disk.}
+\item{artifact_dir}{Character or NULL. Directory for persisted artifacts.
+If NULL, uses default validation artifact directory per dataset.}
+\item{quiet}{Logical. If TRUE, suppresses console output. Default is FALSE.}
+\item{validation_run}{Character or NULL (default). The identifier recorded
+as \code{validation_run} for every target of this call, including the
+ones skipped as unchanged (see \code{\link{results}()}). NULL generates
+one. The dataset methods take the argument too.}
+\item{batch_rows}{Integer. Rows per batch when scanning a table that was
+loaded with \code{stream = "always"} (see \code{\link{load_file}}).
+Ignored for tables held in memory. Defaults to
+\code{getOption("DTAtools.stream_batch_rows", 131072L)}. On a delimited
+file a batch is one Arrow read block of about
+\code{getOption("DTAtools.stream_block_size")} bytes (8 MiB by
+default), and \code{batch_rows} only caps a batch that is already
+larger, so peak memory follows the block size times Arrow's read-ahead
+rather than \code{batch_rows}. It does bind at the top end: past about
+16 MiB of block on a file of ordinary width, the row cap rather than
+the block decides how large a batch gets.}
+\item{max_errors}{Integer, \code{Inf}, or NULL to hold everything in
+memory. Cap on the number of per-cell errors whose detail is held in
+RAM while scanning. Defaults to
+\code{getOption("DTAtools.max_errors", 10000L)}; the default is finite
+because retention is one row per bad cell, so an unbounded cap
+exhausts memory on a large dirty file exactly as holding the data
+would. Rows past the cap spill to a session-temporary store and
+\code{\link{collect_full_errors}()} reassembles the complete detail;
+counts and the verdict are exact either way -- the cap decides how
+much detail is kept, never what the answer is. It applies to a table
+held in memory as well, where it bounds retained detail only: there is
+no spill there, so the dropped rows are recovered only by checking
+again with a larger cap and \code{force = TRUE}. A table constructed in R and checked straight
+away, whose complete detail is wanted, should therefore pass
+\code{max_errors = Inf} -- it is already in memory, so the cap buys
+nothing and costs the detail.}
+\item{fail_fast}{Logical, default FALSE. Stop at the first batch that
+shows any problem instead of scanning to the end. Forwarded to every
+dataset; see \code{\link{check}()} on a \code{DTADataSetTabular} for
+what a partial report does and does not say. Ignored for tables held
+in memory.}
+\item{on_missing_column}{One of \code{"scan"} (default) or
+\code{"stop"}. Whether a column the specs require but the table lacks
+is reported once per row (by reading the whole table) or structurally,
+reading nothing. Forwarded to every dataset, and unlike the two
+arguments around it, it applies to tables held in memory as well.}
+\item{use_threads}{Logical, default TRUE. Whether Arrow's Scanner uses
+multiple threads while scanning. FALSE is the lever for resident
+memory rather than speed. Ignored for tables held in memory.}
+\item{benchmark}{Logical. If TRUE, measures runtime and memory for this
+call and attaches the result as the \code{"benchmark"} attribute.
+Defaults to \code{getOption("DTAtools.benchmark", FALSE)}. Opt-in
+because measuring accurately resets R's \code{gc()} peak counters; see
+\code{\link{validation_benchmark}} for the metrics shape and caveats.}
+}
+}
+
+\section{Arguments for the DTADataSet base class}{
+
+\describe{
+\item{force}{Logical. If \code{FALSE}, validation for unchanged data is skipped.}
+\item{persist}{Logical. If \code{TRUE}, validation artifacts are persisted.}
+\item{artifact_dir}{Character or NULL. Optional output directory for artifacts.}
+\item{quiet}{Logical. If TRUE, suppresses console output. Default is FALSE.}
+}
+}
+
+\section{Arguments for a tabular dataset}{
+
+\describe{
+\item{tables}{NULL (default), character table names, or numeric table
+indices. If NULL and \code{tab} is also NULL, checks all tables.}
+\item{tab}{Character table name or numeric table index (optional). If
+provided, checks only this single table. Cannot be used together
+with \code{tables}.}
+\item{force}{Logical. If TRUE, forces re-validation even if unchanged.
+Default is FALSE.}
+\item{persist}{Logical. If TRUE (default), persists validation
+artifacts to disk.}
+\item{artifact_dir}{Character or NULL. Optional output directory for
+persisted validation artifacts.}
+\item{quiet}{Logical. If TRUE, suppresses console output. Default is FALSE.}
+\item{batch_rows}{Integer. Rows per batch when scanning a table that was
+loaded with \code{stream = "always"}. Ignored for a table held in
+memory. Defaults to
+\code{getOption("DTAtools.stream_batch_rows", 131072L)}. On a delimited
+file a batch is one Arrow read block of about
+\code{getOption("DTAtools.stream_block_size")} bytes (8 MiB by
+default), and \code{batch_rows} only \emph{caps} a batch that is
+already larger. Peak memory during such a scan is therefore governed by
+the block size times Arrow's read-ahead, not by \code{batch_rows}.}
+\item{max_errors}{Integer, \code{Inf}, or NULL to hold everything in
+memory. Cap on the number of per-cell errors whose detail is held in
+RAM while scanning. Defaults to
+\code{getOption("DTAtools.max_errors", 10000L)}; the default is finite
+because retention is one row per bad cell, so an unbounded cap
+exhausts memory on a large dirty file exactly as holding the data
+would. The reported \emph{counts} and the verdict are exact either
+way -- the cap decides how much detail is kept, never what the answer
+is -- and rows past the cap spill to a session-temporary store that
+\code{\link{collect_full_errors}()} reassembles. It applies to a table
+held in memory as well, where it bounds retained detail only: there is
+no spill there, so the dropped rows are recovered only by checking
+again with a larger cap and \code{force = TRUE}. A table constructed in R and checked straight
+away, whose complete detail is wanted, should therefore pass
+\code{max_errors = Inf} -- it is already in memory, so the cap buys
+nothing and costs the detail.}
+\item{fail_fast}{Logical, default FALSE. Stop at the first batch that
+shows any problem instead of scanning to the end. On a table large
+enough to take hours, this answers \emph{is this valid?} without paying
+for a full pass -- the difference between seconds and hours when the
+data fails early. The report is then explicitly incomplete: it carries a
+\code{partial_scan} attribute, only rules that actually failed are
+listed, and axes that could not be settled report NA rather than TRUE,
+because a rule that has not failed yet has not passed. Ignored for a
+table held in memory.}
+\item{on_missing_column}{One of \code{"scan"} (default) or
+\code{"stop"}. A column the specs require but the table lacks is
+decidable from the column names alone. \code{"scan"} preserves existing
+behaviour and reports the absence once per row -- which on a 60 GB table
+means reading all of it to restate one fact hundreds of millions of
+times. \code{"stop"} reports it structurally and reads nothing; the
+result carries a \code{structural_only} attribute so no reader mistakes
+it for a verdict on the rows. Falls back to scanning when the columns
+cannot be determined without consuming the table.
+
+\if{html}{\out{<div class="sourceCode">}}\preformatted{  Unlike \code{fail_fast} and \code{use_threads}, this is \\emph\{not\}
+  ignored for a table held in memory: the column names are known there
+  too, so the gate applies to every holding.\}
+\\item\{use_threads\}\{Logical, default TRUE. Whether Arrow's Scanner uses
+  multiple threads for I/O and decompression while scanning. Arrow
+  buffers batches ahead of R in its own C++ pool, outside the R heap and
+  invisible to \code{gc()}, so FALSE is the lever to reach for when
+  resident memory rather than speed is what binds. Ignored for a table
+  held in memory.\}
+}\if{html}{\out{</div>}}
+
+}
+}
+
+\section{Arguments for a file dataset}{
+
+\describe{
+\item{tables}{Optional. Character target names or numeric target indices
+to validate. If NULL (default), validates all targets.}
+\item{force}{Logical. If TRUE, forces re-validation even if the file is
+unchanged since the last check. Default is FALSE.}
+\item{persist}{Logical. If TRUE (default), persists validation
+artifacts to disk.}
+\item{artifact_dir}{Character or NULL. Optional output directory for
+persisted validation artifacts.}
+\item{quiet}{Logical. If TRUE, suppresses console output. Default is FALSE.}
+\item{batch_rows, max_errors, fail_fast, on_missing_column, use_threads}{
+Accepted and ignored. They tune the scan of a tabular table; a file
+dataset reads no rows. They are declared so \code{check()} on a
+\code{DTA} can forward one argument list to every dataset it holds
+without branching on the dataset's class.}
 }
 }
 

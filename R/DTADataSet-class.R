@@ -136,7 +136,6 @@ max_number_of_files <- new_generic("max_number_of_files", "x")
 #' @description
 #' Returns the sum of max number of files specified all associated DTAFile
 #' objects.
-#' @param x An object of class DTADataSet
 #' @return numeric: number of files
 #' @examples
 #' ds <- DTADataSet(
@@ -174,7 +173,6 @@ min_number_of_files <- new_generic("min_number_of_files", "x")
 #' @description
 #' Returns the sum of min number of files specified all associated DTAFile
 #' objects.
-#' @param x An object of class DTADataSet
 #' @return numeric: number of files
 #' @examples
 #' ds <- DTADataSet(
@@ -584,8 +582,7 @@ if (!exists("load_file", mode = "function", inherits = FALSE)) {
 #' It is not implemented: it always aborts, directing the caller to
 #' \code{DTADataSetTabular} or \code{DTADataSetFile}, which have their own
 #' methods.
-#' @param x An object of class \code{DTADataSet}.
-#' @param ... Additional named arguments:
+#' @section Arguments for the DTADataSet base class:
 #'   \describe{
 #'     \item{handler_index}{Single character or numeric index selecting the
 #'       file handler within the dataset. Defaults to \code{1}.}
@@ -749,8 +746,7 @@ dta_validation_result_to_row <- function(table_name, status, index_entry, target
 #' Validates a \code{DTADataSet} object's properties and structure.
 #' This is the base method; subclasses like \code{DTADataSetTabular}
 #' override it to add table-specific validation.
-#' @param x A \code{DTADataSet} object.
-#' @param ... Additional named arguments:
+#' @section Arguments for the DTADataSet base class:
 #'   \describe{
 #'     \item{force}{Logical. If \code{FALSE}, validation for unchanged data is skipped.}
 #'     \item{persist}{Logical. If \code{TRUE}, validation artifacts are persisted.}
