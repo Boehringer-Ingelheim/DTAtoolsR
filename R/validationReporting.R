@@ -1409,8 +1409,9 @@ dta_inspect_table_frame <- function(tbl, columns = NULL, max_row = NULL, specs =
   # holds now is not what the findings are about.
   if (inherits(tbl, "Dataset") && !is.null(validated) &&
     !identical(validated, dta_table_change_signal(tbl))) {
+    delivered <- basename(dta_dataset_source_files(tbl))
     cli::cli_abort(
-      "The delivered file was changed or removed after it was validated; run {.fn check} again.",
+      "The delivered file {.file {delivered}} was changed or removed after it was validated; run {.fn check} again.",
       class = "dta_delivery_changed"
     )
   }

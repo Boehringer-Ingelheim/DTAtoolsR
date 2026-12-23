@@ -414,6 +414,9 @@ test_that("OQ-STREAM-012 | verbose is console output only: nothing when FALSE, t
     "and names the column the specs do not describe",
     any(grepl("EXTRA", loud_lines, fixed = TRUE))
   )
+  # One capture reads one stream: the silent run is read on the other too.
+  printed <- capture.output(invisible(validate_file_stream(specs, path, verbose = FALSE)))
+  qa_step("verbose = FALSE prints nothing to standard output either", character(0), printed)
   qa_step(
     "verbose changes only what is printed, not the verdict",
     list(ok = quiet_details$ok, n = as.integer(quiet_details$n_columnspec_errors)),

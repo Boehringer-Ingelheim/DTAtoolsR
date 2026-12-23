@@ -386,7 +386,7 @@ test_that("inspect() refuses the rows of a streamed table once its file is rewri
   )
   for (change in changes) {
     change()
-    expect_error(inspect(ds, id = cell), class = "dta_delivery_changed")
+    expect_error(inspect(ds, id = cell), "pl.csv", fixed = TRUE, class = "dta_delivery_changed")
     expect_error(inspect(ds, id = rule), class = "dta_delivery_changed")
     # All messages at once take the shared read.
     expect_error(inspect(ds), class = "dta_delivery_changed")

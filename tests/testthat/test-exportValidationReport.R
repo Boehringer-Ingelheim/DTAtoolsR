@@ -981,6 +981,26 @@ test_that("the Inputs section lists streamed and file sources with size and UTC 
   expect_identical(files$`Size (bytes)`, c(as.character(file.size(pdf_path)), "file not found"))
 })
 
+test_that("the Inputs section does not give a rewritten file's size and time as the validated one's", {
+  dir <- withr::local_tempdir()
+  csv <- file.path(dir, "dm.csv")
+  writeLines(c("ID", "a", "b"), csv)
+  specs <- DTAColumnSpecCollection(columns = list(ID = DTAColumnSpec(id = "ID", type = "SAS Char")))
+  ds <- DTADataSetTabular(id = "dm", specs = specs, files = list(DTAFileCSV(filename = "dm.csv")))
+  ds <- load_file(ds, file = csv, handler_index = 1, stream = "always")
+  dta <- DTA(datasets = list(dm = ds), metadata = DTAMetaData(title = "T"))
+  dta <- check(dta, persist = FALSE, quiet = TRUE)
+  expect_identical(.report_inputs_df(dta)$`Size (bytes)`, as.character(file.size(csv)))
+
+  writeLines(c("ID", "c", "d", "e"), csv)
+  inputs <- .report_inputs_df(dta)
+  expect_identical(inputs$`Size (bytes)`, "changed since validation")
+  expect_true(is.na(inputs$`Modified (UTC)`))
+
+  unlink(csv)
+  expect_identical(.report_inputs_df(dta)$`Size (bytes)`, "file not found")
+})
+
 test_that("a transfer with no data attached says so instead of an empty table", {
   dta <- DTA(datasets = list(example_container_specs_without_data = create_example_DTADataSetTabular(1)), metadata = DTAMetaData(title = "T"))
   expect_identical(nrow(.report_inputs_df(dta)), 0L)
