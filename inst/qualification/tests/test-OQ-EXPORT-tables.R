@@ -294,7 +294,7 @@ test_that("OQ-EXPORT-034 | a write that fails leaves the destination exactly as 
     outcome <- fail(attempt[[2]], attempt[[3]])
     qa_check(
       paste(attempt[[1]], "- the write fails on the poisoned value"),
-      is.character(outcome) && grepl("qa_export_poison", outcome, fixed = TRUE)
+      is.character(outcome) && grepl("simulated write failure", outcome, fixed = TRUE)
     )
     # Every file in the folder, by name and by bytes: nothing replaced, nothing
     # added, neither the destination nor a staging file nor a checksum.

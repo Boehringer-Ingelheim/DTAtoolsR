@@ -213,15 +213,15 @@ test_that("PQ-PERF-008 | a validated delivery carries through the whole reportin
   )
 
   # The exported data file is what a downstream system consumes, and its
-  # checksum is the only evidence it arrived intact. The delivery above holds
-  # values that are no numbers, and the export of a typed table refuses those
-  # (REQ-EXPORT-026), so the file is taken from the delivery whose findings are
-  # broken rules only.
-  ruled <- pw_clinical("clinical_data_error_rules.csv")
+  # checksum is the only evidence it arrived intact. The delivery holds values
+  # that are no numbers, which the export of a typed table refuses
+  # (REQ-EXPORT-026), so the file is written from the same delivery loaded in a
+  # stream. PQ-PERF-006 holds the two loads to one verdict.
+  streamed <- pw_clinical("clinical_data_error_all.csv", stream = "always")
   out <- file.path(dir, "exported.tsv")
   written <- write_table_to_file(
-    ruled,
-    table = names(tables(ruled))[[1]], filename = out,
+    streamed,
+    table = names(tables(streamed))[[1]], filename = out,
     overwrite = TRUE, quiet = TRUE
   )
   qa_check("the data file is written", file.exists(out))

@@ -479,13 +479,15 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #'   start of the file.
 #' @param ... Additional arguments passed to write.table.
 #' @details
-#' A table that was typed when it was loaded and holds values that could not be
-#' read as their declared type (import errors) is refused with a
-#' \code{dta_import_values_lost} error: those values are missing in the table,
-#' so the file would not reproduce them and would reach a different validation
-#' verdict. No file is written, and a file the call was to replace is left
-#' unchanged. A CSV or TSV delivery loaded with \code{stream = "always"} keeps
-#' the delivered text and is written as it was delivered.
+#' A typed table that carries import errors (values that could not be read as
+#' their declared type) is refused with a \code{dta_import_values_lost} error:
+#' those values were typed as missing, so the file would not reproduce them and
+#' would reach a different validation verdict. No file is written, and a file
+#' the call was to replace is left unchanged. These are the import errors that
+#' \code{\link{check}()} counts. They can stay with a table that is edited in R,
+#' so load the corrected delivery instead. A CSV or TSV delivery loaded with
+#' \code{stream = "always"} keeps the delivered text of such a value, and that
+#' text is what is written.
 #' @return Invisibly, a list with \code{tables} (the data as written),
 #'   \code{table} (the table's name), \code{md5sum} (the checksum as a
 #'   single string, or \code{NA_character_} when \code{get_md5sum = FALSE}),
@@ -593,9 +595,9 @@ write_table_to_file <- function(
     cli::cli_abort(
       c(
         "The table cannot be written without losing values.",
-        "x" = "{n_lost} value{?s} could not be read as the declared type and {?is/are} missing in the table, e.g. {.val {lost$raw[[1]]}} in column {.field {lost$column[[1]]}}.",
-        "i" = "Correct the delivery and load it again.",
-        "i" = "Or load a CSV or TSV delivery with {.code stream = \"always\"}, which keeps the delivered text."
+        "x" = "{n_lost} value{?s} could not be read as the declared type and {?was/were} typed as missing, e.g. {.val {lost$raw[[1]]}} in column {.field {lost$column[[1]]}}.",
+        "i" = "Correct the delivery and load it again; editing the typed table does not clear this.",
+        "i" = "Or load a CSV or TSV delivery with {.code stream = \"always\"}, which keeps such a value as text."
       ),
       class = "dta_import_values_lost"
     )

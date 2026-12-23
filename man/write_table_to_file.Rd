@@ -88,13 +88,15 @@ written). Called mainly for the side effect of writing the file.
 Write a named DTA table saved in a DTADataSetTabular object to a file.
 }
 \details{
-A table that was typed when it was loaded and holds values that could not be
-read as their declared type (import errors) is refused with a
-\code{dta_import_values_lost} error: those values are missing in the table,
-so the file would not reproduce them and would reach a different validation
-verdict. No file is written, and a file the call was to replace is left
-unchanged. A CSV or TSV delivery loaded with \code{stream = "always"} keeps
-the delivered text and is written as it was delivered.
+A typed table that carries import errors (values that could not be read as
+their declared type) is refused with a \code{dta_import_values_lost} error:
+those values were typed as missing, so the file would not reproduce them and
+would reach a different validation verdict. No file is written, and a file
+the call was to replace is left unchanged. These are the import errors that
+\code{\link{check}()} counts. They can stay with a table that is edited in R,
+so load the corrected delivery instead. A CSV or TSV delivery loaded with
+\code{stream = "always"} keeps the delivered text of such a value, and that
+text is what is written.
 }
 \examples{
 ds <- create_example_DTADataSetTabular(2)
