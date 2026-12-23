@@ -145,7 +145,13 @@ test_that("OQ-APP-021 | a document built from a template takes its base metadata
   app <- qapp_skip_unless_app_installed()
   qapp_clean_session_files()
 
-  # A bundled creation template first, with the template sources as installed.
+  # A bundled creation template first, with the template sources as installed:
+  # nothing this machine has configured.
+  withr::local_envvar(c(
+    DTATOOLS_TEMPLATE_SOURCES = NA, DTATOOLS_TEMPLATE_INCLUDE_BUILTIN = NA,
+    DTATOOLS_TEMPLATE_REFRESH_SECONDS = NA, DTATOOLS_TEMPLATE_CACHE_DIR = NA
+  ))
+  withr::local_options(list(DTAtools.template_dir = NULL))
   shiny::testServer(app, {
     session$setInputs(dta_client_id = strrep("n", 32))
     session$setInputs(create_from_template = 1)
