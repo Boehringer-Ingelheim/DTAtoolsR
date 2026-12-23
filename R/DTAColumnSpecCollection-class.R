@@ -221,7 +221,6 @@ method(print, DTAColumnSpecCollection) <- function(x, ...) {
 #' @description
 #' Method to get the names of columns in the collection.
 #' @param x An object of class DTAColumnSpecCollection.
-#' @param ... Additional arguments (not used).
 #' @return A character vector of column names.
 #' @examples
 #' collection <- create_example_DTAColumnSpecCollection()

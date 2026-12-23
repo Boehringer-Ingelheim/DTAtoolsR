@@ -335,18 +335,15 @@ times. \code{"stop"} reports it structurally and reads nothing; the
 result carries a \code{structural_only} attribute so no reader mistakes
 it for a verdict on the rows. Falls back to scanning when the columns
 cannot be determined without consuming the table.
-
-\if{html}{\out{<div class="sourceCode">}}\preformatted{  Unlike \code{fail_fast} and \code{use_threads}, this is \\emph\{not\}
-  ignored for a table held in memory: the column names are known there
-  too, so the gate applies to every holding.\}
-\\item\{use_threads\}\{Logical, default TRUE. Whether Arrow's Scanner uses
-  multiple threads for I/O and decompression while scanning. Arrow
-  buffers batches ahead of R in its own C++ pool, outside the R heap and
-  invisible to \code{gc()}, so FALSE is the lever to reach for when
-  resident memory rather than speed is what binds. Ignored for a table
-  held in memory.\}
-}\if{html}{\out{</div>}}
-
+Unlike \code{fail_fast} and \code{use_threads}, this is \emph{not}
+ignored for a table held in memory: the column names are known there
+too, so the gate applies to every holding.}
+\item{use_threads}{Logical, default TRUE. Whether Arrow's Scanner uses
+multiple threads for I/O and decompression while scanning. Arrow
+buffers batches ahead of R in its own C++ pool, outside the R heap and
+invisible to \code{gc()}, so FALSE is the lever to reach for when
+resident memory rather than speed is what binds. Ignored for a table
+held in memory.}
 }
 }
 

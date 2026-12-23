@@ -1697,7 +1697,6 @@ invalidate_by_spec_change <- function(x, tables = NULL) {
 #'       result carries a \code{structural_only} attribute so no reader mistakes
 #'       it for a verdict on the rows. Falls back to scanning when the columns
 #'       cannot be determined without consuming the table.
-#'
 #'       Unlike \code{fail_fast} and \code{use_threads}, this is \emph{not}
 #'       ignored for a table held in memory: the column names are known there
 #'       too, so the gate applies to every holding.}
