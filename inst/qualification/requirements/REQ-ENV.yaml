@@ -282,3 +282,19 @@ requirements:
     category: installation
     covers: [dta_pdf_backend]
     source: R/exportDocuments.R:579 dta_pdf_backend()
+
+  - id: REQ-ENV-025
+    text: >
+      The installed shiny/ and extdata/ trees shall hold no file, hidden files
+      included, that the qualification suite's baseline/inst-files.sha256
+      manifest does not list, so that a file added after release is detected.
+    risk: high
+    category: integrity
+    covers: [run_qualification]
+    source: inst/qualification/baseline/inst-files.sha256
+    notes: >
+      The hash comparison of REQ-ENV-016 walks the manifest, so a file added to
+      the application's R/ folder, which Shiny would source, passed it. A file
+      that an operating system or a deployment leaves in these trees, such as
+      .DS_Store, Thumbs.db or an rsconnect/ folder, fails this check as well;
+      remove it, or qualify a clean installation.

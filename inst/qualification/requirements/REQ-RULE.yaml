@@ -221,11 +221,12 @@ requirements:
     risk: high
     category: functional
     covers: [rule_check_unique]
-    source: R/evaluateRules.R
+    source: >
+      help of rule_check_unique ("NA values count as duplicates, as in base R
+      duplicated()")
     notes: >
-      Pinned as observed. It follows base R's duplicated(), and it is the
-      stricter reading, but it is not the only defensible one: a key of unknown
-      value is arguably not equal to another key of unknown value.
+      The stricter of two defensible readings: a key of unknown value is
+      arguably not equal to another key of unknown value.
 
   - id: REQ-RULE-020
     text: >

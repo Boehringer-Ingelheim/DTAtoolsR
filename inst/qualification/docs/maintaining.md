@@ -30,6 +30,11 @@ you should be able to say **which sentence of which requirement** the new
 expected value comes from. If you cannot, stop: either the requirement needs
 updating first, or you are recording behaviour rather than specifying it.
 
+If you do record behaviour, because nothing states what should happen, say so
+twice: in the requirement's `source:` and in a limitation (`LIM-nnn`) whose
+`affects` names the requirement. The report does not print `notes:`, so a
+limitation is the only way its reader learns it.
+
 ---
 
 ## What to change, by what you changed
@@ -114,8 +119,9 @@ Register it rather than working around it.
 - A **defect** (the software does not do what the requirement says) becomes a
   `DEV-nnn` entry with `status: open`, and **exactly one**
   `qa_known_deviation("DEV-nnn", <expr>)` binding somewhere in the suite. M7
-  fails if an open entry has no binding; more than one binding makes the
-  register ambiguous about what is being tracked.
+  fails if an open entry has no binding (a comment that mentions the call is
+  none); more than one binding makes the register ambiguous about what is being
+  tracked.
 
   `<expr>` must be `TRUE` **while the defect is still observable**. Write it as
   the narrowest observation you can: if it is too broad it will keep passing
@@ -150,7 +156,8 @@ Regenerate the installed-file manifest:
 Rscript .github/scripts/sync_qualification_manifest.R
 ```
 
-IQ-ENV-016 hashes every file the manifest lists against the installed tree, so
+IQ-ENV-016 hashes every file the manifest lists against the installed tree, and
+IQ-ENV-025 fails on a file under `shiny/` or `extdata/` that it does not list, so
 a stale manifest fails the installation stage, and the `r-style` workflow fails
 on the diff. This bites most often when someone *else's* merge touches
 `inst/shiny/dta_app/`, so check it after every merge from `dev`, not only after
@@ -327,7 +334,7 @@ The meta checks guard the suite against itself. Each names what is wrong.
 | M11 | An area is below its `min_tests` floor | Restore the tests, or lower the floor deliberately |
 | M12 | `_index.yaml` version differs from the installed package | Update `package_version:` |
 | M13 | An unknown tag | Use one of the six permitted tags |
-| M14 | Measured throughput is below a `perf_floor` that was set | Investigate the machine, or drop the floor |
+| M14 | Measured throughput is below a `perf_floor` that was set, or an unfiltered performance run given a floor measured none | Investigate the machine, or drop the floor |
 
 M7 and M10 are the two that most often fire mid-edit, and both are usually
 telling you that you are halfway through a change: a binding removed before

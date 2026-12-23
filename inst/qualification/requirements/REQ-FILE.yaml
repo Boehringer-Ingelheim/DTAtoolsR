@@ -82,14 +82,13 @@ requirements:
     risk: high
     category: functional
     covers: [matches_filename, DTAFile]
-    source: R/DTAFile-class.R
+    source: >
+      help of DTAFile (filename, pattern) and matches_filename (value: with
+      pattern = FALSE, whether the name equals a declared name). The search
+      being unanchored is an observation of the software, recorded as LIM-041.
     notes: >
-      Pinned from dta_matches_filename_base(): the non-pattern branch tests
-      candidate %in% declared_names, an exact comparison. The pattern branch
-      calls stringr::str_detect(), which reports a match anywhere in the
-      candidate string; a handler that means to match a whole file name and
-      nothing else must anchor its own pattern with ^ and $, because the
-      package does not do it for them.
+      A handler that means to match a whole file name and nothing else has to
+      anchor its pattern with ^ and $; the package does not do it for them.
 
   - id: REQ-FILE-007
     text: >
@@ -180,12 +179,14 @@ requirements:
     risk: medium
     category: functional
     covers: [read_file]
-    source: tests/testthat/test-validation-oracle.R
+    source: >
+      help of dta_head_records (empty lines are skipped before the first record
+      and between records); Arrow's CSV parse option ignore_empty_lines. Neither
+      covers a partially empty row; that it is read intact is an observation of
+      the software (LIM-001).
     notes: >
-      Pinned per LIM-001 in the deviation register: this is documented,
-      observed behaviour, not an endorsed design. A file containing genuinely
-      blank lines validates fewer rows than a naive line count would suggest,
-      with no warning.
+      A file containing genuinely blank lines validates fewer rows than a naive
+      line count would suggest, with no warning (LIM-001).
 
   - id: REQ-FILE-015
     text: >

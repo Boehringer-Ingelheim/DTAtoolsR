@@ -75,7 +75,8 @@ requirements:
     text: >
       qualification_requirements() shall return every requirement shipped with
       the package, and shall abort rather than return a partial set when any
-      requirement file violates the schema.
+      requirement file violates the schema, with a message that quotes what the
+      files hold as they hold it.
     risk: medium
     category: interface
     covers: [qualification_requirements]
@@ -152,7 +153,9 @@ requirements:
       its "test-" prefix and ".R" suffix, so that an anchored filter such as
       "^OQ-A" selects only the files whose name begins with OQ-A, "OQ-B$"
       only the file whose name ends with OQ-B, and a name that merely contains
-      the pattern elsewhere or continues beyond an end anchor is not selected.
+      the pattern elsewhere or continues beyond an end anchor is not selected. A
+      filter that is not a regular expression shall abort the run before an
+      evidence bundle is created.
     risk: medium
     category: functional
     covers: [run_qualification]
@@ -260,3 +263,35 @@ requirements:
       A limitation's affects list reached neither the matrix nor the report,
       so a reviewer reading the matrix could not know that a recorded
       limitation bears on a requirement shown there.
+
+  - id: REQ-CORE-019
+    text: >
+      Each meta check shall fail on a suite that violates its rule, naming what
+      violates it, and no meta check shall fail on a suite that violates none.
+      The rules are: M1, every test title follows the grammar; M2, no test case
+      id is used twice and each agrees with the name of its file; M3, every
+      requirement a test names exists; M4, every requirement is named by a test;
+      M5, every exported symbol is covered by a requirement; M6, every covered
+      symbol is exported; M7, every open deviation is bound by a
+      qa_known_deviation() call, a mention in a comment being none; M8, no
+      snapshot expectation exists; M9, no deviation or limitation id is used
+      twice; M10, every test case the run selected reported a result; M11, every
+      area holds its min_tests; M12, the suite was written for the installed
+      version; M13, every tag is a permitted one; M14, no measured throughput is
+      below the floor the run was given, and an unfiltered run of the
+      performance stage that was given a floor measured a throughput.
+    risk: high
+    category: integrity
+    covers: [run_qualification]
+    source: >
+      inst/qualification/docs/maintaining.md (Writing a test case; When a meta
+      check fails); help of run_qualification() (perf_floor)
+
+  - id: REQ-CORE-020
+    text: >
+      The HTML and Word reports shall show recorded text as the Markdown report
+      records it, without typographic substitution, superscripts or formulas.
+    risk: medium
+    category: integrity
+    covers: [run_qualification]
+    source: inst/qualification/docs/validation-plan.md (evidence, original and accurate)

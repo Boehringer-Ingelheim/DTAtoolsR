@@ -400,6 +400,19 @@ test_that("OQ-CORE-007 | the requirements load completely or not at all | REQ-CO
   )
   err <- tryCatch(qual_requirements_df(broken), error = function(e) e)
   qa_check("a requirement missing its risk rating aborts the read", inherits(err, "condition"))
+
+  # What the files hold is quoted in the abort, never read as markup.
+  quoted <- qa_tempdir()
+  dir.create(file.path(quoted, "requirements"))
+  writeLines(
+    c("area: BAD", "title: Quoted", "requirements:", "  - id: \"REQ-{1+1}\""),
+    file.path(quoted, "requirements", "REQ-BAD.yaml")
+  )
+  said <- tryCatch(qual_requirements_df(quoted), error = conditionMessage)
+  qa_check(
+    "the abort names the id as the file writes it",
+    grepl("REQ-BAD.yaml [REQ-{1+1}]", said, fixed = TRUE)
+  )
 })
 
 test_that("OQ-CORE-008 | no expected value in this suite comes from a snapshot | REQ-CORE-008", {
@@ -897,5 +910,43 @@ test_that("OQ-CORE-018 | the traceability matrix names the documented limitation
   qa_check(
     "and the report's limitation table says which requirements each affects",
     any(grepl("^[|] LIM-003 [|].*REQ-VAL-026", report))
+  )
+})
+
+test_that("OQ-CORE-034 | a filter that is no regular expression aborts before a bundle exists | REQ-CORE-012", {
+  out <- qa_tempdir()
+  err <- tryCatch(
+    run_qualification(
+      out,
+      stages = "OQ", scale = "quick", formats = "md", quiet = TRUE,
+      filter = "OQ-(VAL"
+    ),
+    error = conditionMessage
+  )
+  qa_check(
+    "the abort says the filter is not a regular expression",
+    grepl("is not a valid regular expression", err, fixed = TRUE)
+  )
+  qa_step("and nothing is left in the output directory", 0L, length(list.files(out)))
+})
+
+test_that("OQ-CORE-035 | the HTML and Word reports show recorded text as written | REQ-CORE-020", {
+  qa_requires("rmarkdown")
+  if (!rmarkdown::pandoc_available()) testthat::skip("dependency absent: pandoc")
+  # Read by pandoc's default Markdown this would gain a superscript, two kinds of
+  # dash, an ellipsis, curly quotes, a formula, and a backslash in the address.
+  tester <- "x^2^ --no-manual a---b ... \"q\" [1] https://x.org/a_b"
+  bundle <- run_qualification(
+    qa_tempdir(),
+    stages = character(0), scale = "quick", formats = c("md", "html", "docx"),
+    tester = tester, quiet = TRUE
+  )
+  report <- file.path(bundle$bundle_dir, "report", "qualification-report")
+  # pandoc wraps the HTML source, so the line breaks are not part of the text.
+  page <- gsub("\\s+", " ", xml2::xml_text(xml2::read_html(paste0(report, ".html"))))
+  qa_check("the HTML report shows the text", grepl(tester, page, fixed = TRUE))
+  qa_check(
+    "the Word report shows the text",
+    tester %in% officer::docx_summary(officer::read_docx(paste0(report, ".docx")))$text
   )
 })

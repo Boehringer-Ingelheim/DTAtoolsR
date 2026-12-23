@@ -575,7 +575,8 @@ qual_requirements_df <- function(root, api = NULL) {
   if (length(problems)) {
     cli::cli_abort(c(
       "The qualification requirements do not satisfy their schema.",
-      stats::setNames(problems, rep("x", length(problems)))
+      # Ids and parser messages are the file's text, not cli markup.
+      stats::setNames(.cli_escape(problems), rep("x", length(problems)))
     ))
   }
   if (length(rows) == 0) {
@@ -806,9 +807,21 @@ qual_meta_checks <- function(req_df, dev_df, lim_df, disc_df, tests_df, exp_df,
     }
   )
 
-  ids <- disc_df$tc_id[disc_df$ok]
-  dup <- unique(ids[duplicated(ids)])
-  add("M2", "Test case ids are unique", length(dup) == 0, paste(dup, collapse = ", "))
+  named <- disc_df[disc_df$ok, , drop = FALSE]
+  dup <- unique(named$tc_id[duplicated(named$tc_id)])
+  # The file of a case carries its stage and area: test-OQ-VAL.R or
+  # test-OQ-VAL-<topic>.R. A filter on an area misses a case filed elsewhere.
+  stem <- sub("\\.[Rr]$", "", named$file)
+  home <- sprintf("test-%s-%s", named$stage, named$area)
+  misfiled <- stem != home & !startsWith(stem, paste0(home, "-"))
+  add(
+    "M2", "Test case ids are unique and agree with their file name",
+    length(dup) == 0 && !any(misfiled),
+    paste(
+      c(dup, sprintf("%s in %s", named$tc_id[misfiled], named$file[misfiled])),
+      collapse = ", "
+    )
+  )
 
   referenced <- unique(unlist(strsplit(disc_df$req_ids[disc_df$ok], " ")))
   referenced <- referenced[nzchar(referenced %||% "")]
@@ -1867,6 +1880,11 @@ run_qualification <- function(output_dir,
   }
   if (!is.null(filter) && (!is.character(filter) || length(filter) != 1 || is.na(filter))) {
     cli::cli_abort("{.arg filter} must be {.code NULL} or a single regular expression.")
+  }
+  # Compiled before anything is written: its first use is inside a stage, where
+  # an error leaves behind a bundle that holds nothing but a log.
+  if (!is.null(filter) && !isTRUE(qual_safe(!anyNA(grepl(filter, "")), FALSE))) {
+    cli::cli_abort("{.arg filter} {.val {filter}} is not a valid regular expression.")
   }
   for (pkg in c("testthat", "withr")) {
     if (!requireNamespace(pkg, quietly = TRUE)) {

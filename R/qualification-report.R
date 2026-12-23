@@ -508,6 +508,48 @@ qual_report_unit <- function(x) {
 
 # ---- rendering --------------------------------------------------------------
 
+# Evidence reads the same in every format. With these pandoc extensions on,
+# "x^2^" and "--" in a recorded value are set as a superscript and a dash, and an
+# escaped "\[" opens a formula, in the HTML, Word and PDF reports, though not in
+# the Markdown and JSON they come from. A bare address becomes a link that keeps
+# the escapes qual_md_escape() wrote into it.
+qual_md_extensions <- "-smart-superscript-tex_math_single_backslash-autolink_bare_uris"
+
+# Errors only: a renderer that warns has still written its file, and qual_safe()
+# would record that file as not produced. The warning goes to the run log.
+qual_try_render <- function(expr, step) {
+  tryCatch(
+    withCallingHandlers(expr, warning = function(w) {
+      qual_log("render", step, paste("warning:", conditionMessage(w)))
+      invokeRestart("muffleWarning")
+    }),
+    error = function(e) {
+      qual_log("render", step, paste("failed:", conditionMessage(e)))
+      NA_character_
+    }
+  )
+}
+
+qual_render_document <- function(md_path, fmt, output_dir = dirname(md_path)) {
+  qual_try_render(
+    rmarkdown::render(
+      md_path,
+      output_format = if (identical(fmt, "html")) {
+        rmarkdown::html_document(
+          self_contained = TRUE, toc = TRUE, toc_depth = 2,
+          md_extensions = qual_md_extensions
+        )
+      } else {
+        rmarkdown::word_document(toc = TRUE, md_extensions = qual_md_extensions)
+      },
+      output_file = paste0("qualification-report.", fmt),
+      output_dir = output_dir,
+      quiet = TRUE
+    ),
+    fmt
+  )
+}
+
 qual_write_report <- function(x, bundle_dir, formats) {
   md_path <- file.path(bundle_dir, "report", "qualification-report.md")
   writeLines(qual_report_md(x), md_path, useBytes = FALSE)
@@ -525,25 +567,21 @@ qual_write_report <- function(x, bundle_dir, formats) {
   }
 
   for (fmt in intersect(c("html", "docx"), wanted)) {
-    out <- qual_safe(
-      rmarkdown::render(
-        md_path,
-        output_format = if (identical(fmt, "html")) {
-          rmarkdown::html_document(self_contained = TRUE, toc = TRUE, toc_depth = 2)
-        } else {
-          rmarkdown::word_document(toc = TRUE)
-        },
-        output_file = paste0("qualification-report.", fmt),
-        quiet = TRUE
-      ),
-      NA_character_
-    )
-    rendered[[fmt]] <- out
-    qual_log("render", fmt, out)
+    rendered[[fmt]] <- qual_render_document(md_path, fmt)
+    qual_log("render", fmt, rendered[[fmt]])
   }
 
   if ("pdf" %in% wanted) {
-    rendered$pdf <- qual_render_pdf(md_path, rendered$docx)
+    docx <- rendered$docx
+    # The preferred route converts a Word document. One made only for that is
+    # made outside the bundle, which holds the formats that were asked for.
+    if (!"docx" %in% wanted && !is.null(qual_safe(dta_pdf_backend(), NULL))) {
+      scratch <- tempfile("qual-docx-")
+      dir.create(scratch)
+      on.exit(unlink(scratch, recursive = TRUE), add = TRUE)
+      docx <- qual_render_document(md_path, "docx", scratch)
+    }
+    rendered$pdf <- qual_render_pdf(md_path, docx)
     qual_log("render", "pdf", rendered$pdf %||% "not produced")
   }
   rendered
@@ -564,12 +602,10 @@ qual_render_pdf <- function(md_path, docx_path) {
 
   usable_docx <- !is.null(docx_path) && !is.na(docx_path) && file.exists(docx_path)
   if (usable_docx && !is.null(qual_safe(dta_pdf_backend(), NULL))) {
-    # qual_safe() turns ANY warning into "no PDF", which would discard a
-    # converted PDF that a fallback backend did make. The fallback is recorded
-    # in the run log instead, naming the backend that failed and the one that
-    # made the file; the report's Word document carries no running header or
-    # footer of its own for the re-typesetting routes to lose.
-    via_docx <- qual_safe(
+    # A fallback is recorded in the run log, naming the backend that failed and
+    # the one that made the file; the report's Word document carries no running
+    # header or footer of its own for the re-typesetting routes to lose.
+    via_docx <- qual_try_render(
       withCallingHandlers(
         {
           .convert_docx_to_pdf(docx_path, pdf)
@@ -586,7 +622,7 @@ qual_render_pdf <- function(md_path, docx_path) {
           invokeRestart("muffleWarning")
         }
       ),
-      NA_character_
+      "pdf"
     )
     if (!is.na(via_docx) && file.exists(via_docx)) {
       return(via_docx)
@@ -595,13 +631,15 @@ qual_render_pdf <- function(md_path, docx_path) {
   }
 
   for (engine in c("xelatex", "lualatex")) {
-    out <- qual_safe(
+    out <- qual_try_render(
       rmarkdown::render(
         md_path,
-        output_format = rmarkdown::pdf_document(latex_engine = engine),
+        output_format = rmarkdown::pdf_document(
+          latex_engine = engine, md_extensions = qual_md_extensions
+        ),
         output_file = basename(pdf), quiet = TRUE
       ),
-      NA_character_
+      engine
     )
     if (!is.na(out) && file.exists(out)) {
       return(out)

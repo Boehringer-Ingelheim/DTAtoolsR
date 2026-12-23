@@ -129,9 +129,14 @@ Each run writes a bundle whose properties are the ones a regulated record needs.
 
 **No expected value comes from the software.** Snapshot testing — recording
 what the software produced and asserting it produces that again — cannot
-detect a behaviour that was wrong when the snapshot was taken. Every expected
-value in this suite is written from the specification, and a meta-consistency
-check fails the run if a snapshot expectation appears anywhere in it.
+detect a behaviour that was wrong when the snapshot was taken. Expected values
+are written from the requirements, and a meta-consistency check fails the run if
+a snapshot expectation appears anywhere in the suite. The requirements
+themselves were in part written from the implementation: many name only source
+files as their `source`. Where a statement rests on nothing but observed
+behaviour, it is meant to be recorded as a limitation that names it, so that the
+traceability matrix shows the reader which verified requirements are of that
+kind.
 
 **Known defects are declared, not discovered.** `deviations.yaml` lists the
 defects already found and assessed. Each open entry is bound to a test that

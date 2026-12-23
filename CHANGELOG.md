@@ -67,6 +67,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- The installation qualification fails on a file under the installed `shiny/`
+  or `extdata/` folder that the released file list does not hold (IQ-ENV-025);
+  only altered and missing files were detected.
+
+- Qualification meta check M2 also fails for a test case whose id does not
+  agree with the name of its file (stage and area), as `maintaining.md` said it
+  did; it only looked for repeated ids.
+
+- Six qualification requirements that had been taken from the software's
+  behaviour (REQ-VAL-003, REQ-RULE-019, REQ-FILE-006, REQ-FILE-014,
+  REQ-TYPE-012, REQ-TYPE-015) now name a source. What no document states is
+  marked as an observation and recorded as a limitation (LIM-040, LIM-041;
+  LIM-001 and LIM-002 name more requirements), so the traceability matrix shows
+  it beside the statement. REQ-TYPE-012 writes out its table of values. Other
+  requirements still name only source files.
+
+- The qualification report's HTML, Word and PDF renderings show recorded text as
+  the Markdown report does. Text in square brackets was typeset as a formula,
+  `x^2^` as a superscript, `--`, `...` and straight quotes were replaced by
+  typographic characters, and an address with an underscore gained a backslash.
+
+- `run_qualification()` with `formats` holding "pdf" and not "docx" makes the PDF
+  by way of a Word document where a PDF backend is installed, as documented; it
+  used xelatex or lualatex only. A renderer that warns no longer costs the report
+  that format, or replaces the converted PDF by a LaTeX one; the warning is
+  written to `run.log`.
+
+- `run_qualification()` refuses a `filter` that is no regular expression before
+  it creates an evidence bundle; it failed in a stage and left a bundle holding
+  only a log.
+
+- `qualification_requirements()` quotes ids and YAML messages as written when a
+  requirement file is invalid; text in braces was evaluated as R code.
+
 - `columns_specs_from_word()` no longer drops a table row that has no id but
   other cells filled; it aborts with class `dta_word_import_error` naming the
   row (counted below the header row) and the table. Permitted values that

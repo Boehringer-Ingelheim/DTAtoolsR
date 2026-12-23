@@ -589,7 +589,7 @@ deviations:
 limitations:
   - id: LIM-001
     title: A row whose every field is empty is dropped by the CSV reader
-    affects: [REQ-FILE-001, REQ-MATRIX-022]
+    affects: [REQ-FILE-001, REQ-FILE-014, REQ-MATRIX-022]
     reference: tests/testthat/test-validation-oracle.R:296
     consequence: >
       A line with no content at all is treated as a record separator and
@@ -677,7 +677,7 @@ limitations:
 
   - id: LIM-002
     title: '"NaN" in a text column is classified as unconvertible, not missing'
-    affects: [REQ-TYPE-003, REQ-MATRIX-033]
+    affects: [REQ-TYPE-003, REQ-TYPE-012, REQ-TYPE-015, REQ-MATRIX-033]
     reference: tests/testthat/helper-validation-corpus.R:338
     consequence: >
       The string "NaN" parses to NaN, and is.na(NaN) is TRUE, so the strict
@@ -1199,3 +1199,21 @@ limitations:
       and is not pinned. The package has no switch for the reader. When a
       correctly rounded reader of data files lands, LIM-039 is closed by hand,
       and the steps stay as writer steps.
+
+  - id: LIM-040
+    title: A declared column that is absent from the table is reported once for every row
+    affects: [REQ-VAL-003]
+    reference: tests/test-OQ-VAL-columnspec.R (OQ-VAL-001)
+    consequence: >
+      One absent column produces as many "required" errors as the table has
+      rows, and one for a table without rows, so the number of errors says how
+      large the table is, not how many things are wrong with it.
+
+  - id: LIM-041
+    title: A file name pattern matches anywhere in a name unless it anchors itself
+    affects: [REQ-FILE-006]
+    reference: tests/test-OQ-FILE-handlers.R (OQ-FILE-010)
+    consequence: >
+      With pattern = TRUE a declaration such as data[.]csv also accepts a file
+      whose name merely contains it, such as metadata.csv. Write ^ and $ to
+      require the whole name.

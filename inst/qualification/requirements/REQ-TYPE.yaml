@@ -176,13 +176,23 @@ requirements:
 
   - id: REQ-TYPE-012
     text: >
-      Strict numeric conversion shall classify "42", " 42 ", "-3.5", "1e3",
-      "0x10", "Inf", "NaN", "", "   ", NA, "abc", "1,5" and "TRUE" each into
-      its documented value, missing flag and unconvertible flag.
+      Strict numeric conversion shall read "42" and " 42 " as 42, "-3.5" as
+      -3.5, "1e3" as 1000, "0x10" as 16 and "Inf" as infinity, none of them
+      missing or unconvertible; shall mark "", "   " and NA missing and not
+      unconvertible, with no value; shall mark "abc", "1,5" and "TRUE"
+      unconvertible and not missing, with no value; and shall mark "NaN"
+      unconvertible and not missing, with the value NaN.
     risk: high
     category: functional
     covers: [apply_rules, check]
-    source: R/evaluateRules.R
+    source: >
+      vignettes/DTAtools.Rmd, table of raw matrix cells (the missing forms,
+      white space only, surrounding blanks, exponent, hexadecimal "as in
+      tabular data", "NaN", "Inf", "abc", "1,5"); README.md (a numeric column:
+      text that is not a number is an import error; "TRUE" is such text); hand
+      calculation of the decimal, exponent and hexadecimal values. No document
+      states that an unconvertible "NaN" still carries the value NaN: that is an
+      observation of the software (LIM-002).
 
   - id: REQ-TYPE-013
     text: >
@@ -211,12 +221,13 @@ requirements:
     risk: low
     category: functional
     covers: [apply_rules, check]
-    source: R/evaluateRules.R
+    source: >
+      vignettes/DTAtools.Rmd, table of raw matrix cells ("NaN" is never a
+      value); LIM-002
     notes: >
       Pinned rather than endorsed: "NaN" parses to the double NaN, and
       is.na(NaN) is TRUE, so it is classified as unconvertible and reported
-      on the import axis rather than treated as a missing value. Registered
-      as LIM-002.
+      on the import axis rather than treated as a missing value.
 
   # ---- the R backend ------------------------------------------------------------
 
