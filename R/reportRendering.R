@@ -492,13 +492,12 @@
       # Every input is listed, named or not.
       nm <- if (nzchar(table_names[[k]])) table_names[[k]] else paste0("table ", k)
       if (inherits(tbl, "Dataset") || inherits(tbl, "arrow_dplyr_query")) {
-        files <- dta_lazy_source_files(tbl)
+        files <- unique(dta_lazy_source_files(tbl))
         if (length(files) == 0) files <- NA_character_
         kind <- if (inherits(tbl, "Dataset")) "streamed" else "lazy query"
-        validated <- ds@validation_index[[nm]]$source_signal
-        changed <- !is.null(validated) && !identical(validated, dta_table_source_signal(tbl))
+        changed <- dta_changed_files(tbl, ds@validation_index[[nm]]$source_signal)
         for (path in files) {
-          rows[[length(rows) + 1L]] <- input_row(id, nm, kind, path, container = chain_of(nm), changed = changed)
+          rows[[length(rows) + 1L]] <- input_row(id, nm, kind, path, container = chain_of(nm), changed = path %in% changed)
         }
       } else if (inherits(tbl, "RecordBatchReader")) {
         # Read once and spent: no file to name and nothing to hash.

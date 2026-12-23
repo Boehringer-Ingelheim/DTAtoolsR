@@ -13,8 +13,8 @@ dta_refuse_changed_delivery(x, validated)
 table was not checked or reads no file.}
 }
 \value{
-\code{NULL}, invisibly; aborts with a \code{dta_delivery_changed} error when the
-files no longer give \code{validated}.
+\code{NULL}, invisibly; aborts with a \code{dta_delivery_changed} error when
+\code{\link[=dta_changed_files]{dta_changed_files()}} names any.
 }
 \description{
 Refuse to Read the Rows of a Changed Delivery

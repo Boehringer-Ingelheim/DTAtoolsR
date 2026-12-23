@@ -449,13 +449,15 @@ test_that("a query over a streamed file is refused once the file changes, as the
   expect_identical(readLines(export), c("ID\tAGE", "w\t20", "y\t19", "z\t99"))
 })
 
-test_that("loading a corrected file again leaves nothing to refuse the export over", {
+test_that("rows already held or loaded again are exported, whatever became of the file", {
   dir <- withr::local_tempdir()
   path <- file.path(dir, "pl.csv")
   writeLines(c("ID", "a"), path)
   specs <- DTAColumnSpecCollection(columns = list(ID = DTAColumnSpec(id = "ID", type = "SAS Char")))
   ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = "pl.csv")))
   ds <- check(load_file(ds, file = path, handler_index = 1, stream = "always"), persist = FALSE, quiet = TRUE)
+  collected <- ds
+  collected@tables[[1]] <- dplyr::compute(collected@tables[[1]])
 
   writeLines(c("ID", "b", "c"), path)
   export <- file.path(dir, "out.tsv")
@@ -463,8 +465,64 @@ test_that("loading a corrected file again leaves nothing to refuse the export ov
     write_table_to_file(x, table = names(tables(x))[[1]], filename = export, quiet = TRUE, get_md5sum = FALSE)
   }
   expect_error(write(ds), class = "dta_delivery_changed")
+  write(collected)
+  expect_identical(readLines(export), c("ID", "a"))
+  unlink(export)
   write(load_file(ds, file = path, handler_index = 1, stream = "always"))
   expect_identical(readLines(export), c("ID", "b", "c"))
+})
+
+test_that("of a joined query's files the changed one is named, and a removed one fails the check", {
+  dir <- withr::local_tempdir()
+  writeLines(c("ID,AGE", "a,30", "b,70"), file.path(dir, "a.csv"))
+  writeLines(c("ID,ARM", "a,x", "b,y"), file.path(dir, "b.csv"))
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char"),
+    AGE = DTAColumnSpec(id = "AGE", type = "SAS Num"),
+    ARM = DTAColumnSpec(id = "ARM", type = "SAS Char")
+  ))
+  open <- function(name) arrow::open_dataset(file.path(dir, name), format = "csv")
+  joined <- dplyr::left_join(open("a.csv"), open("b.csv"), by = "ID")
+  ds <- check(DTADataSetTabular(id = "d", specs = specs, tables = list(t = joined)), persist = FALSE, quiet = TRUE)
+
+  writeLines(c("ID,ARM", "a,z", "b,z", "c,z"), file.path(dir, "b.csv"))
+  export <- file.path(dir, "out.tsv")
+  refused <- expect_error(
+    write_table_to_file(ds, table = "t", filename = export, quiet = TRUE, get_md5sum = FALSE),
+    class = "dta_delivery_changed"
+  )
+  expect_match(conditionMessage(refused), "b.csv", fixed = TRUE)
+  expect_no_match(conditionMessage(refused), "a.csv", fixed = TRUE)
+  inputs <- DTAtools:::.report_inputs_df(DTA(datasets = list(d = ds), metadata = create_example_DTAMetaData()))
+  expect_identical(inputs$`Size (bytes)` == "changed since validation", c(FALSE, TRUE))
+
+  invisible(gc())
+  unlink(file.path(dir, "b.csv"))
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_match(paste(unlist(messages(ds, as_tibble = FALSE)), collapse = " "), "b[.]csv' not found")
+})
+
+test_that("a query over a converted delivery is not judged on the copy of an old file", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "latin.csv")
+  writeLines(c("ID,AGE", "a,30", "b,70"), path)
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char"),
+    AGE = DTAColumnSpec(id = "AGE", type = "SAS Num")
+  ))
+  ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = "latin.csv", encoding = "latin1")))
+  ds <- load_file(ds, file = path, handler_index = 1, stream = "always")
+  ds@tables[[1]] <- dplyr::select(ds@tables[[1]], ID, AGE)
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_length(messages(ds, as_tibble = FALSE)$id, 0)
+
+  writeLines(c("ID,AGE", "z,99", "y,98", "w,97"), path)
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_match(paste(unlist(messages(ds, as_tibble = FALSE)), collapse = " "), "changed after it was loaded")
+  expect_error(
+    write_table_to_file(ds, table = names(tables(ds))[[1]], filename = file.path(dir, "out.tsv"), quiet = TRUE),
+    class = "dta_delivery_changed"
+  )
 })
 
 test_that("the files behind a query are found through joins, unions and nesting", {

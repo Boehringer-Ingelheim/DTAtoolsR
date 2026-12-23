@@ -1254,8 +1254,10 @@ limitations:
       A group rule keeps an entry in R for every distinct group. A uniqueness
       rule keeps every distinct key: in Arrow's memory while Arrow counts them
       over a dataset before the scan, and in R where it does not (with
-      fail_fast, for a query or a one-shot stream, for a logical key column, or
-      with DTAtools.stream_arrow_unique = FALSE). The row-key rule of a matrix
+      fail_fast, for a query or a one-shot stream, for a logical key column or
+      one the source does not hold as text, when Arrow's count fails as it does
+      for a numeric key holding a value that is no number, or with
+      DTAtools.stream_arrow_unique = FALSE). The row-key rule of a matrix
       dataset is a uniqueness rule with one key per row. A delivery with
       millions of groups or keys needs that memory whatever the batch size. The
       memory case measures a delivery whose one uniqueness rule Arrow counts,

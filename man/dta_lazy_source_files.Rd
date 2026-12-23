@@ -13,8 +13,6 @@ dta_lazy_source_files(x)
 A character vector of paths, possibly empty.
 }
 \description{
-A dataset's own files, and for a query those of the data under it, of the
-other side of a join and of what a union adds. An in-memory table, a
-record-batch reader and anything else without files gives none.
+The Files a Lazily Held Table Reads
 }
 \keyword{internal}

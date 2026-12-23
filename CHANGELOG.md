@@ -77,6 +77,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   validation" for such a file, where it gave the new file's size and time as
   those of the validated one. Run `check()` again after a delivery changes.
 
+- `check()` of a query over a streamed file that had been removed aborted with
+  an Arrow error; the table now fails and names the file, as a streamed table
+  does. A query over a delivery in another encoding that had changed was judged
+  on the converted copy of the old file; it now fails and asks to load the file
+  again.
+
 - `explain_messages()` printed "Must be one of: .", "Must be of type: ." or
   "Must be at most  character(s)." for a finding whose rows could not be read.
   "Should be" now states what the check recorded, or else the finding's own

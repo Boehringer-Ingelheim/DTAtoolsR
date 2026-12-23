@@ -1229,12 +1229,11 @@ dta_load_tabular <- function(x, file, handler, name, stream, column_names = NULL
 
 # The files a lazily held table plans to scan that are no longer there.
 #
-# Only an Arrow `Dataset` is inspected. That is what `load_file(stream =
-# "always")` produces, it is the only holding whose backing files are knowable
-# without consuming it (the file list is read from the plan, not from disk), and
-# it is the one `dta_table_change_signal()` already fingerprints the same way. A
-# materialised Table has no files; a reader or a query is left to the scanner,
-# which is where any other failure has always surfaced.
+# An Arrow `Dataset`, which is what `load_file(stream = "always")` produces, and
+# a query over one: their backing files are knowable without consuming them (the
+# file list is read from the plan, not from disk). A materialised Table has no
+# files; a reader is left to the scanner, which is where any other failure has
+# always surfaced.
 #
 # `dta_dataset_source_files()`, not `$files`, for the same reason the change
 # signal uses it: a dataset over a non-UTF-8 delivery scans a transcoded COPY,
@@ -1250,15 +1249,7 @@ dta_load_tabular <- function(x, file, handler, name, stream, column_names = NULL
 # holding is a reason to fall back to scanning, not a reason to fail.
 #' @keywords internal
 dta_missing_table_files <- function(table) {
-  if (!inherits(table, "Dataset")) {
-    return(character(0))
-  }
-
-  files <- dta_dataset_source_files(table)
-  if (length(files) == 0) {
-    return(character(0))
-  }
-
+  files <- dta_lazy_source_files(table)
   files[!file.exists(files)]
 }
 
@@ -1946,6 +1937,9 @@ S7::method(check, DTADataSetTabular) <- function(
     # (NA size, NA mtime), so a repeated check() skips exactly as it would for
     # an undelivered file target rather than re-reporting the same absence.
     absent_files <- dta_missing_table_files(current_table)
+    # A query stays on the converted copy it was made over: judging that copy
+    # would pass the new delivery without reading it.
+    outdated_files <- dta_outdated_copy_files(current_table)
 
     # What a matrix adds to a table (its header findings, the row bounds) is
     # derived from state recorded at load time, so it can have gone stale. That
@@ -1957,6 +1951,11 @@ S7::method(check, DTADataSetTabular) <- function(
       sprintf(
         "Table '%s' cannot be read: file '%s' not found.",
         table_name, absent_files[[1]]
+      )
+    } else if (length(outdated_files) > 0) {
+      sprintf(
+        "Table '%s' cannot be read: file '%s' changed after it was loaded; load it again.",
+        table_name, outdated_files[[1]]
       )
     } else {
       table_structure$failure
