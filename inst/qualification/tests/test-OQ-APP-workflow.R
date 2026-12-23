@@ -199,8 +199,10 @@ test_that("OQ-APP-021 | a document built from a template takes its base metadata
   })
 
   # Where a datasets[] reference leads. outside.yaml exists and is valid, so
-  # only its place can refuse it. No gf_dataset.yaml lies at either path below
+  # only its place can refuse it. No gf_dataset.yaml lies at any path below
   # that names one; a file of that name is bundled with the package.
+  dir.create(file.path(lib, "templates-other"))
+  stopifnot(file.copy(file.path(lib, "outside.yaml"), file.path(lib, "templates-other")))
   resolve <- qapp_fn("resolve_template_dataset_path")
   template <- file.path(lib, "templates", "oq_parent.dta-template.yaml")
   real <- function(path) normalizePath(path, winslash = "/", mustWork = TRUE)
@@ -212,13 +214,29 @@ test_that("OQ-APP-021 | a document built from a template takes its base metadata
   refused <- c(
     "climbing out to a file that exists" = "../outside.yaml",
     "an absolute path to a file that exists" = real(file.path(lib, "outside.yaml")),
+    "a folder beside the template's, named like it" = "../templates-other/outside.yaml",
     "climbing out to a name a bundled file has" = "../gf_dataset.yaml",
+    "a sub-folder path ending in a name a bundled file has" = "sub/gf_dataset.yaml",
     "an absolute path ending in a name a bundled file has" = paste0(real(lib), "/gf_dataset.yaml")
   )
   qa_step(
-    "a reference that is absolute or climbs out resolves to nothing",
+    "a reference that is absolute, climbs out or names no file in a sub-folder resolves to nothing",
     stats::setNames(rep("", length(refused)), names(refused)),
     vapply(refused, resolve, "", template_path = template)
+  )
+
+  # Nor is a name the folder holds that leads out of it: a link (on Windows a
+  # junction, which needs no privilege) to another folder.
+  dir.create(file.path(lib, "linked"))
+  dir.create(file.path(lib, "elsewhere"))
+  link <- if (.Platform$OS.type == "windows") Sys.junction else file.symlink
+  qa_check(
+    "control: the link is made",
+    link(file.path(lib, "elsewhere"), file.path(lib, "linked", "gf_dataset.yaml"))
+  )
+  qa_step(
+    "a link out of the folder is not answered with the bundled file of its name",
+    "", resolve("gf_dataset.yaml", file.path(lib, "linked", "t.yaml"))
   )
 
   # The application applies it: two templates alike but for their id, label and
@@ -287,8 +305,18 @@ test_that("OQ-APP-022 | a vocabulary replaces a column's pending values and clea
     qa_check("without a message", is.null(rv$col_msg))
     qa_check("and the specification is unchanged until the column is saved", identical(held, rv$dta))
 
-    session$setInputs(col_save = 0)
+    # Saved, the picked values are the column's, in place of its pattern.
     form("GREEN\nBLUE", "")
+    session$setInputs(col_save = 1)
+    column <- DTAtools::datasets(rv$dta, "colours")@specs@columns$COLOUR
+    qa_step(
+      "saving the column writes the picked values into the specification",
+      list(values = c("GREEN", "BLUE"), pattern = NULL),
+      list(values = column@values, pattern = column@pattern)
+    )
+    held <- rv$dta
+    session$setInputs(col_edit_click = 0)
+    session$setInputs(col_edit_click = 1)
     attempt <- 1L
     for (ref in c("orphan@1.0", "no_such_vocabulary@1.0")) {
       attempt <- attempt + 1L

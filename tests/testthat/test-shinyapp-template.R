@@ -443,6 +443,29 @@ test_that("a reference with a directory part never falls back to a bundled file 
   }
 })
 
+test_that("a link beside the template that leads outside it is not replaced by a bundled file", {
+  root <- withr::local_tempdir()
+  folder <- file.path(root, "tpl")
+  outside <- file.path(root, "outside")
+  dir.create(folder)
+  dir.create(outside)
+  link <- file.path(folder, "gf_dataset.yaml")
+  # A file symlink needs a privilege on Windows; a junction (to a folder) none.
+  made <- if (.Platform$OS.type == "windows") {
+    Sys.junction(outside, link)
+  } else {
+    file.create(file.path(outside, "gf_dataset.yaml"))
+    file.symlink(file.path(outside, "gf_dataset.yaml"), link)
+  }
+  skip_if_not(isTRUE(made), "links cannot be created here")
+
+  fn <- app_fn("resolve_template_dataset_path")
+  expect_identical(fn("gf_dataset.yaml", file.path(folder, "t.yaml")), "")
+  # And when the link leads nowhere.
+  unlink(outside, recursive = TRUE)
+  expect_identical(fn("gf_dataset.yaml", file.path(folder, "t.yaml")), "")
+})
+
 # ---- dta_template_choices / default / allow_custom -------------------------
 
 test_that("dta_template_choices() expands a plain character vector of choices", {

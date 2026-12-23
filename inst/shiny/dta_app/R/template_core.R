@@ -407,7 +407,7 @@ dta_template_list_fields <- function() {
 #
 # Resolution order:
 # 1) relative to template file directory, and still inside it
-# 2) package extdata root, for a bare file name only
+# 2) package extdata root, for a bare file name that the directory does not hold
 # source: is relative to the template file's folder (<library root>/templates/);
 # supporting files must stay inside that folder too.
 resolve_template_dataset_path <- function(ref, template_path) {
@@ -422,8 +422,14 @@ resolve_template_dataset_path <- function(ref, template_path) {
   td <- dirname(template_path %||% "")
   if (nzchar(td)) {
     p2 <- file.path(td, ref)
-    if (file.exists(p2) && .dta_path_under(p2, td)) {
-      return(normalizePath(p2, winslash = "/", mustWork = TRUE))
+    # An entry of that name beside the template is the one meant. Should it
+    # lead outside the folder, or nowhere (a link), it is refused: no other
+    # file may stand in for it. The listing shows a dangling symlink, which
+    # file.exists() does not.
+    if (file.exists(p2) || ref %in% list.files(td, all.files = TRUE)) {
+      # A folder is no dataset file, and a dangling junction reads as one.
+      inside <- file.exists(p2) && !dir.exists(p2) && .dta_path_under(p2, td)
+      return(if (inside) normalizePath(p2, winslash = "/", mustWork = TRUE) else "")
     }
   }
 

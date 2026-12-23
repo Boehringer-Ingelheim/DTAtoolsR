@@ -102,6 +102,17 @@ test_that("OQ-APP-003 | a missing dependency is reported once, naming every one 
     c(shiny = FALSE, bslib = TRUE, DT = TRUE, shinyjs = TRUE),
     vapply(c(shiny = "shiny", bslib = "bslib", DT = "DT", shinyjs = "shinyjs"), named, logical(1))
   )
+  # With all four missing, so that shiny itself has to be named as well.
+  condition <- qapp_with_packages_unavailable(
+    c("shiny", "bslib", "DT", "shinyjs"),
+    tryCatch(run_dta_app(launch.browser = FALSE), error = function(e) e)
+  )
+  text <- cli::ansi_strip(paste(conditionMessage(condition), collapse = " "))
+  qa_step(
+    "with every required package missing, every one is named",
+    c(shiny = TRUE, bslib = TRUE, DT = TRUE, shinyjs = TRUE),
+    vapply(c(shiny = "shiny", bslib = "bslib", DT = "DT", shinyjs = "shinyjs"), named, logical(1))
+  )
   qa_step("and nothing is handed to shiny::runApp()", 0L, launched)
 })
 
@@ -308,6 +319,14 @@ test_that("OQ-APP-010 | replacing a bound delivery requires confirmation | REQ-A
       )
     )
 
+    session$setInputs(cancel_overwrite = 1)
+    qa_step(
+      "cancelling drops the pending delivery and keeps the bound table",
+      list(pending = FALSE, ages = ages(first)),
+      list(pending = !is.null(rv$pending_upload), ages = held())
+    )
+
+    session$setInputs(up_1_1 = qapp_upload_value(other, "clinical_data.csv"))
     session$setInputs(confirm_overwrite = 1)
     qa_step("confirming clears the pending delivery", TRUE, is.null(rv$pending_upload))
     qa_step("the second delivery replaces the first", ages(other), held())
@@ -789,6 +808,16 @@ test_that("OQ-APP-098 | removing a column re-validates the loaded data, moving o
     session$setInputs(check_all = 2)
     qa_step("checked again, the delivery still passes", "pass", as_status(rv$status, "clinical_data"))
 
+    session$setInputs(col_up_click = 2)
+    qa_step(
+      "moved back up, the order is the specification's again",
+      c("STUDYID", "VISIT"), qapp_clinical_columns(rv)[1:2]
+    )
+    qa_step(
+      "and that move is not checked until asked either",
+      "pending", as_status(rv$status, "clinical_data")
+    )
+
     # No rule uses BMI, so it may be removed; the delivery still carries it, and
     # a column the specification does not declare is a finding (REQ-VAL-004).
     session$setInputs(col_del_click = match("BMI", qapp_clinical_columns(rv)))
@@ -1150,6 +1179,8 @@ test_that("OQ-APP-060 | a file-input value that is not an upload from Shiny's ow
     "an upload folder name that is not hexadecimal" = c(strrep("g", 24), "0.yaml"),
     "an upload folder name with upper-case letters" = c(strrep("CD", 12), "0.yaml"),
     "an upload folder name of 23 characters" = c(strrep("e", 23), "0.yaml"),
+    "an upload folder name of 25 characters" = c(strrep("f", 25), "0.yaml"),
+    "a file extension that is not letters and digits" = c(strrep("a3", 12), "0.y_ml"),
     "its upload folder one level further down" = c("qa-deeper", strrep("b2", 12), "0.yaml")
   )
   withr::defer(unlink(file.path(tempdir(), vapply(misplaced, `[[`, "", 1L)), recursive = TRUE))

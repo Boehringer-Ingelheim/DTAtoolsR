@@ -1041,7 +1041,7 @@ write_validation_report(dta, "validation_report.html")
 YAML, upload a data file per dataset, run validation, browse the errors, edit
 the metadata and export the document — including the HTML validation report,
 via a "Report" download button alongside the CSV/TSV/XLSX exports. It needs
-the suggested packages **shiny**, **bslib** and **DT**. Datasets of every type
+the suggested packages **shiny**, **bslib**, **DT** and **shinyjs**. Datasets of every type
 — tabular, matrix and file — can be added and edited there; a matrix dataset
 gets a Row labels editor and a Matrix layout editor for its data columns, size
 and cell values.

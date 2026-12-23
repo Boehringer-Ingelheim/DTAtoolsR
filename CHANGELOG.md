@@ -72,7 +72,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   folder was answered with a bundled file of the same name, if there was one:
   the document was built from a different dataset and nothing said so. Such a
   reference now resolves to nothing and creation is refused; only a bare file
-  name still reaches a bundled file.
+  name still reaches a bundled file, and only when the template's folder holds
+  nothing of that name (a link there that leads outside it is refused too).
 - The installation qualification fails on a file under the installed `shiny/`
   or `extdata/` folder that the released file list does not hold (IQ-ENV-025);
   only altered and missing files were detected.

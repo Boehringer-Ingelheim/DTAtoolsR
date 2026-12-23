@@ -293,6 +293,68 @@ zipped_text <- function(path, member, xpath) {
   xml2::xml_text(xml2::xml_find_all(xml2::read_xml(file.path(dir, member)), xpath))
 }
 
+test_that("the downloads keep every dataset's entries and say where a column finding is", {
+  local_packaged_library()
+  spec <- withr::local_tempfile(fileext = ".yaml")
+  writeLines(c(
+    "metadata: {title: Two datasets, version: \"1\"}",
+    "datasets:",
+    "  - id: people",
+    "    type: tabular",
+    "    files: {filename: \"people.*[.]csv\", type: csv, pattern: true}",
+    "    columns:",
+    "      - {id: ID, type: SAS Char, nullable: false}",
+    "      - {id: AGE, type: SAS Num, label: Age in years}",
+    "      - {id: SEX, type: SAS Char, values: [F, M], description: Sex as reported}",
+    "    rules:",
+    "      - {id: adults, type: col_range, columns: AGE, min: 18, max: 65}",
+    "  - id: visits",
+    "    type: tabular",
+    "    files: {filename: \"visits.csv\", type: csv}",
+    "    columns:",
+    "      - {id: VISIT, type: SAS Char, label: Visit code}",
+    "      - {id: DAY, type: SAS Num}",
+    "    rules:",
+    "      - {id: first_month, type: col_range, columns: DAY, min: 1, max: 30}"
+  ), spec)
+  # Data row 2 lacks the required ID, data row 3 holds a SEX that is not allowed.
+  data <- file.path(withr::local_tempdir(), "people_batch.csv")
+  writeLines(c("ID,AGE,SEX", "S1,30,F", ",40,M", "S3,50,X"), data)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(spec, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(data, "people_batch.csv"))
+    session$setInputs(check_all = 1)
+    written <- function(id) {
+      read_outputs(session, id)
+      session$getOutput(id)
+    }
+
+    table <- utils::read.csv(written("dl_msgs_csv"), colClasses = "character")
+    expect_identical(
+      as.list(table[order(table$Row), c("Dataset", "Table", "Row", "Column")]),
+      list(
+        Dataset = c("people", "people"), Table = c("people_batch", "people_batch"),
+        Row = c("2", "3"), Column = c("ID", "SEX")
+      )
+    )
+
+    input <- yaml::yaml.load_file(spec)$datasets
+    whole <- yaml::yaml.load_file(written("dl_yaml"))$datasets
+    expect_length(whole, 2L)
+    for (i in 1:2) {
+      for (part in c("columns", "rules")) {
+        expect_length(whole[[i]][[part]], length(input[[i]][[part]]))
+        # Every key the input states, with its value.
+        for (j in seq_along(input[[i]][[part]])) {
+          stated <- input[[i]][[part]][[j]]
+          expect_equal(whole[[i]][[part]][[j]][names(stated)], stated)
+        }
+      }
+    }
+  })
+})
+
 test_that("every download holds what the document and its data hold", {
   local_packaged_library()
   input_spec <- yaml::yaml.load_file(app_fixture_path("clinical_dta.yaml"))
@@ -324,9 +386,10 @@ test_that("every download holds what the document and its data hold", {
       expect_identical(table$Dataset, rep("clinical_data", 7L))
       expect_identical(table$Source, rep("rule", 7L))
       expect_setequal(table$Rule, broken)
-      # Each message is the one of the rule beside it.
+      # Each message is the one of the rule beside it, and says it was broken.
       for (i in seq_len(nrow(table))) {
         expect_match(table$Message[i], paste0("'", table$Rule[i], "'"), fixed = TRUE)
+        expect_match(table$Message[i], "violat")
       }
       # The range rule names the column and the bounds the YAML gives it.
       range_message <- table$Message[table$Rule == "rule_range_example"]

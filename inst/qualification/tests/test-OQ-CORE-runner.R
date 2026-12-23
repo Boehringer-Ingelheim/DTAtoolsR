@@ -430,17 +430,34 @@ test_that("OQ-CORE-007 | the requirements load completely or not at all | REQ-CO
   # A malformed requirement file must stop the run rather than shrink the set
   # it reports on: a silently truncated requirement list would report full
   # coverage of a subset.
-  broken <- qa_tempdir()
-  dir.create(file.path(broken, "requirements"))
-  writeLines(
-    c("area: BAD", "title: Broken", "requirements:", "  - id: REQ-BAD-001", "    text: no risk or category given"),
-    file.path(broken, "requirements", "REQ-BAD.yaml")
+  # One fault per fixture, so that each check is the only one that can refuse.
+  complete <- c(
+    text = "    text: complete", risk = "    risk: low",
+    category = "    category: functional", covers = "    covers: [check]"
   )
-  err <- tryCatch(qual_requirements_df(broken), error = function(e) e)
-  qa_check(
-    "a requirement missing its risk rating aborts the read, naming the schema",
-    inherits(err, "error") && grepl("do not satisfy their schema", conditionMessage(err), fixed = TRUE)
+  read_with <- function(lines) {
+    dir <- qa_tempdir()
+    dir.create(file.path(dir, "requirements"))
+    writeLines(
+      c("area: BAD", "title: Broken", "requirements:", "  - id: REQ-BAD-001", lines),
+      file.path(dir, "requirements", "REQ-BAD.yaml")
+    )
+    tryCatch(qual_requirements_df(dir), error = function(e) e)
+  }
+  qa_step("control: the complete fixture is read", "REQ-BAD-001", read_with(complete)$id)
+  refusals <- c(
+    text = "text is empty", risk = "risk must be one of",
+    category = "category is not one of the permitted values",
+    covers = "covers must name at least one exported symbol"
   )
+  for (field in names(refusals)) {
+    err <- read_with(complete[names(complete) != field])
+    said <- if (inherits(err, "error")) gsub("[[:space:]]+", " ", cli::ansi_strip(conditionMessage(err))) else ""
+    qa_check(
+      sprintf("a requirement missing its %s aborts the read, naming that fault", field),
+      grepl("do not satisfy their schema", said, fixed = TRUE) && grepl(refusals[[field]], said, fixed = TRUE)
+    )
+  }
 
   # What the files hold is quoted in the abort, never read as markup.
   quoted <- qa_tempdir()

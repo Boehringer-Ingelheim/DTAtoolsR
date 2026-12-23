@@ -220,7 +220,9 @@ requirements:
       contacts in the new document's metadata. A datasets[] reference in the
       template shall resolve only to a file inside the directory the template
       itself was found in, or to a bundled file named without a path; a
-      reference that is absolute, or that climbs out of that directory, shall
+      bundled file shall not stand in for a reference that has a path, nor for
+      a name that directory holds. A reference that is absolute, that climbs
+      out of that directory or that leads out of it through a link shall
       resolve to nothing rather than to the file it names.
     risk: medium
     category: functional
