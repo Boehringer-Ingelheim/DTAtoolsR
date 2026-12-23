@@ -75,10 +75,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   not exist; `max_errors` is not ignored for a table in memory, and checking
   again with a larger cap needs `force = TRUE`; the SAS date, time and
   date-time formats check the shape of a value only. The streaming memory
-  figures were measured with the in-memory copy still loaded: they are replaced
-  by figures from `benchmarks/bench_streaming.R`, which now runs every
-  measurement in a fresh process, and the statement that a streamed check is
-  twice as slow is removed. A second copy of part of the 0.18.1 section of this
+  figures were the object sizes of one batch and of the whole table, not the
+  memory of the process: they are replaced by figures from
+  `benchmarks/bench_streaming.R`, which now runs every measurement in a fresh
+  process, and the statement that a streamed check is twice as slow is removed
+  (the timings are in `benchmarks/streaming.csv`). A second copy of part of the 0.18.1 section of this
   file is removed. The README no longer says that `write_table_to_file()` writes
   only tables that passed validation: it does not check the validation state.
   Stale comments, test titles and statements in the qualification suite's

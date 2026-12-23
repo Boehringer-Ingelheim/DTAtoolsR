@@ -1766,7 +1766,7 @@ table in memory has no such store: check it again with a larger cap and
 | Situation | Use | Why |
 |---|---|---|
 | The file fits in memory comfortably | `"never"`, or the default | Import errors are reported at load |
-| The file is larger than memory, or close to it | `"always"` | The only option that works at all |
+| The file is larger than memory, or close to it | `"always"` | The table is never held in memory |
 | You will validate the same table many times | `"never"` | Every scan re-parses from disk; an in-memory table is parsed once |
 | A large compressed file (`.csv.gz`) | `"auto"` handles it | The size test multiplies a `.gz`'s on-disk bytes by an expansion estimate |
 | You just want a verdict, with no `DTA` object | `validate_file_stream()` | Same scan, without the object model |
@@ -1827,10 +1827,12 @@ The scan never holds the whole table. What bounds each part of it:
 Process memory still grows with the file, but more slowly than it does in
 memory. In `benchmarks/bench_streaming.R` (20 columns, 2 % bad rows, one
 uniqueness and one grouped rule, each run in a fresh R process), going from
-50,000 to 800,000 rows took peak resident memory from 417 to 656 MB for the
-streamed check and from 416 to 1199 MB for the in-memory one; a process that
+50,000 to 800,000 rows took peak resident memory from 415 to 662 MB for the
+streamed check and from 412 to 1084 MB for the in-memory one; a process that
 had only loaded the package stood at 283 MB. R's own heap peaked at 317 MB in
-the streamed check at both 200,000 and 800,000 rows.
+the streamed check at both 200,000 and 800,000 rows. These figures are from
+one run on one machine; the in-memory peak in particular has differed by more
+than 100 MB between runs.
 
 Use it when *holding* the file is the problem.
 

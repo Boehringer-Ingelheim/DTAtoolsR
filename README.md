@@ -617,10 +617,12 @@ verdict.
 Process memory still grows with the file, but more slowly than it does in
 memory. In `benchmarks/bench_streaming.R` (20 columns, 2 % bad rows, one
 uniqueness and one grouped rule, each run in a fresh R process), going from
-50,000 to 800,000 rows took peak resident memory from 417 to 656 MB for the
-streamed check and from 416 to 1199 MB for the in-memory one; a process that
+50,000 to 800,000 rows took peak resident memory from 415 to 662 MB for the
+streamed check and from 412 to 1084 MB for the in-memory one; a process that
 had only loaded the package stood at 283 MB. R's own heap peaked at 317 MB in
-the streamed check at both 200,000 and 800,000 rows.
+the streamed check at both 200,000 and 800,000 rows. These figures are from
+one run on one machine; the in-memory peak in particular has differed by more
+than 100 MB between runs.
 
 Two options are worth knowing:
 

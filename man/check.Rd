@@ -217,8 +217,9 @@ If NULL, uses default validation artifact directory per dataset.}
 \item{quiet}{Logical. If TRUE, suppresses console output. Default is FALSE.}
 \item{validation_run}{Character or NULL (default). The identifier recorded
 as \code{validation_run} for every target of this call, including the
-ones skipped as unchanged (see \code{\link{results}()}). NULL generates
-one. The dataset methods take the argument too.}
+ones skipped as unchanged (see \code{\link{results}()}); a table with
+status \code{"unspecified"} records none. NULL generates one. The
+dataset methods take the argument too.}
 \item{batch_rows}{Integer. Rows per batch when scanning a table that was
 loaded with \code{stream = "always"} (see \code{\link{load_file}}).
 Ignored for tables held in memory. Defaults to

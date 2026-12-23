@@ -231,6 +231,8 @@ results <- do.call(rbind, lapply(row_counts, function(n) {
     load_peak_heap_mb = load_only[[2]],
     eager_peak_heap_mb = eager[[2]],
     stream_peak_heap_mb = streamed[[2]],
+    eager_s = eager[[3]],
+    stream_s = streamed[[3]],
     stringsAsFactors = FALSE
   )
   print(out, row.names = FALSE)

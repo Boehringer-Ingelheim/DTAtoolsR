@@ -881,11 +881,10 @@ dta_template_check_sealed <- function(parent_def, merged, child_id) {
 
 # Is the value at a required path actually filled?
 #
-# A blank is NOT a fill. The four states let an author write `key: ""` to mean
-# "present but blank", which is a legitimate answer everywhere else -- but the
-# point of `required:` is that somebody made a real choice, so an empty string
-# fails it exactly as an absent key does. `NA` is not treated as blank: a
-# scalar `NA` counts as filled.
+# A blank is NOT a fill. `key: ""` is a value to the section states above, and
+# a legitimate answer everywhere else -- but the point of `required:` is that
+# somebody made a real choice, so an empty string fails it exactly as an absent
+# key does. `NA` is not treated as blank: a scalar `NA` counts as filled.
 dta_template_path_is_filled <- function(value) {
   if (is.null(value) || length(value) == 0) {
     return(FALSE)
