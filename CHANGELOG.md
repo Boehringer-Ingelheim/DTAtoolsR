@@ -67,6 +67,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- A template's `datasets:` reference with a directory part (`../x.yaml`,
+  `sub/x.yaml`, an absolute path) that did not resolve inside the template's
+  folder was answered with a bundled file of the same name, if there was one:
+  the document was built from a different dataset and nothing said so. Such a
+  reference now resolves to nothing and creation is refused; only a bare file
+  name still reaches a bundled file.
 - The installation qualification fails on a file under the installed `shiny/`
   or `extdata/` folder that the released file list does not hold (IQ-ENV-025);
   only altered and missing files were detected.

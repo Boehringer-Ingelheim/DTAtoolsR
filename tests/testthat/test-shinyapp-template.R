@@ -425,6 +425,24 @@ test_that("a template dataset reference cannot escape the template directory", {
   expect_identical(fn(normalizePath(secret, winslash = "/", mustWork = TRUE), tpl), "")
 })
 
+test_that("a reference with a directory part never falls back to a bundled file of that name", {
+  root <- tempfile()
+  dir.create(file.path(root, "tpl"), recursive = TRUE)
+  on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+  tpl <- file.path(root, "tpl", "t.yaml")
+
+  fn <- app_fn("resolve_template_dataset_path")
+  # The bare name reaches the bundled file; no other spelling of it does.
+  expect_identical(basename(fn("gf_dataset.yaml", tpl)), "gf_dataset.yaml")
+  refused <- c(
+    "../gf_dataset.yaml", "..\\gf_dataset.yaml", "sub/gf_dataset.yaml",
+    paste0(normalizePath(root, winslash = "/"), "/gf_dataset.yaml"), "..", "."
+  )
+  for (ref in refused) {
+    expect_identical(fn(ref, tpl), "", info = ref)
+  }
+})
+
 # ---- dta_template_choices / default / allow_custom -------------------------
 
 test_that("dta_template_choices() expands a plain character vector of choices", {

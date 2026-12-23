@@ -725,10 +725,7 @@ test_that("OQ-APP-056 | no field above a row label that is not first, and moving
   qa_step("moving the first row label down while it has no field is refused", FALSE, down$ok)
   up <- move(dta, "gene_counts", "GENE_NAME", "up")
   qa_step("and so is moving another row label into first place", FALSE, up$ok)
-  qa_step(
-    "the order of the row labels is unchanged",
-    c("GENE_ID", "GENE_NAME", "NOTE", "BIOTYPE"), names(datasets(dta, "gene_counts")@specs@columns)
-  )
+  qa_check("neither refused move hands back a reordered document", is.null(down$value) && is.null(up$value))
   # Moving two later row labels is allowed and leaves every header as it was.
   ok <- move(dta, "gene_counts", "NOTE", "down")
   qa_step("moving a later row label is accepted", TRUE, ok$ok)

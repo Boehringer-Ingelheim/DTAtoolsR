@@ -402,11 +402,12 @@ dta_template_list_fields <- function() {
 # ever name a file inside the directory the template was found in, or a
 # bundled file by bare name -- never an arbitrary path elsewhere on disk. An
 # absolute ref and any ".." that climbs out of the template directory both
-# resolve to nothing rather than to whatever they happen to point at.
+# resolve to nothing: neither to whatever they happen to point at, nor to a
+# bundled file that merely has the same name.
 #
 # Resolution order:
 # 1) relative to template file directory, and still inside it
-# 2) package extdata root, by basename only
+# 2) package extdata root, for a bare file name only
 # source: is relative to the template file's folder (<library root>/templates/);
 # supporting files must stay inside that folder too.
 resolve_template_dataset_path <- function(ref, template_path) {
@@ -426,10 +427,15 @@ resolve_template_dataset_path <- function(ref, template_path) {
     }
   }
 
-  # 2) package extdata root, by basename -- a reference cannot reach outside
-  # this directory either.
-  p3 <- system.file("extdata", basename(ref), package = "DTAtools")
-  if (nzchar(p3) && file.exists(p3)) {
+  # 2) package extdata root, for a bare name. A reference with a directory part
+  # names one particular file; a bundled file of the same name is another one,
+  # and building from it would change the document without a word.
+  if (!identical(basename(ref), ref)) {
+    return("")
+  }
+  p3 <- system.file("extdata", ref, package = "DTAtools")
+  # Not a folder: "." and ".." are bare names too.
+  if (nzchar(p3) && !dir.exists(p3)) {
     return(normalizePath(p3, winslash = "/", mustWork = TRUE))
   }
 

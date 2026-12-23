@@ -88,13 +88,11 @@ test_that("OQ-CORE-001 | the evidence bundle contains every required file | REQ-
     sort(on_disk), sort(listed)
   )
 
-  # And the hashes must be of the files as they stand, not of anything else.
-  first <- listed[[1]]
-  qa_step(
-    sprintf("the recorded hash of %s matches the file", first),
-    qa_hash_file(file.path(bundle$bundle_dir, first)),
-    sub("  .*$", "", readLines(manifest)[[1]])
-  )
+  # And the hashes must be of the files as they stand, not of anything else:
+  # every one of them, the run log among them.
+  recorded <- sub("  .*$", "", readLines(manifest))
+  actual <- vapply(file.path(bundle$bundle_dir, listed), qa_hash_file, character(1), USE.NAMES = FALSE)
+  qa_step("every recorded hash matches its file", character(0), listed[actual != recorded])
 })
 
 test_that("OQ-CORE-002 | an existing evidence bundle is never overwritten | REQ-CORE-002", {

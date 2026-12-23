@@ -263,6 +263,8 @@ test_that("IQ-ENV-016 | installed inst/ files match the baseline sha256 manifest
     testthat::skip("the baseline manifest is sha256 and this R (< 4.5) has no tools::sha256sum")
   }
   lines <- lines[!startsWith(lines, "#") & nzchar(lines)]
+  # A manifest cut down to its header would otherwise report that all 0 files match.
+  qa_check("the manifest lists files", length(lines) > 0)
   expected_hash <- sub("  .*$", "", lines)
   rel_path <- sub("^[0-9a-f]+  ", "", lines)
 

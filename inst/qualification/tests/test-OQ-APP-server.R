@@ -29,41 +29,64 @@ test_that("OQ-APP-001 | the launcher takes the arguments its documentation names
   )
 })
 
-test_that("OQ-APP-002 | the launcher resolves the application bundled with the package | REQ-APP-002", {
+test_that("OQ-APP-002 | the launcher resolves the application bundled with the package and hands it to shiny::runApp() | REQ-APP-002 REQ-APP-001", {
   dir <- qapp_skip_unless_app_installed()
 
-  qa_check("the application directory is found", nzchar(dir))
+  # shiny::runApp() is replaced by a recorder: nothing is served, and what the
+  # launcher would have started is read off its arguments.
+  calls <- list()
+  testthat::local_mocked_bindings(
+    runApp = function(...) {
+      calls[[length(calls) + 1L]] <<- list(...)
+      invisible(NULL)
+    },
+    .package = "shiny"
+  )
+  by_name <- function(x) x[sort(names(x), method = "radix")]
+
+  run_dta_app(launch.browser = FALSE, port = 4321L, quiet = TRUE)
+  run_dta_app()
+
+  qa_step("each launch calls shiny::runApp() once", 2L, length(calls))
   qa_step(
-    "and it holds the application's entry point",
-    TRUE, file.exists(file.path(dir, "app.R"))
+    "with the bundled directory, the caller's browser flag and port, and the further argument",
+    list(appDir = dir, launch.browser = FALSE, port = 4321L, quiet = TRUE),
+    by_name(calls[[1]])
   )
-  qa_check(
-    "together with the helper files the application sources",
-    length(qapp_helper_files(dir)) > 0
+  qa_step(
+    "by default the browser opens and no port is passed",
+    list(appDir = dir, launch.browser = TRUE),
+    by_name(calls[[2]])
   )
+  qa_check("and the directory holds the application's entry point", file.exists(file.path(dir, "app.R")))
 })
 
 test_that("OQ-APP-003 | a missing dependency is reported once, naming every one | REQ-APP-003", {
   qapp_skip_unless_app_installed()
 
-  # The application needs three packages. Reporting them one at a time would
-  # make a user install, retry, and be told about the next one; naming all of
-  # them at once is the difference between one round trip and three.
+  launched <- 0L
+  testthat::local_mocked_bindings(
+    runApp = function(...) launched <<- launched + 1L,
+    .package = "shiny"
+  )
+
+  # Reporting missing packages one at a time would make a user install, retry,
+  # and be told about the next one.
   condition <- qapp_with_packages_unavailable(
-    c("bslib", "DT"),
+    c("bslib", "DT", "shinyjs"),
     tryCatch(run_dta_app(launch.browser = FALSE), error = function(e) e)
   )
   qa_check("a missing dependency raises a condition", inherits(condition, "condition"))
 
-  text <- paste(conditionMessage(condition), collapse = " ")
+  # Whole words: the product's own name holds "DT", and "shinyjs" holds "shiny".
+  text <- cli::ansi_strip(paste(conditionMessage(condition), collapse = " "))
+  named <- function(pkg) grepl(paste0("\\b", pkg, "\\b"), text)
   qa_step(
-    "and the condition names every package that is missing",
-    c(bslib = TRUE, DT = TRUE),
-    c(
-      bslib = grepl("bslib", text, fixed = TRUE),
-      DT = grepl("DT", text, fixed = TRUE)
-    )
+    "the condition names every package that is missing, and not the one that is there",
+    c(shiny = FALSE, bslib = TRUE, DT = TRUE, shinyjs = TRUE),
+    vapply(c(shiny = "shiny", bslib = "bslib", DT = "DT", shinyjs = "shinyjs"), named, logical(1))
   )
+  qa_step("and nothing is handed to shiny::runApp()", 0L, launched)
 })
 
 test_that("OQ-APP-004 | the workspace starts empty | REQ-APP-004", {
@@ -368,24 +391,53 @@ test_that("OQ-APP-014 | an unparseable value fails the dataset through the impor
   app <- qapp_skip_unless_app_installed()
   qapp_clean_session_files()
 
+  # AGE may be empty, so a value that is no number breaks nothing but the
+  # import: no column specification and no rule is violated.
+  dir <- qa_tempdir()
+  spec <- file.path(dir, "readings.yaml")
+  writeLines(c(
+    "metadata:", "  title: Import axis only", '  version: "1.0"',
+    "datasets:", "  - id: readings", "    type: tabular",
+    "    files:", '      filename: "readings.*[.]csv$"', "      pattern: Yes",
+    "      number_of_files: 1", '      type: "csv"',
+    "    columns:",
+    "      - id: ID", "        type: SAS Char", "        nullable: false",
+    "      - id: AGE", "        type: SAS Num", "        nullable: true"
+  ), spec)
+  clean <- file.path(dir, "clean.csv")
+  writeLines(c("ID,AGE", "A,41", "B,42"), clean)
+  broken <- file.path(dir, "broken.csv")
+  writeLines(c("ID,AGE", "A,41", "B,forty"), broken)
+
   shiny::testServer(app, {
     session$setInputs(dta_client_id = strrep("j", 32))
-    session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
-    session$setInputs(up_1_1 = qapp_file_input("clinical_data_error_import.csv"))
+    session$setInputs(dta_file = qapp_upload_value(spec, "readings.yaml"))
+    session$setInputs(up_1_1 = qapp_upload_value(clean, "readings.csv"))
+    session$setInputs(check_all = 1)
+    qa_step("control: the same delivery with a number passes", "pass", as_status(rv$status, "readings"))
+  })
+
+  qapp_clean_session_files()
+  shiny::testServer(app, {
+    session$setInputs(dta_client_id = strrep("j", 32))
+    session$setInputs(dta_file = qapp_upload_value(spec, "readings.yaml"))
+    session$setInputs(up_1_1 = qapp_upload_value(broken, "readings.csv"))
     session$setInputs(check_all = 1)
 
     qa_step(
-      "a delivery whose only fault is unparseable values is reported as failing",
-      "fail", as_status(rv$status, "clinical_data")
+      "a delivery whose only fault is an unparseable value is reported as failing",
+      "fail", as_status(rv$status, "readings")
     )
-
-    # And the engine agrees about why, read from the document the app holds
-    # rather than from a separate call: the import axis is a first-class
-    # failure here, not a warning the app quietly tolerates.
+    qa_step(
+      "and the loaded file is marked failed, not only the dataset",
+      c(readings = "fail"),
+      qapp_fn("dta_table_status_map")(rv$dta, "readings")
+    )
     msgs <- as.data.frame(messages(rv$dta))
     qa_step(
-      "the import axis is what reported it",
-      TRUE, "import" %in% as.character(msgs$source)
+      "and the import axis alone reported it, on that column",
+      list(source = "import", column = "AGE"),
+      list(source = unique(as.character(msgs$source)), column = unique(as.character(msgs$column)))
     )
   })
 })
@@ -469,30 +521,32 @@ test_that("OQ-APP-026 | renaming a column onto an id another column already hold
   set_column <- qapp_fn("dta_set_column")
 
   dta <- DTAtools::read_dta_from_yaml(system.file("extdata", "clinical_dta.yaml", package = "DTAtools"))
-  cols_before <- DTAtools::datasets(dta, "clinical_data")@specs@columns
-  visit_before <- cols_before[["VISIT"]]
-  studyid_before <- cols_before[["STUDYID"]]
 
   # Renaming VISIT onto STUDYID would otherwise fall straight through to
   # cols[[id]] <- spec and silently destroy the STUDYID column it collides with.
   res <- set_column(dta, "clinical_data", id = "STUDYID", old_id = "VISIT")
 
   qa_check("the rename is refused rather than silently applied", isFALSE(res$ok))
-  qa_step(
+  qa_check(
     "naming the id that already exists",
-    TRUE, grepl("already exists", res$error, fixed = TRUE)
+    grepl("already exists", res$error, fixed = TRUE) && grepl("STUDYID", res$error, fixed = TRUE),
+    detail = res$error
   )
-
-  cols_after <- DTAtools::datasets(dta, "clinical_data")@specs@columns
-  qa_step(
-    "both columns remain, unchanged, under their original ids",
-    list(visit = visit_before@label, studyid = studyid_before@label),
-    list(visit = cols_after[["VISIT"]]@label, studyid = cols_after[["STUDYID"]]@label)
-  )
+  # The caller's document is an R value the helper cannot touch; what it could
+  # damage is a document it hands back.
+  qa_check("and no changed document is handed back", is.null(res$value))
 
   # Control case: renaming onto an id nothing else holds proceeds normally.
   ok <- set_column(dta, "clinical_data", id = "VISIT_CODE", old_id = "VISIT")
   qa_check("renaming onto a free id succeeds", isTRUE(ok$ok))
+  qa_step(
+    "the column then has its new id and every other column its old one",
+    sort(c(
+      "STUDYID", "VISIT_CODE", "AGE", "GENDER", "INCLUDE", "HEIGHT", "WEIGHT", "BMI", "STATUS",
+      "CONSENT", "CONSENT_DATE", "AE_TERM", "SAE_TERM", "SUBJECT_ID"
+    ), method = "radix"),
+    sort(names(DTAtools::datasets(ok$value, "clinical_data")@specs@columns), method = "radix")
+  )
 })
 
 test_that("OQ-APP-027 | saving a column keeps its examples and colclass, which the editor form has no field for | REQ-APP-020", {
@@ -992,6 +1046,15 @@ test_that("OQ-APP-060 | a file-input value that is not an upload from Shiny's ow
   spec_path <- system.file("extdata", "clinical_dta.yaml", package = "DTAtools")
   qa_check("the specification fixture exists", nzchar(spec_path))
 
+  misplaced <- list(
+    "a file name that is not a number" = c(strrep("a1", 12), "name.yaml"),
+    "an upload folder name that is not hexadecimal" = c("qa-upload-stand-in-folder", "0.yaml"),
+    "an upload folder name with upper-case letters" = c(strrep("CD", 12), "0.yaml"),
+    "an upload folder name of 23 characters" = c(strrep("e", 23), "0.yaml"),
+    "its upload folder one level further down" = c("qa-deeper", strrep("b2", 12), "0.yaml")
+  )
+  withr::defer(unlink(file.path(tempdir(), vapply(misplaced, `[[`, "", 1L)), recursive = TRUE))
+
   # (i) Not a data frame, although it names a real file in an upload folder.
   # (ii) A data frame naming a real file that is outside any upload folder.
   shiny::testServer(app, {
@@ -1008,6 +1071,25 @@ test_that("OQ-APP-060 | a file-input value that is not an upload from Shiny's ow
     session$setInputs(dta_file = outside)
     qa_check("a real file outside an upload folder loads no document", is.null(rv$dta))
     qa_check("and shows no load failure", is.null(rv$load_failure))
+
+    # (ii b) A real copy of the specification inside the temporary directory,
+    # with exactly one part of <tempdir>/<24 lowercase hex>/<digits>[.ext] wrong.
+    for (fault in names(misplaced)) {
+      path <- do.call(file.path, as.list(c(tempdir(), misplaced[[fault]])))
+      dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+      stopifnot(file.copy(spec_path, path, overwrite = TRUE))
+      # Each fault is judged on its own, also when an earlier one got through.
+      rv$dta <- NULL
+      rv$load_failure <- NULL
+      session$setInputs(dta_file = data.frame(
+        name = "clinical_dta.yaml", size = file.size(path), type = "",
+        datapath = path, stringsAsFactors = FALSE
+      ))
+      qa_check(
+        sprintf("a real file with %s loads no document and shows no load failure", fault),
+        is.null(rv$dta) && is.null(rv$load_failure)
+      )
+    }
 
     # (iii) Positive control: the same specification, staged as Shiny would.
     session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))

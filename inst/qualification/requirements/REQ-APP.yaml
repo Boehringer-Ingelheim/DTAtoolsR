@@ -22,7 +22,7 @@ requirements:
     text: >
       run_dta_app() shall accept launch.browser (default TRUE), an optional
       port, and further arguments passed through to shiny::runApp(), and
-      shall require the shiny, bslib and DT packages.
+      shall require the shiny, bslib, DT and shinyjs packages.
     risk: low
     category: interface
     covers: [run_dta_app]
