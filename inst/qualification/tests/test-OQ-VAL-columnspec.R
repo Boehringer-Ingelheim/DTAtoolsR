@@ -70,7 +70,7 @@ vs_expect <- function(source, row, column, keyword) {
 
 # ---- one test case per constraint -------------------------------------------
 
-test_that("OQ-VAL-001 | a declared column absent from the table is reported for every row | REQ-VAL-003", {
+test_that("OQ-VAL-001 | a declared column absent from the table is reported for every row, and once without rows | REQ-VAL-003", {
   dir <- qa_tempdir()
   specs <- vs_specs(list(
     DTAColumnSpec(id = "ID", type = "SAS Char", length = 8, nullable = FALSE),
@@ -80,16 +80,18 @@ test_that("OQ-VAL-001 | a declared column absent from the table is reported for 
   # The count scales with the number of rows, which is the behaviour on record
   # rather than the behaviour one would design. Checking two row counts is what
   # distinguishes "once per row" from "once per table" -- a single table cannot.
-  for (n in c(2L, 5L)) {
+  # A table without rows still lacks the column, and says so once.
+  for (n in c(0L, 2L, 5L)) {
+    expected <- max(n, 1L)
     frame <- data.frame(ID = sprintf("A%03d", seq_len(n)), stringsAsFactors = FALSE)
     ds <- vs_check(frame, specs, dir)
     qa_step(
       sprintf("an absent column costs one error per row, at %d rows", n),
-      n, as.integer(validation_status(ds)$n_columnspec_errors)
+      expected, as.integer(validation_status(ds)$n_columnspec_errors)
     )
     qa_step(
       sprintf("each is reported with the keyword 'required', at %d rows", n),
-      rep("required", n), vs_found(ds)$keyword
+      rep("required", expected), vs_found(ds)$keyword
     )
   }
 })

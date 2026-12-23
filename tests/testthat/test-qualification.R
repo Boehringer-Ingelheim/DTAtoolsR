@@ -870,7 +870,7 @@ test_that("an invalid filter aborts before an evidence bundle is created", {
 
 test_that("the HTML and Word reports keep evidence text as it was recorded", {
   skip_if_not(rmarkdown::pandoc_available())
-  tester <- "x^2^ --no-manual a---b ... \"q\" [1]"
+  tester <- "x^2^ --no-manual a---b ... \"q\" [1] https://x.org/a_b"
 
   res <- run_qualification(
     withr::local_tempdir(),
@@ -879,8 +879,9 @@ test_that("the HTML and Word reports keep evidence text as it was recorded", {
   )
 
   report <- file.path(res$bundle_dir, "report", "qualification-report")
-  html <- gsub("&quot;", "\"", readLines(paste0(report, ".html"), encoding = "UTF-8"), fixed = TRUE)
-  expect_true(any(grepl(tester, html, fixed = TRUE)))
+  # pandoc wraps the HTML source, so the line breaks are not part of the text.
+  html <- paste(readLines(paste0(report, ".html"), encoding = "UTF-8"), collapse = " ")
+  expect_true(grepl(tester, gsub("&quot;", "\"", html, fixed = TRUE), fixed = TRUE))
   docx <- officer::docx_summary(officer::read_docx(paste0(report, ".docx")))
   expect_true(tester %in% docx$text)
 })

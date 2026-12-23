@@ -37,14 +37,16 @@ requirements:
   - id: REQ-VAL-003
     text: >
       A column declared in the specification but absent from the table shall be
-      reported with the keyword "required", once for each row of the table.
+      reported with the keyword "required", once for each row of the table, and
+      once for a table without rows.
     risk: high
     category: functional
     covers: [check, messages]
     source: >
       README.md, streaming validation (on_missing_column: the default "scan"
       reports a missing column once per row); JSON Schema "required", which is
-      evaluated for each object, here each row
+      evaluated for each object, here each row. Neither covers a table without
+      rows; its single report is an observation of the software (LIM-040).
     notes: >
       The count grows with the table, one error per row for one absent column.
       Recorded as LIM-040.

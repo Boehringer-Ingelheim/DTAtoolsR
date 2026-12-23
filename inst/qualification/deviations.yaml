@@ -1206,8 +1206,8 @@ limitations:
     reference: tests/test-OQ-VAL-columnspec.R (OQ-VAL-001)
     consequence: >
       One absent column produces as many "required" errors as the table has
-      rows, so the number of errors says how large the table is, not how many
-      things are wrong with it.
+      rows, and one for a table without rows, so the number of errors says how
+      large the table is, not how many things are wrong with it.
 
   - id: LIM-041
     title: A file name pattern matches anywhere in a name unless it anchors itself

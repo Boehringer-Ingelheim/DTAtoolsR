@@ -181,7 +181,9 @@ requirements:
     covers: [read_file]
     source: >
       help of dta_head_records (empty lines are skipped before the first record
-      and between records); Arrow's CSV parse option ignore_empty_lines
+      and between records); Arrow's CSV parse option ignore_empty_lines. Neither
+      covers a partially empty row; that it is read intact is an observation of
+      the software (LIM-001).
     notes: >
       A file containing genuinely blank lines validates fewer rows than a naive
       line count would suggest, with no warning (LIM-001).

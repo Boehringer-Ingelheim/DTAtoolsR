@@ -119,8 +119,9 @@ Register it rather than working around it.
 - A **defect** (the software does not do what the requirement says) becomes a
   `DEV-nnn` entry with `status: open`, and **exactly one**
   `qa_known_deviation("DEV-nnn", <expr>)` binding somewhere in the suite. M7
-  fails if an open entry has no binding; more than one binding makes the
-  register ambiguous about what is being tracked.
+  fails if an open entry has no binding (a comment that mentions the call is
+  none); more than one binding makes the register ambiguous about what is being
+  tracked.
 
   `<expr>` must be `TRUE` **while the defect is still observable**. Write it as
   the narrowest observation you can: if it is too broad it will keep passing
@@ -333,7 +334,7 @@ The meta checks guard the suite against itself. Each names what is wrong.
 | M11 | An area is below its `min_tests` floor | Restore the tests, or lower the floor deliberately |
 | M12 | `_index.yaml` version differs from the installed package | Update `package_version:` |
 | M13 | An unknown tag | Use one of the six permitted tags |
-| M14 | Measured throughput is below a `perf_floor` that was set | Investigate the machine, or drop the floor |
+| M14 | Measured throughput is below a `perf_floor` that was set, or an unfiltered performance run given a floor measured none | Investigate the machine, or drop the floor |
 
 M7 and M10 are the two that most often fire mid-edit, and both are usually
 telling you that you are halfway through a change: a binding removed before

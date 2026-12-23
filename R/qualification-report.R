@@ -511,8 +511,9 @@ qual_report_unit <- function(x) {
 # Evidence reads the same in every format. With these pandoc extensions on,
 # "x^2^" and "--" in a recorded value are set as a superscript and a dash, and an
 # escaped "\[" opens a formula, in the HTML, Word and PDF reports, though not in
-# the Markdown and JSON they come from.
-qual_md_extensions <- "-smart-superscript-tex_math_single_backslash"
+# the Markdown and JSON they come from. A bare address becomes a link that keeps
+# the escapes qual_md_escape() wrote into it.
+qual_md_extensions <- "-smart-superscript-tex_math_single_backslash-autolink_bare_uris"
 
 # Errors only: a renderer that warns has still written its file, and qual_safe()
 # would record that file as not produced. The warning goes to the run log.

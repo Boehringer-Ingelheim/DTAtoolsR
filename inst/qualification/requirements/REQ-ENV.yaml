@@ -294,4 +294,7 @@ requirements:
     source: inst/qualification/baseline/inst-files.sha256
     notes: >
       The hash comparison of REQ-ENV-016 walks the manifest, so a file added to
-      the application's R/ folder, which Shiny would source, passed it.
+      the application's R/ folder, which Shiny would source, passed it. A file
+      that an operating system or a deployment leaves in these trees, such as
+      .DS_Store, Thumbs.db or an rsconnect/ folder, fails this check as well;
+      remove it, or qualify a clean installation.

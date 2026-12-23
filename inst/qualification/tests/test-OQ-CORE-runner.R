@@ -934,15 +934,16 @@ test_that("OQ-CORE-035 | the HTML and Word reports show recorded text as written
   qa_requires("rmarkdown")
   if (!rmarkdown::pandoc_available()) testthat::skip("dependency absent: pandoc")
   # Read by pandoc's default Markdown this would gain a superscript, two kinds of
-  # dash, an ellipsis, curly quotes and a formula.
-  tester <- "x^2^ --no-manual a---b ... \"q\" [1]"
+  # dash, an ellipsis, curly quotes, a formula, and a backslash in the address.
+  tester <- "x^2^ --no-manual a---b ... \"q\" [1] https://x.org/a_b"
   bundle <- run_qualification(
     qa_tempdir(),
     stages = character(0), scale = "quick", formats = c("md", "html", "docx"),
     tester = tester, quiet = TRUE
   )
   report <- file.path(bundle$bundle_dir, "report", "qualification-report")
-  page <- xml2::xml_text(xml2::read_html(paste0(report, ".html")))
+  # pandoc wraps the HTML source, so the line breaks are not part of the text.
+  page <- gsub("\\s+", " ", xml2::xml_text(xml2::read_html(paste0(report, ".html"))))
   qa_check("the HTML report shows the text", grepl(tester, page, fixed = TRUE))
   qa_check(
     "the Word report shows the text",

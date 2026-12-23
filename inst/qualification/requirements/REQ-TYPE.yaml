@@ -189,8 +189,10 @@ requirements:
       vignettes/DTAtools.Rmd, table of raw matrix cells (the missing forms,
       white space only, surrounding blanks, exponent, hexadecimal "as in
       tabular data", "NaN", "Inf", "abc", "1,5"); README.md (a numeric column:
-      text that is not a number, such as "TRUE", is an import error); hand
-      calculation of the decimal, exponent and hexadecimal values
+      text that is not a number is an import error; "TRUE" is such text); hand
+      calculation of the decimal, exponent and hexadecimal values. No document
+      states that an unconvertible "NaN" still carries the value NaN: that is an
+      observation of the software (LIM-002).
 
   - id: REQ-TYPE-013
     text: >
