@@ -57,6 +57,21 @@ qrpt_unchecked_dataset <- function(dir, name) {
   load_file(ds, file = path, handler_index = 1, stream = "never") # deliberately never check()ed
 }
 
+# A checked dataset with two different findings in known cells: an ID longer
+# than four characters in rows 1 and 2, a SEX outside M and F in rows 3 to 6.
+qrpt_two_findings <- function(dir, name) {
+  df <- data.frame(
+    ID = c("TOOLONG1", "TOOLONG2", "A003", "A004", "A005", "A006"),
+    SEX = c("M", "F", "X", "X", "X", "X"), stringsAsFactors = FALSE
+  )
+  path <- file.path(dir, paste0(name, ".csv"))
+  utils::write.csv(df, path, row.names = FALSE, na = "")
+  ds <- DTADataSetTabular(
+    id = name, specs = qrpt_specs(), files = list(DTAFileCSV(filename = paste0(name, ".csv")))
+  )
+  check(load_file(ds, file = path, handler_index = 1, stream = "never"), persist = FALSE, quiet = TRUE)
+}
+
 qrpt_raw <- function(path) paste(readLines(path, warn = FALSE), collapse = "\n")
 
 qrpt_tag_body <- function(html_text, tag) {
@@ -200,6 +215,25 @@ test_that("OQ-REPORT-004 | every message row in the document agrees with message
     "each hidden row is genuinely hidden (display:none), not merely tagged as extra",
     rep("display:none;", 2), xml2::xml_attr(extra, "style")
   )
+
+  # What a row says, cell by cell, on a table with two different findings.
+  dta <- DTA(datasets = list(grp = qrpt_two_findings(dir, "grp")), metadata = create_example_DTAMetaData())
+  msgs <- as.data.frame(messages(dta, as_tibble = FALSE))
+  qa_step("the two findings carry two different messages", 2L, length(unique(msgs$message)))
+  cells_out <- file.path(dir, "cells.html")
+  write_validation_report(dta, cells_out, quiet = TRUE)
+  shown <- qa_html_report(cells_out)$messages
+  names(shown) <- c("id", "dataset", "target", "source", "row", "column", "rule", "message")
+  shown <- shown[order(as.integer(shown$row)), , drop = FALSE]
+  qa_step(
+    "each row says which row and column failed",
+    paste(1:6, c("ID", "ID", "SEX", "SEX", "SEX", "SEX")), paste(shown$row, shown$column)
+  )
+  qa_step("in which dataset and on which axis", rep("grp columnspec", 6), paste(shown$dataset, shown$source))
+  qa_step(
+    "and carries the message messages() gives that id",
+    msgs$message[match(as.integer(shown$id), msgs$id)], shown$message
+  )
 })
 
 test_that("OQ-REPORT-005 | one inspect panel exists per message, keyed by its id | REQ-REPORT-005", {
@@ -297,6 +331,24 @@ test_that("OQ-REPORT-007 | repeats beyond max_repeats are hidden behind a show-m
   qa_step("the remaining four are hidden, not dropped from the document", 4L, length(extra))
   qa_step("one show-more toggle appears for the one repeated group", 1L, length(more_btn))
   qa_step("the toggle names exactly how many more there are", "Show 4 more like this", xml2::xml_text(more_btn[[1]]))
+
+  # The cap counts identical messages, not rows of the table: two too long IDs
+  # stay, and of the four SEX findings only the fourth is hidden.
+  dta <- DTA(datasets = list(grp = qrpt_two_findings(dir, "grp")), metadata = create_example_DTAMetaData())
+  grouped <- file.path(dir, "grouped.html")
+  write_validation_report(dta, grouped, max_repeats = 3, quiet = TRUE)
+  doc <- xml2::read_html(grouped)
+  visible <- xml2::xml_find_all(doc, "//tr[contains(@class,'msg-row') and not(contains(@class,'msg-row-extra'))]")
+  extra <- xml2::xml_find_all(doc, "//tr[contains(@class,'msg-row-extra')]")
+  qa_step("five rows stay visible: two of one message, three of the other", 5L, length(visible))
+  qa_step(
+    "the one hidden row is the fourth SEX finding, in table row 6",
+    list(c("6", "SEX")), lapply(extra, function(row) xml2::xml_text(xml2::xml_find_all(row, "./td"))[5:6])
+  )
+  qa_step(
+    "and one toggle names that one",
+    "Show 1 more like this", xml2::xml_text(xml2::xml_find_all(doc, "//button[contains(@class,'show-more-btn')]"))
+  )
 })
 
 test_that("OQ-REPORT-008 | max_repeats = NULL or Inf disables capping | REQ-REPORT-007", {
@@ -365,11 +417,21 @@ test_that("OQ-REPORT-010 | several datasets each contribute one overview row and
   )
 })
 
-test_that("OQ-REPORT-011 | a dataset that was never checked is reported pending, not omitted | REQ-REPORT-009", {
+test_that("OQ-REPORT-011 | a dataset that was never checked, or has no columns to check, is reported pending, not omitted | REQ-REPORT-002 REQ-REPORT-009", {
   dir <- qa_tempdir()
   ds_ok <- qrpt_clean_dataset(dir, "checked")
   ds_never <- qrpt_unchecked_dataset(dir, "never")
-  dta <- DTA(datasets = list(checked = ds_ok, never = ds_never), metadata = create_example_DTAMetaData())
+  # No column specified: check() has nothing to judge ("unspecified").
+  ds_none <- DTADataSetTabular(
+    id = "nocols", specs = DTAColumnSpecCollection(columns = list()),
+    files = list(DTAFileCSV(filename = "never.csv"))
+  )
+  ds_none <- load_file(ds_none, file = file.path(dir, "never.csv"), handler_index = 1, stream = "never")
+  ds_none <- check(ds_none, persist = FALSE, quiet = TRUE)
+  dta <- DTA(
+    datasets = list(checked = ds_ok, never = ds_never, nocols = ds_none),
+    metadata = create_example_DTAMetaData()
+  )
 
   out <- file.path(dir, "report.html")
   write_validation_report(dta, out, quiet = TRUE)
@@ -377,8 +439,12 @@ test_that("OQ-REPORT-011 | a dataset that was never checked is reported pending,
 
   overview_rows <- xml2::xml_find_all(doc, "//table[contains(@class,'report-summary-table')]//tr[@data-dataset]")
   qa_step(
-    "both datasets appear in the overview - the unchecked one is not silently dropped",
-    c("checked", "never"), sort(xml2::xml_attr(overview_rows, "data-dataset"))
+    "all three datasets appear in the overview - none is silently dropped",
+    c("checked", "never", "nocols"), sort(xml2::xml_attr(overview_rows, "data-dataset"))
+  )
+  qa_step(
+    "the dataset without columns is reported pending too",
+    "pending", xml2::xml_attr(overview_rows[xml2::xml_attr(overview_rows, "data-dataset") == "nocols"], "data-status")
   )
 
   never_row <- overview_rows[xml2::xml_attr(overview_rows, "data-dataset") == "never"][[1]]
@@ -389,8 +455,8 @@ test_that("OQ-REPORT-011 | a dataset that was never checked is reported pending,
 
   info <- qa_html_report(out)
   qa_step(
-    "the overview counts one pass and one pending, no failures",
-    c(pass = 1L, fail = 0L, pending = 1L),
+    "the overview counts one pass and two pending, no failures",
+    c(pass = 1L, fail = 0L, pending = 2L),
     info$counts[c("pass", "fail", "pending")]
   )
 })
@@ -418,17 +484,20 @@ test_that("OQ-REPORT-013 | an existing file is only replaced with overwrite = TR
   dta <- DTA(datasets = list(ok = ds), metadata = create_example_DTAMetaData())
   out <- file.path(dir, "report.html")
 
-  write_validation_report(dta, out, quiet = TRUE)
-  qa_check("the file was written on the first call", file.exists(out))
+  # A different title on every write tells the files apart.
+  write_validation_report(dta, out, title = "First", quiet = TRUE)
+  qa_step("the first call writes the report", "First", qrpt_doc_title(out))
+  first <- readBin(out, "raw", file.size(out))
 
-  e <- tryCatch(write_validation_report(dta, out, quiet = TRUE), error = function(e) e)
+  e <- tryCatch(write_validation_report(dta, out, title = "Second", quiet = TRUE), error = function(e) e)
   qa_check(
     "a second call without overwrite is rejected",
     inherits(e, "error") && grepl("already exists", conditionMessage(e), fixed = TRUE)
   )
+  qa_check("and leaves the file byte for byte", identical(first, readBin(out, "raw", file.size(out))))
 
-  replaced <- tryCatch(write_validation_report(dta, out, overwrite = TRUE, quiet = TRUE), error = function(e) e)
-  qa_check("overwrite = TRUE replaces it without error", !inherits(replaced, "error"))
+  write_validation_report(dta, out, title = "Second", overwrite = TRUE, quiet = TRUE)
+  qa_step("overwrite = TRUE replaces it", "Second", qrpt_doc_title(out))
 
   out2 <- file.path(dir, "report2.html")
   loud <- testthat::capture_messages(write_validation_report(dta, out2, quiet = FALSE))
@@ -436,9 +505,13 @@ test_that("OQ-REPORT-013 | an existing file is only replaced with overwrite = TR
   qa_check("naming the file it wrote", grepl("Report saved to", loud[[1]], fixed = TRUE))
 
   out3 <- file.path(dir, "report3.html")
-  silent <- testthat::capture_messages(write_validation_report(dta, out3, quiet = TRUE))
+  silent <- testthat::capture_messages(write_validation_report(dta, out3, title = "Quiet", quiet = TRUE))
   qa_step("quiet = TRUE emits no message at all", 0L, length(silent))
-  qa_check("but the file is written all the same - quiet silences reporting, not the write", file.exists(out3))
+  qa_step("but writes the report all the same", "Quiet", qrpt_doc_title(out3))
+  qa_step(
+    "with its overview",
+    c(pass = 1L, fail = 0L, pending = 0L), qa_html_report(out3)$counts[c("pass", "fail", "pending")]
+  )
 })
 
 test_that("OQ-REPORT-014 | the title falls back from an explicit value to the metadata title to a fixed default | REQ-REPORT-012", {
@@ -516,22 +589,32 @@ test_that("OQ-REPORT-016 | x must be a DTA object, and title must be a scalar st
 
 test_that("OQ-REPORT-017 | the document records the versions and the inputs its verdict rests on | REQ-REPORT-015", {
   dir <- qa_tempdir()
-  in_memory <- qrpt_clean_dataset(dir, "mem")
+  # Dataset ids that differ from the table names, which come from the files.
+  mem_path <- file.path(dir, "mem.csv")
+  utils::write.csv(data.frame(ID = "A001", SEX = "M"), mem_path, row.names = FALSE, na = "")
+  in_memory <- DTADataSetTabular(
+    id = "memory_input", specs = qrpt_specs(), files = list(DTAFileCSV(filename = "mem.csv"))
+  )
+  in_memory <- check(
+    load_file(in_memory, file = mem_path, handler_index = 1, stream = "never"),
+    persist = FALSE, quiet = TRUE
+  )
 
+  # 300 rows, so that the size is a number of its own.
   streamed_path <- file.path(dir, "big.csv")
   utils::write.csv(
-    data.frame(ID = c("A001", "A002"), SEX = c("M", "F"), stringsAsFactors = FALSE),
+    data.frame(ID = sprintf("A%03d", 1:300), SEX = "F", stringsAsFactors = FALSE),
     streamed_path,
     row.names = FALSE, na = ""
   )
   streamed <- DTADataSetTabular(
-    id = "big", specs = qrpt_specs(), files = list(DTAFileCSV(filename = "big.csv"))
+    id = "scanned_input", specs = qrpt_specs(), files = list(DTAFileCSV(filename = "big.csv"))
   )
   streamed <- load_file(streamed, file = streamed_path, handler_index = 1, stream = "always")
   streamed <- check(streamed, persist = FALSE, quiet = TRUE)
 
   dta <- DTA(
-    datasets = list(mem = in_memory, big = streamed),
+    datasets = list(memory_input = in_memory, scanned_input = streamed),
     metadata = DTAMetaData(title = "Traceable", version = "3.0")
   )
   out <- file.path(dir, "report.html")
@@ -548,15 +631,26 @@ test_that("OQ-REPORT-017 | the document records the versions and the inputs its 
   qa_check("the R version is shown", grepl(paste0("R ", getRversion()), header, fixed = TRUE))
   qa_check("the specification version is shown", grepl("Specification version 3.0", header, fixed = TRUE))
 
-  inputs <- xml2::xml_text(xml2::xml_find_first(doc, "//section[contains(@class,'report-inputs')]"))
-  qa_check("the streamed input names its delivered file", grepl("big.csv", inputs, fixed = TRUE))
-  qa_check("with that file's size in bytes", grepl(as.character(file.size(streamed_path)), inputs, fixed = TRUE))
-  qa_check(
+  table <- xml2::xml_find_first(doc, "//section[contains(@class,'report-inputs')]//table")
+  heads <- xml2::xml_text(xml2::xml_find_all(table, ".//th"))
+  inputs <- as.data.frame(do.call(rbind, lapply(
+    xml2::xml_find_all(table, ".//tbody/tr"),
+    function(row) stats::setNames(xml2::xml_text(xml2::xml_find_all(row, "./td")), heads)
+  )), check.names = FALSE)
+  qa_step(
+    "every input is listed with its dataset and table",
+    c("memory_input mem", "scanned_input big"), sort(paste(inputs$Dataset, inputs$Table), method = "radix")
+  )
+  big <- inputs[inputs$Dataset == "scanned_input", , drop = FALSE]
+  qa_step("the streamed input names its delivered file", "big.csv", basename(big[["Source file"]]))
+  qa_step("with that file's size in bytes", as.character(file.size(streamed_path)), big[["Size (bytes)"]])
+  qa_step(
     "and its modification time in UTC",
-    grepl(format(file.mtime(streamed_path), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"), inputs, fixed = TRUE)
+    format(file.mtime(streamed_path), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"), big[["Modified (UTC)"]]
   )
   # A content hash is a hexadecimal digest of at least 128 bits, 32 characters.
-  qa_check("the Inputs section shows a content hash for the in-memory table", grepl("[0-9a-f]{32}", inputs))
+  mem <- inputs[inputs$Dataset == "memory_input", , drop = FALSE]
+  qa_check("the in-memory table carries a content hash", grepl("[0-9a-f]{32}", mem[["Content hash"]]))
 })
 
 test_that("OQ-REPORT-018 | the document name is the main heading, with the title beneath and the organisation in the header | REQ-REPORT-016", {
