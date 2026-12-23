@@ -215,6 +215,16 @@ test_that("PQ-PERF-034 | the verdict does not depend on the session locale | REQ
   specs_file <- file.path(dir, "specs.rds")
   saveRDS(specs, specs_file)
 
+  # The test harness collates in C. This side of the comparison has to collate
+  # as a language does, or both sides sort alike whatever the package asks for.
+  collate <- Sys.getlocale("LC_COLLATE")
+  withr::defer(Sys.setlocale("LC_COLLATE", collate))
+  for (locale in c("en_US.UTF-8", "English_United States.utf8", "")) {
+    suppressWarnings(Sys.setlocale("LC_COLLATE", locale))
+    if (identical(sort(c("Z", "a")), c("a", "Z"))) break
+  }
+  qa_step("this session collates a before Z", c("a", "Z"), sort(c("Z", "a")))
+
   here <- lapply(c(streamed = "always", in_memory = "never"), function(stream) {
     pr_messages(check(qa_dta(path, specs, stream = stream), persist = FALSE, quiet = TRUE))
   })

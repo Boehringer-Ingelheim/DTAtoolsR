@@ -36,8 +36,10 @@ requirements:
   - id: REQ-PERF-003
     text: >
       A validated delivery shall carry through the whole reporting chain: the
-      standalone HTML report, the Word document and the exported data file
-      shall each be produced from the same verdict and shall agree with it.
+      standalone HTML report shall state its verdict and list its findings, the
+      Word document shall describe the declared columns and rules it was
+      checked against, and the exported data file shall hold its rows as they
+      were checked.
     risk: high
     category: functional
     covers: [write_validation_report, write_dta, write_table_to_file]
