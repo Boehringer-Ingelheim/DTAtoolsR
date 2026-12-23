@@ -585,6 +585,7 @@ qual_write_report <- function(x, bundle_dir, formats) {
   }
   rendered
 }
+
 # Two routes to a PDF, because the evidence decides which one can work.
 #
 # Converting the Word document is preferred: it is the package's own path and

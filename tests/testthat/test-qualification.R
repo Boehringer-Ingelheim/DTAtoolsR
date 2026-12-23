@@ -904,7 +904,8 @@ test_that("a PDF asked for without the Word report still goes by way of Word", {
   rendered <- qual_write_report(list(), dir, c("md", "pdf"))
 
   expect_true("report" %in% converted)
-  expect_identical(readBin(rendered$pdf, "raw", n = 4L), charToRaw("%PDF"))
+  # The converter's own file, not a LaTeX rendering written over it.
+  expect_identical(readBin(rendered$pdf, "raw", n = 100L), charToRaw("%PDF-1.7\n"))
   expect_true(is.na(rendered$docx))
   expect_identical(
     list.files(file.path(dir, "report")),
