@@ -481,8 +481,8 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' @details
 #' A typed table is refused with a \code{dta_import_values_lost} error when a
 #' column in which typing it left values unread (they could not be read as
-#' their declared type) is still in the table and still holds a missing value:
-#' such a value was typed as missing, so the file would not reproduce it and
+#' their declared type) is still in the table and still holds a missing value
+#' (\code{NA} or blank text): such a value was typed as missing, so the file would not reproduce it and
 #' would reach a different validation verdict. No file is written, and a file
 #' the call was to replace is left unchanged. The record does not say which
 #' missing value is which once a table has been edited, so a column that was
@@ -495,9 +495,12 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' it stays when values are repaired in R and when the table is typed again;
 #' loading the delivery again starts a new one. Until then
 #' \code{\link{check}()} can go on reporting repaired values as import errors.
-#' Renaming a column, selecting columns with \code{[}, building the data frame
-#' anew from its columns, or combining tables (at most the first one's record
-#' is kept) loses the record or part of it, and the refusal with it.
+#' Renaming a column, or building a new data frame from the table, loses the
+#' record or part of it, and the refusal with it: for example
+#' \code{subset()}, \code{transform()}, \code{merge()},
+#' \code{dplyr::group_by()}, selecting columns of a data frame with \code{[},
+#' building one anew from its columns, or combining tables (at most the first
+#' one's record is kept).
 #' @return Invisibly, a list with \code{tables} (the data as written),
 #'   \code{table} (the table's name), \code{md5sum} (the checksum as a
 #'   single string, or \code{NA_character_} when \code{get_md5sum = FALSE}),
@@ -600,10 +603,13 @@ write_table_to_file <- function(
   # table, and writing it would turn a bad value into an empty cell. Typing
   # records on the table where that happened; the record stays through edits,
   # so it stops the export only for a column that is still there and still has
-  # a missing value.
+  # a missing value: NA, or the blank text that typing reads as missing.
   lost <- attr(table_data, "dta_import_lost", exact = TRUE)
   # A column that is no longer in the table reads as NULL: nothing missing.
-  blank <- vapply(lost$column, function(column) any(is.na(table_data[[column]])), logical(1))
+  blank <- vapply(lost$column, function(column) {
+    x <- table_data[[column]]
+    any(is.na(x)) || ((is.character(x) || is.factor(x)) && any(trimws(x) %in% ""))
+  }, logical(1))
   if (any(blank)) {
     lost <- lost[blank, ]
     columns <- unique(lost$column)

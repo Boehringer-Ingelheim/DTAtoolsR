@@ -850,9 +850,10 @@ dta_mixed[["delivery_manifest"]]
 Use `write_table_to_file()` to export a table with optional sorting,
 compression, and an MD5 checksum sidecar file. It does not require the table
 to have passed validation. It does refuse, with a `dta_import_values_lost`
-error, a table in which values that could not be read as their declared type
-are still missing: writing them as empty cells would change what the file
-says. See `?write_table_to_file`.
+error, a table in which a column that held values unreadable as their declared
+type still has a missing value: writing such a value as an empty cell would
+change what the file says. A repaired column that holds another blank is
+refused too. See `?write_table_to_file`.
 
 ```r
 write_table_to_file(

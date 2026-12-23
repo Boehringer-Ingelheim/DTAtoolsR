@@ -480,10 +480,13 @@ requirements:
       A table written by write_table_to_file() and loaded back into a fresh
       dataset against the same column specification shall reach the same
       validation verdict as the table it was written from, save for import
-      errors check() still records for values since replaced or removed. A
+      errors check() still records for values since replaced or removed, and
+      save for a table whose record of what typing left unread no longer
+      matches it, a column renamed since or a data frame built anew from the
+      typed one (LIM-045). A
       column in which typing a table left values unread (they could not be read
-      as their declared type) and that still holds a missing value may hold such
-      a value: write_table_to_file() shall then abort with class
+      as their declared type) and that still holds a missing value (NA or blank
+      text) may hold such a value: write_table_to_file() shall then abort with class
       dta_import_values_lost, write no file and leave a file it was to replace
       unchanged. A column no longer in the table, or holding no missing value,
       shall not stop the export. Typing the table again shall not discard what

@@ -78,7 +78,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   that was repaired but holds another blank is refused too: fill or remove its
   missing values, or correct the delivery and load it again. A CSV or TSV
   delivery loaded with `stream = "always"` keeps the delivered text of such a
-  value, and that text is what is written.
+  value, and that text is what is written. Renaming the column, or building a
+  new data frame from the table, loses the refusal (see
+  `?write_table_to_file`).
 - A template's `datasets:` reference with a directory part (`../x.yaml`,
   `sub/x.yaml`, an absolute path) that did not resolve inside the template's
   folder was answered with a bundled file of the same name, if there was one:

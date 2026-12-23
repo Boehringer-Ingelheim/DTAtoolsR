@@ -406,6 +406,17 @@ test_that("OQ-EXPORT-035 | the written file re-read reaches the same validation 
     "repaired, but with another blank in the column, it is refused",
     refused(edited(blank))
   )
+  # Blank text is missing too, put into the typed table without typing it again.
+  spaces <- unreadable
+  cells <- frame
+  cells$AGE <- c(" ", "40")
+  spaces@tables[[1]] <- arrow::as_arrow_table(cells)
+  qa_check("with blank text in place of the value, it is refused", refused(spaces))
+  # LIM-045: the record names the column, so a rename loses the refusal.
+  renamed <- unreadable
+  renamed@tables[[1]] <- dplyr::compute(dplyr::rename(unreadable@tables[[1]], YEARS = "AGE"))
+  export(renamed, arrange_by = NULL)
+  qa_step("with the column renamed, the empty cell is written", c("ID,YEARS", "A1,", "A2,40"), readLines(out))
 
   # Typed again after an edit, a table keeps what the first typing found: "y"
   # is still missing after column A was given a new bad value and then repaired.

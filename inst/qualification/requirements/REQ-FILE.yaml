@@ -354,7 +354,9 @@ requirements:
       dataset declaring the same specification shall reach the identical
       validation verdict as the table before it was written, save for import
       errors check() still records for values since replaced or removed
-      (REQ-EXPORT-026).
+      (REQ-EXPORT-026), and save for a table whose record of what typing left
+      unread no longer matches it, a column renamed since for example
+      (LIM-045).
     risk: high
     category: functional
     covers: [write_table_to_file, load_file, check]

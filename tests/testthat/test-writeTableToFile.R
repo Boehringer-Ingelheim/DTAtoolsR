@@ -760,3 +760,37 @@ test_that("write_table_to_file() keeps what an earlier typing could not read", {
   once$A[2] <- "zz"
   expect_match(wt_refusal(make(once)), "2 values could not be read", fixed = TRUE)
 })
+
+test_that("write_table_to_file() does not count a value twice when a column is typed again", {
+  specs <- DTAColumnSpecCollection(columns = list(A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = TRUE)))
+  make <- function(frame) DTADataSetTabular(id = "d", specs = specs, tables = list(t1 = frame))
+  typed <- function(frame) as.data.frame(tables(make(frame))[["t1"]])
+
+  # x, y and z are unreadable; x is repaired and the text of the other two is
+  # put back, so two values are unreadable now.
+  frame <- typed(data.frame(A = c("x", "y", "z")))
+  frame$A <- c("1", "y", "z")
+  message <- wt_refusal(make(frame))
+  expect_match(message, "2 values could not be read", fixed = TRUE)
+  expect_match(message, '"y" in column A', fixed = TRUE)
+
+  # One bad cell put back again and again stays one value.
+  frame <- typed(data.frame(A = c("x", "2")))
+  for (i in 1:3) {
+    frame$A <- c("x", "2")
+    frame <- typed(frame)
+  }
+  expect_match(wt_refusal(make(frame)), "1 value could not be read", fixed = TRUE)
+})
+
+test_that("write_table_to_file() takes blank text for a missing value", {
+  lost <- wt_lost()
+  for (blank in c("", "  ")) {
+    for (as_column in list(identity, factor)) {
+      frame <- lost$frame
+      frame$AGE <- as_column(c("30", blank, "50"))
+      # Arrow cannot sort a factor, so no arranging here.
+      wt_refusal(wt_assign(lost$ds, arrow::as_arrow_table(frame)), arrange_by = NULL)
+    }
+  }
+})
