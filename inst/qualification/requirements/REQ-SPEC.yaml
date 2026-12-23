@@ -67,12 +67,19 @@ requirements:
 
   - id: REQ-SPEC-006
     text: >
-      A value written in a specification shall keep the text it was written
-      with, so that a code such as 007 is not silently read as the number 7.
+      A quoted value written in a specification shall keep the text it was
+      written with, so that a code such as "007" is read as 007. An unquoted
+      number-like value is typed as a number by YAML before the package sees
+      it; among the permitted values of a text column it shall not be taken
+      silently: reading the specification shall warn, naming the column. The
+      unquoted numbers of a numeric column shall raise no warning.
     risk: high
     category: integrity
     covers: [import_specs_from_yaml, DTAColumnSpec]
-    source: README section "YAML Column Format"
+    source: >
+      README section "YAML Column Format"; DTA_YAML_GUIDE.md, the YAML
+      pitfalls (quote anything that must stay text; an unquoted number is a
+      number; quote all values of a text column)
 
   # ---- constructing a specification directly -----------------------------------
 

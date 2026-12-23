@@ -165,3 +165,11 @@ test_that("the example constructors reject a non-scalar index by class", {
   expect_error(create_example_DTAColumnSpec(c(1, 2)), class = "dta_example_index_invalid")
   expect_s7_class(create_example_DTAColumnSpecCollection(1), DTAColumnSpecCollection)
 })
+
+test_that("a specification file that does not exist is refused naming the path, for YAML and JSON", {
+  path <- file.path(tempfile("no-such-dir-"), "specs-to-import.yaml")
+  for (read in list(import_specs_from_yaml, import_specs_from_json)) {
+    err <- expect_error(read(path), class = "dta_file_not_found")
+    expect_true(grepl("specs-to-import.yaml", conditionMessage(err), fixed = TRUE))
+  }
+})

@@ -351,6 +351,7 @@ method(rules, DTAColumnSpecCollection) <- function(x, ...) {
 #' specs <- import_specs_from_yaml(yaml_file)
 #' specs
 import_specs_from_yaml <- function(file) {
+  dta_require_spec_file(file, "YAML")
   yaml <- yaml::read_yaml(file)
 
   if (is.null(yaml$columns)) {
@@ -493,6 +494,16 @@ dta_rule_from_list <- function(x) {
   do.call(DTARuleFactory, x)
 }
 
+# A missing file is refused here, with the class the other readers use: left to
+# the parser, yaml raises a translated connection error that does not name the
+# path, and jsonlite reads the path itself as JSON text.
+dta_require_spec_file <- function(file, format) {
+  if (is.character(file) && !file.exists(file)) {
+    cli::cli_abort("{format} file does not exist: {.file {file}}", class = "dta_file_not_found")
+  }
+  invisible(NULL)
+}
+
 #' @title Warn About Permitted Values YAML Read as Numbers
 #' @description
 #' YAML applies implicit typing to unquoted scalars, so `values: [1.10, 2.00]`
@@ -581,6 +592,7 @@ dta_warn_numeric_values_on_text_column <- function(spec) {
 #'
 #' @return A DTAColumnSpecCollection object.
 import_specs_from_json <- function(file) {
+  dta_require_spec_file(file, "JSON")
   json <- jsonlite::fromJSON(file, simplifyVector = FALSE)
   if (is.null(json$columns)) {
     cli::cli_abort("JSON file must contain a 'columns' section.")

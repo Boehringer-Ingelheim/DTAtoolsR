@@ -67,6 +67,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- `import_specs_from_yaml()` and `import_specs_from_json()` refuse a file that
+  does not exist with a `dta_file_not_found` condition naming the path, as the
+  other readers do. The YAML reader raised a translated connection error that
+  did not name the file, and the JSON reader read the path itself as JSON text.
 - The installation qualification fails on a file under the installed `shiny/`
   or `extdata/` folder that the released file list does not hold (IQ-ENV-025);
   only altered and missing files were detected.
