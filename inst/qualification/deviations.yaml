@@ -1210,16 +1210,6 @@ limitations:
       things are wrong with it.
 
   - id: LIM-041
-    title: A uniqueness rule counts repeated missing keys as duplicates
-    affects: [REQ-RULE-019]
-    reference: tests/test-OQ-RULE-types.R (OQ-RULE-029)
-    consequence: >
-      A key column that permits missing values fails its uniqueness rule as
-      soon as two rows leave it empty. Whether two unknown keys are the same key
-      is a choice no document of the package states; the behaviour is the one
-      observed.
-
-  - id: LIM-042
     title: A file name pattern matches anywhere in a name unless it anchors itself
     affects: [REQ-FILE-006]
     reference: tests/test-OQ-FILE-handlers.R (OQ-FILE-010)

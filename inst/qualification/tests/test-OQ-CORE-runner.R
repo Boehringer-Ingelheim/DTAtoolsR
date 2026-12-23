@@ -931,6 +931,7 @@ test_that("OQ-CORE-034 | a filter that is no regular expression aborts before a 
 })
 
 test_that("OQ-CORE-035 | the HTML and Word reports show recorded text as written | REQ-CORE-020", {
+  qa_requires("rmarkdown")
   if (!rmarkdown::pandoc_available()) testthat::skip("dependency absent: pandoc")
   # Read by pandoc's default Markdown this would gain a superscript, two kinds of
   # dash, an ellipsis, curly quotes and a formula.

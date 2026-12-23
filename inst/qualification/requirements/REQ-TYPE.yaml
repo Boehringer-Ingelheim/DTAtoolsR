@@ -186,10 +186,11 @@ requirements:
     category: functional
     covers: [apply_rules, check]
     source: >
-      Hand calculation (decimal, exponent and hexadecimal notation); README.md
-      (a blank value is missing) and vignettes/DTAtools.Rmd (a cell of white
-      space only is missing for the numeric types); REQ-MATRIX-026 and -029
-      (surrounding blanks, hexadecimal); LIM-002 ("NaN")
+      vignettes/DTAtools.Rmd, table of raw matrix cells (the missing forms,
+      white space only, surrounding blanks, exponent, hexadecimal "as in
+      tabular data", "NaN", "Inf", "abc", "1,5"); README.md (a numeric column:
+      text that is not a number, such as "TRUE", is an import error); hand
+      calculation of the decimal, exponent and hexadecimal values
 
   - id: REQ-TYPE-013
     text: >
@@ -218,7 +219,9 @@ requirements:
     risk: low
     category: functional
     covers: [apply_rules, check]
-    source: "observation of the software; recorded as LIM-002"
+    source: >
+      vignettes/DTAtools.Rmd, table of raw matrix cells ("NaN" is never a
+      value); LIM-002
     notes: >
       Pinned rather than endorsed: "NaN" parses to the double NaN, and
       is.na(NaN) is TRUE, so it is classified as unconvertible and reported

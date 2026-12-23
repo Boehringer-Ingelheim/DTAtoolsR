@@ -76,9 +76,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   did; it only looked for repeated ids.
 
 - The qualification requirements that had been taken from the software's
-  behaviour now name a source or are recorded as limitations (LIM-040 to
-  LIM-042, and LIM-001 and LIM-002 name them), so the traceability matrix shows
-  which verified statements rest on observation. REQ-TYPE-012 writes out its
+  behaviour now name a source, and the two consequences or observations worth
+  recording are limitations (LIM-040, LIM-041; LIM-001 and LIM-002 name more of
+  them), so the traceability matrix shows them beside the statements. REQ-TYPE-012 writes out its
   table of values.
 
 - The qualification report's HTML, Word and PDF renderings show recorded text as

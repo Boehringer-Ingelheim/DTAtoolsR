@@ -221,12 +221,12 @@ requirements:
     risk: high
     category: functional
     covers: [rule_check_unique]
-    source: "observation of the software; recorded as LIM-041"
+    source: >
+      help of rule_check_unique ("NA values count as duplicates, as in base R
+      duplicated()")
     notes: >
-      No document of the package states how a uniqueness rule treats a missing
-      key. This statement was taken from the behaviour (base R's duplicated())
-      and is the stricter of the two defensible readings: a key of unknown value
-      is arguably not equal to another key of unknown value.
+      The stricter of two defensible readings: a key of unknown value is
+      arguably not equal to another key of unknown value.
 
   - id: REQ-RULE-020
     text: >
