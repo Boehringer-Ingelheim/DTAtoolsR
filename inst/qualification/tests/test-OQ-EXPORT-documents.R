@@ -1,4 +1,4 @@
-# Document export. REQ-EXPORT-001 .. REQ-EXPORT-019, REQ-EXPORT-032 and REQ-EXPORT-036 .. REQ-EXPORT-042.
+# Document export. REQ-EXPORT-001 .. REQ-EXPORT-019, REQ-EXPORT-032 and REQ-EXPORT-036 .. REQ-EXPORT-046.
 #
 # write_dta(), write_dataset_metadata()/write_file_specification(),
 # export_specs_table(), export_column_value_table(), export_with_template()
@@ -34,40 +34,9 @@ et_minimal_dta <- function() {
   )
 }
 
-# helper-parse.R's qa_docx_tables() groups officer::docx_summary() cells by
-# `doc_index`. officer documents doc_index as a running counter over every
-# content node in the document -- each paragraph AND each table cell
-# increments it -- rather than as a table identifier. Confirmed against
-# officer 0.7.6 / flextable 0.10.0 here: a plain 3-row x 2-col flextable
-# already produces 8 distinct doc_index values, one per cell, so grouping by
-# it shatters every table with more than one cell into a separate one-cell
-# "table" per cell. `table_index` is the column that is actually constant
-# across one visual table's cells. This local, corrected copy is used in this
-# file in its place; reported upstream (see the implementation report for the
-# EXPORT work package) rather than edited, since helper-parse.R belongs to
-# another work package.
-et_docx_tables <- function(path) {
-  summary <- qa_docx_summary(path)
-  cells <- summary[summary$content_type %in% "table cell", , drop = FALSE]
-  if (nrow(cells) == 0) {
-    return(list())
-  }
-  lapply(split(cells, cells$table_index), function(part) {
-    wide <- stats::reshape(
-      part[, c("row_id", "cell_id", "text")],
-      idvar = "row_id", timevar = "cell_id", direction = "wide"
-    )
-    wide <- wide[order(wide$row_id), , drop = FALSE]
-    out <- as.data.frame(wide[, setdiff(names(wide), "row_id"), drop = FALSE])
-    names(out) <- sub("^text[.]", "col", names(out))
-    rownames(out) <- NULL
-    out
-  })
-}
-
 # The one table (if any) whose header row's first cell is `header1`.
 et_docx_table <- function(path, header1) {
-  tabs <- et_docx_tables(path)
+  tabs <- qa_docx_tables(path)
   hit <- Filter(function(tbl) nrow(tbl) > 0 && identical(tbl$col1[[1]], header1), tabs)
   if (length(hit) == 0) NULL else hit[[1]]
 }
@@ -248,6 +217,10 @@ test_that("OQ-EXPORT-001 | export_column_value_table on a bad first argument rai
   # The same classed cli condition export_specs_table() raises for the
   # equivalent mistake (see OQ-EXPORT-017).
   qa_check("the condition is a classed cli (rlang) error", inherits(cond, "rlang_error"))
+  qa_check(
+    "and names the class it expects",
+    grepl("DTAColumnSpecCollection", conditionMessage(cond), fixed = TRUE)
+  )
   qa_check("no file was written for the failed call", !file.exists(out))
 })
 
@@ -258,21 +231,29 @@ test_that("OQ-EXPORT-002 | write_dta docx names the transfer title, version, sup
   out <- file.path(dir, "transfer.docx")
   write_dta(et_dta(), file = out, quiet = TRUE)
 
-  text <- qa_docx_text(out)
-  for (expected in c(
-    "Clinical Data Specification", # metadata@title
-    "Test Company 2", # metadata@supplier$affiliation$name
-    "Test Company" # metadata@receiver$affiliation$name
-  )) {
-    qa_step(
-      sprintf("the document text contains '%s'", expected),
-      TRUE, grepl(expected, text, fixed = TRUE)
-    )
-  }
+  content <- qa_docx_summary(out)
+  # docx_summary() lists paragraphs and table cells apart; doc_index is the
+  # order in the document.
+  content <- content[order(content$doc_index), ]
+  cells <- content$text
+  qa_check("a paragraph is the declared title", "Clinical Data Specification" %in% cells)
+
   # The version is a labelled cell of the cover and Document Information
   # tables, and is repeated in the running footer.
-  cells <- qa_docx_summary(out)$text
   qa_step("the Version label is followed by the declared version", "0.1", cells[match("Version", cells) + 1L])
+
+  # The organisation under each party's own heading: the first "Organization"
+  # cell after it, and the cell beside that one.
+  organisation <- function(party) {
+    heading <- which(content$style_name %in% "heading 2" & cells %in% party)
+    labels <- which(content$content_type %in% "table cell" & cells %in% "Organization")
+    cells[labels[labels > heading[1]][1] + 1L]
+  }
+  qa_step(
+    "the Parties chapter gives each party its own organisation",
+    list(Supplier = "Test Company 2", Receiver = "Test Company"),
+    list(Supplier = organisation("Supplier"), Receiver = organisation("Receiver"))
+  )
 })
 
 test_that("OQ-EXPORT-003 | write_dta docx names every dataset and its declared columns | REQ-EXPORT-002 REQ-EXPORT-003", {
@@ -280,21 +261,20 @@ test_that("OQ-EXPORT-003 | write_dta docx names every dataset and its declared c
   out <- file.path(dir, "transfer.docx")
   write_dta(et_dta(), file = out, quiet = TRUE)
 
-  text <- qa_docx_text(out)
-  qa_step("the dataset id appears", TRUE, grepl("clinical_data", text, fixed = TRUE))
+  content <- qa_docx_summary(out)
   qa_step(
-    "and the dataset's label appears with its id kept beside it",
-    TRUE, grepl("Clinical data table (clinical_data)", text, fixed = TRUE)
+    "a heading names the dataset by its label, with its id kept beside it",
+    "Clinical data table (clinical_data)",
+    content$text[content$style_name %in% "heading 2" & grepl("clinical_data", content$text, fixed = TRUE)]
   )
 
   declared_columns <- c(
     "STUDYID", "VISIT", "AGE", "GENDER", "INCLUDE", "HEIGHT", "WEIGHT",
     "BMI", "STATUS", "CONSENT", "CONSENT_DATE", "AE_TERM", "SAE_TERM", "SUBJECT_ID"
   )
-  present <- vapply(declared_columns, function(id) grepl(id, text, fixed = TRUE), logical(1))
   qa_step(
-    "every declared column id appears in the document",
-    rep(TRUE, length(declared_columns)), unname(present)
+    "the column table lists exactly the declared columns, in order",
+    declared_columns, et_docx_table(out, "Variable Name")$col1[-1]
   )
 })
 
@@ -404,7 +384,12 @@ test_that("OQ-EXPORT-008 | include_yaml embeds the given specification text | RE
     "the embedded-specification heading is present",
     TRUE, grepl("Embedded Specification (YAML)", text, fixed = TRUE)
   )
-  qa_step("the given yaml text is embedded", TRUE, grepl("marker-for-embed-test", text, fixed = TRUE))
+  # Indentation is written as non-breaking spaces, which Word does not collapse.
+  lines <- gsub("\u00a0", " ", qa_docx_summary(out)$text, fixed = TRUE)
+  qa_step(
+    "every line of the given text is embedded as written",
+    c(TRUE, TRUE), c("metadata:", "  title: marker-for-embed-test") %in% lines
+  )
 })
 
 test_that("OQ-EXPORT-009 | include_yaml with no yaml_text warns and embeds nothing | REQ-EXPORT-006", {
@@ -423,6 +408,21 @@ test_that("OQ-EXPORT-009 | include_yaml with no yaml_text warns and embeds nothi
   qa_step(
     "no embedded-specification heading was added",
     FALSE, grepl("Embedded Specification", qa_docx_text(out), fixed = TRUE)
+  )
+
+  empty <- file.path(dir, "empty_yaml.docx")
+  warnings <- character(0)
+  withCallingHandlers(
+    write_dta(et_dta(), file = empty, quiet = TRUE, include_yaml = TRUE, yaml_text = ""),
+    warning = function(w) {
+      warnings <<- c(warnings, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  qa_check("an empty text warns too", any(grepl("yaml_text", warnings, fixed = TRUE)))
+  qa_step(
+    "and embeds no section either",
+    FALSE, grepl("Embedded Specification", qa_docx_text(empty), fixed = TRUE)
   )
 })
 
@@ -694,7 +694,7 @@ test_that("OQ-EXPORT-014 | write_dataset_metadata names the dataset, its files a
   )
   # The title block's fact table has no header row: its first row is the
   # Dataset ID row.
-  facts <- et_docx_tables(out)[[1]]
+  facts <- qa_docx_tables(out)[[1]]
   qa_step(
     "the fact table lists Dataset ID, Name and Type, in that order",
     c("Dataset ID", "Name", "Type"), facts$col1
@@ -750,7 +750,7 @@ test_that("OQ-EXPORT-014 | write_dataset_metadata names the dataset, its files a
   qa_step("Markdown with a template: the head holds one fact table", 1L, length(tpl_tab))
   tpl_docx <- file.path(dir, "tpl.docx")
   write_dataset_metadata(tpl_ds, file = tpl_docx, quiet = TRUE)
-  word_facts <- et_docx_tables(tpl_docx)[[1]]
+  word_facts <- qa_docx_tables(tpl_docx)[[1]]
   word_rows <- Map(c, word_facts$col1, word_facts$col2)
   word_rows <- unname(Filter(function(r) !r[[1]] %in% c("Dataset ID", "Name"), word_rows))
   qa_step(
@@ -833,11 +833,16 @@ test_that("OQ-EXPORT-017 | export_specs_table rejects a non-collection argument 
     error = function(e) e
   )
   qa_check("a bad first argument raises a cli condition", inherits(cond1, "rlang_error"))
+  qa_check(
+    "naming the class it requires",
+    grepl("DTAColumnSpecCollection", conditionMessage(cond1), fixed = TRUE)
+  )
 
   empty <- DTAColumnSpecCollection(columns = list())
   out_empty <- file.path(dir, "empty.docx")
   cond2 <- tryCatch(export_specs_table(empty, file = out_empty, quiet = TRUE), error = function(e) e)
   qa_check("an empty collection raises a cli condition", inherits(cond2, "rlang_error"))
+  qa_check("saying there is no column", grepl("no columns", conditionMessage(cond2), fixed = TRUE))
   qa_check("no file was written for the empty collection", !file.exists(out_empty))
 })
 
@@ -867,12 +872,14 @@ test_that("OQ-EXPORT-019 | export_column_value_table aborts for an unknown colum
     error = function(e) e
   )
   qa_check("an unknown column id raises a cli condition", inherits(cond1, "rlang_error"))
+  qa_check("naming the column asked for", grepl("NOPE", conditionMessage(cond1), fixed = TRUE))
 
   cond2 <- tryCatch(
     export_column_value_table(coll, file = file.path(dir, "b.docx"), id = "AGE", quiet = TRUE),
     error = function(e) e
   )
   qa_check("a column with no permitted values raises a cli condition", inherits(cond2, "rlang_error"))
+  qa_check("naming that column", grepl("AGE", conditionMessage(cond2), fixed = TRUE))
 })
 
 # ---- export_with_template() -------------------------------------------------
@@ -964,9 +971,16 @@ test_that("OQ-EXPORT-024 | export_with_template falls back to the standard layou
     "dta_template_fallback" %in% classes_by_quiet[["FALSE"]]
   )
   qa_check("and also when quiet = TRUE", "dta_template_fallback" %in% classes_by_quiet[["TRUE"]])
+  standard <- file.path(dir, "standard.docx")
+  write_dta(et_dta(), file = standard, quiet = TRUE)
+  headings <- function(path) {
+    content <- qa_docx_summary(path)
+    content$text[grepl("^heading", content$style_name)]
+  }
+  qa_check("the standard layout has chapters to compare", "Parties" %in% headings(standard))
   qa_step(
     "the output falls back to the standard write_dta layout",
-    TRUE, grepl("Data Transfer Agreement", qa_docx_text(out), fixed = TRUE)
+    headings(standard), headings(out)
   )
 
   cond <- tryCatch(
@@ -1082,7 +1096,7 @@ test_that("OQ-EXPORT-026 | columns_specs_from_word reads back the table export_s
   # The common case first: no column declares an explicit format, exactly as
   # in the shipped clinical_dta.yaml fixture. That blank Format cell used to
   # abort the read (DEV-014, closed). Alongside it, a column with a format --
-  # which export_specs_table() writes without its "SAS " prefix -- and one
+  # which export_specs_table() writes with its "SAS " prefix -- and one
   # carrying permitted values and a pattern in its Description cell.
   coll <- DTAColumnSpecCollection(columns = list(
     STUDYID = DTAColumnSpec(id = "STUDYID", label = "Study Identifier", type = "SAS Char", length = 10, nullable = FALSE),
@@ -1469,7 +1483,7 @@ et_docx_body_xml <- function(path) {
 
 # Every table of a Word document whose header row starts with "Rule ID".
 et_docx_rule_tables <- function(path) {
-  Filter(function(tbl) nrow(tbl) > 0 && identical(tbl$col1[[1]], "Rule ID"), et_docx_tables(path))
+  Filter(function(tbl) nrow(tbl) > 0 && identical(tbl$col1[[1]], "Rule ID"), qa_docx_tables(path))
 }
 
 # One Word rules table against the expected wording of every rule.
@@ -3036,7 +3050,7 @@ test_that("OQ-EXPORT-077 | a column id with spaces, dots or a placeholder-like s
       invokeRestart("muffleWarning")
     }
   )
-  block <- Filter(function(t) nrow(t) > 0 && "Subject ID" %in% t$col1, et_docx_tables(filled))
+  block <- Filter(function(t) nrow(t) > 0 && "Subject ID" %in% t$col1, qa_docx_tables(filled))
   qa_check("the block holds the column table", length(block) == 1L)
   qa_step(
     "its first column holds each id exactly, {DTA_TITLE} included",

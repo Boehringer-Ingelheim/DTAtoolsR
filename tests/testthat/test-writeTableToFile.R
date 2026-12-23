@@ -176,6 +176,39 @@ test_that("write_table_to_file() aborts with a clear message when the rename fai
   expect_match(conditionMessage(err), "are unchanged", fixed = TRUE)
 })
 
+test_that("a gzip export whose conversion fails leaves the previous file as it was", {
+  # The install step above is not the only one that can fail. write.table()
+  # writes the header before it converts the cells, so a branch that wrote
+  # straight into the destination would truncate it on a failing conversion.
+  assign("as.character.wt_poison", function(x, ...) stop("wt_poison"), envir = globalenv())
+  on.exit(rm("as.character.wt_poison", envir = globalenv()), add = TRUE)
+  ds <- DTADataSetTabular(
+    id = "d",
+    specs = specs_from_list(NULL),
+    tables = list(t1 = data.frame(A = structure(1:2, class = "wt_poison")))
+  )
+  dir <- file.path(tempdir(), "wt_gzip_conversion")
+  unlink(dir, recursive = TRUE)
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  out <- file.path(dir, "previous.tsv.gz")
+  con <- gzfile(out, "wb")
+  writeBin(charToRaw("A\noriginal\n"), con)
+  close(con)
+  original_bytes <- readBin(out, "raw", n = file.size(out))
+
+  expect_error(
+    write_table_to_file(
+      ds, "t1", out,
+      arrange_by = NULL, compression = "gzip", overwrite = TRUE, quiet = TRUE
+    ),
+    regexp = "wt_poison"
+  )
+
+  expect_identical(readBin(out, "raw", n = file.size(out)), original_bytes)
+  expect_identical(list.files(dir, all.files = TRUE, no.. = TRUE), "previous.tsv.gz")
+})
+
 test_that("a destination another process holds open is not replaced (Windows)", {
   # The everyday Windows form of the failure above, kept because it is the one
   # users actually meet: Windows refuses to rename onto a path that is open

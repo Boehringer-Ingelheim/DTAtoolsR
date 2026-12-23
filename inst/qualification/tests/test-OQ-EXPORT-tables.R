@@ -253,17 +253,23 @@ test_that("OQ-EXPORT-034 | a write that fails leaves the destination exactly as 
   # RE-export over a delivery that was already there and already good, because
   # that is when a truncated file replaces something a receiver was relying on.
   plain <- file.path(dir, "plain.csv")
-  write_table_to_file(
-    et_dataset(),
-    table = "t1", filename = plain,
-    sep = ",", quiet = TRUE, arrange_by = NULL
-  )
+  gzipped <- file.path(dir, "kept.csv.gz")
+  for (export in list(list(plain, "none"), list(gzipped, "gzip"))) {
+    write_table_to_file(
+      et_dataset(),
+      table = "t1", filename = export[[1]], compression = export[[2]],
+      sep = ",", quiet = TRUE, arrange_by = NULL
+    )
+  }
   contents <- function() {
     files <- list.files(dir, all.files = TRUE, no.. = TRUE)
     stats::setNames(lapply(file.path(dir, files), readBin, what = "raw", n = 1e4), files)
   }
   before <- contents()
-  qa_step("a good export and its checksum are in place", c("plain.csv", "plain.csv.md5"), names(before))
+  qa_step(
+    "a good export of each kind and its checksum are in place",
+    c("kept.csv.gz", "kept.csv.gz.md5", "plain.csv", "plain.csv.md5"), names(before)
+  )
 
   # A header-only file is worse than no file: it still reads as a table, with
   # no rows, and a table with no rows breaks no constraint and so validates
@@ -280,7 +286,8 @@ test_that("OQ-EXPORT-034 | a write that fails leaves the destination exactly as 
     )
   }
   for (attempt in list(
-    list("over the existing export", plain, "none"),
+    list("over the existing plain export", plain, "none"),
+    list("over the existing gzip export", gzipped, "gzip"),
     list("to a new plain path", file.path(dir, "fresh.csv"), "none"),
     list("to a new gzip path", file.path(dir, "gzipped.csv.gz"), "gzip")
   )) {
