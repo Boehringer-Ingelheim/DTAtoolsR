@@ -67,6 +67,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- The installation qualification fails on a file under the installed `shiny/`
+  or `extdata/` folder that the released file list does not hold (IQ-ENV-025);
+  only altered and missing files were detected.
+
 - Qualification meta check M2 also fails for a test case whose id does not
   agree with the name of its file (stage and area), as `maintaining.md` said it
   did; it only looked for repeated ids.

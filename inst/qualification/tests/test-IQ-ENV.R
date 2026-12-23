@@ -1,5 +1,5 @@
 # Installation qualification for the installed system and environment.
-# REQ-ENV-001 .. REQ-ENV-024.
+# REQ-ENV-001 .. REQ-ENV-025.
 #
 # Every other stage calls into one particular copy of the package on one
 # particular machine and trusts that copy to be what it claims to be. This
@@ -277,6 +277,34 @@ test_that("IQ-ENV-016 | installed inst/ files match the baseline sha256 manifest
   qa_step(
     sprintf("all %d manifest-listed files under inst/ match their recorded hash", sum(present)),
     character(0), mismatched
+  )
+})
+
+# The files under `dir`, the installed `tree`, that the manifest does not list.
+qa_unlisted_files <- function(dir, tree, listed) {
+  setdiff(sprintf("%s/%s", tree, list.files(dir, recursive = TRUE, all.files = TRUE)), listed)
+}
+
+test_that("IQ-ENV-025 | the installed shiny/ and extdata/ trees hold no file the manifest does not list | REQ-ENV-025", {
+  manifest_path <- file.path(qa_suite_root(), "baseline", "inst-files.sha256")
+  lines <- if (file.exists(manifest_path)) readLines(manifest_path, warn = FALSE) else character(0)
+  listed <- sub("^[0-9a-f]+  ", "", lines[!startsWith(lines, "#")])
+  for (tree in c("shiny", "extdata")) {
+    dir <- system.file(tree, package = "DTAtools")
+    qa_check(sprintf("the %s/ tree is installed", tree), nzchar(dir))
+    qa_step(
+      sprintf("%s/ holds no file the manifest does not list", tree),
+      character(0), qa_unlisted_files(dir, tree, listed)
+    )
+  }
+
+  # The comparison has to be able to find one.
+  planted <- qa_tempdir()
+  writeLines("x", file.path(planted, "listed.R"))
+  writeLines("x", file.path(planted, ".added.R"))
+  qa_step(
+    "a file added to a tree is named, a hidden one too",
+    "shiny/.added.R", qa_unlisted_files(planted, "shiny", "shiny/listed.R")
   )
 })
 

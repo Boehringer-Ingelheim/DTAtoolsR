@@ -155,7 +155,8 @@ Regenerate the installed-file manifest:
 Rscript .github/scripts/sync_qualification_manifest.R
 ```
 
-IQ-ENV-016 hashes every file the manifest lists against the installed tree, so
+IQ-ENV-016 hashes every file the manifest lists against the installed tree, and
+IQ-ENV-025 fails on a file under `shiny/` or `extdata/` that it does not list, so
 a stale manifest fails the installation stage, and the `r-style` workflow fails
 on the diff. This bites most often when someone *else's* merge touches
 `inst/shiny/dta_app/`, so check it after every merge from `dev`, not only after
