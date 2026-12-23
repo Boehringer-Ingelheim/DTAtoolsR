@@ -70,8 +70,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - `inspect()` on a streamed table whose file had been rewritten after
   `check()` showed the new file's rows as those of the old findings, and
   reported 0 or other counts of failing rows. It now stops with a
-  `dta_delivery_changed` error; `explain_messages()` and the report say the
-  rows could not be read. Run `check()` again after a delivery changes.
+  `dta_delivery_changed` error; `explain_messages()` says the rows could not
+  be read, and the HTML report shows only the messages and warns. Run `check()` again after a delivery changes.
 
 - The installation qualification fails on a file under the installed `shiny/`
   or `extdata/` folder that the released file list does not hold (IQ-ENV-025);

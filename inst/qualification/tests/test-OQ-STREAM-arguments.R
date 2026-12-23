@@ -35,6 +35,13 @@ sa_write <- function(lines, dir, name = "t.csv") {
   path
 }
 
+# Whether a refusal is the one for a first row of four fields under a header of
+# three: the reader's own class, and Arrow's count, which is not translated.
+sa_field_count_refused <- function(err) {
+  inherits(err, "dta_header_unreadable") &&
+    grepl("Expected 3 columns, got 4", gsub("[[:space:]]+", " ", conditionMessage(err)), fixed = TRUE)
+}
+
 # The structural detail of a streaming result, reduced to what a requirement
 # is about and sorted so that two runs producing the same errors in a
 # different order are not reported as disagreeing. Message text is excluded
@@ -103,8 +110,9 @@ test_that("OQ-STREAM-002 | quote keeps a delimiter-holding field together; disab
     error = function(e) e
   )
   qa_check(
-    "disabling quoting on a row that relies on it to keep a field together raises a condition",
-    inherits(err, "condition")
+    "disabling quoting refuses the file, because the first row then has four fields under three names",
+    sa_field_count_refused(err),
+    detail = class(err)
   )
 })
 
@@ -134,7 +142,8 @@ test_that("OQ-STREAM-003 | a non-default quote character is honoured, and the de
   )
   qa_check(
     "the default double quote does not recognise the single-quoted field, and the same row breaks",
-    inherits(err, "condition")
+    sa_field_count_refused(err),
+    detail = class(err)
   )
 })
 
@@ -227,10 +236,15 @@ test_that("OQ-STREAM-006 | max_errors caps retained detail on the columnspec axi
   qa_step("and it names how many more rows were spilled", 2, attr(head, "spilled_rows", exact = TRUE))
 
   full <- collect_full_errors(details, axis = "columnspec")
-  qa_step("collect_full_errors() reassembles every row the cap left out", 3L, nrow(full))
-  qa_check(
-    "and the reassembled frame is no longer flagged truncated",
-    is.null(attr(full, "truncated", exact = TRUE))
+  qa_step(
+    "collect_full_errors() reassembles the three rows, each once, the one held and the two left out",
+    data.frame(row = 1:3, data = c("TOOLONG1", "TOOLONG2", "TOOLONG3")),
+    data.frame(row = as.integer(full$row), data = as.character(full$data))
+  )
+  qa_step(
+    "and the reassembled frame carries neither marker of a capped one",
+    c(truncated = TRUE, spilled_rows = TRUE),
+    c(truncated = is.null(attr(full, "truncated", exact = TRUE)), spilled_rows = is.null(attr(full, "spilled_rows", exact = TRUE)))
   )
 })
 
@@ -429,9 +443,10 @@ test_that("OQ-STREAM-013 | benchmark attaches the thirteen documented metrics at
     is.null(validation_benchmark(validate_file_stream(specs, path, verbose = FALSE)))
   )
 
-  old <- options(DTAtools.benchmark = TRUE)
-  via_option <- validate_file_stream(specs, path, verbose = FALSE)
-  options(old)
+  via_option <- withr::with_options(
+    list(DTAtools.benchmark = TRUE),
+    validate_file_stream(specs, path, verbose = FALSE)
+  )
   qa_check(
     "options(DTAtools.benchmark = TRUE) attaches a benchmark without the argument",
     !is.null(validation_benchmark(via_option))
@@ -542,6 +557,7 @@ test_that("OQ-STREAM-018 | set_dta_compute_threads() round-trips a thread count 
   original <- arrow::cpu_count()
   target <- if (identical(original, 3L)) 4L else 3L
   previous <- set_dta_compute_threads(target)
+  withr::defer(set_dta_compute_threads(previous))
   qa_step("the previously active thread count is returned", original, previous)
   qa_step("the thread count is updated to the requested value", target, arrow::cpu_count())
 
@@ -556,7 +572,7 @@ test_that("OQ-STREAM-018 | set_dta_compute_threads() round-trips a thread count 
   qa_step("the thread count is restored exactly", original, arrow::cpu_count())
 })
 
-test_that("OQ-STREAM-019 | DTAtools.use_arrow_compute reaches an identical verdict to the plain R engine | REQ-STREAM-017", {
+test_that("OQ-STREAM-019 | DTAtools.use_arrow_compute reaches an identical verdict to the plain R engine | REQ-STREAM-017 | tags: white-box", {
   qa_requires("arrow")
   specs <- sa_specs(
     list(ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 8, nullable = FALSE)),
@@ -565,11 +581,26 @@ test_that("OQ-STREAM-019 | DTAtools.use_arrow_compute reaches an identical verdi
   frame <- data.frame(ID = c("A001", "A002", "A002", "A003", "A004"), stringsAsFactors = FALSE)
   ds <- DTADataSetTabular(id = "dup", specs = specs, tables = list(t = frame))
 
-  old <- options(DTAtools.arrow_min_rows = 1L, DTAtools.use_arrow_compute = TRUE)
+  # The Arrow count falls back to R without a word when it fails, so two equal
+  # verdicts alone prove nothing. The R count builds one key per row; the
+  # Arrow count builds none.
+  keyed <- 0L
+  build_keys <- utils::getFromNamespace("dta_unique_key", "DTAtools")
+  testthat::local_mocked_bindings(
+    dta_unique_key = function(df, cols) {
+      keyed <<- keyed + 1L
+      build_keys(df, cols)
+    },
+    .package = "DTAtools"
+  )
+  withr::local_options(DTAtools.arrow_min_rows = 1L, DTAtools.use_arrow_compute = TRUE)
   arrow_checked <- check(ds, quiet = TRUE, persist = FALSE)
-  options(DTAtools.use_arrow_compute = FALSE)
-  r_checked <- check(ds, quiet = TRUE, persist = FALSE)
-  options(old)
+  qa_step("with compute on, no key was built in R: Arrow counted the duplicates", 0L, keyed)
+  r_checked <- withr::with_options(
+    list(DTAtools.use_arrow_compute = FALSE),
+    check(ds, quiet = TRUE, persist = FALSE)
+  )
+  qa_check("with compute off, the keys were built in R", keyed > 0L)
 
   qa_step(
     "the Arrow-accelerated duplicate count and the plain R one agree exactly",

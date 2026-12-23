@@ -1229,3 +1229,18 @@ limitations:
       A delivery declared in another encoding leaves one UTF-8 copy of the whole
       file there. A process that runs for long and checks many large or faulty
       deliveries needs the disk space, or has to be restarted.
+
+  - id: LIM-043
+    title: A streamed check's process memory grows with the delivery while Arrow reads ahead
+    affects: [REQ-PERF-010]
+    reference: tests/test-PQ-PERF-scale.R (PQ-PERF-025)
+    consequence: >
+      Arrow's dataset scanner reads and parses ahead of the batch being checked,
+      in memory of its own, and by Arrow's default pauses only once about 1 GiB
+      is queued; neither batch_rows nor DTAtools.stream_block_size changes that,
+      and the R interface to Arrow offers no setting for it. A delivery smaller
+      than the limit can be held there whole: measured on Windows with 256 KiB
+      read blocks, 117 MB for an 81 MB file and 464 MB for a 325 MB file. The
+      behaviour past the limit is taken from Arrow's source, not measured. The
+      figure of a run is arrow_pool_peak_mb of its benchmark; the qualification
+      records it and does not judge it.

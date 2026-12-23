@@ -43,19 +43,6 @@ pr_expect_plan <- function(label, x) {
   )
 }
 
-# A child process has to run the copy of the package this session is running:
-# the source tree where this session loaded one, the installed library
-# otherwise.
-pr_child_env <- function(...) {
-  pkg <- getNamespaceInfo("DTAtools", "path")
-  load <- if (length(list.files(file.path(pkg, "R"), pattern = "[.]R$")) > 0) {
-    sprintf("suppressMessages(pkgload::load_all(%s, quiet = TRUE))", encodeString(pkg, quote = '"'))
-  } else {
-    sprintf("library(DTAtools, lib.loc = %s)", encodeString(dirname(pkg), quote = '"'))
-  }
-  c(QA_LOAD = load, R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep), ...)
-}
-
 test_that("PQ-PERF-030 | repeated validations of one delivery agree exactly | REQ-PERF-012", {
   dir <- qa_tempdir()
   path <- pr_delivery(dir)
@@ -232,7 +219,7 @@ test_that("PQ-PERF-034 | the verdict does not depend on the session locale | REQ
   # A child that cannot run fails the case: a locale-dependent failure is
   # exactly what would stop it.
   child <- withr::with_envvar(
-    pr_child_env(
+    qa_child_env(
       LC_ALL = "C", LANGUAGE = "C", QA_DELIVERY = path, QA_SPECS = specs_file,
       QA_GENERATORS = normalizePath(testthat::test_path("helper-generators.R"), winslash = "/")
     ),
@@ -376,7 +363,7 @@ test_that("PQ-PERF-036 | validating a delivery leaves the session as it found it
   # already, and whatever it changes every time would be part of the picture
   # taken before.
   seen <- withr::with_envvar(
-    pr_child_env(
+    qa_child_env(
       QA_DELIVERY = path,
       QA_GENERATORS = normalizePath(testthat::test_path("helper-generators.R"), winslash = "/")
     ),
@@ -441,7 +428,7 @@ test_that("PQ-PERF-037 | run_dta_app() starts in its own process and serves its 
   withr::defer(stop_app())
   withr::with_envvar(
     # Without a template library, whose configuration may rename the page.
-    pr_child_env(DTATOOLS_TEMPLATE_SOURCES = NA),
+    qa_child_env(DTATOOLS_TEMPLATE_SOURCES = NA),
     system2(
       file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript"),
       c("--vanilla", shQuote(normalizePath(script, winslash = "/"))),

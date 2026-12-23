@@ -117,18 +117,18 @@ requirements:
 
   - id: REQ-PERF-010
     text: >
-      Peak memory on the streaming path shall grow substantially more slowly
-      than the data: a tenfold increase in rows shall cost no more than three
-      times the peak.
+      The memory R holds during a streamed check shall not grow in proportion
+      to the delivery: a hundredfold increase in rows shall raise the peak of
+      R's heap by less than the size of the larger delivery.
     risk: high
     category: performance
     covers: [validate_file_stream, validation_benchmark]
     source: inst/qualification/docs/validation-plan.md
     notes: >
-      This is the property that makes streaming worth having. If memory grew
-      with the file, the streaming path would offer nothing over reading the
-      whole table, and a delivery larger than memory could not be checked at
-      all.
+      This is the property that makes streaming worth having: the engine never
+      holds the table, where the in-memory engine does. It is judged on R's
+      heap only. What Arrow reads ahead of the check is held outside that heap
+      and does grow with the delivery up to Arrow's own limit (LIM-043).
 
   - id: REQ-PERF-011
     text: >
