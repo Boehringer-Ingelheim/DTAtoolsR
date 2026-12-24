@@ -321,6 +321,9 @@ requirements:
     category: functional
     covers: [write_table_to_file, read_file]
     source: R/DTADataSetTabular-class.R
+    notes: >
+      Same behaviour as REQ-EXPORT-022, verified here through the file handler
+      that reads the file back.
 
   - id: REQ-FILE-027
     text: >
@@ -337,6 +340,8 @@ requirements:
     notes: >
       The bare string makes `if (!is.na(result$md5sum))` evaluate cleanly in
       both branches. Closes DEV-007.
+      See also REQ-EXPORT-024 (the sidecar) and REQ-ROBUST-006 (the checksum
+      follows the bytes on disk).
 
   - id: REQ-FILE-028
     text: >
@@ -347,6 +352,9 @@ requirements:
     category: integrity
     covers: [write_table_to_file]
     source: R/DTADataSetTabular-class.R
+    notes: >
+      Same behaviour as REQ-EXPORT-023; REQ-ROBUST-004 states it for every
+      writer.
 
   - id: REQ-FILE-029
     text: >
@@ -361,6 +369,9 @@ requirements:
     category: functional
     covers: [write_table_to_file, load_file, check]
     source: R/DTADataSetTabular-class.R
+    notes: >
+      Same behaviour as REQ-EXPORT-026, which also states when the export is
+      refused.
 
   - id: REQ-FILE-030
     text: >
@@ -503,9 +514,8 @@ requirements:
       bytes of delivery.sas7bdat: those SAS numbers are present as
       little-endian doubles (23968, 2070887400, 14669, 1267444800, 315619200,
       52200, 3653) and the R-epoch number 20315 is absent, which is independent
-      of any decoder. Assumptions, not verified against SAS: fractional seconds
-      are truncated, not rounded, when the format shows fewer digits; a
-      negative time is shown as -h:MM:SS and is rejected by the format check.
+      of any decoder. How fractional seconds and negative times are shown is
+      an assumption about SAS (LIM-121).
       A date stored with no SAS date format arrives as a plain number and stays
       one, so declaring it SAS Date fails with a type violation.
 

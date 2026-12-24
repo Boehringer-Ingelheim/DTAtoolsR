@@ -242,7 +242,11 @@ test_that("OQ-VAL-007 | a codelist violation is reported once per row | REQ-VAL-
   area: `test-OQ-VAL-*.R`.
 - M3 requires every requirement id named to exist.
 - M13 restricts tags to: `white-box`, `subprocess`, `browser`, `slow`,
-  `scale-standard`, `scale-full`.
+  `scale-standard`, `scale-full`. `white-box` marks a case that calls internal
+  code (a function that is not exported, or one of the app's own) or states an
+  expectation read from the implementation, so a refactoring can break it
+  although the behaviour did not change. Tags select cases; the report does not
+  show them.
 
 Number within the area's own sequence, continuing from the highest in use.
 

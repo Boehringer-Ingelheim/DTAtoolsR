@@ -427,6 +427,8 @@ requirements:
     category: functional
     covers: [write_table_to_file]
     source: R/DTADataSetTabular-class.R
+    notes: >
+      See also REQ-FILE-026.
 
   - id: REQ-EXPORT-023
     text: >
@@ -438,6 +440,8 @@ requirements:
     category: integrity
     covers: [write_table_to_file]
     source: R/DTADataSetTabular-class.R
+    notes: >
+      See also REQ-FILE-028 and REQ-ROBUST-004.
 
   - id: REQ-EXPORT-024
     text: >
@@ -450,6 +454,8 @@ requirements:
     category: integrity
     covers: [write_table_to_file]
     source: R/exportFunctions.R
+    notes: >
+      See also REQ-FILE-027 and REQ-ROBUST-006.
 
   - id: REQ-EXPORT-025
     text: >
@@ -474,6 +480,7 @@ requirements:
       gzip branch compresses it there -- so a conversion failure never reaches
       the destination, closing the exposure on the compression = "none" branch
       too.
+      REQ-ROBUST-005 states the same as a general rule.
 
   - id: REQ-EXPORT-026
     text: >
@@ -501,6 +508,7 @@ requirements:
       The refusing half closes a defect this requirement's case could not see
       while its fixture held no violation: an unparseable value was written as
       an empty cell, and the file read back validated clean.
+      See also REQ-FILE-029.
 
   # ---- write_columns_to_yaml() / write_columns_to_json() --------------------
 
@@ -868,10 +876,7 @@ requirements:
       no reader computes. An anchor is computed from the heading as shown
       (so a heading with "www.x" gets the anchor of "http://www.x"); an
       address in a Contents entry is shown but not linked, a link cannot hold
-      another one. Known limitation: for an emoji in a heading, pandoc 3.13
-      writes the emoji's name into the anchor, while GitHub and pandoc 3.1.3
-      leave the emoji out; the Contents link follows GitHub and so misses
-      such a heading in a document rendered by pandoc 3.13 or later.
+      another one. An emoji in a heading is LIM-120.
 
   - id: REQ-EXPORT-041
     text: >

@@ -1400,3 +1400,40 @@ limitations:
       values: [007, "A"] permits 7 and A and rejects the delivered text 007,
       and 1.10 is permitted as 1.1. Write numbers without leading zeros, and
       quote every permitted value that is text.
+
+  - id: LIM-120
+    title: A Contents link to a Markdown heading with an emoji can miss its target
+    affects: [REQ-EXPORT-040]
+    reference: R/exportMarkdown.R; tests/test-OQ-EXPORT-documents.R (OQ-EXPORT-064)
+    consequence: >
+      The Contents list of a Markdown document links to each heading by the
+      anchor GitHub computes, which leaves an emoji out. pandoc 3.13 writes the
+      emoji's name into the anchor instead, so in a document rendered by that
+      version the Contents link to such a heading goes nowhere. The heading and
+      its section are complete. Leave emoji out of titles and labels, or read
+      the document on GitHub.
+
+  - id: LIM-121
+    title: How SAS shows fractional seconds and negative times is assumed, not compared with SAS
+    affects: [REQ-FILE-037]
+    reference: R/sasTemporalText.R; tests/test-OQ-FILE-sas7bdat.R (OQ-FILE-060)
+    consequence: >
+      The text of a SAS date, datetime or time read from a .sas7bdat or .xpt
+      file is computed by the package. When the format shows fewer digits than
+      the value has, the fraction of a second is cut off, not rounded; a
+      negative time is shown as -h:MM:SS, which the format check then rejects.
+      Neither was compared with the output of SAS. Where a delivery holds such
+      values, compare a few of them with SAS before relying on the text.
+
+  - id: LIM-122
+    title: The refusal of a file-input value written by the browser is not verified by this suite
+    affects: [REQ-APP-050]
+    reference: inst/shiny/dta_app/app.R (accept_upload); tests/testthat/test-shinyapp-upload-guard.R
+    consequence: >
+      The application refuses every file-input value that arrived as an ordinary
+      client message, whatever path it names. A run of this suite cannot send
+      such a message, so its evidence for REQ-APP-050 covers the check of the
+      value itself and not this refusal. The refusal is covered by the
+      developer tests, which are not installed with the package. Where the
+      application is reachable by people who are not trusted, test the refusal
+      on the deployed application with a browser.

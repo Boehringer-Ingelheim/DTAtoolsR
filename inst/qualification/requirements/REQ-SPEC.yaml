@@ -1,5 +1,5 @@
 area: SPEC
-title: Specifications, their construction and their accessors
+title: Specifications, YAML and factories
 
 # A Data Transfer Specification is the agreement. Everything the package
 # decides about a delivery follows from how that agreement was read, so a
@@ -281,6 +281,7 @@ requirements:
       These are what a new user meets first, in every help page's examples. One
       that does not build makes the documentation wrong in the place a reader
       is most likely to trust it.
+      REQ-ENV-013 requires the same of the installation stage.
 
   - id: REQ-SPEC-024
     text: >
