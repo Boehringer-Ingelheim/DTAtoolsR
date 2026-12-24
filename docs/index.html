@@ -1647,7 +1647,7 @@ dta &lt;- load_file(dta, 1, file = "transfer.csv", stream = "always")
 # Default "auto": "never" below 512 MB on disk, "always" above it.
 dta &lt;- load_file(dta, 1, file = "transfer.csv")
 
-dta &lt;- check(dta, quiet = TRUE)   # same verdict either way</code></pre>
+dta &lt;- check(dta, quiet = TRUE)   # same verdict either way (one exception below)</code></pre>
     </div>
 
     <p><code>TRUE</code> and <code>FALSE</code> work as aliases for <code>"always"</code>
@@ -1707,8 +1707,11 @@ dta &lt;- check(dta, batch_rows = 262144L, max_errors = 1000L)</code></pre>
     <div class="callout callout-tip">
       <div class="callout-icon">⚠️</div>
       <div class="callout-body">
-        <strong>Streaming finds import errors later, not fewer.</strong>
-        <p>Both paths reach the same verdict and the same error counts. They differ in
+        <strong>Streaming finds import errors later.</strong>
+        <p>Both paths reach the same verdict and the same error counts, apart from a
+        known defect: a streamed check can, at random, stop early without an error and
+        pass a file with a malformed row, which reading into memory refuses. The paths
+        also differ in
         <em>when</em>: reading into memory coerces the columns during
         <code>load_file()</code> and records the issues there and then, while a lazy table
         has no rows yet — so its issues surface during <code>check()</code>. After a

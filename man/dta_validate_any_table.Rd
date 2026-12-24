@@ -75,7 +75,8 @@ A validation details list.
 }
 \description{
 Dispatches to the streaming path for a lazy table and the materialising path
-for one already in memory, returning the same details either way. This is
+for one already in memory, returning the same details either way, apart from
+a parse error that a streamed scan can lose. This is
 what lets \code{check()} accept both without its callers knowing which they have.
 }
 \keyword{internal}

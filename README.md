@@ -311,8 +311,9 @@ dta <- load_file(dta, 1, file = "clinical_data.csv.gz")   # accepted
 dta <- check(dta, quiet = TRUE)
 ```
 
-The results are identical to validating the uncompressed file, including row
-numbers, and `validate_file_stream()` still reads a compressed file in batches,
+Apart from the known streaming defect described below, the results are identical
+to validating the uncompressed file, including row numbers.
+`validate_file_stream()` still reads a compressed file in batches,
 without building it as one table. An anchored filename pattern such as
 `^clinical_data\.csv$` matches the gzipped form too.
 
@@ -556,7 +557,7 @@ dta <- load_file(dta, 1, file = "transfer.csv", stream = "always")
 # Default: "never" below 512 MB on disk, "always" above it.
 dta <- load_file(dta, 1, file = "transfer.csv")
 
-dta <- check(dta, quiet = TRUE)   # same verdict either way
+dta <- check(dta, quiet = TRUE)   # same verdict either way (one exception below)
 ```
 
 Set the threshold, or the default itself, once per session:
@@ -566,8 +567,10 @@ options(DTAtools.stream = "always")             # or "never" / "auto"
 options(DTAtools.stream_threshold = 2 * 1024^3) # bytes; default 512 MB
 ```
 
-Both paths find the same errors and reach the same verdict. They differ in
-*when* import errors are found: reading into memory reports them during
+Both paths find the same errors and reach the same verdict, apart from a known
+defect: a streamed check can, at random, stop early without an error and pass a
+file with a malformed row, which reading into memory refuses. The paths also
+differ in *when* import errors are found: reading into memory reports them during
 `load_file()`, while streaming finds them during `check()` — so after a
 streaming load the dataset's `@import_issues` is empty until `check()` has run.
 

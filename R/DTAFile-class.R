@@ -910,7 +910,9 @@ method(open_file_execution, DTAFile) <- function(x, ...) {
 #' which is what lets a file larger than memory be validated at all.
 #'
 #' Both apply the same name checks and the same column-type pinning, so the two
-#' differ in when the data is read, not in what it is read as.
+#' differ in when the data is read, not in what it is read as. A known defect
+#' is the exception: a scan of an opened file can, at random, stop early without
+#' an error, and so never reach a malformed row that \code{read_file()} refuses.
 #'
 #' Only the delimited handlers can be opened lazily. A SAS dataset
 #' (\code{\link{DTAFileSAS7BDAT}}) or SAS transport file

@@ -639,7 +639,7 @@ deviations:
     status: pending
     severity: critical
     affects: [REQ-FILE-017, REQ-ROBUST-003, REQ-FILE-022, REQ-ROBUST-014,
-      REQ-PERF-012]
+      REQ-PERF-012, REQ-PERF-007, REQ-STREAM-018]
     observed: >
       A streamed scan of a delimited file can end early, without any error,
       although a later read block holds a row the parser refuses. Measured with
@@ -657,7 +657,8 @@ deviations:
       opened lazily too (REQ-FILE-017), and a delivery that is not readable as
       declared raises a condition rather than validate as a partial table
       (REQ-ROBUST-003). The in-memory and streamed paths reach the same verdict
-      (REQ-FILE-022), and repeated validations of an unchanged delivery report
+      and report identical messages (REQ-FILE-022, REQ-PERF-007,
+      REQ-STREAM-018), and repeated validations of an unchanged delivery report
       identical messages (REQ-ROBUST-014, REQ-PERF-012).
     impact: >
       A delivery that should be refused can be reported as validated, with
@@ -717,18 +718,20 @@ limitations:
       the validator checks.
 
   - id: LIM-006
-    title: A ragged data row is reported as if the header were unreadable
+    title: A ragged row in the first read block is reported as a header error
     affects: [REQ-FILE-017]
-    reference: R/DTAFileTabular-class.R:1066
+    reference: R/DTAFileTabular-class.R (dta_delim_header_names)
     consequence: >
-      Every failure of the underlying reader is wrapped as "Cannot read the
-      column names of ... Is this a 'csv' file?", including a row with too few
-      or too many fields far below a perfectly well-formed header. The real
+      A failure of the underlying reader while it reads the column names, which
+      reads the first block of the file, is wrapped as "Cannot read the column
+      names of ... Is this a 'csv' file?", including a row in that block with
+      too few or too many fields below a perfectly well-formed header. The real
       cause appears only in the nested error text. A supplier reading the first
-      line of the message looks at the header, which is not what is wrong.
+      line of the message looks at the header, which is not what is wrong. A
+      bad row in a later block raises Arrow's own CSV parse error instead.
       open_file(), documented as reading only the schema, raises the same abort
-      for a row in the first block it reads rather than deferring it to the
-      first scan; it does not see a row further on.
+      for a row in the first block rather than deferring it to the first scan;
+      it does not see a row further on.
 
   - id: LIM-005
     title: A logical column built in R can satisfy only an R logical declaration, never a SAS type

@@ -76,8 +76,8 @@ makes the reader hold a block open until the quoted value ends, at some
 cost in parse speed -- which is why it is not the default. It does not
 cover every case: where a boundary falls between the CR and the LF of a CR
 LF inside a quoted value, the LF is lost without an error, under
-\code{TRUE} too, streamed and in memory. This is a known defect, DEV-022
-in the qualification register. A block at least as large as the file's
+\code{TRUE} too, streamed and in memory. This is a known defect.
+A block at least as large as the file's
 uncompressed text in UTF-8, set before loading it, reads it in one piece.}
 
 \item{encoding}{Character; the character encoding of the file, as accepted by
@@ -92,7 +92,9 @@ the copy is cached for the session, so repeated loads of an unchanged file
 convert once, and a re-delivery replaces it rather than adding to it. Both
 paths therefore produce the same verdict for the same file, which is the
 point -- including for a quoted value containing a line break, which is
-copied byte for byte rather than normalised.
+copied byte for byte rather than normalised. A known defect is the
+exception: a streamed check can, at random, stop early without an error and
+pass a file with a malformed row, which the in-memory reader refuses.
 
 The cost is disk and one pass, not memory. Conversion runs at an order of
 20 MB/s -- 21 MB/s measured here on a 172 MiB, 1,000,000 x 20 latin1 CSV,

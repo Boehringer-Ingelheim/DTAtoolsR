@@ -175,7 +175,9 @@ object model at all. The scan never builds the table as one object, but its
 memory still grows with the delivery: Arrow reads ahead of the batch being
 checked (by its default until about 1 GiB is queued), a uniqueness rule keeps
 every distinct key, and a grouped rule an entry for every distinct group.
-Both paths find the same errors and reach the same verdict.
+Both paths find the same errors and reach the same verdict, apart from a known
+defect: a streamed check can, at random, stop early without an error and pass a
+file with a malformed row, which reading into memory refuses.
 
 <!-- ============================================================ -->
 <!-- BENCHMARK PLACEHOLDER — the subsections below are scaffolds. -->
