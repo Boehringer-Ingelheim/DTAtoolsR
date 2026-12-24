@@ -39,13 +39,19 @@
 #'   a line break. Default is \code{FALSE}, which is Arrow's own default and
 #'   what every file written by a well-behaved exporter satisfies.
 #'
-#'   The setting exists because a quoted line break is only a problem when it
-#'   straddles one of the fixed-size blocks the file is read in (see
-#'   \code{DTAtools.stream_block_size}): a small file with quoted newlines reads
-#'   correctly either way, and the same data past the first block can fail with
-#'   an Arrow CSV parse error. Turning
-#'   this on makes the reader hold a block open until the quoted value ends, at
-#'   some cost in parse speed -- which is why it is not the default.
+#'   The setting exists because a quoted line break is a problem in a file
+#'   larger than one of the fixed-size blocks it is read in (see
+#'   \code{DTAtools.stream_block_size}), where the boundary between two blocks
+#'   can fall in the row that holds it. A file that fits in one block is read
+#'   correctly either way. Across a boundary, \code{FALSE} can end in an Arrow
+#'   CSV parse error or, without any error, split the row in two. \code{TRUE}
+#'   makes the reader hold a block open until the quoted value ends, at some
+#'   cost in parse speed -- which is why it is not the default. It does not
+#'   cover every case: where a boundary falls between the CR and the LF of a CR
+#'   LF inside a quoted value, the LF is lost without an error, under
+#'   \code{TRUE} too, streamed and in memory. This is a known defect, DEV-022
+#'   in the qualification register. A block at least as large as the file's
+#'   uncompressed text in UTF-8, set before loading it, reads it in one piece.
 #' @param encoding Character; the character encoding of the file, as accepted by
 #'   \code{\link[base]{iconv}}. Default is \code{"UTF-8"}.
 #'
@@ -2159,10 +2165,11 @@ dta_read_delim_normalized <- function(
       skip_rows = plan$skip,
       encoding = plan$encoding,
       # The same block the lazy path reads in. It buys this reader nothing --
-      # it holds the whole table either way -- but a quoted line break is
-      # refused exactly when it straddles a block boundary, so a reader on a
-      # different block accepts files the other refuses. That is the one
-      # outcome these two are written to prevent.
+      # it holds the whole table either way -- but what becomes of a quoted
+      # line break depends on where a block boundary falls (refused, or read
+      # wrongly without an error: DEV-022), so a reader on a different block
+      # would disagree with the other. That is the one outcome these two are
+      # written to prevent.
       block_size = dta_stream_block_size()
     ),
     col_types = plan$col_types,

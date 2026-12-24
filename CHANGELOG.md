@@ -157,7 +157,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   size or governed by the read block: Arrow reads ahead of the check, and
   uniqueness and grouped rules keep state per distinct key and group. The
   help of `load_file()` also said that `DTAtools.stream_block_size` is read
-  during `check()`; it is read when the file is opened.
+  during `check()`; it is read when the file is opened. `?check` and
+  `?DTAFileTabular` now say that the block size can change a result: in a file
+  larger than one read block, the default size included, a quoted line break
+  can be read wrongly without any error, so that data passes that should fail.
+  With `newlines_in_values = FALSE`, the default, a row can be split in two,
+  and a CR LF inside a value can lose its LF even with `TRUE`. This is not
+  fixed yet; it is registered as DEV-022, and the "no result changes either
+  way" of the 0.25.0
+  entry does not hold for such a file.
   Stale comments, test titles and statements in the qualification suite's
   documents are corrected too.
 

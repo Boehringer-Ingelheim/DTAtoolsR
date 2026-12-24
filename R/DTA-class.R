@@ -914,13 +914,16 @@ dta_emit_summary_message <- function(summary_message) {
 #' Provides comprehensive validation summary across all datasets.
 #'
 #' @section Options that tune a scan:
-#' Four options change how a streamed table is read. None of them changes
-#' what is reported: a table that can be read gets the same verdict, the same
-#' counts and the same error detail whatever they are set to. (Whether it can
-#' be read does depend on the block size: a row longer than the block can stop
-#' the read, and so can a quoted field holding a line break where the handler
-#' leaves \code{newlines_in_values = FALSE}; see
-#' \code{\link{DTAFileTabular}()}.)
+#' Four options change how a streamed table is read. Where no quoted field
+#' holds a line break, none of them changes what is reported: a table that can
+#' be read gets the same verdict, the same counts and the same error detail
+#' whatever they are set to. The block size matters in two ways. A row longer
+#' than the block can stop the read. And in a file larger than one block, the
+#' default size included, a quoted line break can be read wrongly without any
+#' error, so that data passes which should fail, or fails which should pass:
+#' with \code{newlines_in_values = FALSE} a row can be split in two (or the
+#' read is refused), and a CR LF inside a value can lose its LF even with
+#' \code{TRUE}. See \code{\link{DTAFileTabular}()}.
 #'
 #' \describe{
 #'   \item{\code{DTAtools.stream_block_size}}{Bytes per Arrow read block on a

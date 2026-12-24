@@ -66,13 +66,19 @@ no quoting. Default is \code{'"'}.}
 a line break. Default is \code{FALSE}, which is Arrow's own default and
 what every file written by a well-behaved exporter satisfies.
 
-The setting exists because a quoted line break is only a problem when it
-straddles one of the fixed-size blocks the file is read in (see
-\code{DTAtools.stream_block_size}): a small file with quoted newlines reads
-correctly either way, and the same data past the first block can fail with
-an Arrow CSV parse error. Turning
-this on makes the reader hold a block open until the quoted value ends, at
-some cost in parse speed -- which is why it is not the default.}
+The setting exists because a quoted line break is a problem in a file
+larger than one of the fixed-size blocks it is read in (see
+\code{DTAtools.stream_block_size}), where the boundary between two blocks
+can fall in the row that holds it. A file that fits in one block is read
+correctly either way. Across a boundary, \code{FALSE} can end in an Arrow
+CSV parse error or, without any error, split the row in two. \code{TRUE}
+makes the reader hold a block open until the quoted value ends, at some
+cost in parse speed -- which is why it is not the default. It does not
+cover every case: where a boundary falls between the CR and the LF of a CR
+LF inside a quoted value, the LF is lost without an error, under
+\code{TRUE} too, streamed and in memory. This is a known defect, DEV-022
+in the qualification register. A block at least as large as the file's
+uncompressed text in UTF-8, set before loading it, reads it in one piece.}
 
 \item{encoding}{Character; the character encoding of the file, as accepted by
 \code{\link[base]{iconv}}. Default is \code{"UTF-8"}.

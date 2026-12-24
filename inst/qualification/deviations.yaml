@@ -586,6 +586,54 @@ deviations:
     opened: 2026-11-25
     closed: 2026-11-25
 
+  - id: DEV-022
+    title: A quoted line break can be misread without an error at some read block sizes
+    status: open
+    severity: major
+    affects: [REQ-FILE-002]
+    observed: >
+      A delimited file is read by Arrow in blocks of
+      DTAtools.stream_block_size bytes, 8 MiB by default. In a file larger than
+      one block a quoted line break near a block boundary can be read wrongly
+      with no error, at the default size too, streamed and in memory alike.
+      With newlines_in_values = FALSE, the default, a boundary in a row ahead
+      of its quoted line break makes the read fail or splits the row in two:
+      the row 2,"aa LF b,b" is read as two rows, which a check passes where the
+      columns allow both halves, and TRUE reads it correctly. Where the boundary falls between the CR and the
+      LF of a CR LF inside a quoted value, the LF is lost, under FALSE and
+      TRUE, whatever the line endings of the file's rows, and a value that must
+      fail a pattern excluding LF then passes. A bare LF or CR inside a value
+      was not misread with TRUE in the block sizes tried.
+      arrow::read_delim_arrow() on its own (arrow 25.0.1) shows the same, so it
+      is Arrow's CSV reader.
+    expected: >
+      A line break inside a quoted field does not end the field
+      (REQ-FILE-002), and the value is read as it was written. REQ-FILE-015
+      promises that the line break is preserved only for a file small enough
+      that the value cannot straddle a read block, so no requirement promises
+      the preservation across blocks; the lost LF is registered here because
+      it can turn a verdict without any sign.
+    impact: >
+      A wrong answer that nothing announces, in either direction: the value
+      checked is not the value delivered, so data that should fail can pass and
+      data that should pass can fail, one row can become two, and the verdict
+      of the same file can differ between two block sizes. It needs a line
+      break inside a quoted value in a file larger than one read block; the
+      default block size is no protection.
+    workaround: >
+      Before loading, set options(DTAtools.stream_block_size =) to at least the
+      size of the file's text (uncompressed, in UTF-8), so that it is read in
+      one block, at the cost of memory; this was tried with plain, gzip and
+      latin1 files of up to 30 MB of text. The option accepts at most
+      2147483647 bytes, so a larger file cannot be read this way.
+      newlines_in_values = TRUE avoided the refusal and the split row in the
+      files tried, not the lost LF. Or deliver values without line breaks.
+    reference: >
+      R/DTAFileTabular-class.R (dta_read_delim_normalized,
+      dta_open_normalized_dataset); inst/qualification/tests/
+      test-OQ-FILE-handlers.R (OQ-FILE-004)
+    opened: 2026-12-24
+
 limitations:
   - id: LIM-001
     title: A row whose every field is empty is dropped by the CSV reader
