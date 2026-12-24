@@ -1328,16 +1328,26 @@ dta_temp_dir <- function() {
 # specification or rule holds one (dta_without_int64()).
 
 # A 64-bit integer of at most 2^53 in magnitude is the double it equals. A larger
-# one equals no double and stays as it is; among other numbers in a list all of
-# them become text, so that unlist() cannot read its bits.
+# one equals no double and stays as it is; a list of values holding one becomes
+# one 64-bit vector, so that neither as.numeric() nor unlist() can read its bits.
+# A named list maps columns or operators to values and is only walked through.
 dta_without_int64 <- function(x) {
   if (is.list(x)) {
     x[] <- lapply(x, dta_without_int64)
     big <- vapply(x, inherits, logical(1), "integer64")
-    if (any(big) && !all(big)) {
-      x[] <- lapply(x, function(v) if (is.numeric(v)) dta_numeric_text(v) else v)
+    if (!any(big) || !is.null(names(x)) || !all(lengths(x) == 1L)) {
+      return(x)
     }
-    return(x)
+    whole <- function(v) {
+      inherits(v, "integer64") ||
+        (is.numeric(v) && is.finite(v) && v == trunc(v) && abs(v) < 2^63)
+    }
+    if (all(vapply(x, whole, logical(1)))) {
+      return(do.call(c, unname(lapply(x, bit64::as.integer64))))
+    }
+    # ponytail: a fraction, a missing entry or text among them leaves only text
+    # to hold them all, and a numeric column reads a text bound as a double.
+    return(lapply(x, function(v) if (is.numeric(v)) dta_numeric_text(v) else v))
   }
   if (!inherits(x, "integer64")) {
     return(x)

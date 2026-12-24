@@ -143,3 +143,26 @@ test_that("cell bounds and codelists are exact for 64-bit integers", {
     rule_check_col_condition(rule, data.frame(A = i64(100000), B = "y"))$valid
   )
 })
+
+test_that("a list holding only integers past 2^53 is not read as its bits", {
+  # 2^53 + 1 and 2^53 + 3: neither is a double.
+  bounds <- list(i64("9007199254740993"), i64("9007199254740995"))
+  x <- i64(c(
+    "1", "9007199254740993", "9007199254740994",
+    "9007199254740995", "9007199254740996"
+  ))
+
+  expect_identical(
+    dta_condition_mask("A", "range", bounds, x),
+    c(FALSE, TRUE, TRUE, TRUE, FALSE)
+  )
+  expect_identical(
+    dta_condition_mask("A", "in", bounds, x),
+    c(FALSE, TRUE, FALSE, TRUE, FALSE)
+  )
+  # The doubles 2^53 and 2^53 + 4 are not listed.
+  expect_identical(
+    dta_condition_mask("A", "in", bounds, c(2^53, 2^53 + 4)),
+    c(FALSE, FALSE)
+  )
+})
