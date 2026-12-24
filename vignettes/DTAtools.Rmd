@@ -630,7 +630,8 @@ Useful arguments:
 | `tables`       | `NULL`  | Restrict validation to named or indexed tables (`datasets` on a `DTA`)   |
 
 Without `force`, a table whose data and specs hash unchanged is skipped and its
-previous result is reused. Pass `check(x, force = TRUE)` to bypass that shortcut
+previous result is reused, unless a larger `max_errors` now asks for detail that
+result cut. Pass `check(x, force = TRUE)` to bypass that shortcut
 and re-validate every table regardless.
 
 #### Validating a dataset
@@ -655,6 +656,10 @@ After `check()`, use these functions to inspect what happened:
 `n_rule_errors`, `n_import_errors`. `results()` returns the same per-axis counts
 plus `dataset`, `target` and the roll-up columns `n_targets`, `n_validated`,
 `n_valid`, `n_invalid`, `n_skipped`, `n_not_validated`.
+
+A `status` of `outdated` means that the data or the specs changed after the
+check. The recorded verdict no longer applies, so `ok` and the counts are `NA`,
+and the HTML report shows the target as pending. Run `check()` again.
 
 `n_import_errors` is `NA` rather than `0` for a table that has not been validated
 -- unknown, not zero. A validation result recorded by an older version of DTAtools

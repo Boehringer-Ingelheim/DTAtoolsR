@@ -67,6 +67,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- `check()` opens a streamed delivery again when its file was replaced after
+  `load_file()`. The column names were those of the header the file had when it
+  was loaded, so a file delivered again with two columns swapped, or one
+  renamed, was read under the old names and could pass. A file that can no
+  longer be opened fails its table with the reason. A query built over a
+  streamed table cannot follow a changed header; its table fails and says to
+  load the file and build the query again.
+- `check(dta, datasets = )` no longer reports "All datasets are valid" with
+  `last_validation_ok = TRUE` while another dataset of the object has a failure
+  on record. That failure counts, and the console names the dataset. Other
+  datasets without a current verdict are counted in the closing line, which
+  then speaks of the checked datasets only.
+- `results()`, `validation_status()` and the HTML report no longer show a pass
+  for a table, a file or a specification that was changed after the check. The
+  status is `"outdated"`, without a verdict or counts; the report shows it as
+  pending with a note, and marks the changed input.
+- A dataset whose file entries are all optional (`min_number_of_files: 0`) and
+  for which nothing was delivered no longer makes the run "INCOMPLETE". The
+  console says that nothing was delivered and that it is optional.
+- `check()` on a streamed table restored with `readRDS()` stops with the class
+  `dta_table_detached` and says to load the file again, where it ended in
+  Arrow's "external pointer" error. `inspect()` and `write_table_to_file()` do
+  the same, for a table in memory as well. `results()` and the report keep
+  working.
+- A larger `max_errors` takes effect on an unchanged table whose detail the
+  previous check had cut. The table was skipped, so the detail stayed cut
+  unless `force = TRUE` was given.
 - A specification that lists an unquoted number beside text for a text column,
   such as `values: [007, "A"]`, warns like one that lists only numbers. The
   number was turned into text (`"7"`) without a word.

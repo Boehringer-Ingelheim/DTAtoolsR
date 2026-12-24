@@ -12,7 +12,9 @@ dta_overall_summary_message(
   total_count_errors = 0L,
   total_container_errors = 0L,
   total_container_unverified = 0L,
-  total_empty = 0L
+  total_empty = 0L,
+  total_optional = 0L,
+  total_other = 0L
 )
 }
 \arguments{
@@ -37,6 +39,15 @@ another container than the one their entry requires. Fails the run.}
 \item{total_container_unverified}{Integer. Files whose packaging was never
 seen (loaded on their own, or without a record). Leaves the run
 incomplete.}
+
+\item{total_empty}{Integer. Tables that were valid while holding no rows.}
+
+\item{total_optional}{Integer. Datasets for which nothing was delivered and
+nothing had to be.}
+
+\item{total_other}{Integer. Datasets this run was not asked to check for
+which no current verdict is recorded. They leave the severity alone, but
+"all datasets" is then not what passed.}
 }
 \value{
 A list of \code{severity} (\code{"danger"}, \code{"warning"} or \code{"success"}) and

@@ -441,6 +441,18 @@ dta_file_fingerprint <- function(path) {
   ))
 }
 
+# Whether the verdict recorded for the target `key` is about what the dataset
+# holds now (`targets`, from dta_file_dataset_targets()): a delivered file as it
+# is on disk, or a target that is still not delivered.
+#' @keywords internal
+dta_file_verdict_is_current <- function(entry, key, targets) {
+  if (!key %in% names(targets)) {
+    return(FALSE)
+  }
+  path <- targets[[key]]
+  if (is.na(path)) is.na(entry$path) else identical(entry$file_hash, dta_file_fingerprint(path))
+}
+
 #' @keywords internal
 validate_file_dataset_entry <- function(path) {
   if (!file.exists(path)) {
@@ -1170,10 +1182,15 @@ S7::method(validation_status, DTADataSetFile) <- function(x, tables = NULL) {
     }
   }
 
+  targets <- dta_file_dataset_targets(x)
+
   rows <- lapply(target_tables, function(table_name) {
     entry <- x@validation_index[[table_name]]
     if (is.null(entry)) {
       return(dta_file_empty_status_row(table_name))
+    }
+    if (!dta_file_verdict_is_current(entry, table_name, targets)) {
+      return(dta_outdated_validation_row(table_name, entry, target_type = "file"))
     }
 
     dta_validation_result_to_row(

@@ -207,7 +207,7 @@ requirements:
       A second check() of a table whose contents and specification are both
       unchanged shall reuse the recorded verdict rather than revalidate, and
       shall report that it did so as the status "skipped" in the summary of
-      that call.
+      that call, unless REQ-VAL-018 requires it to read the table again.
     risk: medium
     category: performance
     covers: [check]
@@ -244,7 +244,9 @@ requirements:
   - id: REQ-VAL-018
     text: >
       max_errors shall cap how many error details are retained, and shall never
-      cap the reported error counts.
+      cap the reported error counts. A check() with a larger max_errors than the
+      one that cut the recorded detail shall validate the table again, though
+      neither its contents nor its specification changed.
     risk: high
     category: functional
     covers: [check, validation_status]
@@ -658,3 +660,41 @@ requirements:
       back on the dataset-wide total of REQ-VAL-036, so a dataset is never
       judged on a guess. Before this, two files for the first of two
       entries of exactly one file each, and none for the second, passed.
+
+  - id: REQ-VAL-043
+    text: >
+      validation_status() and results() shall give the status "outdated", with
+      no verdict and no error counts, for a target whose table, delivered file
+      or specification (column specifications and rules) changed after the
+      check, and results() shall count it in n_not_validated. A verdict shall be
+      reported again as it was recorded once the change is undone.
+    risk: high
+    category: integrity
+    covers: [validation_status, results]
+    source: "R/DTADataSetTabular-class.R (validation_status), section on the status column"
+    notes: >
+      A pass shown for data or a specification it was not reached over is a
+      stale verdict presented as a current one. A file is compared by its size
+      and modification time (LIM-080).
+
+  - id: REQ-VAL-044
+    text: >
+      When check() is applied to a DTA with the datasets argument naming some of
+      its datasets, last_validation_ok shall be FALSE while another dataset has
+      a failure on record that is not outdated, and the console shall not state
+      that all datasets are valid while another dataset has no current verdict.
+    risk: high
+    category: functional
+    covers: [check]
+    source: "R/DTA-class.R (check), paragraph on last_validation_ok"
+
+  - id: REQ-VAL-045
+    text: >
+      A dataset for which nothing was delivered shall leave the run of a DTA
+      incomplete (last_validation_ok FALSE), unless each of its file entries has
+      a minimum number of files of 0: it is then optional, shall not count in
+      n_undelivered, and the console shall say that nothing was delivered.
+    risk: medium
+    category: functional
+    covers: [check]
+    source: "R/DTA-class.R (check), paragraph on datasets with nothing to check"

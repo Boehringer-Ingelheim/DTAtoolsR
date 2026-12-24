@@ -37,7 +37,7 @@
 #' Maps a status string from validation results (or a simplified three-way status)
 #' to one of three CSS-class-safe tokens: "pass", "fail", or "pending".
 #' @param status A character string (possibly `NA`). Expected values:
-#'   "validated", "failed", "skipped", "not_validated", or the simplified
+#'   "validated", "failed", "skipped", "not_validated", "outdated", or the simplified
 #'   "pass", "fail", "pending".
 #' @return One of "pass", "fail", or "pending".
 .report_status_label <- function(status) {
@@ -55,7 +55,7 @@
     return("pass")
   }
 
-  # Anything else: "skipped", "not_validated", unrecognized -> "pending"
+  # Anything else: "skipped", "not_validated", "outdated", unrecognized -> "pending"
   "pending"
 }
 
@@ -321,7 +321,9 @@
 #' @title Build Validation Summary HTML Section
 #' @description
 #' Renders the top-level summary section with pass/fail/pending counts and
-#' a table of per-dataset/target results.
+#' a table of per-dataset/target results. A target whose verdict no longer
+#' applies (`status` "outdated") counts as pending, is shown as "Outdated", and
+#' a note says why.
 #' @param results_df A data.frame from `DTAtools::results(dta)` with columns
 #'   `dataset`, `target`, `target_type`, `status`, `n_columnspec_errors`,
 #'   `n_rule_errors`, `n_import_errors`.
@@ -369,7 +371,10 @@
       # switch(), which requires a length-1 EXPR per call (an R CMD check
       # ERROR under R >= 4, not just a warning, once results_df has more
       # than one row).
-      vapply(status_classes, .report_status_display, character(1)),
+      ifelse(
+        results_df$status %in% "outdated", "Outdated",
+        vapply(status_classes, .report_status_display, character(1))
+      ),
       "</span></td>",
       "<td>",
       # dta_format_count(): a count past the integer range is a double, which
@@ -387,6 +392,17 @@
     )
   }
 
+  n_outdated <- sum(results_df$status %in% "outdated")
+  outdated_note <- if (n_outdated > 0) {
+    paste0(
+      "<p class=\"report-outdated\">Outdated: ", dta_count_noun(n_outdated, "target", "targets"),
+      " changed after the check (the data or the specification). The recorded verdict no longer applies, ",
+      "and any message listed for such a target is about what was checked then. Run check() again.</p>"
+    )
+  } else {
+    ""
+  }
+
   glue::glue(
     '<section class="report-summary">
   <h2>Overview</h2>
@@ -395,6 +411,7 @@
     <div class="summary-card fail"><span class="summary-count">{n_fail}</span><span class="summary-label">Failed</span></div>
     <div class="summary-card pending"><span class="summary-count">{n_pending}</span><span class="summary-label">Pending</span></div>
   </div>
+  {outdated_note}
   <table class="report-table report-summary-table">
     <thead><tr><th>Dataset</th><th>Target</th><th>Status</th><th>Columnspec errors</th><th>Rule errors</th><th>Import errors</th></tr></thead>
     <tbody>
@@ -419,8 +436,10 @@
 #' either way it carries no hash stamp), `one-shot stream` (a record batch
 #' reader: nothing to name, nothing to hash) or `in memory`. Sizes and
 #' modification times are read from the file
-#' system. A streamed table whose file was changed since `check()` saw it says
-#' so instead: what is on disk now is not what the verdict rests on. A file on a
+#' system. An input that was changed since `check()` saw it (the file of a
+#' streamed table or of a file dataset, or a table in memory) says so instead:
+#' what is there now is not what the verdict rests on. A streamed table that was
+#' restored with `readRDS()` is named by the files `check()` recorded. A file on a
 #' file system other than the local one is named, and said to be `not
 #' available`. Nothing is
 #' hashed here, because a delivery can be tens of gigabytes
@@ -438,7 +457,9 @@
                         container = "", changed = FALSE, local = TRUE) {
     size <- NA_character_
     modified <- NA_character_
-    if (!is.na(path) && !local) {
+    if (is.na(path) && changed) {
+      size <- "changed since validation"
+    } else if (!is.na(path) && !local) {
       size <- "not available"
     } else if (!is.na(path)) {
       info <- suppressWarnings(file.info(path))
@@ -485,7 +506,9 @@
     }
     if (inherits(ds, "DTAtools::DTADataSetFile")) {
       for (path in ds@file_paths) {
-        rows[[length(rows) + 1L]] <- input_row(id, NA_character_, "file", path, container = chain_of(path))
+        checked <- Filter(function(e) identical(e$path, path), ds@validation_index)
+        changed <- length(checked) > 0 && !identical(checked[[1]]$file_hash, dta_file_fingerprint(path))
+        rows[[length(rows) + 1L]] <- input_row(id, NA_character_, "file", path, container = chain_of(path), changed = changed)
       }
       next
     }
@@ -495,11 +518,30 @@
       tbl <- tables[[k]]
       # Every input is listed, named or not.
       nm <- if (nzchar(table_names[[k]])) table_names[[k]] else paste0("table ", k)
-      if (inherits(tbl, "Dataset") || inherits(tbl, "arrow_dplyr_query")) {
+      entry <- ds@validation_index[[nm]]
+      if (dta_table_is_lazy(tbl) && dta_table_is_detached(tbl)) {
+        # Restored from a file: what it read is known from the check only.
+        recorded <- entry$source_signal
+        kind <- if (inherits(tbl, "Dataset")) {
+          "streamed"
+        } else if (inherits(tbl, "RecordBatchReader")) {
+          "one-shot stream"
+        } else {
+          "lazy query"
+        }
+        now <- dta_files_signal(names(recorded))
+        for (path in names(recorded) %||% NA_character_) {
+          rows[[length(rows) + 1L]] <- input_row(
+            id, nm, kind, path,
+            container = chain_of(nm),
+            changed = !is.na(path) && !identical(now[[path]], recorded[[path]])
+          )
+        }
+      } else if (inherits(tbl, "Dataset") || inherits(tbl, "arrow_dplyr_query")) {
         files <- unique(dta_lazy_source_files(tbl))
         if (length(files) == 0) files <- NA_character_
         kind <- if (inherits(tbl, "Dataset")) "streamed" else "lazy query"
-        changed <- dta_changed_files(tbl, ds@validation_index[[nm]]$source_signal)
+        changed <- dta_changed_files(tbl, entry$source_signal)
         local <- dta_local_source_files(tbl)
         for (path in files) {
           rows[[length(rows) + 1L]] <- input_row(id, nm, kind, path, container = chain_of(nm), changed = path %in% changed, local = path %in% local)
@@ -511,7 +553,8 @@
         rows[[length(rows) + 1L]] <- input_row(
           id, nm, "in memory",
           hash = dta_table_hash_stamp(tbl) %||% NA_character_,
-          container = chain_of(nm)
+          container = chain_of(nm),
+          changed = !is.null(entry$table_hash) && !identical(entry$table_hash, dta_table_signal_now(tbl))
         )
       }
     }

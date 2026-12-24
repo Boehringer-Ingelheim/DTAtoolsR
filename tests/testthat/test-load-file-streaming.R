@@ -1056,6 +1056,8 @@ test_that("a lazily held latin1 table follows a delivery that changes under it",
 
     before <- check(ds, quiet = TRUE, persist = FALSE)
     rows_before <- nrow(as.data.frame(tables(before)[[name_of(path)]]))
+    # Asked before the file changes: afterwards the verdict is outdated.
+    status_before <- validation_status(before)
 
     # A different size and modification time, so the change signal differs.
     Sys.sleep(0.01)
@@ -1067,7 +1069,7 @@ test_that("a lazily held latin1 table follows a delivery that changes under it",
     rows_after <- nrow(as.data.frame(tables(after)[[name_of(path)]]))
 
     list(
-      before = validation_status(before),
+      before = status_before,
       after = validation_status(after),
       rows_before = rows_before,
       rows_after = rows_after

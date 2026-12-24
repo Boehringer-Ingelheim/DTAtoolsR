@@ -274,8 +274,8 @@ represented in its declared type becomes `NA`, and the event is recorded as an
 failure in its own right, independent of the schema and rule axes. Column
 constraints are compiled to JSON Schema and evaluated row-wise; rule
 evaluation runs after column validation on the typed table. `check()` skips
-tables whose data and specifications are unchanged since the last run, and
-`force = TRUE` overrides.
+tables whose data and specifications are unchanged since the last run (unless a
+larger `max_errors` asks for detail that run cut), and `force = TRUE` overrides.
 
 ## Streaming validation
 

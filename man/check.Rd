@@ -50,7 +50,8 @@ n_invalid, n_skipped, n_unchecked, n_undelivered, n_file_count_errors,
 n_import_errors.
 \code{n_undelivered} is 1 for a dataset that holds no target at all -
 it has no unchecked target to count, yet nothing about it was
-checked. \code{n_file_count_errors} is 1 for a dataset whose supplied
+checked - unless each of its file entries is optional (a minimum of 0
+files), when nothing was due. \code{n_file_count_errors} is 1 for a dataset whose supplied
 file count is outside its declared bounds; it sits before
 \code{n_import_errors} in the frame.}
 \item{\code{"last_file_count_findings"}}{data.frame with columns dataset,
@@ -70,13 +71,19 @@ ok. Metadata belongs to the \code{DTA} itself rather than to any
 dataset, so it is reported as its own DTA-level result and never as a
 row of the per-dataset summary.}
 \item{\code{"last_validation_ok"}}{single logical, \code{TRUE} only when
-no dataset is invalid, no table has an import error, the metadata
-imported cleanly, no target -- e.g. a table checked against zero
-column specs -- was left unchecked, every dataset had something to
-check in the first place, and no tabular dataset holds a number of
-files outside the bounds its handlers declare, no file is
-\code{outside} its container and none is \code{unverified} or
-\code{unrecorded} (see \code{\link{container_findings}()}).}
+no checked dataset is invalid, no table has an import error, the
+metadata imported cleanly, no target -- e.g. a table checked against
+zero column specs -- was left unchecked, every checked dataset had
+something to check or only optional file entries, no tabular dataset
+holds a number of files outside the bounds its handlers declare, no
+file is \code{outside} its container and none is \code{unverified} or
+\code{unrecorded} (see \code{\link{container_findings}()}). When only
+some datasets are checked, a failure on record for another one, as
+\code{\link{validation_status}()} reports it now, makes it
+\code{FALSE} too; another dataset without a current verdict does not,
+and the console line says how many there are. The attribute states what
+the call found: it does not follow a table or specification changed
+afterwards, \code{validation_status()} does.}
 \item{\code{"benchmark"}}{Present only when \code{benchmark = TRUE}. A
 one-row data.frame of runtime/memory metrics; see
 \code{\link{validation_benchmark}}. \code{rows} is \code{NA} at this
@@ -139,7 +146,10 @@ against a spec that declares zero columns -- is neither valid nor invalid,
 so it cannot be counted by summing \code{n_invalid}. Left unaccounted for,
 the same "Validation PASSED" banner would print over a run that checked
 nothing at all; such targets are instead tallied as \code{n_unchecked} and
-surfaced as "Validation INCOMPLETE".
+surfaced as "Validation INCOMPLETE". A dataset that holds nothing is
+incomplete as well, unless each of its file entries is optional
+(\code{min_number_of_files = 0}): it then raises no objection, and the console
+says that nothing was delivered.
 
 The number of files supplied to a tabular dataset (its number of tables) is
 compared with the bounds its file handlers declare. Where every table
