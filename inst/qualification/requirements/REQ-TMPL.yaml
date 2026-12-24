@@ -485,7 +485,8 @@ requirements:
       vocabulary_unresolved at severity "warning"; a vocabulary extends chain
       that revisits a vocabulary it has already visited shall be reported
       vocabulary_extends_failed at severity "error" on every file
-      participating in the cycle.
+      participating in the cycle. (A remove_terms code the parent does not have
+      is REQ-TMPL-087.)
     risk: high
     category: functional
     covers: [validate_template]
@@ -2061,3 +2062,34 @@ requirements:
       without it; before this finding the validator muffled that warning and
       the author learned of the loss only when a contact was missing from a
       document.
+
+  - id: REQ-TMPL-087
+    text: >
+      validate_template() shall report what a misspelling would otherwise leave
+      out of the document: a values_from mapping with a key other than
+      vocabulary, field, include and exclude as values_from_invalid, a vocabulary
+      slot with a key it does not have as vocab_slot_invalid, a remove_terms code
+      that the parent vocabulary does not have as vocabulary_extends_failed on
+      the file that wrote it and on no vocabulary that extends it, and an option,
+      a party slot or a vocabulary slot without an id as entry_id_missing, each
+      at severity "error" and with the key, the code or the kind of entry in the
+      message. Metadata that uses ${version} while neither the base metadata nor
+      an option sets the version shall be reported as version_token_unanswered
+      at severity "warning".
+    risk: high
+    category: integrity
+    covers: [validate_template]
+    source: >
+      R/validateTemplate.R (.dta_template_check_vocabulary,
+      .dta_template_check_entry_ids, .dta_template_version_unanswered);
+      inst/shiny/dta_app/R/vocabulary.R (normalise_values_from,
+      normalise_vocabulary_slots)
+
+  - id: REQ-TMPL-088
+    text: >
+      An option of a dataset template whose default lists several values shall,
+      when nothing answers it, write all of them, in their order.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/dataset_template.R (dataset_template_selection_values)

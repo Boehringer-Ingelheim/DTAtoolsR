@@ -680,6 +680,203 @@ deviations:
       R/streamingValidation.R (validate_file_stream, dta_validate_table_stream)
     opened: 2026-12-24
 
+  - id: DEV-080
+    title: The application wrote the numbers of a specification with 7 significant digits
+    status: closed
+    severity: major
+    affects: [REQ-APP-084]
+    observed: >
+      The YAML shown for a document or a dataset, and the dataset a creation
+      template writes out, wrote numbers with 7 significant digits: a lower
+      bound 0.12345678 became 0.1234568, an upper bound 2147483648 became
+      2147483600.
+    expected: >
+      REQ-APP-084: applying the YAML unchanged, or building from the template,
+      gives the same numbers.
+    impact: >
+      The verdict on data next to a bound could change: a value of 0.123456785
+      passed before the YAML was applied and failed after it, and the reverse.
+    workaround: >
+      Export the document with write_dta() or write_columns_to_yaml() and edit
+      the file, or give bounds of at most 7 significant digits.
+    resolution: >
+      Closed by writing them the way write_columns_to_yaml() does
+      (dta_as_yaml()). OQ-APP-105 asserts the corrected behaviour.
+    reference: >
+      inst/shiny/dta_app/R/utils_dta.R (dta_as_yaml);
+      inst/shiny/dta_app/R/template_core.R (dta_template_inline_dataset);
+      inst/qualification/tests/test-OQ-APP-specification.R (OQ-APP-105)
+    opened: 2026-12-24
+    closed: 2026-12-25
+
+  - id: DEV-081
+    title: The missing member of an in list was lost in JSON and in the YAML of the application
+    status: closed
+    severity: major
+    affects: [REQ-SPEC-046, REQ-APP-084]
+    observed: >
+      Of a condition in: [x, ~], which also matches a missing value,
+      write_columns_to_json() and the YAML shown by the application wrote in:
+      [x]. A list of the missing member alone was written so that it could not
+      be read back. The open side of a range rule was written to JSON as a text
+      that import_specs_from_json() refused.
+    expected: >
+      REQ-SPEC-046 and REQ-APP-084: the member is written and read back as a
+      missing member, an open side as open.
+    impact: >
+      A rule no longer applied to the rows whose value is missing, so rows that
+      break it passed.
+    workaround: >
+      Write the specification with write_columns_to_yaml(), and state the
+      missing case as a rule of its own with empty: true.
+    resolution: >
+      Closed by dropping unset properties of mappings only, and by writing the
+      member as null. OQ-SPEC-075 and OQ-APP-105 assert the corrected
+      behaviour.
+    reference: >
+      R/DTAColumnSpecCollection-class.R (write_columns_to_json,
+      dta_json_open_sides); inst/shiny/dta_app/R/utils_dta.R (.dta_compact);
+      inst/qualification/tests/test-OQ-SPEC-yaml.R (OQ-SPEC-075)
+    opened: 2026-12-24
+    closed: 2026-12-25
+
+  - id: DEV-082
+    title: A pattern with a quote, a space or a line break at its edge came back from a Word table as another pattern
+    status: closed
+    severity: major
+    affects: [REQ-EXPORT-055]
+    observed: >
+      export_specs_table() wrote a pattern as it stood and
+      columns_specs_from_word() trimmed it and took one quote off either end,
+      or read its first line only: the pattern "A" with its quotes became A,
+      ^a$|^b followed by a space became ^a$|^b.
+    expected: >
+      REQ-EXPORT-055: the pattern read back is the pattern written, or the
+      export is refused.
+    impact: >
+      Data the specification rejects passed after the specification had been
+      through a Word document.
+    workaround: >
+      Write such a pattern without a quote or a space at its edge, for example
+      with [ ] for the space.
+    resolution: >
+      Closed by quoting the pattern like a permitted value and by refusing what
+      a cell cannot carry. OQ-EXPORT-094 asserts the corrected behaviour.
+    reference: >
+      R/exportFunctions.R (dta_word_quote_values);
+      R/DTAColumnSpecCollection-class.R (columns_specs_from_word);
+      inst/qualification/tests/test-OQ-EXPORT-documents.R (OQ-EXPORT-094)
+    opened: 2026-12-24
+    closed: 2026-12-25
+
+  - id: DEV-083
+    title: A misspelt or repeated rules key of a specification file was ignored
+    status: closed
+    severity: major
+    affects: [REQ-SPEC-046]
+    observed: >
+      import_specs_from_yaml() and import_specs_from_json() read a file with
+      rule: in place of rules: as a specification without rules, the first with
+      the note that there is no rules section, the second without a word. Of
+      two rules keys in JSON only the first was read.
+    expected: >
+      REQ-SPEC-046: the file is refused and the key named.
+    impact: >
+      None of the rules of the file was checked, and data that breaks them
+      passed.
+    workaround: >
+      Compare the number of rules read with the number in the file.
+    resolution: >
+      Closed by refusing keys a tabular dataset does not have, and repeated
+      ones. OQ-SPEC-075 asserts the corrected behaviour.
+    reference: >
+      R/DTAColumnSpecCollection-class.R (dta_check_specs_keys);
+      inst/qualification/tests/test-OQ-SPEC-yaml.R (OQ-SPEC-075)
+    opened: 2026-12-24
+    closed: 2026-12-25
+
+  - id: DEV-084
+    title: A misspelt exclude, a mistyped code to remove and an entry without an id passed template validation
+    status: closed
+    severity: major
+    affects: [REQ-TMPL-087]
+    observed: >
+      validate_template() gave no row for a values_from mapping or a vocabulary
+      slot with exlude: in place of exclude:, for a remove_terms code the
+      parent does not have, and for an option or a slot without an id; the
+      second and the third gave an R warning only.
+    expected: >
+      REQ-TMPL-087: each is an error of the file that wrote it.
+    impact: >
+      The codes meant to be excluded stayed permitted in every document built
+      from the template, and a required party slot without an id was never
+      asked for.
+    workaround: >
+      Read the permitted values of a document built from the template.
+    resolution: >
+      Closed by refusing unknown keys and by reporting the other two as rows.
+      OQ-TMPL-193 asserts the corrected behaviour.
+    reference: >
+      R/validateTemplate.R (.dta_template_check_vocabulary,
+      .dta_template_check_entry_ids); inst/shiny/dta_app/R/vocabulary.R
+      (normalise_values_from, normalise_vocabulary_slots);
+      inst/qualification/tests/test-OQ-TMPL-validate.R (OQ-TMPL-193)
+    opened: 2026-12-24
+    closed: 2026-12-25
+
+  - id: DEV-085
+    title: Saving the column form unchanged altered permitted values and the pattern
+    status: closed
+    severity: major
+    affects: [REQ-APP-085]
+    observed: >
+      The form trimmed every value, split one with a line break in two, dropped
+      an empty one, showed a number with 15 significant digits or as 1e+05, and
+      dropped the line break of a pattern, and saved the result also when only
+      the label had been changed.
+    expected: >
+      REQ-APP-085: what was not changed is kept as it was.
+    impact: >
+      The column permitted other values than the agreement: a and not a with a
+      leading space, a and b instead of the one value of two lines.
+    workaround: >
+      Edit such a column in the Raw YAML.
+    resolution: >
+      Closed by keeping each value whose line still stands, and by refusing a
+      changed list that has a value the form cannot show. OQ-APP-106 asserts
+      the corrected behaviour.
+    reference: >
+      inst/shiny/dta_app/R/utils_dta.R (dta_values_from_lines, dta_set_column);
+      inst/qualification/tests/test-OQ-APP-specification.R (OQ-APP-106)
+    opened: 2026-12-24
+    closed: 2026-12-25
+
+  - id: DEV-086
+    title: Only the first value of a list default of a dataset template option was used
+    status: closed
+    severity: major
+    affects: [REQ-TMPL-088]
+    observed: >
+      An option of a dataset template with default: [A, B] that nothing
+      answered wrote A alone to its target.
+    expected: >
+      REQ-TMPL-088: all values are written.
+    impact: >
+      A column permitted fewer values than the template states, so valid data
+      was rejected.
+    workaround: >
+      Write the list on the column, or answer the option in the entry that
+      imports the dataset template.
+    resolution: >
+      Closed by taking the whole default. OQ-APP-107 asserts the corrected
+      behaviour.
+    reference: >
+      inst/shiny/dta_app/R/dataset_template.R
+      (dataset_template_selection_values);
+      inst/qualification/tests/test-OQ-APP-dataset-template.R (OQ-APP-107)
+    opened: 2026-12-24
+    closed: 2026-12-25
+
 limitations:
   - id: LIM-001
     title: A row whose every field is empty is dropped by the CSV reader

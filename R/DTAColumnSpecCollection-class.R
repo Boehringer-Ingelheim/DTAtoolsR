@@ -317,6 +317,11 @@ method(rules, DTAColumnSpecCollection) <- function(x, ...) {
 #' @title Create DTAColumnSpecCollection from YAML File
 #' @description
 #' This function parses a YAML file to extract column specifications and create a DTAColumnSpecCollection object.
+#'
+#' The top level holds \code{columns} and, optionally, \code{rules}. The other
+#' keys of a tabular dataset are accepted and not read, so a standalone dataset
+#' file can be given; any other key is an error of class
+#' \code{dta_dataset_unknown_key} that names it.
 #' @importFrom yaml read_yaml
 #' @importFrom cli cli_abort cli_alert
 #' @export
@@ -771,8 +776,13 @@ dta_word_nullable_word <- function(text, words) {
 #'   \code{value_sep}) and \code{#@pattern: <regex>} gives a pattern. The
 #'   marker lines are removed from the stored description; its other lines are
 #'   kept.
+#'   A value or a pattern in double quotes is taken as it stands between them,
+#'   spaces included, with a doubled quote inside for one quote; unquoted, the
+#'   spaces and one quote at either end are dropped. [export_specs_table()]
+#'   writes the quotes where they are needed.
 #' @param value_sep Character. Separator dividing the values. Default: ";"
-#' @return A DTAColumnSpecCollection object.
+#' @return A DTAColumnSpecCollection object without rules: a specification table
+#'   holds none, so the rules of the collection it was written from are not in it.
 columns_specs_from_word <- function(
   file,
   table_position = 1,

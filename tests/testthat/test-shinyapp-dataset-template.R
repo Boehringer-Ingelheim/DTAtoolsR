@@ -637,7 +637,7 @@ test_that("dataset_template_selection_values() prefers a selection over the opti
 test_that("dataset_template_selection_values() takes every value of a default that lists several", {
   fn <- app_fn("dataset_template_selection_values")
   def <- list(options = list(
-    list(id = "codes", type = "multiselect", target = "dataset.columns.X.values", default = c("A", "B"))
+    list(id = "codes", type = "text", target = "dataset.columns.X.values", default = c("A", "B"))
   ))
   expect_identical(fn(def, list()), list(codes = c("A", "B")))
 })

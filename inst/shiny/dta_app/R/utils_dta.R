@@ -806,7 +806,7 @@ dta_example_data_files <- function() {
   files <- files[!dir.exists(file.path(dir, files))] # drop any subdirectories
   ext <- tolower(tools::file_ext(files))
   files <- files[!ext %in% c("yaml", "yml")] # drop YAML specification docs
-  sort(files)
+  sort(files, method = "radix") # the same order in every locale
 }
 
 # Absolute path to a bundled example data file (given its basename). Returns ""
@@ -1918,22 +1918,10 @@ dta_soffice_to_pdf <- function(soffice, docx, file) {
 
 # First pandoc-usable PDF engine found on the system, or "" when none exists.
 # pandoc CANNOT make a PDF without one, so we probe before attempting (otherwise
-# it errors with "pdflatex not found").
+# it errors with "pdflatex not found"). The probe is the package's own, so the app
+# offers a PDF exactly where the package's PDF writers find an engine.
 dta_pandoc_pdf_engine <- function() {
-  engines <- c(
-    "pdflatex", "xelatex", "lualatex", "tectonic",
-    "wkhtmltopdf", "weasyprint", "typst", "context", "pdfroff"
-  )
-  for (eng in engines) {
-    if (nzchar(Sys.which(eng))) {
-      return(eng)
-    }
-  }
-  if (requireNamespace("tinytex", quietly = TRUE) &&
-    isTRUE(tryCatch(tinytex::is_tinytex(), error = function(e) FALSE))) {
-    return("pdflatex")
-  }
-  ""
+  get(".pandoc_pdf_engine", envir = asNamespace("DTAtools"))()
 }
 
 # Convert docx -> pdf via pandoc, but only when a PDF engine is actually present.
@@ -2706,20 +2694,21 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
     },
     "."
   )
+  doc_name <- paste(document_name %||% "Data Transfer Agreement", collapse = " / ")
   # The caveat points at the table below it, so it is only worth printing when
   # that table actually has rows to point at.
   caveat <- paste0(
     if (identical(banner_cls, "warn") && n_outside > 0) {
       paste0(
         "<div class='caveat'>Files arrived outside the container the agreement ",
-        "requires, so this DTA fails. See &ldquo;Delivery&rdquo; below.</div>"
+        "requires, so this ", esc(doc_name), " fails. See &ldquo;Delivery&rdquo; below.</div>"
       )
     } else {
       ""
     },
     if (identical(banner_cls, "incomplete") && n_unvalidated > 0) {
       paste0(
-        "<div class='caveat'>Not every dataset was validated, so this DTA ",
+        "<div class='caveat'>Not every dataset was validated, so this ", esc(doc_name), " ",
         "cannot be reported as passed. Load the missing data and re-check the ",
         "datasets listed below as &ldquo;No data&rdquo; or &ldquo;Not ",
         "validated&rdquo;.</div>"
@@ -2730,7 +2719,7 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
     if (identical(banner_cls, "incomplete") && n_unverified > 0) {
       paste0(
         "<div class='caveat'>Some files were not verified inside their ",
-        "container, so this DTA cannot be reported as passed. See ",
+        "container, so this ", esc(doc_name), " cannot be reported as passed. See ",
         "&ldquo;Delivery&rdquo; below.</div>"
       )
     } else {
@@ -2739,7 +2728,7 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
     if (identical(banner_cls, "incomplete") && n_not_checkable > 0) {
       paste0(
         "<div class='caveat'>The packaging of the files could not be checked, ",
-        "so this DTA cannot be reported as passed. See ",
+        "so this ", esc(doc_name), " cannot be reported as passed. See ",
         "&ldquo;Delivery&rdquo; below.</div>"
       )
     } else {
@@ -2778,7 +2767,6 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
     ""
   }
   # The document name is the main heading; the DTA's title sits beneath it.
-  doc_name <- paste(document_name %||% "Data Transfer Agreement", collapse = " / ")
   org_line <- paste(Filter(nzchar, trimws(c(organisation, organisation_unit))), collapse = " · ")
   org_html <- if (nzchar(org_line)) paste0("<div class='subtitle'>", esc(org_line), "</div>") else ""
 
@@ -2802,7 +2790,7 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
 
   paste0(
     "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
-    "<title>DTA Validation Summary</title><style>", css, "</style></head><body>",
+    "<title>", esc(doc_name), " - Validation Summary</title><style>", css, "</style></head><body>",
     "<h1>", esc(doc_name), "</h1>",
     "<div class='subtitle'>Validation Summary</div>", subtitle, org_html,
     "<div class='meta'>Generated ", esc(ts), "</div>",

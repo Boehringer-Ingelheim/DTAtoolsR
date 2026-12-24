@@ -107,13 +107,13 @@ disappear with earlier ones.
 4. **Composition**: `extends_cycle`, `mixin_invalid`, `mixin_conflict`,
    `sealed_violation`, `sealed_path_unknown`, `variant_invalid`,
    `dataset_entry_unknown_key`, `patch_unknown_key`, `dataset_option_unknown`,
-   `patch_incoherent`, `values_from_invalid`, `values_from_pattern`,
+   `entry_id_missing`, `patch_incoherent`, `values_from_invalid`, `values_from_pattern`,
    `values_and_values_from`, `values_from_terms_invalid`, `vocab_slot_invalid`,
    `vocabulary_extends_failed`, `target_invalid`, `target_ignored`,
    `target_machine_owned`, `prior_versions_invalid`, `app_config_unknown_key`,
    `app_config_warning`.
 5. **The build**: `instantiate_failed`, `file_name_conflict`,
-   `token_unknown`, `study_token_unanswered`, and the warnings of
+   `token_unknown`, `study_token_unanswered`, `version_token_unanswered`, and the warnings of
    `lint_dta()` that the dry-run passes through for a DTA that did build
    (`format_narrower_than_length`, `rule_not_checkable`, …;
    `?DTAtools::lint_dta` lists them).
@@ -189,11 +189,12 @@ as an error; none may stay.
 | `patch_unknown_key` | error | A `patch:` takes `columns`, `remove_columns`, `add_columns`, `modify_columns` and `set` only. |
 | `dataset_option_unknown` | error | An entry's `options:` names an option the dataset template does not have. |
 | `patch_incoherent` | warning | The patch does not fit the imported dataset template: a removed or modified column id that does not exist, an added id that already does, a `set` path outside the dataset body. Check against the **pinned** version. |
-| `values_from_invalid` | error | Malformed binding: a reference, or a mapping with `vocabulary`, `field` (`code`/`label`), `include`, `exclude`. |
+| `entry_id_missing` | error | An option, a party slot or a vocabulary slot has no `id` and is dropped when the template is used. Add one. |
+| `values_from_invalid` | error | Malformed binding or misspelt key: a reference, or a mapping with `vocabulary`, `field` (`code`/`label`), `include`, `exclude`. |
 | `values_from_pattern` | error | A column cannot have both `values_from` and `pattern`. |
 | `values_and_values_from` | warning | Delete the literal `values:`; the binding wins anyway. |
 | `values_from_terms_invalid` | error | `include:`/`exclude:` name a code the vocabulary does not have (check case and quoting), or a term was removed upstream (see the recipe in repository-architecture.md). |
-| `vocab_slot_invalid` | error | Target must be `datasets.<as>.columns.<column id>.values` of a dataset the template builds, or, for a matrix dataset, `datasets.<as>.row_labels.<row label id>.values` -- the id may contain spaces or dots and is read whole; `mode` `closed`/`open`; `include`/`exclude`/`default` codes must exist; `min` a whole number (the schema requires an integer, but the engine truncates a fraction: `min: 1.5` silently becomes 1, with no finding). |
+| `vocab_slot_invalid` | error | Target must be `datasets.<as>.columns.<column id>.values` of a dataset the template builds, or, for a matrix dataset, `datasets.<as>.row_labels.<row label id>.values` -- the id may contain spaces or dots and is read whole; `mode` `closed`/`open`; `include`/`exclude`/`default` codes must exist; no key but `id`, `label`, `description`, `target`, `vocabulary`, `field`, `mode`, `include`, `exclude`, `default`, `min`; `min` a whole number (the schema requires an integer, but the engine truncates a fraction: `min: 1.5` silently becomes 1, with no finding). |
 | `vocabulary_extends_failed` | error | Vocabulary inheritance failed: a cycle, or `remove_terms` naming a code the parent does not have. |
 | `target_invalid` | warning | An option `target` or effect `path` is not a real field. Use a supported metadata field (README "base: metadata"), in a dataset template a `dataset.` path that resolves, or in a creation template `datasets.<id>.files` or `datasets.<id>.files.<field>`. |
 | `target_ignored` | warning | The option's `effects:` takes the place of its `target:`, and neither `effects_all:` nor every branch writes it. Write the target in every branch or in `effects_all:`, or drop `target:`. |
@@ -208,6 +209,7 @@ as an error; none may stay.
 | `file_name_conflict` | error | File entries of two different datasets can take the same file name. Make the file names or patterns distinct. The linter reports it as a warning; here it is an error. |
 | `token_unknown` | warning | A `${...}` placeholder other than `${today}`, `${version}`, `${study.id}`, `${study.protocol_id}`, `${study.id_underscore}` and `${study.protocol_id_underscore}` in a creation or dataset template, or a `${version}` inside a dataset, is left in the document as literal text. Correct the spelling, or move `${version}` out of the dataset. |
 | `study_token_unanswered` | warning | A dataset or metadata value uses `${study.id}`, `${study.protocol_id}` or an `_underscore` form of either, but no option and no base metadata supplies that study field, so a new document cannot be created from it. Add an option, or a base value, for `metadata.study.id` / `metadata.study.protocol_id`. |
+| `version_token_unanswered` | warning | The metadata uses `${version}` but nothing sets the version, so the placeholder becomes empty. Set `base.metadata.version` or add an option for `metadata.version`. |
 | `file_container_invalid` / `instantiate_failed` | error | A malformed `<<...>>` date mask in a standalone dataset template's `files.container` is `file_container_invalid`. In a creation template, a malformed mask reached during the dry run is reported as `instantiate_failed`. Fix the mask using the date/time token grammar in the skeleton README. |
 | `lint_dta()` codes | warning or error | The linter's own findings, passed on with its severity. A dataset template's columns and rules are linted directly, so every finding, errors included, is a row of its own (as `column_spec_invalid` above). A creation template is built first and only a built DTA is linted: a linter error means the DTA cannot be built and arrives inside an `instantiate_failed` message ("(rule_condition_value_outside_values) Rule 'x' … uses value(s) 'LOST' …", "(rule_column_undeclared) …"), while the linter's warnings (a format narrower than the length, a rule that cannot be checked) are rows of their own. Fix the dataset template or the patch. |
 

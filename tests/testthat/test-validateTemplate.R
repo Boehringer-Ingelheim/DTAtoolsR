@@ -3577,3 +3577,25 @@ test_that("an option without an id is an entry_id_missing error", {
   rows <- expect_code_row(suppressWarnings(validate_template(dir)), "entry_id_missing", "error")
   expect_match(rows$message, "option at position 1", fixed = TRUE)
 })
+
+test_that("${version} in the metadata of a template that sets no version is version_token_unanswered", {
+  dir <- withr::local_tempdir()
+  write <- function(extra = character(0)) {
+    writeLines(
+      c(
+        "kind: dta_creation_template", "id: ver_ct", "version: \"1.0\"",
+        "base:", "  metadata:", "    title: \"Transfer ${version}\"", extra,
+        "datasets:", "  - id: ds1", "    type: tabular", "    files: {filename: x.csv, type: csv}",
+        "    columns:", "      - {id: A, type: SAS Char}"
+      ),
+      lib_file(dir, "ver_ct.dta-template.yaml")
+    )
+    validate_template(dir)
+  }
+  rows <- expect_code_row(write(), "version_token_unanswered", "warning")
+  expect_equal(nrow(rows), 1L)
+  expect_no_code_row(write("    version: \"2.0\""), "version_token_unanswered")
+  expect_no_code_row(
+    write(c("options:", "  - {id: v, type: text, target: metadata.version}")), "version_token_unanswered"
+  )
+})

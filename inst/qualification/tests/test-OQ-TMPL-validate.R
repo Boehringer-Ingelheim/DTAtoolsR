@@ -2186,3 +2186,50 @@ test_that("OQ-TMPL-188 | a party profile contact the reader drops is party_conta
     "supplier_acme.dta-party.yaml", basename(result_used$file[result_used$code == "party_contact_dropped"])
   )
 })
+
+test_that("OQ-TMPL-193 | a misspelt key, a code to remove that is not there, an entry without an id and a version nobody sets are findings | REQ-TMPL-087", {
+  root <- qa_tempdir()
+  terms <- c("terms:", "  - code: SCR", "  - code: EOT")
+  vocabulary <- function(id, ...) c("kind: dta_vocabulary", paste0("id: ", id), "version: \"1.0\"", paste0("label: ", id), ...)
+  tmpl_put(root, "vocabulary/visit.dta-vocabulary.yaml", vocabulary("visit", terms))
+  tmpl_put(root, "vocabulary/fewer.dta-vocabulary.yaml", vocabulary("fewer", "extends: visit@1.0", "remove_terms: [EOTT]"))
+  tmpl_put(root, "vocabulary/more.dta-vocabulary.yaml", vocabulary("more", "extends: fewer@1.0", "add_terms: [C1]"))
+  tmpl_put(root, "templates/bound.dta-dataset-template.yaml", c(
+    "kind: dta_dataset_template", "id: bound", "version: \"1.0\"",
+    "dataset:", "  id: ds1", "  type: tabular", "  files: {filename: x.csv, type: csv}",
+    "  columns:", "    - {id: VISIT, type: SAS Char, values_from: {vocabulary: visit@1.0, exlude: [EOT]}}"
+  ))
+  creation <- function(id, title, ...) {
+    c(
+      "kind: dta_creation_template", paste0("id: ", id), "version: \"1.0\"",
+      "base:", "  metadata:", paste0("    title: \"", title, "\""),
+      "datasets:", "  - id: ds1", "    type: tabular", "    files: {filename: x.csv, type: csv}",
+      "    columns:", "      - {id: VISIT, type: SAS Char}", ...
+    )
+  }
+  tmpl_put(root, "templates/slot.dta-template.yaml", creation(
+    "slot", "Slot", "vocabulary_slots:",
+    "  - {id: v, target: datasets.ds1.columns.VISIT.values, vocabulary: visit@1.0, exlude: [EOT]}"
+  ))
+  tmpl_put(root, "templates/unnamed.dta-template.yaml", creation(
+    "unnamed", "Unnamed", "party_slots:", "  - {target: metadata.supplier, required: true}"
+  ))
+  tmpl_put(root, "templates/versionless.dta-template.yaml", creation("versionless", "Transfer ${version}"))
+  tmpl_put(root, "templates/versioned.dta-template.yaml", creation(
+    "versioned", "Transfer ${version}", "options:", "  - {id: v, type: text, target: metadata.version}"
+  ))
+
+  # The reader warns about the entry it drops; the rows are what is judged here.
+  result <- suppressWarnings(validate_template(root))
+  finding <- function(code, severity, file, text) {
+    hit <- result[result$code == code, ]
+    qa_step(paste(code, "is reported once, on the file that wrote it"), file, basename(hit$file))
+    qa_step("at its severity", severity, hit$severity)
+    qa_check("naming what is wrong", all(grepl(text, hit$message, fixed = TRUE)))
+  }
+  finding("values_from_invalid", "error", "bound.dta-dataset-template.yaml", "exlude")
+  finding("vocab_slot_invalid", "error", "slot.dta-template.yaml", "exlude")
+  finding("vocabulary_extends_failed", "error", "fewer.dta-vocabulary.yaml", "EOTT")
+  finding("entry_id_missing", "error", "unnamed.dta-template.yaml", "party slot")
+  finding("version_token_unanswered", "warning", "versionless.dta-template.yaml", "${version}")
+})

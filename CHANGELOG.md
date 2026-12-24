@@ -67,6 +67,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- A constraint of a specification is no longer dropped or altered on its way
+  through another format or an editor:
+  - The YAML the app shows for a document or a dataset, and a dataset written out
+    in a creation template, keep the digits of every number; they were cut to 7
+    (`min: 0.12345678` became `0.1234568`).
+  - The missing member of `in: [x, ~]` survives the app's YAML and
+    `write_columns_to_json()`; the rule used to stop applying to missing values.
+    The open side of a range rule is read back by `import_specs_from_json()`,
+    which refused the file before.
+  - A pattern comes back from the Word table of `export_specs_table()` with its
+    quotes and spaces. A pattern with a line break, and a column whose own texts
+    hold `#@values:` or `#@pattern:`, are refused
+    (`dta_word_export_error`). The help pages say that the table holds no rules.
+  - `import_specs_from_yaml()` and `import_specs_from_json()` refuse a top-level
+    key that a tabular dataset does not have (`rule:`;
+    `dta_dataset_unknown_key`), and JSON with a repeated one
+    (`dta_duplicate_key`). The rules under it were ignored.
+  - Saving the column form of the app leaves permitted values and the pattern as
+    they were unless they were changed: spaces at the ends, line breaks, empty
+    values and all digits. A changed list that has a value of several lines or an
+    empty one is refused.
+  - An unknown key in a `values_from:` mapping or a vocabulary slot (`exlude:`) is
+    an error, `values_from_invalid` or `vocab_slot_invalid`, and the document is
+    not built; the editor schema marks it.
+  - An option of a dataset template with several values in `default:` writes all of
+    them, not the first.
+- `validate_template()` reports a `remove_terms:` code the parent vocabulary does
+  not have as the error `vocabulary_extends_failed` on the file that wrote it, an
+  option, a party slot or a vocabulary slot without an `id` as the new error
+  `entry_id_missing`, and metadata that uses `${version}` while nothing sets the
+  version as the new warning `version_token_unanswered`.
+- The app's validation summary uses the configured document name in its title and
+  its notes, the app looks for the same PDF engines as the package, and its list
+  of example files has the same order in every locale.
 - A specification that lists an unquoted number beside text for a text column,
   such as `values: [007, "A"]`, warns like one that lists only numbers. The
   number was turned into text (`"7"`) without a word.

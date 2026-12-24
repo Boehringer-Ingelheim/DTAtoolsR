@@ -631,7 +631,7 @@ normalise_values_from <- function(x, column_id = "<column>") {
 
   # A misspelt `exclude:` would leave the excluded codes permitted.
   dta_template_check_keys(
-    x, c("vocabulary", "field", "include", "exclude"),
+    x, dta_values_from_keys,
     paste0("values_from of column '", column_id, "'")
   )
 
@@ -737,7 +737,8 @@ vocabulary_slot_target_parts <- function(target) {
   list(dataset = m[[2]], column = m[[4]], segment = m[[3]])
 }
 
-# The keys of one entry of `vocabulary_slots:`.
+# The keys of a `values_from:` mapping, and of one entry of `vocabulary_slots:`.
+dta_values_from_keys <- c("vocabulary", "field", "include", "exclude")
 dta_vocabulary_slot_keys <- c(
   "id", "label", "description", "target", "vocabulary", "field", "mode",
   "include", "exclude", "default", "min"

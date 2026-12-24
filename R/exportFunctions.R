@@ -9,6 +9,18 @@
 #' table and the same text in a data file are the same number; see there for
 #' what that reader gets wrong and for the readers of the other inputs. The
 #' Length cell is written in plain digits (`1000`, not `1,000`).
+#'
+#' The table holds the columns only: the rules of the collection are not written,
+#' and [columns_specs_from_word()] returns a collection without rules. Write the
+#' specification with [write_columns_to_yaml()] or [write_columns_to_json()] to
+#' keep them, or the whole agreement with [write_dta()], which lists them.
+#'
+#' The permitted values and the pattern stand in the Description cell, on lines
+#' that start with `#@values:` and `#@pattern:`. A value or pattern that the
+#' reader would otherwise change (a quote or a space at an end, a semicolon in a
+#' value) is written in double quotes. One that holds a line break or a character
+#' Word cannot hold, and a column with a value or a pattern whose own texts hold
+#' `#@values:` or `#@pattern:`, is an error of class `dta_word_export_error`.
 #' @importFrom yaml read_yaml
 #' @importFrom dplyr any_of everything where
 #' @importFrom cli cli_alert_success cli_abort

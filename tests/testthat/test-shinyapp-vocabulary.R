@@ -645,22 +645,21 @@ test_that("normalise_values_from() rejects a missing vocabulary and a bad field"
   )
 })
 
-test_that("normalise_values_from() reads 'vocabulary' with [[, not $", {
-  # DEFENSIVE PIN, not a corpus-observed collision: `x` here is the raw
-  # `values_from:` mapping straight off yaml::read_yaml(). Its documented
-  # schema (vocabulary/field/include/exclude) has no OTHER key beginning with
-  # "vocabulary" today, so this is not one of the four live hazards found in
-  # the shipped corpus -- but `$` on a list still falls back to partial name
-  # matching for ANY sibling that starts with "vocabulary", including one a
-  # future field or a typo might introduce. This pins that a decoy sibling is
-  # never silently preferred over an absent 'vocabulary:' key.
+test_that("normalise_values_from() refuses a key it does not have, and takes none for another", {
   normalise_values_from <- app_fn("normalise_values_from")
 
   decoy <- list(vocabulary_deprecated = "should-not-be-used", field = "code")
   expect_vocab_error_contains(
     normalise_values_from(decoy, "VISIT"),
-    "must set"
+    "vocabulary_deprecated"
   )
+  # Read as `exclude`, or left out, the excluded code would stay permitted or not
+  # by accident of its spelling.
+  for (key in c("exlude", "excl", "excluded")) {
+    expect_vocab_error_contains(
+      normalise_values_from(c(list(vocabulary = "visit@1.0"), stats::setNames(list("EOT"), key)), "VISIT"), key
+    )
+  }
 })
 
 
@@ -1055,20 +1054,13 @@ test_that("normalise_vocabulary_slots() fills defaults and rejects malformed slo
   expect_length(dropped, 0L)
 })
 
-test_that("normalise_vocabulary_slots() reads a raw slot's 'vocabulary' with [[, not $", {
-  # DEFENSIVE PIN, not a corpus-observed collision: `slot` here is one raw,
-  # not-yet-normalised entry of the template's own `vocabulary_slots:`
-  # sequence, straight off yaml::read_yaml(). Its documented per-slot fields
-  # (id/label/description/target/vocabulary/mode/field/include/exclude/
-  # default/min) have no OTHER key beginning with "vocabulary" today, so this
-  # is not one of the four live hazards found in the shipped corpus -- but `$`
-  # on a list still falls back to partial name matching for ANY sibling that
-  # starts with "vocabulary". This pins that a decoy sibling is never silently
-  # preferred over an absent 'vocabulary:' key.
+test_that("normalise_vocabulary_slots() refuses a key it does not have, and takes none for another", {
   normalise <- app_fn("normalise_vocabulary_slots")
 
   decoy <- c(vocab_slot_def(vocabulary = NULL), list(vocabulary_note = "should-not-be-used"))
-  expect_vocab_error_contains(normalise(list(decoy)), "must name a")
+  expect_vocab_error_contains(normalise(list(decoy)), "vocabulary_note")
+  misspelt <- c(vocab_slot_def(), list(exlude = "EOT"))
+  expect_vocab_error_contains(normalise(list(misspelt)), "exlude")
 })
 
 test_that("a slot falls back to its default, and enforces min", {

@@ -25,6 +25,10 @@ or a range bound that has no more digits than that (\code{0.123456789012345}) is
 read back unchanged. A specification holding a number above
 \code{1.797693134862315e308} (the largest finite double included) is written with
 17 digits throughout.
+
+The open side of a range rule (\code{-Inf} or \code{Inf}) is written as the
+text \code{"-Inf"} or \code{"Inf"}, and a missing member of a condition's
+\code{in} or \code{not_in} list as \code{null}.
 }
 \examples{
 columns <- create_example_DTAColumnSpecCollection()

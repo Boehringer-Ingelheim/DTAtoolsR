@@ -683,7 +683,7 @@ until enough terms are selected. Give the slot `min: 1` when its column must sta
 own terms gives exactly those terms.
 
 `field` may be `code` or `label` and selects which vocabulary field populates the column values. The default is `code`. A vocabulary slot must
-name an existing vocabulary and a valid target. Invalid slot definitions produce `vocab_slot_invalid`; an unresolved vocabulary produces
+name an existing vocabulary and a valid target, and takes no keys but `id`, `label`, `description` and those above. Invalid slot definitions produce `vocab_slot_invalid`; an unresolved vocabulary produces
 `vocab_slot_unresolved`.
 
 ## Dataset templates
@@ -1111,7 +1111,8 @@ values_from:
 - `include` keeps the listed vocabulary codes.
 - `exclude` removes the listed vocabulary codes.
 
-An include or exclude code absent from the vocabulary is invalid. The binding is expanded into an ordinary `values:` list when the dataset is
+Any other key is an error (`values_from_invalid`), so that a misspelt `exclude:` does not leave the excluded codes permitted. An include or
+exclude code absent from the vocabulary is invalid. The binding is expanded into an ordinary `values:` list when the dataset is
 built; the finished DTA does not depend on access to the template library.
 
 A column must not combine `values_from` with `pattern`. The validator reports `values_from_pattern` as an error. A column that specifies both a
@@ -1722,9 +1723,9 @@ Where the editor and the validator differ:
   columns and row labels, and that a file dataset has no columns or rules. Their values, the rules and the file entries are not described by
   the schema. A vocabulary slot without a `target` or a `vocabulary`, and a
   party slot without a `target`, pass the schema, but the app's reader aborts on them (`vocab_slot_invalid`, `party_slot_invalid`). A variant
-  choice whose `value` is `__blank__` or `__custom__` passes too; the validator reports it as `variant_invalid`. Options, party slots and
-  vocabulary slots are open: the schema accepts any key in such an entry, and `validate_template()` does not flag one either, so a misspelt key
-  inside it (`lable:`, `defualt:`) is marked by neither, whereas a misspelt key at the top level of a file is marked by the schema only.
+  choice whose `value` is `__blank__` or `__custom__` passes too; the validator reports it as `variant_invalid`. Options and party
+  slots are open: the schema accepts any key in such an entry, and `validate_template()` does not flag one either, so a misspelt key
+  inside it (`lable:`, `defualt:`) is marked by neither (one inside a vocabulary slot or a `values_from:` mapping is marked by both), whereas a misspelt key at the top level of a file is marked by the schema only.
 - **YAML 1.2 against YAML 1.1.** The editor reads `yes`, `no`, `on`, `off`, `y` and `n` (also capitalised) as plain strings; DTAtools reads
   them as booleans. Where a boolean is expected the schema therefore also accepts a string. Write `true` and `false`.
 - **`.vscode/settings.json` is replaced** when you re-run `create_template_repo()` with `overwrite = TRUE`. Keep your own editor settings
@@ -1820,7 +1821,7 @@ It also passes on the `lint_dta()` codes of the columns and rules it builds (`?v
 | `party_slot_invalid` | warning | A party slot is malformed or names a profile ID not found in the library. | Check target, slot fields, role, and profile IDs. |
 | `party_profile_invalid` | error | A party profile cannot be read the way the app reads it, for example because of an unknown `role` or a misspelt contact key; the app skips it. The message is the reader's own. | Correct the field the message names. May appear next to `id_missing` or `version_missing`. |
 | `party_contact_dropped` | warning | A party profile has a `contacts:` entry that is not a mapping of named fields (a bare string, say); the app's reader drops it and loads the profile without it. The message is the reader's own. | Write each contact as a mapping: `name:`, `email:`, … |
-| `vocab_slot_invalid` | error | A vocabulary slot is malformed, has a bad target, or has invalid selections. | Correct its target, vocabulary, mode, field, or term selections. |
+| `vocab_slot_invalid` | error | A vocabulary slot is malformed, has an unknown key, a bad target, or invalid selections. | Correct its target, vocabulary, mode, field, or term selections. |
 | `vocab_slot_unresolved` | warning | The slot's vocabulary reference is not found in the validated directory. | Add the vocabulary file or correct the reference. |
 | `dataset_template_unresolved` | warning | A `datasets[].template` reference does not resolve to a dataset template. | Correct the ID/version or add the referenced file. |
 | `patch_incoherent` | warning | A dataset patch cannot be applied to the referenced dataset template. | Check operation order, IDs, and patch fields. |
@@ -1829,20 +1830,22 @@ It also passes on the `lint_dta()` codes of the columns and rules it builds (`?v
 | `dataset_option_unknown` | error | An entry's `options:` names an option its dataset template does not have. | Use the dataset template's option ids. |
 | `dataset_missing` | error | A dataset template lacks its required singular `dataset:` body. | Add a dataset body; do not use creation-template `datasets:` here. |
 | `dataset_id_missing` | error | A dataset template's body, or an inline dataset in a creation template, has no `id` (absent, null or empty). | Add an `id`; `as:` on an import does not replace it. |
+| `entry_id_missing` | error | An option, a party slot or a vocabulary slot of a creation template has no `id`, so it is dropped when the template is used. | Add an `id`. |
 | `dataset_field_invalid` | error | A dataset's `id`, `name` or `description` is a list, a sequence or a missing value. | Write a single text value. |
 | `dataset_no_files` | warning | A dataset template's body, or a dataset a non-abstract creation template builds, declares no files (no `files:` entry, or an empty one), so nothing can be loaded into it. A dataset template's own body is judged before any patch, which may still supply the files; a creation template is judged on the dataset it builds, after patching, so a patch there clears the finding. | Add a `files:` entry with a `filename` and a `type`. |
 | `column_spec_invalid` | error | A column of a dataset template is rejected by the column specification, for example an example longer than its declared length. | Correct the column as the message says. |
 | `file_name_conflict` | error | File entries of different datasets can take the same file name. | Make the file names or patterns distinct; see "File handlers and non-tabular deliverables". |
 | `token_unknown` | warning | A `${...}` placeholder other than `${today}`, `${version}`, `${study.id}`, `${study.protocol_id}`, `${study.id_underscore}` and `${study.protocol_id_underscore}`, or a `${version}` inside a dataset; it is left in the document as literal text. | Correct the spelling, or move `${version}` out of the dataset. |
 | `study_token_unanswered` | warning | A dataset or metadata value uses `${study.id}`, `${study.protocol_id}` or an `_underscore` form of either, but no option and no base metadata supplies that study field, so a new document cannot be created. | Add an option or a base value for `metadata.study.id` / `metadata.study.protocol_id`. |
+| `version_token_unanswered` | warning | The document metadata uses `${version}`, but no option and no base metadata sets the version, so the placeholder is replaced with nothing. | Set `base.metadata.version`, or add an option with `target: metadata.version`. |
 | `values_and_values_from` | warning | One column defines both literal values and a vocabulary binding. | Remove one; the vocabulary binding takes precedence. |
 | `values_from_pattern` | error | A column combines `values_from` and `pattern`. | Choose a vocabulary-backed permitted-value list or a pattern. |
-| `values_from_invalid` | error | The vocabulary binding is malformed or cannot be read. | Use a valid reference or mapping and a supported field. |
+| `values_from_invalid` | error | The vocabulary binding is malformed, has an unknown key, or cannot be read. | Use a valid reference or mapping and a supported field. |
 | `values_from_unresolved` | warning | A column's vocabulary reference is not found in the validated directory. | Add the vocabulary or correct its ID/version. |
 | `values_from_terms_invalid` | error | An included or excluded term code is absent from the vocabulary. | Correct the code or update the vocabulary. |
 | `vocabulary_invalid` | error | A vocabulary cannot be read or has no usable term definition. | Fix its header, type, terms, or YAML. |
 | `vocabulary_unresolved` | warning | A vocabulary's `extends` reference is not found. | Add the parent vocabulary or correct the reference. |
-| `vocabulary_extends_failed` | error | Vocabulary inheritance fails, including a cycle or invalid removal. | Repair the extension chain and term operations. |
+| `vocabulary_extends_failed` | error | Vocabulary inheritance fails (a cycle, or a chain that is too long), or `remove_terms` names a code the parent does not have, which the app only warns about. Reported on the file that wrote it. | Repair the extension chain and term operations. |
 | `extends_cycle` | warning | A creation-template inheritance chain cycles or exceeds its depth limit. | Break the cycle and keep the inheritance chain within the limit. |
 | `extends_unresolved` | warning | A creation template's parent cannot be resolved in the validated library. | Add the parent or correct its reference. |
 | `mixin_unresolved` | warning | A `mixins:` reference cannot be resolved in the validated library. | Add the mixin or correct its reference. |

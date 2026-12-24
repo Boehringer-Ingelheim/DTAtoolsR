@@ -1238,3 +1238,54 @@ test_that("OQ-SPEC-073 | a specification list that writes a key twice is refused
     !any(grepl(secret, vapply(list(built, handlers, md), conditionMessage, character(1)), fixed = TRUE))
   )
 })
+
+test_that("OQ-SPEC-075 | an unknown or repeated top-level key of a specification file is refused, and JSON keeps a missing list member and an open range side | REQ-SPEC-046", {
+  dir <- qa_tempdir()
+  columns <- c("columns:", "- {id: A, type: SAS Num}")
+  rule <- "- {id: r, type: col_range, columns: A, min: 0, max: 1}"
+  yaml <- file.path(dir, "specs.yaml")
+  writeLines(c(columns, "rule:", rule), yaml)
+  refused <- sy_cond(import_specs_from_yaml(yaml))
+  qa_check("a YAML file with rule: for rules: is refused by class", inherits(refused, "dta_dataset_unknown_key"))
+  qa_step("naming the key", "rule", refused$keys)
+  writeLines(c("id: d", "type: tabular", "files: {filename: a.csv, type: csv}", columns, "rules:", rule), yaml)
+  qa_step("a standalone dataset file is read, with its rule", 1L, length(import_specs_from_yaml(yaml)@rules))
+
+  json <- file.path(dir, "specs.json")
+  head <- "{\"columns\":[{\"id\":\"A\",\"type\":\"SAS Num\"}],"
+  range <- "[{\"id\":\"r\",\"type\":\"col_range\",\"columns\":\"A\",\"min\":0,\"max\":1}]"
+  writeLines(paste0(head, "\"rule\":", range, "}"), json)
+  refused <- sy_cond(import_specs_from_json(json))
+  qa_check("a JSON file with it is refused by class", inherits(refused, "dta_dataset_unknown_key"))
+  writeLines(paste0(head, "\"rules\":[],\"rules\":", range, "}"), json)
+  qa_check("and one with rules twice", inherits(sy_cond(import_specs_from_json(json)), "dta_duplicate_key"))
+
+  # Written and read back. IF A is x or missing THEN B is not empty: a row with
+  # both missing breaks it.
+  through <- function(specs) {
+    write_columns_to_json(specs, json)
+    import_specs_from_json(json)
+  }
+  listed <- specs_from_list(
+    list(list(id = "A", type = "SAS Char", nullable = TRUE), list(id = "B", type = "SAS Char", nullable = TRUE)),
+    list(list(
+      id = "r", type = "col_condition",
+      condition = list(A = list(`in` = list("x", NULL))), then = list(B = list(empty = FALSE))
+    ))
+  )
+  valid <- function(specs) {
+    dataset <- DTADataSetTabular(id = "d", specs = specs, tables = list(t = data.frame(A = NA_character_, B = NA_character_)))
+    validation_status(check(dataset, quiet = TRUE, persist = FALSE))$ok
+  }
+  qa_step("the rule fails a row with both columns missing", FALSE, valid(listed))
+  qa_step("and still does after JSON", FALSE, valid(through(listed)))
+  open <- through(DTAColumnSpecCollection(
+    columns = list(A = DTAColumnSpec(id = "A", type = "SAS Num")),
+    rules = list(
+      DTARuleColRange(id = "low", columns = "A", min = 0, max = Inf),
+      DTARuleColRange(id = "high", columns = "A", min = -Inf, max = 1)
+    )
+  ))@rules
+  qa_step("a range from 0 is open above after JSON", c(0, Inf), c(open[[1]]@min, open[[1]]@max))
+  qa_step("a range to 1 is open below", c(-Inf, 1), c(open[[2]]@min, open[[2]]@max))
+})

@@ -1179,6 +1179,12 @@
       )
     )
   }
+  if (.dta_template_version_unanswered(def)) {
+    found[[length(found) + 1L]] <- c(
+      "warning", "version_token_unanswered",
+      "The document metadata uses ${version}, but no option and no base metadata of this template sets the version of the document, so the placeholder is replaced with nothing. Set `base.metadata.version`, or add an option with `target: metadata.version`."
+    )
+  }
   # Lint only what built: a failed build is already instantiate_failed.
   # The class invariant keeps errors out of a built DTA, so in practice
   # these are the linter's warnings.
@@ -1297,6 +1303,17 @@
     }
   }
   out
+}
+
+# Whether the metadata a resolved definition writes holds ${version} while nothing
+# in it sets the version. A dataset is left out: the token is not filled in there.
+.dta_template_version_unanswered <- function(def) {
+  metadata <- def[["base"]][["metadata"]]
+  options <- def[["options"]] %||% list()
+  used <- any(grepl("${version}", unlist(list(metadata, options), use.names = FALSE), fixed = TRUE))
+  version <- as.character(metadata[["version"]] %||% "")
+  targets <- unlist(lapply(options, .dta_template_option_targets), use.names = FALSE)
+  used && !any(nzchar(version)) && !"metadata.version" %in% targets
 }
 
 # The one wording for a dataset that declares no files, shared by the dataset
@@ -2221,10 +2238,14 @@
 #' `parse_failed`, `version_unquoted`, `target_machine_owned`,
 #' `vocab_slot_invalid`, `instantiate_failed`, `values_from_pattern`,
 #' `values_from_invalid`, `values_from_terms_invalid`, `dataset_missing`,
-#' `dataset_id_missing`, `dataset_field_invalid`, `column_spec_invalid` (a
+#' `dataset_id_missing`, `dataset_field_invalid`, `entry_id_missing` (an option,
+#' a party slot or a vocabulary slot of a creation template without an `id`,
+#' which is dropped when the template is used), `column_spec_invalid` (a
 #' column of a dataset template that `DTAColumnSpec()` rejects, such as an
 #' example longer than its declared length), `vocabulary_invalid`,
-#' `vocabulary_extends_failed`, `no_templates`, `template_misplaced` (a
+#' `vocabulary_extends_failed` (an inheritance cycle or a chain that is too long,
+#' or a `remove_terms:` code the parent does not have, reported on the file that
+#' wrote it), `no_templates`, `template_misplaced` (a
 #' template file outside the folder of its kind), `library_subfolder_given`
 #' (`path` is itself one of the kind folders),
 #' `dataset_entry_unknown_key` (a creation template's `datasets:` entry writes
@@ -2296,7 +2317,9 @@
 #' of which is left in the document as literal text), `study_token_unanswered`
 #' (a dataset or metadata value uses one of the study tokens but no option and
 #' no base metadata of the template supplies that study field, so a new
-#' document cannot be created),
+#' document cannot be created), `version_token_unanswered` (the metadata uses
+#' `${version}` but nothing in the template sets the version of the document, so
+#' the placeholder is replaced with nothing),
 #' `extends_unresolved`, `extends_cycle`, `mixin_unresolved` (a `mixins:`
 #' reference that does not resolve within the directory; a warning for the
 #' same reason as `extends_unresolved`), `sealed_violation`,
