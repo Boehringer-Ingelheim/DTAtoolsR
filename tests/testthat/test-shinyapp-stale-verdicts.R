@@ -246,6 +246,35 @@ test_that("restore does not bring back a streamed matrix table", {
     expect_length(rv$dta@datasets[["gene_counts"]]@tables, 0)
     expect_equal(unname(rv$status[["gene_counts"]]), "pending")
     expect_length(rv$uploads[["gene_counts||1"]], 0)
+    # No result is left for a report or an export to show.
+    expect_length(rv$dta@datasets[["gene_counts"]]@validation_index, 0)
+    expect_length(rv$dta@datasets[["gene_counts"]]@validation_store, 0)
+  })
+})
+
+test_that("a restored streamed table outlives the autosave it came from", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+  withr::local_options(DTAtools.stream_threshold = 0)
+  ages <- function(dta) {
+    as.data.frame(dta@datasets[["clinical_data"]]@tables[["clinical_data"]])$AGE[1:2]
+  }
+
+  shiny::testServer(app_server_dir(), {
+    eval(stale_loaded)
+    saved <- ages(rv$dta)
+    session$setInputs(restore_session = 1)
+
+    # What "Start over" in a second tab does to the shared autosave.
+    session_tables()$clear()
+    session$setInputs(check_all = 2)
+    expect_equal(unname(rv$status[["clinical_data"]]), "pass")
+    expect_identical(ages(rv$dta), saved)
+
+    # The check saved the session again, from the restored table.
+    session$setInputs(restore_session = 2)
+    expect_equal(unname(rv$status[["clinical_data"]]), "pass")
+    expect_identical(ages(rv$dta), saved)
   })
 })
 

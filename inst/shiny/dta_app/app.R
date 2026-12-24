@@ -11471,7 +11471,9 @@ server <- function(input, output, session) {
     }
     # The saveRDS-safe dump: tables as Arrow files, or data.frames.
     restored <- tryCatch(
-      dta_restore_session(saved$dump, table_dir = attr(session_tables(), "dir")),
+      dta_restore_session(saved$dump,
+        table_dir = attr(session_tables(), "dir"), copy_dir = owned$scratch
+      ),
       error = function(e) NULL
     )
     if (is.null(restored)) {

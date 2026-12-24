@@ -5461,7 +5461,11 @@ dta_dump_session <- function(dta, table_ref = NULL) {
 # `table_dir` is the only directory a table path in the dump may point into:
 # the dump comes out of a file on disk, and a copied or planted one must not
 # be able to read an arbitrary Arrow file the server can reach.
-dta_restore_session <- function(dump, table_dir = NULL) {
+#
+# `copy_dir` takes a copy of each streamed table's file. A streamed table reads
+# its file at every check, and the autosave's own is deleted when the table is
+# replaced or the autosave discarded, here or in a second tab.
+dta_restore_session <- function(dump, table_dir = NULL, copy_dir = tempdir()) {
   if (is.null(dump)) {
     return(NULL)
   }
@@ -5485,7 +5489,12 @@ dta_restore_session <- function(dump, table_dir = NULL) {
             return(NULL)
           }
           if (tn %in% lazy) {
-            arrow::open_dataset(df, format = "arrow")
+            dir.create(copy_dir, recursive = TRUE, showWarnings = FALSE)
+            own <- tempfile("restored-", tmpdir = copy_dir, fileext = ".arrow")
+            if (!file.copy(df, own)) {
+              return(NULL)
+            }
+            arrow::open_dataset(own, format = "arrow")
           } else {
             # mmap = FALSE: the table must not pin the file, which the store
             # deletes as soon as the table is replaced.
