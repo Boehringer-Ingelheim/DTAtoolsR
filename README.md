@@ -359,9 +359,11 @@ What the reader hands to the validation, and what that means for a spec:
   (`2025-08-15`, `2025-08-15T14:30:00`, `14:30:00`) when no matching format is
   declared. Declared as any non-date type (`SAS Num`, `SAS Int`), the column
   stays the SAS number itself: days (dates) or seconds (datetimes, times) since
-  1960-01-01. A date stored without a SAS date format cannot be told from any
-  other number, so it arrives as a number, and a `SAS Date` declaration then
-  fails.
+  1960-01-01. The name of the stored format decides what the column holds:
+  `MONYY7.` or `YEAR4.` marks a date and `DATEAMPM22.` a datetime
+  (`?DTAFileSAS7BDAT` lists the formats). A date stored without a SAS date
+  format, or under a user-defined one, cannot be told from any other number, so
+  it arrives as a number, and a `SAS Date` declaration then fails.
 - The same columns declared in the [`R` type system](#the-r-type-system)
   arrive as text in the R format. `R Date`, `R POSIXct` and `R hms` show a SAS
   date, datetime or time under the declared `R` format, or under the default of

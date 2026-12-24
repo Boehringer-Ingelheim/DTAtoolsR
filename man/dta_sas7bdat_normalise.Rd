@@ -21,9 +21,10 @@ package sees the same shapes it sees from a CSV file:
 \item every attribute except \code{class}, \code{tzone}, \code{units} and \code{levels} is dropped
 (labels, SAS formats, display widths);
 \item an empty character value becomes \code{NA};
-\item a column haven delivers as \code{Date}, \code{POSIXct} or \code{hms} is converted back to
-its SAS number and then, by what \code{specs} declares for the column, rendered
-as the declared format's display text, kept as the SAS number, or rendered
+\item a column whose stored format (\code{format.sas}) is a SAS date, datetime or
+time format (listed in \link{DTAFileSAS7BDAT}) -- or, when it carries none, that
+haven delivers as \code{Date}, \code{POSIXct} or \code{hms} -- is taken back to its SAS
+number and then, by what \code{specs} declares for the column, rendered as the declared format's display text, kept as the SAS number, or rendered
 as ISO 8601 text -- see \link{DTAFileSAS7BDAT}. A column declared with an \code{R}
 type is decided first, by its family (\code{\link[=dta_type_family]{dta_type_family()}}): \verb{R Date},
 \verb{R POSIXct} and \verb{R hms} render the typed values with

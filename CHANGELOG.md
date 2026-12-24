@@ -67,6 +67,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- **A SAS transport file with a hole in it is refused instead of read as rows of
+  zeros.** Zero bytes appended to an `.xpt` file, or left in it by an
+  interrupted copy, were read as rows whose text is missing and whose numbers
+  are 0, and passed `check()` when the text columns were nullable. A zero byte
+  in a character variable, anything but blanks after the last row (a file cut
+  inside a row), and zero bytes after the rows a version 8 header announces now
+  stop with `dta_xpt_read_error`. A zero byte inside a text value, which cut the
+  value short, is refused too. A hole that touches numeric values only still
+  reads as zeros, because that is how SAS stores the number 0.
+- **SAS date, datetime and time columns are recognised by their stored format,
+  on every version of haven.** With haven before 2.6.0 a datetime under
+  `DATEAMPMw.d` was read as a date (`2025-08-15 14:30:00` became
+  `5671857-02-14`) and passed a `SAS Date` or `SAS DateTime` declaration
+  without a format; columns under `MONYY`, `YYMM`, `YEAR`, `JULIAN`,
+  `WORDDATE`, `DTDATE`, `NLDATM`, `TOD` and other SAS formats stayed raw numbers,
+  so a true date failed its `SAS Date` declaration. `?DTAFileSAS7BDAT` lists the
+  recognised formats. A number under a user-defined format stays a number, also
+  when the format's name starts like a SAS one (`DATEFLAG.`).
+- The row count of a version 8 transport file is read from its own 15
+  characters. A count followed by zeros, as some SAS macros write it, was
+  ignored, and trailing blank rows were lost.
+- The documentation says that a version 8 transport file cut where a row and an
+  80-byte record both end is read without a message although its header
+  announces more rows; it claimed that such cuts are refused.
 - A specification that lists an unquoted number beside text for a text column,
   such as `values: [007, "A"]`, warns like one that lists only numbers. The
   number was turned into text (`"7"`) without a word.

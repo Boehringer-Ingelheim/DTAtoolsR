@@ -751,3 +751,50 @@ test_that("OQ-FILE-073 | an R date or time is written in UTC and to the fraction
     list(ok = FALSE, columnspec = 5L, rule = 0L, import = 0L), fs_verdict(mismatch)
   )
 })
+
+test_that("OQ-FILE-076 | the stored SAS format decides whether a number is a date, a datetime or a time, whatever part of it the format shows | REQ-FILE-037", {
+  # delivery.sas7bdat stores VISDT under DATE9, VISDTM under DATETIME20 and VISTM
+  # under TIME8. Each name occurs once and is replaced by another SAS format name
+  # of the same length (padded with blanks); the values are untouched, so the
+  # expected text is that of OQ-FILE-060.
+  read_under <- function(from, to, column, specs = NULL) {
+    b <- fs_bytes(fs_fx("delivery.sas7bdat"))
+    at <- grepRaw(from, b, fixed = TRUE, all = TRUE)
+    qa_step(sprintf("the file names the format %s once", from), 1L, length(at))
+    b[at + seq_len(nchar(from)) - 1L] <- charToRaw(formatC(to, width = -nchar(from)))
+    p <- file.path(qa_tempdir(), "delivery.sas7bdat")
+    writeBin(b, p)
+    as.character(as.data.frame(read_file(fs_handler("delivery.sas7bdat"), p, specs = specs))[[column]])
+  }
+  dates <- c("1960-01-01", "2025-08-15", NA, "1959-12-31", "2000-02-29", "1970-01-01")
+  datetimes <- c(
+    "1960-01-01T00:00:00", "2025-08-15T14:30:00", NA, "1959-12-31T23:59:59",
+    "2000-02-29T12:00:00", "1970-01-01T00:00:00"
+  )
+  times <- c("00:00:00", "14:30:00", NA, "23:59:59", "12:00:00", "01:00:00")
+
+  for (f in c("MONYY", "YEAR4", "YYQ6", "QTR1", "DAY2")) {
+    qa_step(sprintf("a date under %s. is that date", f), dates, read_under("DATE9", f, "VISDT"))
+  }
+  for (f in c("DATEAMPM20", "DTDATE9", "DTWKDATX29", "E8601DN10", "NLDATMAP20", "TOD8")) {
+    qa_step(sprintf("a datetime under %s. is that datetime", f), datetimes, read_under("DATETIME20", f, "VISDTM"))
+  }
+  # LIM-091: under TOD, values that all lie within one day are taken for times.
+  for (f in c("HHMM5", "MMSS5", "HOUR2", "TOD8")) {
+    qa_step(sprintf("a time under %s. is that time", f), times, read_under("TIME8", f, "VISTM"))
+  }
+
+  # A user-defined format says nothing about the value: SAS days since 1960-01-01.
+  qa_step(
+    "a number under the user-defined format DTYPE. stays the number",
+    c("0", "23968", NA, "-1", "14669", "3653"), read_under("DATE9", "DTYPE", "VISDT")
+  )
+  qa_step(
+    "a datetime stored under DATEAMPM20. and declared DATETIME20. is shown as SAS prints it under DATETIME20.",
+    c(
+      "01JAN1960:00:00:00", "15AUG2025:14:30:00", NA, "31DEC1959:23:59:59",
+      "29FEB2000:12:00:00", "01JAN1970:00:00:00"
+    ),
+    read_under("DATETIME20", "DATEAMPM20", "VISDTM", fs_delivery_specs("display"))
+  )
+})
