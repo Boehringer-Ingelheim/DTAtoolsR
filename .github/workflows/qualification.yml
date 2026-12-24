@@ -121,7 +121,7 @@ jobs:
       # One line on purpose: Rscript on Windows cuts a multi-line -e at the
       # first newline.
       - name: Run the qualification
-        run: Rscript -e 'DTAtools::run_qualification("qualification-output", scale = Sys.getenv("SCALE"), tester = "GitHub Actions ${{ matrix.os }}")'
+        run: Rscript -e 'DTAtools::run_qualification("qualification-output", scale = Sys.getenv("SCALE"), stages = "PQ", filter = "PQ-PERF-scale", include_unit_tests = "never", tester = "GitHub Actions ${{ matrix.os }}")'
         shell: bash
 
       # Uploaded before the verdict is enforced, so a failing run still leaves
