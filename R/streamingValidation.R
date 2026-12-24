@@ -2389,13 +2389,19 @@ dta_lazy_source_files <- function(x) {
 #' @title The Files of a Lazily Held Table That Can Be Asked About
 #' @description
 #' Those on the local file system. The paths of any other one (a subtree of it,
-#' an S3 bucket) mean something only to that file system.
+#' an S3 bucket) mean something only to that file system. For a query or a union
+#' a converted copy that is gone is one of them: only a dataset is re-made.
 #' @param x A table representation.
 #' @return A character vector of paths, possibly empty.
 #' @keywords internal
 dta_local_source_files <- function(x) {
   local <- Filter(function(source) inherits(source$filesystem, "LocalFileSystem"), dta_lazy_sources(x))
-  as.character(unlist(lapply(local, dta_delivered_files)))
+  files <- as.character(unlist(lapply(local, dta_delivered_files)))
+  if (!inherits(x, "Dataset") || inherits(x, "UnionDataset")) {
+    scanned <- as.character(unlist(lapply(local, function(source) source$files)))
+    files <- union(files, scanned[!file.exists(scanned)])
+  }
+  files
 }
 
 #' @title The Files a Table Reads Through an Outdated Converted Copy

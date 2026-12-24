@@ -1109,7 +1109,8 @@ dta_transcode_cache_prune <- function() {
 #' one is then unreachable but still on disk -- a second full-size copy under
 #' `tempdir()` for the rest of the session, once per re-delivery. This deletes
 #' it and drops its entry, so a session holds at most one copy per delivered
-#' path.
+#' path. A copy that cannot be deleted (on Windows, one an open reader holds)
+#' keeps its entry, which is what still traces it to its delivery.
 #'
 #' A lazily held Dataset scanning a copy that is evicted this way is not left
 #' broken: `dta_refresh_transcoded_dataset()` re-opens a dataset whose copy has
@@ -1127,7 +1128,9 @@ dta_transcode_cache_evict <- function(source) {
       next
     }
     unlink(entry$copy)
-    rm(list = key, envir = cache)
+    if (!file.exists(entry$copy)) {
+      rm(list = key, envir = cache)
+    }
   }
 
   invisible(NULL)

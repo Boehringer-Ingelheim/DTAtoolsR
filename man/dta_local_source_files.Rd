@@ -14,6 +14,7 @@ A character vector of paths, possibly empty.
 }
 \description{
 Those on the local file system. The paths of any other one (a subtree of it,
-an S3 bucket) mean something only to that file system.
+an S3 bucket) mean something only to that file system. For a query or a union
+a converted copy that is gone is one of them: only a dataset is re-made.
 }
 \keyword{internal}

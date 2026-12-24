@@ -412,17 +412,21 @@ test_that("inspect() refuses the rows of a streamed table once its file is rewri
   expect_identical(inspect(ds, id = again$id, as_tibble = FALSE)$failing_AGE, 80)
 })
 
-test_that("a query over a streamed file is refused once the file changes, as the file itself is", {
-  dir <- withr::local_tempdir()
-  path <- file.path(dir, "pl.csv")
-  writeLines(c("ID,AGE", "a,30", "b,70"), path)
-  specs <- DTAColumnSpecCollection(
+age_specs <- function() {
+  DTAColumnSpecCollection(
     columns = list(
       ID = DTAColumnSpec(id = "ID", type = "SAS Char"),
       AGE = DTAColumnSpec(id = "AGE", type = "SAS Num")
     ),
     rules = list(DTARuleFactory("age_range", "col_range", columns = "AGE", min = 18, max = 65))
   )
+}
+
+test_that("a query over a streamed file is refused once the file changes, as the file itself is", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "pl.csv")
+  writeLines(c("ID,AGE", "a,30", "b,70"), path)
+  specs <- age_specs()
   query <- dplyr::select(arrow::open_dataset(path, format = "csv"), ID, AGE)
   ds <- DTADataSetTabular(id = "d", specs = specs, tables = list(t = query))
   export <- file.path(dir, "out.tsv")
@@ -529,13 +533,7 @@ test_that("a table on a file system that is not the local one is judged, not tak
   dir <- withr::local_tempdir()
   dir.create(file.path(dir, "sub"))
   writeLines(c("ID,AGE", "a,30", "b,70"), file.path(dir, "sub", "a.csv"))
-  specs <- DTAColumnSpecCollection(
-    columns = list(
-      ID = DTAColumnSpec(id = "ID", type = "SAS Char"),
-      AGE = DTAColumnSpec(id = "AGE", type = "SAS Num")
-    ),
-    rules = list(DTARuleFactory("age_range", "col_range", columns = "AGE", min = 18, max = 65))
-  )
+  specs <- age_specs()
   data <- arrow::open_dataset(arrow::SubTreeFileSystem$create(dir)$path("sub"), format = "csv")
   for (table in list(data, dplyr::select(data, ID, AGE))) {
     ds <- check(DTADataSetTabular(id = "d", specs = specs, tables = list(t = table)), persist = FALSE, quiet = TRUE)
@@ -557,13 +555,7 @@ test_that("a table on a file system that is not the local one is judged, not tak
 # A Latin-1 delivery loaded in a stream, which scans a UTF-8 copy.
 converted_delivery <- function(path, lines = c("ID,AGE", "a,30", "b,70")) {
   writeLines(lines, path)
-  specs <- DTAColumnSpecCollection(
-    columns = list(
-      ID = DTAColumnSpec(id = "ID", type = "SAS Char"),
-      AGE = DTAColumnSpec(id = "AGE", type = "SAS Num")
-    ),
-    rules = list(DTARuleFactory("age_range", "col_range", columns = "AGE", min = 18, max = 65))
-  )
+  specs <- age_specs()
   ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = basename(path), encoding = "latin1")))
   load_file(ds, file = path, handler_index = 1, stream = "always")
 }
@@ -614,6 +606,58 @@ test_that("a converted copy that was cleaned up is made again", {
   rule <- messages(ds, as_tibble = FALSE)$id
   expect_identical(as.numeric(inspect(ds, id = rule, as_tibble = FALSE)$failing_AGE), 70)
   expect_identical(export_of(ds), c("ID\tAGE", "a\t30", "b\t70"))
+})
+
+test_that("a union is traced to a delivery loaded again, whether or not its old copy could be deleted", {
+  dir <- withr::local_tempdir()
+  a <- converted_delivery(file.path(dir, "a.csv"))
+  b <- converted_delivery(file.path(dir, "b.csv"))
+  union <- arrow::open_dataset(list(tables(a)[[1]], tables(b)[[1]]))
+  ds <- check(DTADataSetTabular(id = "d", specs = a@specs, tables = list(t = union)), persist = FALSE, quiet = TRUE)
+  # An open reader: Windows then refuses to delete the copy.
+  held <- file(tables(b)[[1]]$files, "r")
+  withr::defer(close(held))
+
+  converted_delivery(file.path(dir, "b.csv"), c("ID,AGE", "z,99", "y,20"))
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_match(said_by(ds), "cannot be read")
+  expect_error(export_of(ds), class = "dta_delivery_changed")
+})
+
+test_that("a union or a query whose converted copy was cleaned up fails its own table", {
+  dir <- withr::local_tempdir()
+  a <- converted_delivery(file.path(dir, "a.csv"))
+  b <- converted_delivery(file.path(dir, "b.csv"))
+  held <- list(
+    union = arrow::open_dataset(list(tables(a)[[1]], tables(b)[[1]])),
+    query = dplyr::select(tables(b)[[1]], ID, AGE),
+    there = tables(a)[[1]]
+  )
+  ds <- check(DTADataSetTabular(id = "d", specs = a@specs, tables = held), persist = FALSE, quiet = TRUE)
+  invisible(gc())
+  unlink(tables(b)[[1]]$files)
+
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  found <- messages(ds, as_tibble = FALSE)
+  expect_identical(sum(grepl("dta_transcode_.*' not found", found$message)), 2L)
+  expect_identical(sum(found$rule_id == "age_range"), 1L)
+  expect_error(export_of(ds), class = "dta_delivery_changed")
+})
+
+test_that("a file gone from another file system fails its own table only", {
+  dir <- withr::local_tempdir()
+  for (name in c("a", "b")) {
+    dir.create(file.path(dir, name))
+    writeLines(c("ID,AGE", "a,70"), file.path(dir, name, "x.csv"))
+  }
+  open <- function(name) arrow::open_dataset(arrow::SubTreeFileSystem$create(dir)$path(name), format = "csv")
+  held <- list(gone = open("a"), there = open("b"))
+  invisible(gc())
+  unlink(file.path(dir, "a", "x.csv"))
+
+  ds <- check(DTADataSetTabular(id = "d", specs = age_specs(), tables = held), persist = FALSE, quiet = TRUE)
+  expect_match(said_by(ds), "a/x[.]csv' not found")
+  expect_identical(sum(messages(ds, as_tibble = FALSE)$rule_id == "age_range"), 1L)
 })
 
 test_that("the files behind a query are found through joins, unions and nesting", {

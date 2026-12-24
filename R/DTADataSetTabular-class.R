@@ -1245,8 +1245,8 @@ dta_load_tabular <- function(x, file, handler, name, stream, column_names = NULL
 # housekeeping, not a delivery failure -- as though the data had gone. The
 # missing copy of a dataset is instead re-made by
 # `dta_refresh_transcoded_dataset()`, which runs immediately before this in
-# `check()`. Only files of the local file system are asked about: the paths of
-# any other are not ones `file.exists()` knows.
+# `check()`; a query or a union keeps its copy, so that one counts. Another
+# file system is asked about its own paths, which `file.exists()` does not know.
 #
 # Returns `character(0)` -- "nothing missing, carry on" -- for every other
 # holding and whenever the file list cannot be read at all. An unfamiliar
@@ -1254,7 +1254,15 @@ dta_load_tabular <- function(x, file, handler, name, stream, column_names = NULL
 #' @keywords internal
 dta_missing_table_files <- function(table) {
   files <- dta_local_source_files(table)
-  files[!file.exists(files)]
+  elsewhere <- lapply(dta_lazy_sources(table), function(source) {
+    fs <- source$filesystem
+    if (is.null(fs) || inherits(fs, "LocalFileSystem")) {
+      return(character(0))
+    }
+    info <- tryCatch(fs$GetFileInfo(source$files), error = function(e) list())
+    source$files[vapply(info, function(i) i$type == arrow::FileType$NotFound, logical(1))]
+  })
+  c(files[!file.exists(files)], unlist(elsewhere))
 }
 
 # Whether a tabular dataset holds a number of files outside the bounds its
@@ -1958,7 +1966,7 @@ S7::method(check, DTADataSetTabular) <- function(
       )
     } else if (length(outdated_files) > 0) {
       sprintf(
-        "Table '%s' cannot be read: file '%s' changed after it was loaded; load it again.",
+        "Table '%s' cannot be read: file '%s' changed after it was loaded; load it again and build the query or union again.",
         table_name, outdated_files[[1]]
       )
     } else {
