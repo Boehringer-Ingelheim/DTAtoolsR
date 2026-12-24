@@ -2,9 +2,9 @@
 #
 # What does a larger read block actually cost?
 #
-# `DTAtools.stream_block_size` is the one knob that moves a delimited scan's
-# peak memory: `batch_rows` only slices a batch that is already larger, so on a
-# delimited file the block IS the batch. The default was Arrow's own 1 MiB for
+# `DTAtools.stream_block_size` sets how large a delimited scan's batches are:
+# `batch_rows` only slices a batch that is already larger, so on a delimited
+# file the block IS the batch. The default was Arrow's own 1 MiB for
 # as long as nobody had measured the trade, which left the choice resting on
 # the phrase "a proportional cost in resident memory" -- true, but silent about
 # the constant, and the constant is what decides whether a default is safe on a

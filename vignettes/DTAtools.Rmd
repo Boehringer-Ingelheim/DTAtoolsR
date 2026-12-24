@@ -42,7 +42,7 @@ an R API to:
    reading each column in the type the specification declares for it.
 2. **Validate** tabular data against those specifications — types, nullability, allowed values, regex patterns, and cross-column rules.
 3. **Inspect** validation results programmatically: which tables failed, which rows, which columns, which rules — and drill into individual errors with `inspect()`.
-4. **Export** validated data to files (TSV/CSV, optionally gzip-compressed, with MD5 checksums).
+4. **Export** tables to files (TSV/CSV, optionally gzip-compressed, with MD5 checksums).
 5. **Generate** Word documentation tables directly from specs — for use inside DTA/DTS documents.
 
 Validation reports on three independent axes: **column spec** errors (a value breaks a
@@ -1824,7 +1824,7 @@ independent of the file:
 | grouped rules | an entry in R for every distinct group |
 | error detail | at most `max_errors` rows of each kind in RAM (the rest spills to disk, nothing is lost) |
 
-Arrow counts the keys of text-typed columns in one pass before the scan.
+Arrow counts the keys of text-typed columns before the scan, one pass per rule.
 `?validate_file_stream` lists cases where R keeps them instead, `fail_fast =
 TRUE` among them.
 

@@ -152,7 +152,7 @@ Every reported error carries an `id`; `inspect()` resolves it to the full
 story — the row in context, the JSON Schema constraint that failed, or the
 original text of a value that would not import. The same objects export the
 signable agreement (`write_dta()`, Word/PDF/Markdown), a self-contained HTML
-validation report (`write_validation_report()`), and validated data with MD5
+validation report (`write_validation_report()`), and the tables with MD5
 checksums (`write_table_to_file()`).
 
 ## Rules capture the cross-column logic of real agreements

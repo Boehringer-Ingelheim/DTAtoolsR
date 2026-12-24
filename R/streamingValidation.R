@@ -3156,7 +3156,7 @@ cache_as_parquet <- function(specs,
 #' exists for). What keeps memory down instead:
 #'
 #' * `col_unique` rules are answered by Arrow's own grouped aggregation over
-#'   the dataset, in one extra streaming pass over just the key columns -- the
+#'   the dataset, in an extra streaming pass per rule over just its key columns -- the
 #'   distinct keys live compactly in the C++ engine, not as R strings. Key
 #'   columns the specs declare numeric are cast to numbers first, so they are
 #'   eligible too. `options(DTAtools.stream_arrow_unique = FALSE)` restores the
