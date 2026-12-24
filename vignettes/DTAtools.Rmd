@@ -1751,9 +1751,9 @@ an expansion estimate (4×) before the comparison, so a compressed table large
 enough to matter streams by default. Either explicit `stream` value still
 overrides the guess.
 
-`check()` takes two scan knobs. `batch_rows` (rows per batch, default
-`getOption("DTAtools.stream_batch_rows", 131072L)`) is ignored for a table
-already in memory. `max_errors` (how much per-cell detail is kept, default
+`check()` takes two scan knobs. `batch_rows` (the most rows in a batch, default
+`getOption("DTAtools.stream_batch_rows", 131072L)`; on a delimited file the
+read block usually sets the size) is ignored for a table already in memory. `max_errors` (how much per-cell detail is kept, default
 `getOption("DTAtools.max_errors", 10000L)`) applies to every table and changes
 neither the counts nor the verdict. For a streamed table the rows past the cap
 spill to a session-temporary store that `collect_full_errors()` reassembles. A

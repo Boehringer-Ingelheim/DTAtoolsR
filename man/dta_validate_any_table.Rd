@@ -24,7 +24,7 @@ frame or anything else \code{as.data.frame()} accepts.}
 
 \item{verbose}{Logical. Print progress.}
 
-\item{batch_rows}{Integer. Rows per batch when scanning.}
+\item{batch_rows}{Integer. The most rows in a batch.}
 
 \item{max_errors}{Integer, or \code{NULL} to hold everything in memory. Cap on
 the per-cell error detail held in RAM, defaulting to 10000 and

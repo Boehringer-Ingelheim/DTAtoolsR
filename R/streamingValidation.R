@@ -679,7 +679,8 @@ dta_warn_uncollectable_truncation <- function(details, frame, axis) {
 #' @description
 #' A streaming scan keeps at most `max_errors` per-cell error rows in memory
 #' and spills the rest to a session-temporary directory, so the reported
-#' counts are always exact while memory stays bounded. This reassembles the
+#' counts are always exact while the error detail held in memory stays capped.
+#' This reassembles the
 #' complete detail frame -- the in-memory head plus every spilled row -- for
 #' the requested axis.
 #'
@@ -2547,7 +2548,7 @@ dta_table_column_names <- function(table) {
 #' @param table An Arrow `Table`, `Dataset`, reader or dplyr query, or a data
 #'   frame or anything else `as.data.frame()` accepts.
 #' @param verbose Logical. Print progress.
-#' @param batch_rows Integer. Rows per batch when scanning.
+#' @param batch_rows Integer. The most rows in a batch.
 #' @param max_errors Integer, or `NULL` to hold everything in memory. Cap on
 #'   the per-cell error detail held in RAM, defaulting to 10000 and
 #'   configurable via `options(DTAtools.max_errors = )`. The default is finite
@@ -3113,8 +3114,9 @@ cache_as_parquet <- function(specs,
 #' @param delim Character. The field separator. Defaults to a comma.
 #' @param quote Character. The quoting character.
 #' @param has_header Logical. Whether the first line names the columns.
-#' @param batch_rows Integer. Rows per batch. Larger batches trade memory for
-#'   fewer per-batch overheads.
+#' @param batch_rows Integer. The most rows in a batch. On a delimited file a
+#'   batch is one read block (option `DTAtools.stream_block_size`), which this
+#'   only caps.
 #' @param max_errors Integer, or `NULL` to hold everything in memory. Cap on
 #'   the per-cell error detail held in RAM, defaulting to 10000 and
 #'   configurable via `options(DTAtools.max_errors = )`. The default is finite
@@ -3426,8 +3428,7 @@ dta_structural_failure_details <- function(findings, schemas = NULL) {
 #' @description
 #' Wraps an Arrow table or an R data frame as a reader that yields fixed-size
 #' record batches. Used to run the streaming path over data that is already in
-#' memory -- chiefly to prove the streaming and non-streaming paths agree, and
-#' to let a caller bound memory even when the input did not arrive as a stream.
+#' memory -- chiefly to prove the streaming and non-streaming paths agree.
 #' @param x An Arrow table, record batch, or data frame.
 #' @param batch_rows Integer. Rows per batch.
 #' @return An `arrow::RecordBatchReader`.

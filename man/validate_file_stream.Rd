@@ -31,8 +31,9 @@ written by \code{\link[=cache_as_parquet]{cache_as_parquet()}}. The format is ch
 
 \item{has_header}{Logical. Whether the first line names the columns.}
 
-\item{batch_rows}{Integer. Rows per batch. Larger batches trade memory for
-fewer per-batch overheads.}
+\item{batch_rows}{Integer. The most rows in a batch. On a delimited file a
+batch is one read block (option \code{DTAtools.stream_block_size}), which this
+only caps.}
 
 \item{max_errors}{Integer, or \code{NULL} to hold everything in memory. Cap on
 the per-cell error detail held in RAM, defaulting to 10000 and

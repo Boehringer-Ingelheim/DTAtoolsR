@@ -538,7 +538,7 @@ that dataset's files.
 
 The workflow above reads the file into memory first. For a file larger than
 the memory available, that is not slow but impossible — so the file can be
-scanned in batches instead, never holding more than one batch.
+scanned in batches instead, checking one batch at a time.
 
 Streaming applies to delimited text only. A `.sas7bdat` or `.xpt` file is always
 read into memory (see [SAS datasets](#sas-datasets-sas7bdat)).
@@ -587,8 +587,9 @@ The short version: **stream when *holding* the file is the problem.**
 When tuning matters, `check()` takes the scan knobs:
 
 ```r
-# Rows per batch (default getOption("DTAtools.stream_batch_rows", 131072L)),
-# and a cap on how much per-cell failure detail is held in RAM. Neither
+# The most rows in a batch (default getOption("DTAtools.stream_batch_rows",
+# 131072L); on a delimited file the read block usually sets the size) and a cap
+# on how much per-cell failure detail is held in RAM. Neither
 # changes the counts or the verdict — and detail past the cap spills to a
 # session-temporary store that collect_full_errors() reassembles.
 dta <- check(dta, batch_rows = 262144L, max_errors = 1000L)

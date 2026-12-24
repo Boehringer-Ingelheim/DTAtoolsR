@@ -366,10 +366,8 @@ message(sprintf(
 message("time is not, so it is reported as a median with its full range.")
 message("")
 
-# Segment slopes, not one line through the ends. The pool has a knee: below
-# the point where read-ahead dominates it is mostly the accumulator floor, and
-# quoting a single average across the whole sweep would attribute the shallow
-# early segments to the steep later ones.
+# Segment slopes, not one line through the ends: a single average across the
+# whole sweep would attribute a shallow segment to a steep one.
 if (nrow(by_block) > 1) {
   message("marginal cost of the next MiB of block:")
   for (i in seq_len(nrow(by_block) - 1L)) {
@@ -382,11 +380,7 @@ if (nrow(by_block) > 1) {
       lo$pool_mb, hi$pool_mb
     ))
   }
-  message(sprintf(
-    "  against %d cpu threads -- where read-ahead dominates, the marginal cost",
-    arrow::cpu_count()
-  ))
-  message("  is close to one block in flight per thread.")
+  message(sprintf("  measured with %d cpu threads.", arrow::cpu_count()))
 }
 message("")
 
@@ -414,7 +408,7 @@ if (nrow(engaged) > 0) {
 capped <- by_block[by_block$max_rows >= batch_rows, , drop = FALSE]
 if (nrow(capped) > 0) {
   message(sprintf(
-    "batch_rows (%s) becomes binding at %.0f MiB: past there the block buys read-ahead and no rows",
+    "batch_rows (%s) becomes binding at %.0f MiB: past there a larger block adds no rows",
     format(batch_rows, big.mark = ","),
     min(capped$block_mib)
   ))

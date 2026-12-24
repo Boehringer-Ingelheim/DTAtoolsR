@@ -56,7 +56,8 @@ is not the default because its pool peak on that file was 69 MB above that
 of 8 MiB, and how that difference changes with the machine was not measured.
 Past 16 MiB there is nothing left to buy: 32 MiB yields the same thirteen
 batches as 16 MiB, the \code{batch_rows} cap of 131,072 having begun to bind, and
-64 MiB costs 487 MB more than 8 MiB without beating 16 MiB on time.
+64 MiB costs 487 MB more than 8 MiB, and its median time, 12.8 s, is within
+noise of the 12.9 s at 16 MiB.
 
 One caveat, since the block is in bytes and the numeric gate is in rows:
 rows per batch is about the block size divided by the width of a row, so

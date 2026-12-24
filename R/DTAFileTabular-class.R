@@ -1961,9 +1961,9 @@ dta_delim_reader_plan <- function(
 #' given the identical names, skip and column types, so a file cannot present
 #' itself differently depending on which one loaded it.
 #'
-#' The scan's read block -- and with it the size of a batch, and peak memory --
-#' comes from [dta_stream_block_size()]; see there for why `batch_rows` cannot
-#' do that job on a delimited file.
+#' The scan's read block -- and with it the size of a batch -- comes from
+#' [dta_stream_block_size()]; see there for why `batch_rows` cannot set it on a
+#' delimited file.
 #'
 #' @section A file that is not UTF-8:
 #' Arrow re-encodes by wrapping the INPUT STREAM, which only the in-memory

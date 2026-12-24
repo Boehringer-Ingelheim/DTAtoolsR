@@ -296,7 +296,8 @@ dta_backend_types <- function(backend) {
 #' of 8 MiB, and how that difference changes with the machine was not measured.
 #' Past 16 MiB there is nothing left to buy: 32 MiB yields the same thirteen
 #' batches as 16 MiB, the `batch_rows` cap of 131,072 having begun to bind, and
-#' 64 MiB costs 487 MB more than 8 MiB without beating 16 MiB on time.
+#' 64 MiB costs 487 MB more than 8 MiB, and its median time, 12.8 s, is within
+#' noise of the 12.9 s at 16 MiB.
 #'
 #' One caveat, since the block is in bytes and the numeric gate is in rows:
 #' rows per batch is about the block size divided by the width of a row, so
@@ -336,7 +337,7 @@ dta_stream_block_size <- function() {
 # How many BYTES `dta_transcode_to_utf8()` converts per pass. The block bounds
 # memory rather than tuning speed: 4 MiB of source text, its decoded UTF-8 form
 # and the raw vector written back are all held at once, which is the same order
-# as the read block a scan already costs and small enough that the copy of a
+# as the scan's read block and small enough that the copy of a
 # 100 GB file never grows the R session.
 #
 # Bytes rather than lines because the converter cuts the stream at the last

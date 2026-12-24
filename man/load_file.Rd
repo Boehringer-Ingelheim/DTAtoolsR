@@ -117,7 +117,8 @@ use \code{\link{load_delivery}()}.
 \code{stream = "auto"} keeps a file lazy. 512 MB by default.}
 \item{\code{DTAtools.stream_block_size}}{Bytes per Arrow read block on a
 delimited file, 8 MiB by default. Read during \code{\link{check}()}
-rather than here, and what governs a scan's peak memory.}
+rather than here. It sets the size of a batch; it does not bound a
+scan's memory, since Arrow reads ahead of the check.}
 \item{\code{DTAtools.transcode_block_bytes}}{Bytes per pass when a file
 whose declared \code{encoding} is not UTF-8 is converted, at load time,
 to the UTF-8 copy the scan will read (see

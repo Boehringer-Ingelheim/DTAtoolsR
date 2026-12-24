@@ -281,9 +281,9 @@ the specifications changed since; `force = TRUE` overrides.
 ## Streaming validation
 
 For deliveries larger than memory, `check()` on a lazily-opened dataset and
-`validate_file_stream()` scan the file in batches of
-`getOption("DTAtools.stream_batch_rows", 131072L)` rows (Arrow record
-batches), evaluating column constraints per batch and keeping state across
+`validate_file_stream()` scan the file in batches (Arrow record batches) of at
+most `getOption("DTAtools.stream_batch_rows", 131072L)` rows; on a delimited
+file a batch is one read block. They evaluate column constraints per batch and keep state across
 batches: every distinct key of a uniqueness rule, flag aggregates for every
 distinct group of a grouped rule, and at most `max_errors` rows of per-cell
 detail of each kind. The first two grow with the number of distinct keys and

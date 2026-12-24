@@ -207,7 +207,7 @@ run_one <- function(mode, path) {
 }
 
 suppressMessages(pkgload::load_all(quiet = TRUE))
-message("Does streaming bound memory?")
+message("How does peak memory grow, streamed and in memory?")
 message(sprintf("arrow %s | batch_rows = %s", utils::packageVersion("arrow"), format(batch_rows, big.mark = ",")))
 message("")
 
