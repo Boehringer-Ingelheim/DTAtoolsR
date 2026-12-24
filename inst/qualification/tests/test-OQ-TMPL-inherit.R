@@ -26,6 +26,29 @@ tmpl_rows_for <- function(result, basename_) {
   result[basename(result$file) == basename_, , drop = FALSE]
 }
 
+# validate_template() reports a verdict, not the merged template, so the cases
+# that ask what the merge produced call the resolver itself. `child` extends
+# `parent`; both are definitions as the YAML reader would give them.
+tmpl_merge <- function(parent, child) {
+  child <- c(list(kind = "dta_creation_template", id = "c", version = "1.0", extends = "p@1.0"), child)
+  qapp_fn("resolve_template_inheritance")(child, function(ref) list(def = parent, id = "p", version = "1.0"))$def
+}
+
+tmpl_parent <- function(...) {
+  list(
+    kind = "dta_creation_template", id = "p", version = "1.0", abstract = TRUE,
+    base = list(metadata = list(title = "Parent title", supplier = list(affiliation = list(name = "Org")))),
+    options = list(list(id = "parent_option", type = "text", target = "metadata.title")),
+    datasets = list(list(
+      id = "parent_data", type = "tabular",
+      columns = list(list(id = "VISIT", type = "SAS Char", values = list("V1", "V2")))
+    )),
+    party_slots = list(list(id = "parent_party", target = "metadata.receiver")),
+    vocabulary_slots = list(list(id = "parent_vocabulary", target = "datasets.parent_data.columns.VISIT.values")),
+    ...
+  )
+}
+
 # ---- REQ-TMPL-019: extends_unresolved / extends_cycle ----------------------
 
 test_that("OQ-TMPL-033 | extends naming an unresolvable reference is a warning | REQ-TMPL-019", {
@@ -167,6 +190,63 @@ test_that("OQ-TMPL-167 | a child's vocabulary slot on a sealed column is a seale
   qa_step("a slot on the column nobody sealed raises no row", 0L, nrow(control))
 })
 
+test_that("OQ-TMPL-191 | every route that reaches a sealed field is refused, and an inherited entry is not | REQ-TMPL-021 | tags: white-box", {
+  qapp_skip_unless_app_installed()
+  parent <- tmpl_parent(
+    sealed = c("base.metadata.title", "base.metadata.supplier", "datasets.parent_data.columns.VISIT.values")
+  )
+  # The parent's own slot would rewrite the sealed values: leave it out here,
+  # OQ-TMPL-167 covers vocabulary slots.
+  parent$vocabulary_slots <- NULL
+  verdict <- function(child) {
+    tryCatch(
+      {
+        tmpl_merge(parent, child)
+        "accepted"
+      },
+      dta_template_sealed_violation = function(e) "refused"
+    )
+  }
+  other_values <- list(list(id = "VISIT", type = "SAS Char", values = list("V9")))
+  writes_title <- list(set = list("metadata.title" = "Other"))
+
+  refused <- list(
+    "a base: override" = list(base = list(metadata = list(title = "Other"))),
+    "an explicit null" = list(base = NULL),
+    "an emptied section" = list(base = list()),
+    "a whole-section replacement" = list(datasets = list(
+      inherit = "none", add = list(list(id = "other", type = "tabular"))
+    )),
+    "a modify: verb" = list(datasets = list(modify = list(list(id = "parent_data", columns = other_values)))),
+    "a remove: verb" = list(datasets = list(remove = "parent_data")),
+    "an option that writes it through its target:" = list(options = list(
+      list(id = "new", type = "text", target = "metadata.title")
+    )),
+    "an option that writes it through effects:" = list(options = list(
+      list(id = "new", type = "boolean", effects = list("true" = writes_title))
+    )),
+    "an option that writes it through effects_all:" = list(options = list(
+      list(id = "new", type = "boolean", effects_all = writes_title)
+    )),
+    "a change to an inherited option that writes it" = list(options = list(
+      list(id = "parent_option", label = "Renamed")
+    )),
+    "a party slot on it" = list(party_slots = list(list(id = "new", target = "metadata.supplier")))
+  )
+  for (route in names(refused)) {
+    qa_step(paste0(route, " is refused"), "refused", verdict(refused[[route]]))
+  }
+
+  accepted <- list(
+    "an entry inherited unchanged, though it writes a sealed field" = list(),
+    "the inherited entry stated again, unchanged" = list(options = parent$options),
+    "a change beside the seals" = list(base = list(metadata = list(header = "Child header")))
+  )
+  for (route in names(accepted)) {
+    qa_step(paste0(route, " is accepted"), "accepted", verdict(accepted[[route]]))
+  }
+})
+
 # ---- REQ-TMPL-022: the four value states -----------------------------------
 
 test_that("OQ-TMPL-039 | an absent section inherits the parent's, and the build succeeds | REQ-TMPL-022", {
@@ -194,6 +274,48 @@ test_that("OQ-TMPL-040 | an explicit null and an empty collection both wipe the 
   base_drop_rows <- tmpl_rows_for(result, "child_base_drop.dta-template.yaml")
   base_empty_rows <- tmpl_rows_for(result, "child_base_empty.dta-template.yaml")
   qa_step("base: null and base: {} both leave zero issues too", c(0L, 0L), c(nrow(base_drop_rows), nrow(base_empty_rows)))
+})
+
+test_that("OQ-TMPL-190 | every mergeable section reads the four states off a child: inherit, drop, empty, merge | REQ-TMPL-022 | tags: white-box", {
+  qapp_skip_unless_app_installed()
+  parent <- tmpl_parent()
+  # What a child adds to each section.
+  added <- list(
+    base = list(metadata = list(header = "Child header")),
+    options = list(list(id = "child_option", type = "text", target = "metadata.version")),
+    datasets = list(list(id = "child_data", type = "tabular", columns = list(list(id = "A", type = "SAS Char")))),
+    party_slots = list(list(id = "child_party", target = "metadata.supplier")),
+    vocabulary_slots = list(list(id = "child_vocabulary", target = "datasets.child_data.columns.A.values"))
+  )
+  ids <- function(entries) vapply(entries, function(entry) entry$id, "")
+
+  untouched <- tmpl_merge(parent, list())
+  for (section in names(added)) {
+    qa_step(paste0(section, ": a key never written inherits the parent's content"), parent[[section]], untouched[[section]])
+
+    nulled <- tmpl_merge(parent, stats::setNames(list(NULL), section))
+    qa_check(paste0(section, ": an explicit null drops the section"), is.null(nulled[[section]]))
+
+    emptied <- tmpl_merge(parent, stats::setNames(list(list()), section))
+    qa_check(
+      paste0(section, ": an empty collection replaces it with nothing"),
+      !is.null(emptied[[section]]) && length(emptied[[section]]) == 0L
+    )
+
+    merged <- tmpl_merge(parent, added[section])
+    if (section == "base") {
+      qa_step(
+        "base: a value is merged in, beside what the parent holds",
+        list(title = "Parent title", supplier = list(affiliation = list(name = "Org")), header = "Child header"),
+        merged$base$metadata
+      )
+    } else {
+      qa_step(
+        paste0(section, ": a value is merged in, after what the parent holds"),
+        c(ids(parent[[section]]), ids(added[[section]])), ids(merged[[section]])
+      )
+    }
+  }
 })
 
 test_that("OQ-TMPL-041 | a value state's own new content is checked as if authored standalone | REQ-TMPL-022", {
@@ -262,6 +384,21 @@ test_that("OQ-TMPL-046 | a values_from binding that resolves cleanly is accepted
 test_that("OQ-TMPL-047 | include and exclude each select a clean subset of a vocabulary's terms | REQ-TMPL-018", {
   result <- validate_template(tmpl_fixture("inh", "vocab-incl-excl"))
   qa_step("zero issues across both the include-based and the exclude-based binding", 0L, nrow(result))
+})
+
+test_that("OQ-TMPL-192 | include and exclude expand to exactly the terms they select | REQ-TMPL-018 | tags: white-box", {
+  qapp_skip_unless_app_installed()
+  root <- tmpl_fixture("inh", "vocab-incl-excl")
+  # The vocabulary holds A, B and C; one binding includes A and B, the other
+  # excludes C.
+  vocabulary <- qapp_fn("read_vocabulary")(file.path(root, "vocabulary", "voc.dta-vocabulary.yaml"))
+  qa_check("the vocabulary reads", isTRUE(vocabulary$ok))
+  for (file in c(include = "ds_inc", exclude = "ds_exc")) {
+    body <- yaml::read_yaml(file.path(root, "templates", paste0(file, ".dta-dataset-template.yaml")))$dataset
+    expanded <- qapp_fn("expand_column_vocabularies")(body, function(ref) vocabulary$value)
+    qa_step(paste0(file, ": the column permits A and B only"), c("A", "B"), as.character(expanded$columns[[1]]$values))
+    qa_check(paste0(file, ": the binding key is gone"), is.null(expanded$columns[[1]]$values_from))
+  }
 })
 
 # ---- REQ-TMPL-025: vocabulary term algebra (extends/remove_terms/add_terms)

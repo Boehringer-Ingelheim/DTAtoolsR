@@ -217,27 +217,25 @@ requirements:
       package's own source shall, when not explicitly overridden, be in force
       at the default value documented at its call site, so that behaviour a
       reviewer expects from the documentation is the behaviour this
-      installation actually exhibits.
+      installation actually exhibits. Two options have no default:
+      DTAtools.temp_dir (unset, temporary files go to tempdir()) and
+      DTAtools.qualification (unset, no qualification is running). The
+      package's R code shall read no other option; the application's own
+      DTAtools.template_dir is not part of this requirement.
     risk: medium
     category: functional
     source: >
-      R/00_helpers.R:159 (DTAtools.stream_threshold default 512*1024^2),
-      R/00_helpers.R:175 (DTAtools.stream_block_size default 8388608L),
-      R/00_helpers.R:277 (DTAtools.transcode_block_bytes default 4194304L),
-      R/00_helpers.R:364 (DTAtools.stream default "auto"),
-      R/DTA-class.R:782 (DTAtools.stream_batch_rows default 131072L),
-      R/DTA-class.R:783 (DTAtools.max_errors default 10000L),
-      R/DTA-class.R:791 (DTAtools.benchmark default FALSE),
-      R/arrowCompute.R:68 (DTAtools.use_arrow_compute default FALSE),
-      R/arrowCompute.R:109 (DTAtools.arrow_min_rows default 100000L),
-      R/importConversion.R:870 (DTAtools.stream_arrow_numeric default TRUE),
-      R/importConversion.R:884 (DTAtools.stream_arrow_numeric_min_rows default 20000L),
-      R/streamingScale.R:168 (DTAtools.stream_arrow_unique default TRUE),
-      R/streamingValidation.R:895 (DTAtools.progress_seconds default 30),
-      R/containerFiles.R:14 (DTAtools.container_max_members default 10000L),
-      R/containerFiles.R:15 (DTAtools.container_max_bytes default 1e13),
-      R/containerFiles.R:16 (DTAtools.container_max_member_bytes default 1e13),
-      R/containerFiles.R:17 (DTAtools.container_max_ratio default 1100)
+      The getOption() call sites under R/ and the comments at them:
+      DTAtools.stream_threshold 512*1024^2, DTAtools.stream_block_size
+      8388608L, DTAtools.transcode_block_bytes 4194304L, DTAtools.stream
+      "auto", DTAtools.stream_batch_rows 131072L, DTAtools.max_errors 10000L,
+      DTAtools.benchmark FALSE, DTAtools.use_arrow_compute FALSE,
+      DTAtools.arrow_min_rows 100000L, DTAtools.stream_arrow_numeric TRUE,
+      DTAtools.stream_arrow_numeric_min_rows 20000L,
+      DTAtools.stream_arrow_unique TRUE, DTAtools.progress_seconds 30,
+      DTAtools.container_max_members 10000L, DTAtools.container_max_bytes
+      1e13, DTAtools.container_max_member_bytes 1e13,
+      DTAtools.container_max_ratio 1100
     covers: [run_qualification]
 
   - id: REQ-ENV-021
@@ -256,11 +254,15 @@ requirements:
       The free disk space available at the location the qualification run
       will write to shall be recorded as installation evidence, without
       constraining how much is required, so that a later stage which runs out
-      of space has a documented starting point to explain why.
+      of space has a documented starting point to explain why. Where the
+      platform gives no figure for that location (a network share on Windows),
+      the case shall be reported as not executed.
     risk: low
     category: installation
     covers: [run_qualification]
-    source: platform free-space reporting (wmic on Windows, df elsewhere); informational only
+    source: >
+      platform free-space reporting (System.IO.DriveInfo through PowerShell on
+      Windows, df elsewhere); informational only
 
   - id: REQ-ENV-023
     text: >

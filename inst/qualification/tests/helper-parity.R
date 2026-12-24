@@ -19,9 +19,12 @@
 # column to Arrow's inference. A uniqueness rule over such a column then saw
 # the doubles 1.5 and 1.5 in memory -- a duplicate -- and the strings "1.5"
 # and "1.50" when streamed -- not a duplicate. Same file, two verdicts, no
-# error anywhere. `XKEY` below is that column, and it is in every generated
-# case; the reduced, named form of the case is its own test in
-# test-OQ-STREAM-parity.R (REQ-STREAM-021), not a generator.
+# error anywhere. `XKEY` below holds such values and is in every generated
+# case. It is a declared column (text in the file campaign), because a
+# specification that declares columns refuses a rule naming any other. The
+# reduced, named form of the case, the undeclared key of a specification with no
+# column included, is its own test in test-OQ-STREAM-parity.R (REQ-STREAM-021),
+# not a generator.
 
 # Every generated file is written under one qa_tempdir() for the whole
 # campaign rather than one per case: the campaign can run to 1000 cases at the
@@ -52,7 +55,8 @@ qp_column_pool <- function() {
     ),
     CODE = DTAColumnSpec(id = "CODE", type = "SAS Char", nullable = TRUE),
     AGE = DTAColumnSpec(id = "AGE", type = "SAS Num", nullable = TRUE),
-    CNT = DTAColumnSpec(id = "CNT", type = "SAS Int", nullable = TRUE)
+    CNT = DTAColumnSpec(id = "CNT", type = "SAS Int", nullable = TRUE),
+    XKEY = DTAColumnSpec(id = "XKEY", type = "SAS Char", nullable = TRUE)
   )
 }
 
@@ -95,34 +99,9 @@ qp_column_values <- function(name, n) {
   )
 }
 
-# Builds the collection a generated case validates against.
-#
-# `xkey_unique` reads XKEY, a column NO specification declares -- that is the
-# campaign's core axis (see the header). Since REQ-SPEC-027 the constructor
-# refuses a rule that names an undeclared column, so such a collection can no
-# longer be built normally; it can still reach the engines as a legacy object
-# restored from a saved session, which is deserialised without validation. So
-# the rules are attached with the check bypassed, and only when the rule set
-# really names an undeclared column. Every other case is built validated.
-qp_legacy_collection <- function(columns, rules) {
-  x <- DTAColumnSpecCollection(columns = columns)
-  # Deliberate: S7 validation would refuse the rules (rule_column_undeclared).
-  S7::prop(x, "rules", check = FALSE) <- rules
-  x
-}
-
-qp_collection <- function(columns, rules) {
-  undeclared <- any(vapply(rules, function(r) identical(r@id, "xkey_unique"), logical(1)))
-  if (undeclared) {
-    qp_legacy_collection(columns, rules)
-  } else {
-    DTAColumnSpecCollection(columns = columns, rules = rules)
-  }
-}
-
 # One to three rules, always including a uniqueness rule -- that is the axis the
 # reader contract broke.
-qp_rules <- function(chosen) {
+qp_rules <- function(chosen, extra = sample(2:4, sample(0:2, 1))) {
   candidates <- list(
     DTARuleColUnique(
       id = "id_unique",
@@ -137,7 +116,6 @@ qp_rules <- function(chosen) {
     )
   )
 
-  extra <- sample(2:4, sample(0:2, 1))
   candidates[c(1, extra)]
 }
 
@@ -147,7 +125,7 @@ qp_case <- function(seed) {
   set.seed(seed)
 
   pool <- qp_column_pool()
-  optional <- setdiff(names(pool), c("ID", "AGE"))
+  optional <- setdiff(names(pool), c("ID", "AGE", "XKEY"))
   chosen <- c("ID", "AGE", sample(optional, sample(seq_len(4), 1)))
   chosen <- names(pool)[names(pool) %in% chosen]
 
@@ -156,10 +134,9 @@ qp_case <- function(seed) {
   columns <- lapply(chosen, function(name) qp_column_values(name, n))
   names(columns) <- chosen
 
-  # Two columns no specification mentions. XKEY is read by a rule and holds the
-  # values whose numeric and textual identities differ; XPAD is read by nothing
-  # at all, and is here because an unread column must not change a verdict
-  # either.
+  # XKEY is declared as text in every case and holds the values whose numeric
+  # and textual identities differ. No specification mentions XPAD: both
+  # engines report it as undeclared, and its contents change nothing else.
   columns$XKEY <- if (n == 0) {
     character(0)
   } else {
@@ -171,7 +148,7 @@ qp_case <- function(seed) {
 
   rules <- qp_rules(chosen)
 
-  specs <- qp_collection(pool[chosen], rules)
+  specs <- DTAColumnSpecCollection(columns = pool[c(chosen, "XKEY")], rules = rules)
 
   path <- qp_write(frame, seed, sample(c("plain", "quoted", "padded"), 1))
   declared <- basename(path)
@@ -313,7 +290,8 @@ qp_memory_pool <- function() {
       nullable = FALSE, values = c("M", "F")
     ),
     AGE = DTAColumnSpec(id = "AGE", type = "SAS Num", nullable = TRUE),
-    CNT = DTAColumnSpec(id = "CNT", type = "SAS Int", nullable = TRUE)
+    CNT = DTAColumnSpec(id = "CNT", type = "SAS Int", nullable = TRUE),
+    XKEY = DTAColumnSpec(id = "XKEY", type = "SAS Num", nullable = TRUE)
   )
 }
 
@@ -356,9 +334,9 @@ qp_memory_values <- function(name, n) {
   )
 }
 
-# Columns no specification mentions, in the R types a constructed table carries.
-# XKEY is numeric and read by a uniqueness rule; the rest are read by nothing,
-# and are here because a column a rule never touches must not change a verdict
+# The columns beside the drawn ones, in the R types a constructed table carries.
+# XKEY is numeric, declared, and read by a uniqueness rule; no specification
+# mentions the rest, which are reported as undeclared and whose contents must change nothing else
 # either -- including the types that only exist in R (`Date`, `POSIXct`,
 # `factor`, `logical`, and `integer64` where bit64 is installed).
 qp_memory_extras <- function(n) {
@@ -385,7 +363,7 @@ qp_case_memory <- function(seed) {
   set.seed(1000L + seed)
 
   pool <- qp_memory_pool()
-  optional <- setdiff(names(pool), c("ID", "AGE"))
+  optional <- setdiff(names(pool), c("ID", "AGE", "XKEY"))
   chosen <- c("ID", "AGE", sample(optional, sample(seq_len(3), 1)))
   chosen <- names(pool)[names(pool) %in% chosen]
 
@@ -399,7 +377,7 @@ qp_case_memory <- function(seed) {
 
   list(
     frame = frame,
-    specs = qp_collection(pool[chosen], qp_rules(chosen)),
+    specs = DTAColumnSpecCollection(columns = pool[c(chosen, "XKEY")], rules = qp_rules(chosen)),
     rows = n,
     # Small, so a 400-row case is scanned in many batches and every
     # batch-boundary decision is actually taken more than once.

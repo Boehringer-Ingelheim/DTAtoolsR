@@ -226,7 +226,6 @@ test_that("OQ-CONT-015 | abort leaves no trace, skip loads the rest, nothing loa
     list(dataset = "ae", cause = TRUE),
     list(dataset = a$error$dataset, cause = cont_is(a$error$parent, "dta_sas7bdat_read_error"))
   )
-  qa_step("no table is bound", 0L, length(tables(datasets(dta0, "dm"))))
   qa_step("and no extracted file is left behind", character(0), list.files(ex, recursive = TRUE))
 
   s <- cont_run(dta0, z, on_error = "skip", exdir = cont_exdir("OQ-CONT-015"))

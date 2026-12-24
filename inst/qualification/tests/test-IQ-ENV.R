@@ -8,20 +8,18 @@
 # it is where a wrong version, a missing dependency, an unsupported R, or a
 # file quietly altered after release would first become visible.
 
-# No portable base-R accessor reports free disk space, so this tries the one
-# platform tool that ships everywhere R does and gives up to NA on anything
-# else -- a reporting nicety is not worth failing an installation
-# qualification over.
+# No portable base-R accessor reports free disk space, so this asks the one
+# platform tool that ships everywhere R does. NA when it gives no number.
 qa_env_free_disk_bytes <- function(path) {
   free <- tryCatch(
     {
       if (.Platform$OS.type == "windows") {
-        drive <- toupper(substr(normalizePath(path, winslash = "/", mustWork = FALSE), 1, 2))
-        out <- system2("wmic", c(
-          "logicaldisk", "where", shQuote(paste0("DeviceID='", drive, "'")),
-          "get", "FreeSpace", "/value"
-        ), stdout = TRUE, stderr = FALSE)
-        as.numeric(sub("FreeSpace=", "", grep("FreeSpace=", out, value = TRUE)))
+        drive <- substr(normalizePath(path, winslash = "/", mustWork = FALSE), 1, 2)
+        command <- sprintf("([System.IO.DriveInfo]'%s').AvailableFreeSpace", drive)
+        as.numeric(system2(
+          "powershell", c("-NoProfile", "-NonInteractive", "-Command", shQuote(command)),
+          stdout = TRUE, stderr = FALSE
+        ))
       } else {
         out <- system2("df", c("-Pk", shQuote(path)), stdout = TRUE)
         as.numeric(strsplit(trimws(out[[2]]), "\\s+")[[1]][[4]]) * 1024
@@ -31,6 +29,26 @@ qa_env_free_disk_bytes <- function(path) {
     warning = function(w) NA_real_
   )
   if (length(free) != 1) NA_real_ else free
+}
+
+# The entries of one DESCRIPTION field ("pkg (>= 1.0), other") that this
+# installation does not meet. Compared here with base R, so that no helper of
+# the package decides whether the package is satisfied.
+qa_unmet <- function(declared) {
+  entries <- trimws(strsplit(declared, ",")[[1]])
+  entries <- entries[nzchar(entries)]
+  met <- vapply(entries, function(entry) {
+    name <- trimws(sub("\\(.*$", "", entry))
+    version <- if (name == "R") getRversion() else tryCatch(utils::packageVersion(name), error = function(e) NULL)
+    if (is.null(version)) {
+      return(FALSE)
+    }
+    if (!grepl("(", entry, fixed = TRUE)) {
+      return(TRUE)
+    }
+    version >= package_version(sub("^.*\\(\\s*>=\\s*([0-9.-]+)\\s*\\).*$", "\\1", entry))
+  }, logical(1))
+  as.character(entries[!met])
 }
 
 test_that("IQ-ENV-001 | installed Version matches the suite's declared package_version | REQ-ENV-001", {
@@ -63,16 +81,12 @@ test_that("IQ-ENV-002 | build, packaging and source-revision fields are recorded
 })
 
 test_that("IQ-ENV-003 | the running R version satisfies the package's declared minimum | REQ-ENV-003", {
-  deps <- qual_dependency_check()
-  r_row <- deps[deps$package == "R" & deps$field == "Depends", , drop = FALSE]
-  qa_check("a Depends: R (>= ...) entry was found", nrow(r_row) == 1)
-
+  depends <- trimws(strsplit(utils::packageDescription("DTAtools")$Depends, ",")[[1]])
+  r_entry <- depends[grepl("^R\\s*\\(>=", depends)]
+  qa_step("one Depends: R (>= ...) entry is declared", 1L, length(r_entry))
   qa_step(
-    sprintf(
-      "the running R (%s) is at least the declared minimum (%s)",
-      r_row$installed_version[[1]], r_row$required_version[[1]]
-    ),
-    TRUE, r_row$satisfied[[1]]
+    sprintf("the running R (%s) meets %s", getRversion(), r_entry[[1]]),
+    character(0), qa_unmet(r_entry)
   )
 })
 
@@ -96,34 +110,65 @@ test_that("IQ-ENV-004 | the platform, OS and architecture are recorded | REQ-ENV
   )
 })
 
-test_that("IQ-ENV-005 | every Depends package is installed and satisfies its minimum version | REQ-ENV-005", {
-  deps <- qual_dependency_check()
-  rows <- deps[deps$field == "Depends", , drop = FALSE]
-  qa_check("at least the R and S7 Depends entries were found", nrow(rows) >= 2)
+# The verdict qual_dependency_check() writes into the evidence, by package.
+qa_recorded <- function(field) {
+  rows <- qual_dependency_check()
+  rows <- rows[rows$field == field, ]
+  stats::setNames(rows$satisfied, rows$package)
+}
+qa_entries <- function(declared) {
+  entries <- trimws(strsplit(declared, ",")[[1]])
+  entries <- entries[nzchar(entries)]
+  stats::setNames(entries, trimws(sub("\\(.*$", "", entries)))
+}
 
-  unsatisfied <- rows$package[!rows$satisfied]
+test_that("IQ-ENV-005 | every Depends package is installed and satisfies its minimum version | REQ-ENV-005 | tags: white-box", {
+  declared <- utils::packageDescription("DTAtools")$Depends
+  qa_check("at least the R and S7 Depends entries are declared", length(strsplit(declared, ",")[[1]]) >= 2)
+  qa_step("every Depends package is installed and meets its declared minimum", character(0), qa_unmet(declared))
+  # The comparison has to be able to say no.
   qa_step(
-    "every Depends package is installed and meets its declared minimum",
-    character(0), unsatisfied
+    "a minimum nothing meets, and a package that is not there, are named",
+    c("stats (>= 999.0)", "noSuchPackage"), qa_unmet("stats (>= 999.0), utils, noSuchPackage")
+  )
+  packages <- names(qa_entries(declared))
+  qa_step(
+    "the record that goes into the evidence calls each of them satisfied",
+    stats::setNames(rep(TRUE, length(packages)), packages), qa_recorded("Depends")
   )
 })
 
-test_that("IQ-ENV-006 | every Imports package is installed and satisfies its minimum version | REQ-ENV-006", {
-  deps <- qual_dependency_check()
-  rows <- deps[deps$field == "Imports", , drop = FALSE]
-  qa_check("at least one Imports entry was found", nrow(rows) > 0)
-
-  unsatisfied <- rows$package[!rows$satisfied]
+test_that("IQ-ENV-006 | every Imports package is installed and satisfies its minimum version | REQ-ENV-006 | tags: white-box", {
+  declared <- utils::packageDescription("DTAtools")$Imports
+  qa_check("at least one Imports entry is declared", !is.null(declared) && nzchar(declared))
+  qa_step("every Imports package is installed and meets its declared minimum", character(0), qa_unmet(declared))
+  entries <- qa_entries(declared)
   qa_step(
-    "every Imports package is installed and meets its declared minimum",
-    character(0), unsatisfied
+    "the record that goes into the evidence calls each of them satisfied",
+    stats::setNames(rep(TRUE, length(entries)), names(entries)), qa_recorded("Imports")
+  )
+
+  # That record has to be able to say no: every package version is read as
+  # 0.0.1, which is below any declared minimum.
+  # Only while the record is made: qual_safe() also serves the run itself.
+  as_old <- testthat::with_mocked_bindings(
+    qa_recorded("Imports"),
+    qual_safe = function(expr, default = NA) "0.0.1", .package = "DTAtools"
+  )
+  has_minimum <- grepl("(", entries, fixed = TRUE)
+  qa_check("at least one Imports entry declares a minimum", any(has_minimum))
+  qa_step(
+    "then exactly the entries with a minimum are recorded as not satisfied",
+    stats::setNames(!has_minimum, names(entries)), as_old
   )
 })
 
 test_that("IQ-ENV-007 | the Suggests package inventory is recorded without requiring presence | REQ-ENV-007", {
   deps <- qual_dependency_check()
   rows <- deps[deps$field == "Suggests", , drop = FALSE]
-  qa_check("at least one Suggests package is declared", nrow(rows) > 0)
+  declared <- trimws(sub("\\(.*$", "", strsplit(utils::packageDescription("DTAtools")$Suggests, ",")[[1]]))
+  qa_check("at least one Suggests package is declared", length(declared[nzchar(declared)]) > 0)
+  qa_step("every declared Suggests package is in the inventory", declared[nzchar(declared)], rows$package)
 
   inventory <- paste(
     sprintf("%s(%s)", rows$package, ifelse(rows$installed, "present", "absent")),
@@ -368,12 +413,13 @@ test_that("IQ-ENV-020 | documented package options are in force at their default
   site_defaults <- function(name) {
     found <- list()
     walk <- function(e) {
-      if (is.call(e)) {
-        if (identical(e[[1]], quote(getOption)) && length(e) >= 3 &&
-          identical(e[[2]], name)) {
-          found[[length(found) + 1L]] <<- eval(e[[3]], ns)
-        }
-        # lapply, so an empty argument (x[1, ]) arrives as a missing one
+      if (is.call(e) && identical(e[[1]], quote(getOption)) && length(e) >= 3 &&
+        identical(e[[2]], name)) {
+        found[[length(found) + 1L]] <<- eval(e[[3]], ns)
+      }
+      # The arguments of a nested function are a pairlist, not a call. lapply,
+      # so an empty argument (x[1, ]) arrives as a missing one.
+      if (is.call(e) || is.pairlist(e)) {
         lapply(as.list(e), function(el) if (!missing(el)) walk(el))
       }
     }
@@ -394,6 +440,44 @@ test_that("IQ-ENV-020 | documented package options are in force at their default
     for (obj in mget(ls(ns, all.names = TRUE), ns, ifnotfound = list(NULL))) visit(obj)
     found
   }
+  # The list above is complete: every option the package reads is in it, or is
+  # one of the two that have no default (unset, temporary files go to tempdir()
+  # and no qualification is running).
+  # Every string and name that begins "DTAtools.", in bodies and arguments,
+  # nested functions included, so that options()[[...]], options()$... and a
+  # name pasted onto the prefix are seen as getOption() is. A name assembled
+  # from smaller pieces is not.
+  read <- character(0)
+  collect <- function(e) {
+    if (is.character(e) || is.name(e)) {
+      text <- as.character(e)
+      read <<- union(read, text[!is.na(text) & startsWith(text, "DTAtools.")])
+    }
+    if (is.call(e) || is.pairlist(e)) {
+      lapply(as.list(e), function(el) if (!missing(el)) collect(el))
+    }
+  }
+  scan <- function(obj) {
+    if (is.environment(obj)) {
+      return(lapply(mget(ls(obj, all.names = TRUE), obj), scan))
+    }
+    if (!is.function(obj)) {
+      return(invisible())
+    }
+    collect(body(obj))
+    lapply(as.list(formals(obj)), function(a) if (!missing(a)) collect(a))
+    if (is.environment(attr(obj, "methods"))) scan(attr(obj, "methods"))
+    invisible()
+  }
+  for (obj in mget(ls(ns, all.names = TRUE), ns, ifnotfound = list(NULL))) scan(obj)
+  qa_step(
+    "the package reads exactly the options listed here",
+    sort(c(names(defaults), "DTAtools.temp_dir", "DTAtools.qualification"), method = "radix"),
+    sort(read, method = "radix")
+  )
+  withr::local_options(DTAtools.temp_dir = NULL)
+  qa_step("unset, DTAtools.temp_dir leaves temporary files in tempdir()", tempdir(), dta_temp_dir())
+
   for (name in names(defaults)) {
     withr::local_options(stats::setNames(list(NULL), name))
     sites <- site_defaults(name)
@@ -435,14 +519,11 @@ test_that("IQ-ENV-021 | the output directory and tempdir() are writable | REQ-EN
 
 test_that("IQ-ENV-022 | free disk space is recorded | REQ-ENV-022", {
   free_bytes <- qa_env_free_disk_bytes(tempdir())
+  qa_skip_unless_recorded(free_bytes, paste("the free disk space of", tempdir()))
   qa_check(
     "free disk space at the write location is recorded",
-    TRUE,
-    detail = if (is.na(free_bytes)) {
-      "could not be determined on this platform"
-    } else {
-      sprintf("%.1f GB free", free_bytes / 1024^3)
-    }
+    free_bytes > 0,
+    detail = sprintf("%.1f GB free", free_bytes / 1024^3)
   )
 })
 
@@ -471,11 +552,14 @@ test_that("IQ-ENV-023 | pandoc and a headless browser are recorded without being
 })
 
 test_that("IQ-ENV-024 | a PDF export backend is recorded without being required | REQ-ENV-024", {
-  backend <- qual_safe(dta_pdf_backend(), NULL)
+  # Unguarded: an error from the probe fails the case.
+  backend <- dta_pdf_backend()
   qa_check(
-    "dta_pdf_backend() reports NULL or a list naming a usable backend",
-    is.null(backend) ||
-      (is.list(backend) && is.character(backend$name) && nzchar(backend$name)),
+    "dta_pdf_backend() reports NULL, or a list naming the first of the backends it found",
+    is.null(backend) || (
+      is.list(backend) && isTRUE(backend$name %in% c("word", "libreoffice", "tinytex", "pandoc")) &&
+        identical(backend$name, backend$available[[1]])
+    ),
     detail = if (is.null(backend)) "no PDF backend available" else backend$name
   )
 })

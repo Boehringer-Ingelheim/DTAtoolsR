@@ -1,16 +1,61 @@
+# The message a rejected construction gives, on one line; "accepted" when it
+# was not rejected. A refusal has to name what is wrong, or any other error
+# would satisfy the case.
+qm_refusal <- function(expr) {
+  tryCatch(
+    {
+      force(expr)
+      "accepted"
+    },
+    error = function(e) gsub("\\s+", " ", conditionMessage(e))
+  )
+}
+
 test_that("OQ-META-019 | study identity is structured and independent of presentation | REQ-META-019", {
   md <- DTAMetaData(header = "Presentation", study = list(id = "DEMO-001", protocol_id = "P-01"))
   qa_step("study identity is retained", list(id = "DEMO-001", protocol_id = "P-01"), md@study)
   qa_step("header is not rewritten", "Presentation", md@header)
+  # Each invalid study, under the words its refusal has to carry.
   invalid <- list(
-    list(id = 1), list(id = NA_character_), list(id = ""),
-    list(id = " "), list(id = c("a", "b")), list("unnamed"),
-    list(unknown = "value"), stats::setNames(list("a", "b"), c("id", "id"))
+    "study$id" = list(id = 1), "study$id" = list(id = NA_character_), "study$id" = list(id = ""),
+    "study$id" = list(id = " "), "study$id" = list(id = c("a", "b")),
+    "study$protocol_id" = list(protocol_id = 2), "study$protocol_id" = list(protocol_id = NA_character_),
+    "study$protocol_id" = list(id = "S", protocol_id = ""), "study$protocol_id" = list(protocol_id = " "),
+    "study$protocol_id" = list(protocol_id = c("a", "b")),
+    "named list" = list("unnamed"), "sponsor_ref" = list(sponsor_ref = "value"),
+    "unique" = stats::setNames(list("a", "b"), c("id", "id"))
   )
   for (i in seq_along(invalid)) {
-    outcome <- tryCatch(DTAMetaData(study = invalid[[i]]), error = function(e) e)
-    qa_check(paste("invalid study shape rejected", i), inherits(outcome, "error"))
+    words <- names(invalid)[[i]]
+    qa_check(
+      sprintf("invalid study %d is rejected, naming %s", i, words),
+      grepl(words, qm_refusal(DTAMetaData(study = invalid[[i]])), fixed = TRUE)
+    )
   }
+
+  # The study of the agreement does not become a constraint on the data: a
+  # dataset that permits another STUDYID still permits that one and no other.
+  dataset <- DTADataSetTabular(
+    id = "dm",
+    specs = DTAColumnSpecCollection(columns = list(
+      STUDYID = DTAColumnSpec(id = "STUDYID", type = "SAS Char", values = "OTHER-STUDY")
+    )),
+    files = list(DTAFileCSV(filename = "dm.csv"))
+  )
+  dta <- DTA(
+    datasets = list(dm = dataset),
+    metadata = DTAMetaData(title = "Study", version = "1", study = list(id = "DEMO-001"))
+  )
+  path <- file.path(qa_tempdir(), "dm.csv")
+  writeLines(c("STUDYID", "OTHER-STUDY", "DEMO-001"), path)
+  # Loaded and checked through the DTA object, which holds the metadata.
+  checked <- check(load_file(dta, "dm", path, handler_index = 1), quiet = TRUE, persist = FALSE)
+  found <- messages(datasets(checked, "dm"), as_tibble = FALSE)
+  qa_step(
+    "of the two rows only the one holding the study identifier of the metadata is a finding",
+    list(row = 2L, column = "STUDYID"),
+    list(row = as.integer(found$row), column = as.character(found$column))
+  )
 })
 
 test_that("OQ-META-020 | agreement sections validate structure and retain order and paragraphs | REQ-META-020", {
@@ -23,18 +68,21 @@ test_that("OQ-META-020 | agreement sections validate structure and retain order 
   qa_step("paragraph breaks remain literal", "First paragraph.\n\nSecond paragraph.", md@sections$scope$text)
   qa_step("unfinished draft text is allowed", "", md@sections$responsibilities$text)
   invalid <- list(
-    list(list(title = "Missing key", text = "")),
-    stats::setNames(list(sections$scope, sections$scope), c("scope", "scope")),
-    list("bad.key" = sections$scope),
-    list(scope = list(title = "", text = "")),
-    list(scope = list(title = "Title")),
-    list(scope = list(title = "Title", text = NA_character_)),
-    list(scope = list(title = "Title", text = c("a", "b"))),
-    list(scope = list(title = "Title", text = "", unknown = "value"))
+    "named list" = list(list(title = "Missing key", text = "")),
+    "unique" = stats::setNames(list(sections$scope, sections$scope), c("scope", "scope")),
+    "bad.key" = list("bad.key" = sections$scope),
+    "sections$scope$title" = list(scope = list(title = "", text = "")),
+    "sections$scope" = list(scope = list(title = "Title")),
+    "sections$scope$text" = list(scope = list(title = "Title", text = NA_character_)),
+    "sections$scope$text" = list(scope = list(title = "Title", text = c("a", "b"))),
+    "sections$scope" = list(scope = list(title = "Title", text = "", unknown = "value"))
   )
   for (i in seq_along(invalid)) {
-    outcome <- tryCatch(DTAMetaData(sections = invalid[[i]]), error = function(e) e)
-    qa_check(paste("invalid section shape rejected", i), inherits(outcome, "error"))
+    words <- names(invalid)[[i]]
+    qa_check(
+      sprintf("invalid section %d is rejected, naming %s", i, words),
+      grepl(words, qm_refusal(DTAMetaData(sections = invalid[[i]])), fixed = TRUE)
+    )
   }
 })
 
@@ -47,11 +95,14 @@ test_that("OQ-META-021 | extended transmission clauses are text beside the other
   qa_step("empty draft text is accepted", "", DTAMetaData(transmission = list(scope = ""))@transmission$scope)
   for (field in fields) {
     for (value in list(TRUE, 1, NA_character_, c("a", "b"))) {
-      outcome <- tryCatch(
-        DTAMetaData(transmission = stats::setNames(list(value), field)),
-        error = function(e) e
+      qa_check(
+        paste("invalid transmission text is rejected, naming the field", field, typeof(value), length(value)),
+        grepl(
+          paste0("transmission$", field),
+          qm_refusal(DTAMetaData(transmission = stats::setNames(list(value), field))),
+          fixed = TRUE
+        )
       )
-      qa_check(paste("invalid transmission text rejected", field, typeof(value), length(value)), inherits(outcome, "error"))
     }
   }
 })
@@ -61,7 +112,17 @@ test_that("OQ-META-022 | new metadata defaults and YAML round trips preserve leg
     "Legacy title", "1.0", NULL, "Header", list(), list(), list(), list(),
     "Correction procedure", "Reviewer", list(id = "legacy", version = "1.0")
   )
-  qa_step("existing positional provenance retains its meaning", list(id = "legacy", version = "1.0"), legacy@template)
+  qa_step(
+    "every positional argument given here keeps its meaning",
+    list(
+      title = "Legacy title", version = "1.0", header = "Header", error_handling = "Correction procedure",
+      authorized_for_corrections = "Reviewer", template = list(id = "legacy", version = "1.0")
+    ),
+    list(
+      title = legacy@title, version = legacy@version, header = legacy@header, error_handling = legacy@error_handling,
+      authorized_for_corrections = legacy@authorized_for_corrections, template = legacy@template
+    )
+  )
   qa_step("empty study defaults to a list", list(), legacy@study)
   qa_step("empty sections defaults to a list", list(), legacy@sections)
   qa_step("new unset properties are omitted", character(), intersect(c("study", "sections"), names(as.list(legacy))))

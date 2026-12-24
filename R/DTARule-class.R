@@ -144,15 +144,14 @@ DTARuleFactory <- function(id, type, ...) {
     id
   }
 
-  type <- as.character(type)
-
-  ctor <- switch(type,
-    col_condition = DTAtools::DTARuleColCondition,
-    col_range = DTAtools::DTARuleColRange,
-    col_unique = DTAtools::DTARuleColUnique,
-    group_condition = DTAtools::DTARuleGroupCondition,
-    cli::cli_abort("Unknown rule type: {type}")
-  )
+  if (length(kind) != 1L) {
+    cli::cli_abort("A rule takes one {.arg type}, not {length(kind)}. Supported types: {names(ctors)}.")
+  }
+  type <- kind
+  if (!known) {
+    cli::cli_abort("Unknown rule type: {type}. Supported types: {names(ctors)}.")
+  }
+  ctor <- ctors[[type]]
 
   # Exact names only: R would otherwise partially match an abbreviation such as
   # `column` onto `columns` and let it through unnoticed. Unnamed elements fail

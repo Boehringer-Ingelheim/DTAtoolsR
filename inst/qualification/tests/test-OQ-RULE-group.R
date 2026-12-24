@@ -173,10 +173,14 @@ test_that("OQ-RULE-045 | constraint types are accepted under their aliases | REQ
     conditions = rg_conditions(),
     constraints = list(list(type = "not_both", left = "failed", right = "reported"))
   )
+  # The group holds both a failure and a result.
   qa_step(
-    "not_both reaches the same verdict as mutually_exclusive",
-    rule_check_group_condition(rg_exclusive(), frame)$valid,
-    rule_check_group_condition(alias, frame)$valid
+    "not_both finds that group in violation, as mutually_exclusive does",
+    c(FALSE, FALSE),
+    c(
+      rule_check_group_condition(alias, frame)$valid,
+      rule_check_group_condition(rg_exclusive(), frame)$valid
+    )
   )
 
   implies <- DTARuleGroupCondition(
@@ -184,7 +188,15 @@ test_that("OQ-RULE-045 | constraint types are accepted under their aliases | REQ
     conditions = rg_conditions(),
     constraints = list(list(type = "implies", `if` = "failed", then = "reported"))
   )
-  qa_check("implies is accepted as a constraint type", inherits(implies, "DTAtools::DTARuleGroupCondition"))
+  failure_only <- rg_frame(SUBJ = "A", REASND = "BROKEN", ORRES = NA_character_)
+  qa_step(
+    "implies behaves as requires: a failure without a result violates, a failure with one does not",
+    c(FALSE, TRUE),
+    c(
+      rule_check_group_condition(implies, failure_only)$valid,
+      rule_check_group_condition(implies, frame)$valid
+    )
+  )
 })
 
 test_that("OQ-RULE-046 | a malformed constraint is rejected when the rule is built | REQ-RULE-026", {
@@ -216,8 +228,9 @@ test_that("OQ-RULE-046 | a malformed constraint is rejected when the rule is bui
     error = function(e) e
   )
   qa_check(
-    "a constraint naming a condition the rule does not define is rejected too",
-    inherits(unknown_condition, "condition")
+    "a constraint naming a condition the rule does not define is rejected too, naming it",
+    inherits(unknown_condition, "condition") &&
+      grepl("nonexistent", paste(conditionMessage(unknown_condition), collapse = " "), fixed = TRUE)
   )
 })
 
@@ -239,40 +252,46 @@ test_that("OQ-RULE-047 | a grouped rule whose grouping column is absent is not a
 })
 
 test_that("OQ-RULE-048 | a reported violation names its group and the rows behind it | REQ-RULE-028", {
+  # Grouped by two columns. Only subject A at visit V2 (rows 3 and 4) holds
+  # both a failure and a result; every other group holds results only.
   frame <- rg_frame(
-    SUBJ = c("A", "A", "B"),
-    REASND = c("BROKEN", NA_character_, NA_character_),
-    ORRES = c(NA_character_, "12", "13")
+    SUBJ = c("A", "A", "A", "A", "B"),
+    VISIT = c("V1", "V1", "V2", "V2", "V2"),
+    REASND = c(NA_character_, NA_character_, "BROKEN", NA_character_, NA_character_),
+    ORRES = c("10", "11", NA_character_, "12", "13")
   )
-  result <- rule_check_group_condition(rg_exclusive(), frame)
+  rule <- DTARuleGroupCondition(
+    id = "grp_visit", group_by = c("SUBJ", "VISIT"), conditions = rg_conditions(),
+    constraints = list(list(type = "mutually_exclusive", left = "failed", right = "reported"))
+  )
+  result <- rule_check_group_condition(rule, frame)
+  qa_step("one group is in violation", 1L, length(result$details))
   detail <- result$details[[1]]
 
   # Without the group and the rows, a report says only "some subject somewhere
   # is inconsistent", which costs a supplier a search through the whole
   # delivery.
+  names_it <- function(column, value) grepl(paste0(column, "\\W+", value, "\\b"), detail$group)
   qa_step(
-    "the violation names the group it belongs to",
-    TRUE, grepl("A", paste(unlist(detail), collapse = " "), fixed = TRUE)
+    "the violation names its group: each grouping column with the group's value",
+    c(TRUE, TRUE), c(names_it("SUBJ", "A"), names_it("VISIT", "V2"))
   )
-  qa_check(
-    "and carries the rows that produced it",
-    length(detail$rows %||% detail[["rows"]] %||% NULL) > 0
+  qa_step(
+    "and no other group's value",
+    c(FALSE, FALSE), c(names_it("SUBJ", "B"), names_it("VISIT", "V1"))
   )
+  qa_step("and carries the rows that produced it", c(3L, 4L), as.integer(detail$rows))
   qa_step(
     "the message explains which two conditions collided",
-    TRUE,
-    all(vapply(
-      c("failed", "reported"),
-      function(name) grepl(name, paste(unlist(detail), collapse = " "), fixed = TRUE),
-      logical(1)
-    ))
+    c(TRUE, TRUE),
+    vapply(c("failed", "reported"), grepl, logical(1), x = detail$message, fixed = TRUE, USE.NAMES = FALSE)
   )
 })
 
 test_that("OQ-RULE-049 | groups are ordered independently of the session locale | REQ-RULE-022", {
-  # Group labels are sorted so a report reads in a stable order. Sorting in the
-  # session locale would reorder them on a German machine relative to a C one,
-  # and two runs of the same delivery would produce reports that diff.
+  # Sorting in the session locale would report the groups in another order on a
+  # German machine than on a C one, and two runs of the same delivery would
+  # produce reports that differ.
   # Two rows per subject, because one row cannot hold both conditions: the
   # first has failed, the second has reported, and the pair is what puts the
   # group in violation.
@@ -282,18 +301,23 @@ test_that("OQ-RULE-049 | groups are ordered independently of the session locale 
     REASND = rep(c("BROKEN", NA_character_), times = length(subjects)),
     ORRES = rep(c(NA_character_, "12"), times = length(subjects))
   )
-  result <- rule_check_group_condition(rg_exclusive(), frame)
-  qa_step("every group is in violation", 4L, rg_violated_groups(result))
+  groups <- function() {
+    vapply(rule_check_group_condition(rg_exclusive(), frame)$details, function(d) d$group, character(1))
+  }
 
-  labels <- vapply(
-    result$details,
-    function(d) sub("^.*?([AaBb]).*$", "\\1", paste(unlist(d), collapse = " ")),
-    character(1)
+  before <- Sys.getlocale("LC_COLLATE")
+  withr::defer(Sys.setlocale("LC_COLLATE", before))
+  Sys.setlocale("LC_COLLATE", "C")
+  c_order <- sort(subjects)
+  in_c <- groups()
+  qa_step("every group is in violation", 4L, length(in_c))
+
+  qa_skip_unless_linguistic_collation()
+  qa_check(
+    "the control: in this locale a plain sort() orders the subjects differently than in the C locale",
+    !identical(sort(subjects), c_order)
   )
-  qa_step(
-    "and the groups come back in C-collation order, upper case first",
-    sort(labels, method = "radix"), labels
-  )
+  qa_step("the groups are reported in the same order as in the C locale", in_c, groups())
 })
 
 # ---- the keys of a constraint -------------------------------------------------

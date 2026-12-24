@@ -96,7 +96,9 @@ test_that("OQ-TMPL-116 | patch operations and set paths address a matrix dataset
 
   by_path <- set_path(tmx_body(), "dataset.row_labels.GENE_NAME.nullable", FALSE)
   qa_step("a path dataset.row_labels.<id>.<field> sets that field of the row label it names", FALSE, by_path$row_labels[[2]]$nullable)
-  qa_step("and leaves the other row label as it was", FALSE, tmx_body()$row_labels[[1]]$nullable)
+  by_length <- set_path(tmx_body(), "dataset.row_labels.GENE_NAME.length", 20L)
+  qa_step("a path sets a field the row label did not have", 20L, by_length$row_labels[[2]]$length)
+  qa_step("and leaves the other row label as it was", tmx_body()$row_labels[[1]], by_length$row_labels[[1]])
 
   # Refusals are errors, never a silent no-op.
   qa_check(

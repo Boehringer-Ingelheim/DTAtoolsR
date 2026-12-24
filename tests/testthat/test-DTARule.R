@@ -98,6 +98,7 @@ test_that("DTARuleFactory() aborts on an unrecognised rule type", {
     DTARuleFactory("r5", "not_a_real_type"),
     regexp = "Unknown rule type: not_a_real_type"
   )
+  expect_error(DTARuleFactory("r5", "not_a_real_type"), "col_unique", fixed = TRUE)
 })
 
 test_that("DTARule() stores its declared properties", {
@@ -279,4 +280,11 @@ test_that("a col_range rule given range together with min or max is refused", {
   }
   # range alone still works
   expect_identical(DTARuleColRange(id = "r", columns = "A", range = c(1, 2))@max, 2)
+})
+
+test_that("DTARuleFactory() refuses no type, or two, with its own message", {
+  for (type in list(NULL, character(0), c("col_range", "col_unique"))) {
+    expect_error(DTARuleFactory("r1", type, columns = "id"), regexp = "A rule takes one", class = "rlang_error")
+  }
+  expect_error(DTARuleFactory("r1", columns = "id"), regexp = "A rule takes one", class = "rlang_error")
 })
