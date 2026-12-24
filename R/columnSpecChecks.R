@@ -111,7 +111,9 @@ dta_columnspec_error_rows <- function(rows, column, keyword, message, columnspec
 #' @keywords internal
 dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_pattern_state()) {
   n <- length(x)
-  has_na <- anyNA(x)
+  # anyNA() of a vector Arrow backs answers from Arrow's count of nulls, which
+  # does not see a NaN; is.na() does.
+  has_na <- if (is.double(x)) any(is.na(x)) else anyNA(x)
   base_type <- dta_base_json_type(x)
   parts <- list()
 
@@ -239,6 +241,10 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
     # when it appends NA to a nullable column's permitted values.
     compared <- as_compared(allowed_values)
     bad <- which(!dta_in(compared$x, compared$allowed))
+    # A NaN is a missing value, which match() does not take for NA.
+    if (has_na && anyNA(allowed_values)) {
+      bad <- bad[!na_mask()[bad]]
+    }
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
       bad, column_name, "enum",
       "must be equal to one of the allowed values",
@@ -752,8 +758,14 @@ dta_sas_numeric_format_bad <- function(x, w, d, decimals = TRUE) {
   idx <- which(is.finite(v))
   y <- v[idx]
   scaled <- y * 10^d
-  too_precise <- decimals & is.finite(scaled) &
-    abs(scaled - round(scaled)) > 1e-9 * pmax(1, abs(scaled))
+  # Floating-point noise is forgiven, counted in units of the last declared
+  # decimal: a relative 1e-9, never more than 1e-6 of a unit, or the two ulps a
+  # large number cannot do without.
+  noise <- pmax(
+    2 * .Machine$double.eps * abs(scaled),
+    pmin(1e-9 * pmax(1, abs(scaled)), 1e-6)
+  )
+  too_precise <- decimals & is.finite(scaled) & abs(scaled - round(scaled)) > noise
 
   r <- abs(round(y, d))
   a <- pmax(r, 1)

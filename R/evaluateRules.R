@@ -255,7 +255,9 @@ dta_numeric_operands <- function(x, value, converted = NULL) {
   # Dates and date-times carry their own comparison semantics.
   if (inherits(x, "Date") || inherits(x, "POSIXt")) {
     if (is.list(value)) {
-      value <- do.call(c, unname(value))
+      value <- do.call(c, unname(lapply(value, dta_temporal_bound, x = x)))
+    } else {
+      value <- dta_temporal_bound(x, value)
     }
     if (text) {
       value <- dta_date_bound(x, as.character(value))
@@ -353,12 +355,28 @@ dta_date_bound <- function(x, value) {
   parsed
 }
 
+# A Date or date-time bound as the column holds times. One of the other kind is
+# read as the text a rule in YAML would hold, so that days are never compared
+# with seconds: a Date is its midnight in the column's time zone, and a
+# date-time is a date only at midnight. Anything else is returned as it is.
+dta_temporal_bound <- function(x, bound) {
+  day <- inherits(x, "Date")
+  if (!inherits(bound, if (day) "POSIXt" else "Date")) {
+    return(bound)
+  }
+  if (!day) {
+    return(dta_date_bound(x, format(bound, "%Y-%m-%d")))
+  }
+  text <- format(bound, "%Y-%m-%d %H:%M:%OS3")
+  dta_date_bound(x, sub(" 00:00:00[.]000$", "", text))
+}
+
 # The operand of equals, not_equals, in and not_in on a date or date-time
 # column, read member by member as the bound of a comparison is. A number
 # counts days or seconds.
 dta_date_equality_bound <- function(x, value) {
   if (inherits(value, "Date") || inherits(value, "POSIXt")) {
-    return(value)
+    return(dta_temporal_bound(x, value))
   }
   members <- as.list(value)
   if (is.list(value)) {
@@ -374,7 +392,8 @@ dta_date_equality_bound <- function(x, value) {
     } else if (is.character(m) || is.factor(m)) {
       as.numeric(dta_date_bound(x, as.character(m)))
     } else if (inherits(m, "Date") || inherits(m, "POSIXt")) {
-      as.numeric(if (day) as.Date(m) else as.POSIXct(m))
+      m <- dta_temporal_bound(x, m)
+      as.numeric(if (day) m else as.POSIXct(m))
     } else {
       as.numeric(m)
     }
@@ -875,11 +894,24 @@ dta_check_condition_arity <- function(conditions, arg = "condition") {
     "min", "max", "pattern"
   )
 
+  # Read by name, a second entry of the same name is never looked at.
+  dta_refuse_twice <- function(given, what) {
+    twice <- unique(given[duplicated(given)])
+    if (length(twice) > 0L) {
+      cli::cli_abort(
+        "{.arg {arg}}: {what} {.field {twice}} more than once.",
+        class = "dta_condition_duplicate_error"
+      )
+    }
+  }
+  dta_refuse_twice(names(conditions), "constrains column")
+
   for (column_name in names(conditions)) {
     clause <- conditions[[column_name]]
     if (!is.list(clause) || is.null(names(clause))) {
       next
     }
+    dta_refuse_twice(names(clause), paste0("column ", column_name, " has operator"))
     for (operator in names(clause)) {
       value <- clause[[operator]]
       flat <- if (is.list(value)) unlist(value, use.names = FALSE) else value

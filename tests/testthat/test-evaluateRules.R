@@ -2849,3 +2849,50 @@ test_that("a pattern on a fractional number reaches the same verdict held in mem
     expect_match(reported("always", rows), "violated: 2 rows", fixed = TRUE, info = paste("batches of", rows))
   }
 })
+
+test_that("a Date bound on a date-time column, and the reverse, is not read in seconds", {
+  times <- as.POSIXct(
+    c("2024-12-31 23:00", "2025-01-01 00:00", "2025-01-01 10:00"),
+    tz = "Europe/Berlin"
+  )
+  day <- as.Date("2025-01-01")
+  # The day is its midnight in the column's zone, as the text "2025-01-01" is.
+  expect_identical(dta_condition_mask("D", "greater", day, times), c(FALSE, FALSE, TRUE))
+  expect_identical(dta_condition_mask("D", "equals", day, times), c(FALSE, TRUE, FALSE))
+  expect_identical(dta_condition_mask("D", "in", list(day), times), c(FALSE, TRUE, FALSE))
+  expect_identical(
+    dta_condition_mask("D", "range", c(day, day + 1), times),
+    c(FALSE, TRUE, TRUE)
+  )
+  expect_identical(
+    evaluate_condition("D", list(min = day), data.frame(D = times)),
+    c(FALSE, TRUE, TRUE)
+  )
+
+  days <- as.Date(c("2024-12-31", "2025-01-01", "2025-01-02"))
+  midnight <- as.POSIXct("2025-01-01", tz = "UTC")
+  expect_identical(dta_condition_mask("D", "less", midnight, days), c(TRUE, FALSE, FALSE))
+  expect_identical(
+    dta_condition_mask("D", "not_equals", midnight, days),
+    c(TRUE, FALSE, TRUE)
+  )
+  # Ten o'clock is no date, as the text "2025-01-01 10:00" is none here.
+  expect_error(
+    dta_condition_mask("D", "less", midnight + 36000, days),
+    class = "dta_rule_not_applicable"
+  )
+})
+
+test_that("a column or an operator given twice in a condition is refused", {
+  rule <- function(then) {
+    DTARuleColCondition(id = "r", condition = list(K = list(equals = "1")), then = then)
+  }
+  # Read by name, the second entry was never looked at.
+  for (then in list(
+    list(A = list(greater = 0), A = list(less = 5)),
+    list(A = list(min = 0, min = 5)),
+    list(A = list(greater = 0, greater = c(1, 2)))
+  )) {
+    expect_error(rule(then), class = "dta_condition_duplicate_error")
+  }
+})

@@ -381,6 +381,27 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
           vals <- unlist(ops[[op]], use.names = FALSE)
           vals <- vals[!is.na(vals)]
 
+          # YAML reads an unquoted Y/N/yes/no/on/off as a logical, which can
+          # never equal the text a column that is not logical holds, one that
+          # declares no type included. Asked member by member: in `[N, "U"]`
+          # unlist() has already made the logical the text "FALSE". Reported
+          # for the negated operators too: `not_equals: N` then excludes nothing.
+          fam <- family_of(col_name)
+          is_flag <- function(m) is.logical(m) && !all(is.na(m))
+          if (op %in% c("equals", "equal", "in", "not_equals", "not_equal", "not_in", "pattern") &&
+            !identical(fam, "logical") && !is.null(by_id[[col_name]]) &&
+            any(vapply(as.list(ops[[op]]), is_flag, logical(1)))) {
+            fb$add(
+              "rule", rid, "error", "rule_condition_value_unfit",
+              sprintf(
+                "%s uses a logical value, but the column %s. YAML reads an unquoted Y or N as TRUE or FALSE; quote it, e.g. equals: 'Y'.",
+                where,
+                if (is.na(fam)) "declares no type (declare R logical if it holds TRUE and FALSE)" else paste("is", label_of(col_name))
+              )
+            )
+            next
+          }
+
           if (op %in% dta_numeric_condition_operators()) {
             if (text_typed(col_name)) {
               is_char <- identical(family_of(col_name), "text")
@@ -422,24 +443,10 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
             length(vals) == 0L) {
             next
           }
-          fam <- family_of(col_name)
-          # YAML reads an unquoted Y/N/yes/no/on/off as a logical, which can
-          # never equal the text a column that is not logical holds. Reported
-          # for the negated operators too: `not_equals: N` then excludes nothing.
-          if (is.logical(vals) && !is.na(fam) && !identical(fam, "logical")) {
-            fb$add(
-              "rule", rid, "error", "rule_condition_value_unfit",
-              sprintf(
-                "%s uses a logical value, but the column is %s. YAML reads an unquoted Y or N as TRUE or FALSE; quote it, e.g. equals: 'Y'.",
-                where, label_of(col_name)
-              )
-            )
-            next
-          }
           # A logical column takes true/false and the text tokens of a logical;
           # the engine reads an operand the same way when the column's values are
           # logical, so any other operand can never match. Negated operators
-          # are reported too, as above.
+          # are reported too: `not_equals: maybe` then excludes nothing.
           as_logical <- NULL
           if (identical(fam, "logical")) {
             as_logical <- dta_logical_operand(vals)

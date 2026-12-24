@@ -1580,3 +1580,33 @@ test_that("a rule value the column's pattern cannot be matched against is refuse
   expect_error(build("abc"), "can never hold: 'abc' does not match the pattern", fixed = TRUE)
   expect_length(build("ABC")@rules, 1)
 })
+
+test_that("a logical operand is refused on any column not declared logical", {
+  # YAML reads an unquoted N as FALSE, which no text equals: the rule never
+  # applied, or excluded nothing.
+  lint <- function(condition, type = NULL) {
+    sex <- c(list(id = "SEX"), if (!is.null(type)) list(type = type))
+    found <- lint_dta(list(
+      columns = list(sex, list(id = "PREG", type = "SAS Char")),
+      rules = list(list(
+        id = "r", type = "col_condition",
+        condition = list(SEX = condition),
+        then = list(PREG = list(empty = FALSE))
+      ))
+    ))
+    found$code[found$severity == "error"]
+  }
+  refused <- "rule_condition_value_unfit"
+
+  expect_identical(lint(list(equals = FALSE)), refused)
+  expect_identical(lint(list(not_equals = FALSE)), refused)
+  expect_identical(lint(list(pattern = FALSE)), refused)
+  # unlist() makes the logical the text "FALSE" beside a text.
+  expect_identical(lint(list(`in` = list(FALSE, "U"))), refused)
+  expect_identical(lint(list(`in` = list(FALSE, "U")), "SAS Char"), refused)
+
+  expect_identical(lint(list(equals = "N")), character(0))
+  # A missing member is logical NA in R and is none.
+  expect_identical(lint(list(`in` = list("N", NA))), character(0))
+  expect_identical(lint(list(equals = FALSE), "R logical"), character(0))
+})
