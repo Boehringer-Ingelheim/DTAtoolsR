@@ -45,6 +45,10 @@ test_that("OQ-TMPL-049 | the defaults write the scaffolding, the skeleton librar
     skill_files
   ))
   qa_step("exactly the documented default file set is written", expected, written)
+  qa_step(
+    ".gitignore holds the three lines the requirement names",
+    c(".Rproj.user", ".Rhistory", "*.Rproj"), readLines(file.path(dir, ".gitignore"))
+  )
   bundled <- system.file("extdata", "agent-skills", "dta-template-authoring", package = "DTAtools")
   qa_step(
     "with the defaults too, every skill file is byte-identical to the bundled copy",

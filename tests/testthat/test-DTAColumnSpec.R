@@ -103,15 +103,9 @@ test_that("get_arrow_type maps supported column types", {
   expect_error(get_arrow_type(structure(list(), class = "foo")), "must be a DTAColumnSpec")
 })
 
-test_that("get_arrow_type returns NA for SAS temporal types (documented gap)", {
-  # The switch() in get_arrow_type() covers only Char/Num/Int/Bool, so
-  # Date, Time and DateTime fall through to the NA_character_ default. That is
-  # inconsistent with as_json_schema_type(), which maps all three to "string"
-  # (see test-DTAColumnSpecStructureSAS.R), and it means an Arrow schema built
-  # from a spec containing dates carries no type for those columns.
-  #
-  # Pinned, not asserted: the desired values ("date32"/"time32"/"timestamp")
-  # require adding the branches in R/DTAColumnSpec-class.R.
+test_that("get_arrow_type returns NA for SAS temporal types", {
+  # The contract of ?get_arrow_type: dates, times and datetimes are validated as
+  # text, so they have no Arrow type of their own.
   cases <- list(
     list(type = "SAS Date", format = "SAS DATE9."),
     list(type = "SAS Time", format = "SAS TIME8."),

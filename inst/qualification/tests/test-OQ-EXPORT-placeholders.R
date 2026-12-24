@@ -59,11 +59,7 @@ test_that("OQ-EXPORT-040 | the placeholder vocabulary is reported with a descrip
 })
 
 test_that("OQ-EXPORT-041 | the same vocabulary carries a transfer's values | REQ-EXPORT-030", {
-  path <- system.file("extdata", "clinical_dta.yaml", package = "DTAtools")
-  if (!nzchar(path)) {
-    testthat::skip("the bundled example specification is not installed")
-  }
-  dta <- read_dta_from_yaml(path)
+  dta <- read_dta_from_yaml(qa_example_path("clinical_dta.yaml"))
 
   described <- dta_template_placeholders()
   filled <- dta_template_placeholders(dta)

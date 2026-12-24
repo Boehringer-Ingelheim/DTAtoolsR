@@ -100,8 +100,8 @@ jobs:
             - `inst/qualification/requirements/_index.yaml` — `package_version:`
             - `inst/qualification/baseline/inst-files.sha256` — regenerated
             - `docs/index.html` — version badge and footer
-            - `CHANGELOG.md` — `[Unreleased]` promoted to this version, or a new
-              stanza inserted
+            - `CHANGELOG.md` — `[Unreleased]` promoted to this version, with a
+              new empty `[Unreleased]` above it
 
             **Before merging:** fill in the CHANGELOG entry if it still says
             `TODO`, and check that no other workflow needed to run — a PR opened

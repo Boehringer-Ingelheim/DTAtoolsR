@@ -44,8 +44,19 @@
 # Windows would silently emit CRLF and turn a two-line change into a whole-file
 # diff.
 read_lines_utf8 <- function(path) {
+  if (!is.null(staged[[path]])) {
+    return(staged[[path]])
+  }
   readLines(path, warn = FALSE, encoding = "UTF-8")
 }
+
+# The new content of each file a bump rewrites, by path. The bump computes every
+# file first and writes them together, so a file whose structure changed stops
+# it with nothing written. read_lines_utf8() returns what is staged, because two
+# sites live in docs/index.html and the second edits what the first produced.
+staged <- list()
+
+stage_lines <- function(lines, path) staged[[path]] <<- lines
 
 write_lines_utf8 <- function(lines, path) {
   con <- file(path, open = "wb")
@@ -78,14 +89,16 @@ sole_match <- function(lines, pattern, what, from = 1L) {
 # plain string is FALSE even when the two versions agree character for character.
 # (Inherited from check_shiny_version_file.R, which this script replaces.)
 description_version <- function() {
-  unname(trimws(read.dcf("DESCRIPTION", fields = "Version")[1, 1]))
+  con <- textConnection(read_lines_utf8("DESCRIPTION"))
+  on.exit(close(con), add = TRUE)
+  unname(trimws(read.dcf(con, fields = "Version")[1, 1]))
 }
 
 # --- the sites ---------------------------------------------------------------
 #
 # Each site knows how to read its current value and how to rewrite it. `read`
 # returns the version (or checksum) as currently recorded; `write` takes the
-# target version and rewrites the file.
+# target version and stages the rewritten file.
 
 MANIFEST <- "manifest.json"
 VERSION_FILE <- "inst/shiny/dta_app/VERSION"
@@ -102,7 +115,7 @@ sites <- list(
       lines <- read_lines_utf8("DESCRIPTION")
       i <- sole_match(lines, "^Version:", "Version: field in DESCRIPTION")
       lines[i] <- paste0("Version: ", v)
-      write_lines_utf8(lines, "DESCRIPTION")
+      stage_lines(lines, "DESCRIPTION")
     }
   ),
   list(
@@ -112,7 +125,7 @@ sites <- list(
       if (length(lines) == 0L) fail("%s is empty.", VERSION_FILE)
       trimws(lines[[1L]])
     },
-    write = function(v) write_lines_utf8(v, VERSION_FILE)
+    write = function(v) stage_lines(v, VERSION_FILE)
   ),
   list(
     name = QUAL_INDEX,
@@ -125,7 +138,7 @@ sites <- list(
       lines <- read_lines_utf8(QUAL_INDEX)
       i <- sole_match(lines, "^package_version:", "package_version: in the qualification index")
       lines[i] <- paste0("package_version: ", v)
-      write_lines_utf8(lines, QUAL_INDEX)
+      stage_lines(lines, QUAL_INDEX)
     }
   ),
   list(
@@ -142,7 +155,7 @@ sites <- list(
         '(class="version-badge">v)[0-9][^<]*',
         sprintf("\\1%s", v), lines[i]
       )
-      write_lines_utf8(lines, DOCS)
+      stage_lines(lines, DOCS)
     }
   ),
   list(
@@ -156,7 +169,7 @@ sites <- list(
       lines <- read_lines_utf8(DOCS)
       i <- sole_match(lines, "DTAtools v[0-9]", "footer version in docs/index.html")
       lines[i] <- sub("(DTAtools v)[0-9][0-9.]*", sprintf("\\1%s", v), lines[i])
-      write_lines_utf8(lines, DOCS)
+      stage_lines(lines, DOCS)
     }
   )
 )
@@ -320,38 +333,36 @@ promote_unreleased_link <- function(lines, v) {
   )
 }
 #
-# Write-only, and idempotent. The documented workflow (CLAUDE.md) is that
-# changes accumulate under `## [Unreleased]`, so a bump promotes that heading to
-# the released version. Falls back to inserting a fresh stanza when there is
-# nothing to promote, and does nothing at all when the version already has one --
-# which is what makes re-running the bump at the current version safe.
+# Idempotent. The documented workflow (CLAUDE.md) is that changes accumulate
+# under `## [Unreleased]`, so a bump gives that section the released version as
+# its heading and leaves an empty `## [Unreleased]` above it. A section with
+# nothing in it gets a TODO. Does nothing at all when the version already has a
+# stanza -- which is what makes re-running the bump at the current version safe.
 update_changelog <- function(v) {
   path <- "CHANGELOG.md"
   lines <- read_lines_utf8(path)
-  today <- format(Sys.Date(), "%Y-%m-%d")
-  heading <- sprintf("## [%s] - %s", v, today)
+  heading <- sprintf("## [%s] - %s", v, format(Sys.Date(), "%Y-%m-%d"))
 
   if (any(grepl(sprintf("^## \\[%s\\]", gsub(".", "\\.", v, fixed = TRUE)), lines))) {
     cat("  CHANGELOG.md          already has a stanza for", v, "- left alone\n")
     return(invisible(FALSE))
   }
 
-  unreleased <- grep("^## \\[Unreleased\\]", lines)
-  if (length(unreleased) == 1L) {
-    lines[unreleased] <- heading
-    lines <- promote_unreleased_link(lines, v)
-    write_lines_utf8(lines, path)
-    cat("  CHANGELOG.md          promoted [Unreleased] ->", heading, "\n")
-    return(invisible(TRUE))
-  }
-
-  first <- grep("^## \\[", lines)
-  if (length(first) == 0L) fail("CHANGELOG.md has no '## [' version heading to insert before.")
-  at <- first[1L]
-  stanza <- c(heading, "", "### Changed", "", "- TODO: describe this release.", "")
-  lines <- append(lines, stanza, after = at - 1L)
-  write_lines_utf8(lines, path)
-  cat("  CHANGELOG.md          inserted", heading, "(fill in the TODO)\n")
+  at <- sole_match(lines, "^## \\[Unreleased\\]", "[Unreleased] heading in CHANGELOG.md")
+  later <- grep("^## \\[", lines)
+  end <- min(later[later > at], length(lines) + 1L)
+  section <- lines[seq_len(end - at - 1L) + at]
+  empty <- !any(nzchar(trimws(section)))
+  if (empty) section <- c("", "### Changed", "", "- TODO: describe this release.", "")
+  lines <- c(
+    lines[seq_len(at)], "", heading, section,
+    lines[seq_len(length(lines) - end + 1L) + end - 1L]
+  )
+  stage_lines(promote_unreleased_link(lines, v), path)
+  cat(
+    "  CHANGELOG.md          promoted [Unreleased] ->", heading,
+    if (empty) "(fill in the TODO)", "\n"
+  )
   invisible(TRUE)
 }
 
@@ -390,10 +401,7 @@ check <- function() {
 }
 
 bump <- function(v) {
-  # Only the R version is checked before anything is rewritten: the manifest
-  # sync at the end needs tools::sha256sum. It can still stop on a file under
-  # inst/ it cannot hash or that R CMD build leaves out, after the version
-  # sites are rewritten; `git diff` shows what it got to.
+  # The manifest sync at the end needs tools::sha256sum.
   if (!exists("sha256sum", asNamespace("tools"))) {
     fail("a bump needs R >= 4.5 (tools::sha256sum); this is R %s.", getRversion())
   }
@@ -408,11 +416,21 @@ bump <- function(v) {
     ))
   }
   update_changelog(v)
+
+  before <- lapply(stats::setNames(nm = names(staged)), function(path) {
+    readBin(path, "raw", file.size(path))
+  })
+  for (path in names(staged)) write_lines_utf8(staged[[path]], path)
   # The VERSION file and _index.yaml above are hashed in the qualification
-  # manifest; leave it describing the files as they now are.
+  # manifest; leave it describing the files as they now are. The sync hashes the
+  # files on disk, so it runs after the write, and stops on a file under inst/
+  # it cannot hash or that R CMD build leaves out: the bump is then undone.
   sync <- ".github/scripts/sync_qualification_manifest.R"
   status <- system2(file.path(R.home("bin"), "Rscript"), shQuote(sync))
-  if (!identical(status, 0L)) fail("%s failed (exit status %s).", sync, status)
+  if (!identical(status, 0L)) {
+    for (path in names(before)) writeBin(before[[path]], path)
+    fail("%s failed (exit status %s); the bump was undone.", sync, status)
+  }
   cat("\nDone. Review with `git diff`, then commit on `dev`.\n")
   invisible(TRUE)
 }

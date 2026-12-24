@@ -2,16 +2,6 @@
 # computed by building consecutive versions and diffing them -- and for the
 # history section of the picker's detail panel (template_ui.R).
 
-index_over <- function(root, .local_envir = parent.frame()) {
-  local_clean_template_env(.local_envir = .local_envir)
-  withr::local_envvar(
-    DTATOOLS_TEMPLATE_SOURCES = paste0("t=dir:", root),
-    .local_envir = .local_envir
-  )
-  app_fn("dta_template_index_invalidate")()
-  app_fn("build_template_index")()
-}
-
 # One creation template file. `${today}` and `${version}` are in the metadata
 # on purpose: they must resolve identically on both sides of a comparison.
 write_ct <- function(root, id, version, header = "Header A",
@@ -68,7 +58,7 @@ test_that("a version's entry lists exactly what its author changed, one line per
   write_ct(root, "demo", "1.1",
     header = "Header B", columns = c("COL_A", "COL_NEW"), options = "extra"
   )
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   history <- app_fn("template_history")(idx, "demo")
   expect_equal(vapply(history, `[[`, "", "type"), c("version", "initial"))
@@ -91,7 +81,7 @@ test_that("versions with identical content produce an empty entry, placeholders 
   root <- withr::local_tempdir()
   write_ct(root, "demo", "1.0")
   write_ct(root, "demo", "2.0")
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   e <- entry_for(app_fn("template_history")(idx, "demo"), "version", "2.0")
   expect_null(e$error)
@@ -102,7 +92,7 @@ test_that("versions are ordered numerically, not as strings", {
   root <- withr::local_tempdir()
   write_ct(root, "demo", "1.9")
   write_ct(root, "demo", "1.10", header = "Header B")
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   history <- app_fn("template_history")(idx, "demo")
   expect_equal(history[[1]]$title, "1.10 (compared with 1.9)")
@@ -114,7 +104,7 @@ test_that("a release of a followed parent appears in the child's history", {
   write_ct(root, "parent", "1.0", header = "Old")
   write_ct(root, "parent", "1.1", header = "New")
   write_ct(root, "child", "1.0", extends = "parent@latest")
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   history <- app_fn("template_history")(idx, "child")
   up <- Filter(function(e) e$type == "upstream", history)
@@ -130,7 +120,7 @@ test_that("a pinned parent's later releases do not appear", {
   write_ct(root, "parent", "1.0", header = "Old")
   write_ct(root, "parent", "1.1", header = "New")
   write_ct(root, "child", "1.0", extends = "parent@1.0")
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   history <- app_fn("template_history")(idx, "child")
   expect_equal(vapply(history, `[[`, "", "type"), "initial")
@@ -166,7 +156,7 @@ test_that("a release of a dataset template imported via @latest appears, as one 
     ),
     lib_path(root, "user_ct.dta-template.yaml")
   )
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   up <- Filter(function(e) e$type == "upstream", app_fn("template_history")(idx, "user_ct"))
   expect_length(up, 1)
@@ -185,7 +175,7 @@ test_that("an option that is nothing but its id is still reported when added", {
   # Rewrite 1.1's options block as a bare id.
   f <- lib_path(root, "demo_1_1.dta-template.yaml")
   writeLines(c(sub("^options: \\[\\]$", "options:", readLines(f)), "  - id: bare"), f)
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   ch <- entry_for(app_fn("template_history")(idx, "demo"), "version", "1.1")$changes
   expect_equal(paste(ch$what, ch$change), "Option 'bare' added")
@@ -195,7 +185,7 @@ test_that("a version that no longer builds is reported, not dropped", {
   root <- withr::local_tempdir()
   write_ct(root, "demo", "1.0")
   write_ct(root, "demo", "1.1", extends = "ghost@1.0")
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   e <- entry_for(app_fn("template_history")(idx, "demo"), "version", "1.1")
   expect_null(e$changes)
@@ -206,7 +196,7 @@ test_that("the detail panel shows the selected version's changes and the full hi
   root <- withr::local_tempdir()
   write_ct(root, "demo", "1.0")
   write_ct(root, "demo", "1.1", header = "Header B")
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   loaded <- app_fn("load_template_definition")("demo@1.1", index = idx)
   versions <- app_fn("template_id_versions")(idx, "demo")
@@ -269,7 +259,7 @@ test_that("variant history builds every choice and reports only the changed real
     }
     write_history_definition(root, before)
     write_history_definition(root, after)
-    idx <- index_over(root)
+    idx <- local_template_index(root)
 
     builds <- lapply(c("1.0", "2.0"), function(version) {
       app_fn("template_history_build")(paste0("platforms@", version), idx)
@@ -315,7 +305,7 @@ test_that("variant history is unchanged when choices are reordered", {
   after$variants$choices <- rev(after$variants$choices)
   write_history_definition(root, before)
   write_history_definition(root, after)
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   e <- entry_for(app_fn("template_history")(idx, "platforms"), "version", "2.0")
   expect_null(e$error)
@@ -335,7 +325,7 @@ test_that("variant history tops up vocabulary defaults for every realization", {
     kind = "dta_vocabulary", id = "visit", version = "1.0", type = "text",
     terms = list(list(code = "SCR", label = "Screening"), list(code = "EOT", label = "End"))
   ), ".dta-vocabulary.yaml")
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   built <- app_fn("template_history_build")("platforms@1.0", idx)
   expect_true(built$ok, info = built$error)
@@ -358,7 +348,7 @@ test_that("followed dataset releases inside one variant appear only for that bra
       dataset = history_variant_dataset(cols)
     ), ".dta-dataset-template.yaml")
   }
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   up <- Filter(function(e) e$type == "upstream", app_fn("template_history")(idx, "platforms"))
   expect_length(up, 1)
@@ -390,7 +380,7 @@ test_that("followed vocabulary releases inside one variant appear only for that 
       terms = lapply(codes, function(code) list(code = code, label = code))
     ), ".dta-vocabulary.yaml")
   }
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   up <- Filter(function(e) e$type == "upstream", app_fn("template_history")(idx, "platforms"))
   expect_length(up, 1)
@@ -413,7 +403,7 @@ test_that("added and removed choices are explicit without diffing unrelated bran
   after$variants$choices[[1]]$label <- "Rave"
   write_history_definition(root, before)
   write_history_definition(root, after)
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   e <- entry_for(app_fn("template_history")(idx, "platforms"), "version", "2.0")
   expect_null(e$error)
@@ -436,7 +426,7 @@ test_that("ordinary and variant templates can replace each other in history", {
   write_history_definition(root, history_variant_definition("2.0"))
   ordinary$version <- "3.0"
   write_history_definition(root, ordinary)
-  idx <- index_over(root)
+  idx <- local_template_index(root)
   history <- app_fn("template_history")(idx, "platforms")
 
   for (version in c("2.0", "3.0")) {
@@ -459,7 +449,7 @@ test_that("one broken variant is an explicit build and history error", {
   broken <- history_variant_definition("2.0")
   broken$variants$choices[[2]]$datasets <- list(list(template = "missing_ds"))
   write_history_definition(root, broken)
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   built <- app_fn("template_history_build")("platforms@2.0", idx)
   expect_false(built$ok)
@@ -475,7 +465,7 @@ test_that("ordinary history builds retain their original result and comparison s
   root <- withr::local_tempdir()
   write_ct(root, "demo", "1.0")
   write_ct(root, "demo", "2.0")
-  idx <- index_over(root)
+  idx <- local_template_index(root)
   a <- app_fn("template_history_build")("demo@1.0", idx)
   b <- app_fn("template_history_build")("demo@2.0", idx)
 
@@ -516,7 +506,7 @@ test_that("prior_versions entries follow the first library version, newest first
     "  - { version: 3.0, changes: Renamed columns. }",
     "  - { version: 4.10, date: 2024-03-01, changes: Added the PK dataset. }"
   ))
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   history <- app_fn("template_history")(idx, "demo")
   expect_equal(vapply(history, `[[`, "", "type"), c("initial", "manual", "manual"))
@@ -533,7 +523,7 @@ test_that("the newest version that declares prior_versions speaks for the past",
   write_ct(root, "demo", "5.1")
   add_prior(root, "demo", "5.1", "  - { version: \"4.0\", changes: Corrected text. }")
   write_ct(root, "demo", "5.2")
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   manual <- Filter(function(e) e$type == "manual", app_fn("template_history")(idx, "demo"))
   expect_length(manual, 1)
@@ -545,7 +535,7 @@ test_that("a child never inherits its parent's prior_versions through extends", 
   write_ct(root, "parent", "1.0")
   add_prior(root, "parent", "1.0", "  - { version: \"0.9\", changes: Parent past. }")
   write_ct(root, "child", "1.0", extends = "parent@1.0")
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   expect_equal(vapply(app_fn("template_history")(idx, "child"), `[[`, "", "type"), "initial")
   expect_equal(
@@ -563,7 +553,7 @@ test_that("a malformed or overlapping entry is reported, the good ones still sho
     "  - { version: \"2.0\" }",
     "  - { version: \"1.0\", date: March, changes: Bad date. }"
   ))
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   manual <- Filter(function(e) e$type == "manual", app_fn("template_history")(idx, "demo"))
   expect_equal(vapply(manual, function(e) e$version, ""), c("3.0", NA_character_))
@@ -578,7 +568,7 @@ test_that("the detail panel shows hand-written entries and says where the librar
   root <- withr::local_tempdir()
   write_ct(root, "demo", "5.0")
   add_prior(root, "demo", "5.0", "  - { version: \"4.0\", date: 2024-03-01, changes: Added the PK dataset. }")
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   loaded <- app_fn("load_template_definition")("demo@5.0", index = idx)
   versions <- app_fn("template_id_versions")(idx, "demo")
@@ -598,7 +588,7 @@ test_that("an empty prior_versions in a newer file does not hide an older file's
   add_prior(root, "demo", "5.0", "  - { version: \"4.0\", changes: Kept. }")
   write_ct(root, "demo", "5.1")
   write("prior_versions: []", lib_path(root, "demo_5_1.dta-template.yaml"), append = TRUE)
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   manual <- Filter(function(e) e$type == "manual", app_fn("template_history")(idx, "demo"))
   expect_equal(vapply(manual, function(e) e$note, ""), "Kept.")
@@ -654,7 +644,7 @@ write_cols_ct <- function(root, version, datasets) {
 }
 
 history_lines <- function(root, version) {
-  e <- entry_for(app_fn("template_history")(index_over(root), "demo"), "version", version)
+  e <- entry_for(app_fn("template_history")(local_template_index(root), "demo"), "version", version)
   expect_null(e$error)
   paste(e$changes$what, e$changes$change, sep = " | ")
 }
@@ -676,7 +666,7 @@ test_that("a column id with spaces is named whole in a version's changes", {
       "Dataset 'ds1', column 'Dose mg/kg' | added"
     )
   )
-  ch <- entry_for(app_fn("template_history")(index_over(root), "demo"), "version", "1.1")$changes
+  ch <- entry_for(app_fn("template_history")(local_template_index(root), "demo"), "version", "1.1")$changes
   row <- ch[ch$what == "Dataset 'ds1', column 'Subject ID': description", ]
   expect_equal(c(row$from, row$to), c("one", "two"))
 })
@@ -845,7 +835,7 @@ test_that("the history of a template with a required party slot lists its change
   root <- withr::local_tempdir()
   write_required_slot_ct(root, "1.0", "Header A")
   write_required_slot_ct(root, "1.1", "Header B")
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   history <- app_fn("template_history")(idx, "req_ct")
 
@@ -871,7 +861,7 @@ test_that("a required party slot no profile can fill is still reported as the ve
     ),
     lib_path(root, "p_acme.dta-party.yaml")
   )
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   entry <- entry_for(app_fn("template_history")(idx, "req_ct"), "version", "1.1")
 
@@ -891,7 +881,7 @@ test_that("the stand-in profile never shows up as a change: narrowing the slot's
     ),
     lib_path(root, "p_beta.dta-party.yaml")
   )
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   entry <- entry_for(app_fn("template_history")(idx, "req_ct"), "version", "1.1")
 
@@ -907,7 +897,7 @@ test_that("a supplier slot a version starts to require is one change of the temp
   root <- withr::local_tempdir()
   write_required_slot_ct(root, "1.0", "Header A", slot = FALSE)
   write_required_slot_ct(root, "1.1", "Header A")
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   entry <- entry_for(app_fn("template_history")(idx, "req_ct"), "version", "1.1")
 

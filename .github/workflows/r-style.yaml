@@ -70,13 +70,13 @@ jobs:
 
       # Parity with parsable-R / no-browser-statement / no-debug-statement.
       # See .github/scripts/check_r_sanity.R for what each still buys us.
-      - name: Check R/ parses and has no browser()/debug() calls
+      - name: Check R/ and inst/ parse and have no browser()/debug() calls
         shell: Rscript {0}
         run: source(".github/scripts/check_r_sanity.R")
 
       # Parity with deps-in-desc. See .github/scripts/check_deps_in_desc.R
       # for exactly what this does and does not catch.
-      - name: Check every R/ namespaced call is declared in DESCRIPTION
+      - name: Check every namespaced call in R/ and inst/ is declared in DESCRIPTION
         shell: Rscript {0}
         run: source(".github/scripts/check_deps_in_desc.R")
 

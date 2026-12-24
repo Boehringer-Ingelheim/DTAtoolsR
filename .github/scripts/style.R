@@ -121,11 +121,15 @@ if (length(missing) > 0L) {
   quit(status = 1)
 }
 
+# NA means styler could not process the file at all, so nothing is known about
+# its style: fail, in both modes.
+unread <- visited$file[is.na(visited$changed)]
+if (length(unread) > 0L) {
+  cat(sprintf("::error file=%s::styler could not process this file\n", unread), sep = "")
+  quit(status = 1L)
+}
+
 if (check_only) {
-  # NA means styler could not process the file at all; it has already warned
-  # about it by name. Not treated as a style violation, because dry = "fail"
-  # did not treat it as one either and this change is not the place to widen
-  # what the check rejects.
   unstyled <- visited$file[which(visited$changed)]
   if (length(unstyled) > 0L) {
     cat("\n")
@@ -147,6 +151,6 @@ if (check_only) {
   normalised <- vapply(visited$file, normalise_eol, logical(1L), USE.NAMES = FALSE)
   cat(sprintf(
     "styler: %d file(s) visited, %d restyled, %d line ending(s) normalised to LF\n",
-    nrow(visited), sum(visited$changed, na.rm = TRUE), sum(normalised)
+    nrow(visited), sum(visited$changed), sum(normalised)
   ))
 }

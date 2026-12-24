@@ -4,10 +4,10 @@
 .Ruserdata
 DTAtools.Rproj
 inst/doc
-testdata
+/testdata/
 /doc/
 /Meta/
-example/
+/example/
 *Rproj
 # Anchored to the repo root: this ignores a root-level scratch file only. Left
 # bare it would match at any depth and silently untrack tests/testthat/helper.R,
@@ -17,12 +17,14 @@ renv/library
 renv/staging
 renv/settings.json
 .Renviron
+# At any depth on purpose: an exported or template document can carry real names
+# and contacts, so it must not show up as addable anywhere.
 *docx
 # Keep the bundled Word templates: the numbered reference template used by the built-in
 # write_dta() DOCX/PDF writer (a required package asset, not a scratch export).
 !inst/extdata/word-templates/dta_numbered_template.docx
 !inst/extdata/word-templates/clinical_dta_template.docx
-.tmp*
+/.tmp*
 ..Rcheck/00check.log
 instructions_shiny.txt
 DTATOOLSR_METADATA_IMPLEMENTATION.md

@@ -165,9 +165,7 @@ test_that("OQ-TMPL-097 | a .docx that is a symbolic link out of the library is n
   outside <- file.path(outside_dir, "outside.docx")
   link <- file.path(root, "export-templates", "link.docx")
   linked <- tryCatch(suppressWarnings(file.symlink(outside, link)), error = function(e) FALSE)
-  if (!isTRUE(linked) || !file.exists(link)) {
-    testthat::skip("symbolic links cannot be created by this account on this platform")
-  }
+  qa_skip_unless_linked(isTRUE(linked) && file.exists(link))
 
   found <- engine$dta_app_config_discover_word_templates(root)
   qa_step("only the regular file is offered", "regular", found$label)

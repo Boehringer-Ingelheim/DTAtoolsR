@@ -219,6 +219,7 @@ test_that("containers, deliveries and file name conflicts render", {
   ), spec)
   delivered <- file.path(withr::local_tempdir(), "ae.csv")
   writeLines(c("USUBJID", "S-001"), delivered)
+  archive <- cont_zip(list("a1.csv" = "USUBJID\nS-001\n"), name = "delivery.zip")
 
   shiny::testServer(app_server_dir(), {
     session$setInputs(dta_file = app_upload_value(spec, "spec.yaml"))
@@ -233,7 +234,6 @@ test_that("containers, deliveries and file name conflicts render", {
     read_outputs(session, "amb_error")
     session$setInputs(amb_cancel = 1)
     # The container form compares a file name with the last delivery's archives.
-    archive <- cont_zip(list("a1.csv" = "USUBJID\nS-001\n"), name = "delivery.zip")
     session$setInputs(delivery_files = app_upload_value(archive, "delivery.zip"))
 
     unlock_editing(session)

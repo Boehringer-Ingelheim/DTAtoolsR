@@ -3,7 +3,9 @@
 # stored once as Arrow files rather than re-serialised on every autosave, and
 # every file carrying a user's data is aged out by a retention sweep.
 
-clean_session_file <- function() {
+# Unlike clean_session_file() (helper-shinyapp.R), which removes the snapshots
+# only, this removes the stored tables beside them too.
+clean_session_data <- function() {
   f <- list.files(tempdir(), pattern = "^dtatools_app_session", full.names = TRUE)
   unlink(f, recursive = TRUE, force = TRUE)
   invisible(f)
@@ -102,8 +104,8 @@ test_that("dta_sweep_session_files deletes only expired, unowned session files",
 
 test_that("autosave stores tables once; restore needs the same user; Start over wipes it all", {
   skip_if_not_installed("shiny")
-  clean_session_file()
-  on.exit(clean_session_file(), add = TRUE)
+  clean_session_data()
+  on.exit(clean_session_data(), add = TRUE)
   shiny::testServer(app_server_dir(), {
     session$setInputs(dta_client_id = strrep("9", 32))
     session$setInputs(dta_file = app_file_input("clinical_dta.yaml"))
@@ -153,8 +155,8 @@ test_that("autosave stores tables once; restore needs the same user; Start over 
 
 test_that("a failed autosave is reported once per outage and keeps the last good snapshot", {
   skip_if_not_installed("shiny")
-  clean_session_file()
-  on.exit(clean_session_file(), add = TRUE)
+  clean_session_data()
+  on.exit(clean_session_data(), add = TRUE)
   shown <- list()
   removed <- character(0)
   testthat::local_mocked_bindings(
@@ -232,8 +234,8 @@ test_that("a failed autosave is reported once per outage and keeps the last good
 
 test_that("a table that cannot be written fails the autosave and keeps the last good snapshot", {
   skip_if_not_installed("shiny")
-  clean_session_file()
-  on.exit(clean_session_file(), add = TRUE)
+  clean_session_data()
+  on.exit(clean_session_data(), add = TRUE)
   shown <- list()
   testthat::local_mocked_bindings(
     showNotification = function(ui, ..., duration = 5, id = NULL) {

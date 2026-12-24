@@ -11,6 +11,7 @@
 #   Rscript benchmarks/bench_validation.R
 #   Rscript benchmarks/bench_validation.R --rows 10000,50000,200000 --cols 20
 #   Rscript benchmarks/bench_validation.R --rows 1000000            # slow
+#   Rscript benchmarks/bench_validation.R --rows 5000 --out benchmarks/baseline_test.csv
 #
 # Not part of the package: benchmarks/ is in .Rbuildignore.
 
@@ -31,6 +32,7 @@ arg_value <- function(flag, default) {
 row_counts <- as.numeric(strsplit(arg_value("--rows", "10000,50000,200000"), ",")[[1]])
 n_cols <- as.integer(arg_value("--cols", "20"))
 target_gb <- as.numeric(arg_value("--target-gb", "80"))
+out_path <- arg_value("--out", "benchmarks/baseline.csv")
 
 # ---- fixture generation -----------------------------------------------------
 
@@ -235,7 +237,6 @@ message(sprintf("  linear projection           : %.1f hours", hours))
 message("  (a floor - stages that materialise the table degrade superlinearly")
 message("   past the point the working set stops fitting in RAM)")
 
-out_path <- file.path("benchmarks", "baseline.csv")
 utils::write.csv(results, out_path, row.names = FALSE)
 message("")
 message(sprintf("wrote %s", out_path))
