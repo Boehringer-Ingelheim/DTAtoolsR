@@ -1289,7 +1289,7 @@ identical(plain, gzipped)
 
 The same holds for an anchored pattern (`^clinical_data2\.csv$` matches the
 gzipped form), for `check()`, and for `validate_file_stream()` — a compressed
-file is still scanned in batches rather than expanded into memory, and the row
+file is still scanned in batches, not built as one table, and the row
 numbers it reports are positions in the file.
 
 Only gzip is claimed. Arrow can read other codecs, but accepting a suffix here

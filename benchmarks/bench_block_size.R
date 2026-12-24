@@ -5,13 +5,11 @@
 # `DTAtools.stream_block_size` sets how large a delimited scan's batches are:
 # `batch_rows` only slices a batch that is already larger, so on a delimited
 # file the block IS the batch. The default was Arrow's own 1 MiB for
-# as long as nobody had measured the trade, which left the choice resting on
-# the phrase "a proportional cost in resident memory" -- true, but silent about
-# the constant, and the constant is what decides whether a default is safe on a
-# small machine.
+# as long as nobody had measured what a larger block costs in memory, and that
+# is what decides whether a default is safe on a small machine.
 #
-# This benchmark measures the constant. It sweeps the block size over one
-# fixture and reports, for each:
+# This benchmark measures it. It sweeps the block size over one fixture and
+# reports, for each:
 #
 #   * rows per batch -- what the block buys, and whether a batch clears
 #     `DTAtools.stream_arrow_numeric_min_rows` so the Arrow numeric parse can
@@ -29,11 +27,11 @@
 # script re-invokes itself rather than looping.
 #
 # Every replicate is written to benchmarks/block_size.csv, not a summary of
-# them. The memory columns repeat exactly and need no replication to be
-# believed; the elapsed column does not, and a claim about speed made from one
-# run of each is how a benchmark comes to assert a difference smaller than its
-# own noise. Anything quoted from this file elsewhere in the package should be
-# checkable against the rows, which means the rows have to be there.
+# them. The memory columns differ little between replicates and the elapsed
+# column by seconds, and a claim about speed made from one run of each is how a
+# benchmark comes to assert a difference smaller than its own noise. Anything
+# quoted from this file elsewhere in the package should be checkable against
+# the rows, which means the rows have to be there.
 #
 # Usage:
 #   Rscript benchmarks/bench_block_size.R
@@ -360,10 +358,10 @@ print(by_block, row.names = FALSE)
 message("")
 
 message(sprintf(
-  "pool peak varied by at most %.1f MB across %d replicates -- it is deterministic;",
+  "pool peak varied by at most %.1f MB across %d replicates;",
   max(by_block$pool_spread), reps
 ))
-message("time is not, so it is reported as a median with its full range.")
+message("time is reported as a median with its full range.")
 message("")
 
 # Segment slopes, not one line through the ends: a single average across the

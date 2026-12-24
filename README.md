@@ -312,8 +312,8 @@ dta <- check(dta, quiet = TRUE)
 ```
 
 The results are identical to validating the uncompressed file, including row
-numbers, and `validate_file_stream()` still reads a compressed file in batches
-rather than expanding it into memory. An anchored filename pattern such as
+numbers, and `validate_file_stream()` still reads a compressed file in batches,
+without building it as one table. An anchored filename pattern such as
 `^clinical_data\.csv$` matches the gzipped form too.
 
 ### SAS datasets (.sas7bdat)
@@ -1703,7 +1703,7 @@ directly in vectorised R.
 | `read_file(handler, file)`     | Read a file using a file handler (`DTAFileCSV`, etc.)       |
 | `open_file(handler, file)`     | Open a file lazily as an Arrow `Dataset` (the counterpart of `read_file()`) |
 | `check(x, force, persist, quiet, batch_rows, max_errors, …)` | Validate all datasets/tables; returns the updated object |
-| `validate_file_stream(specs, path, …)` | Validate a delimited file by scanning it, without loading it into memory |
+| `validate_file_stream(specs, path, …)` | Validate a delimited file by scanning it, without loading it |
 | `cache_as_parquet(specs, path, …)` | Rewrite a delimited file as Parquet for repeated validation (measure first) |
 | `results(x)`                   | Summary table: status and per-axis error counts per table   |
 | `messages(x)`                  | Detailed error table: id, source, row, column, rule, message |

@@ -1716,7 +1716,7 @@ invalidate_by_spec_change <- function(x, tables = NULL) {
 #'     \item{artifact_dir}{Character or NULL. Optional output directory for
 #'       persisted validation artifacts.}
 #'     \item{quiet}{Logical. If TRUE, suppresses console output. Default is FALSE.}
-#'     \item{batch_rows}{Integer. Rows per batch when scanning a table that was
+#'     \item{batch_rows}{Integer. The most rows in a batch of a table that was
 #'       loaded with \code{stream = "always"}. Ignored for a table held in
 #'       memory. Defaults to
 #'       \code{getOption("DTAtools.stream_batch_rows", 131072L)}. On a delimited

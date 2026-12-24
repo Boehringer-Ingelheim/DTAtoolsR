@@ -51,7 +51,7 @@ first block over it.
 Time is the weaker half of the case and is reported as such. Median over
 three replicates: 19.5 s at 1 MiB, 14.7 s at 8 MiB, 12.9 s at 16 MiB, with
 ranges (12.7-15.6 s and 10.7-13.2 s for the latter two) that overlap. 16 MiB
-is the faster setting and a fair override where there is memory to spare; it
+had the lower median and is a fair override where there is memory to spare; it
 is not the default because its pool peak on that file was 69 MB above that
 of 8 MiB, and how that difference changes with the machine was not measured.
 Past 16 MiB there is nothing left to buy: 32 MiB yields the same thirteen

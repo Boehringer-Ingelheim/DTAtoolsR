@@ -964,7 +964,7 @@ dta_emit_summary_message <- function(summary_message) {
 #'       ones skipped as unchanged (see \code{\link{results}()}); a table with
 #'       status \code{"unspecified"} records none. NULL generates one. The
 #'       dataset methods take the argument too.}
-#'     \item{batch_rows}{Integer. Rows per batch when scanning a table that was
+#'     \item{batch_rows}{Integer. The most rows in a batch of a table that was
 #'       loaded with \code{stream = "always"} (see \code{\link{load_file}}).
 #'       Ignored for tables held in memory. Defaults to
 #'       \code{getOption("DTAtools.stream_batch_rows", 131072L)}. On a delimited
