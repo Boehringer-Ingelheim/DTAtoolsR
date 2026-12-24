@@ -425,6 +425,52 @@ test_that("a template dataset reference cannot escape the template directory", {
   expect_identical(fn(normalizePath(secret, winslash = "/", mustWork = TRUE), tpl), "")
 })
 
+test_that("a reference with a directory part never falls back to a bundled file of that name", {
+  root <- tempfile()
+  dir.create(file.path(root, "tpl"), recursive = TRUE)
+  on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+  tpl <- file.path(root, "tpl", "t.yaml")
+
+  fn <- app_fn("resolve_template_dataset_path")
+  # The bare name reaches the bundled file; no other spelling of it does.
+  expect_identical(basename(fn("gf_dataset.yaml", tpl)), "gf_dataset.yaml")
+  refused <- c(
+    "../gf_dataset.yaml", "..\\gf_dataset.yaml", "sub/gf_dataset.yaml",
+    paste0(normalizePath(root, winslash = "/"), "/gf_dataset.yaml"), "..", "."
+  )
+  for (ref in refused) {
+    expect_identical(fn(ref, tpl), "", info = ref)
+  }
+})
+
+test_that("a link beside the template that leads outside it is not replaced by a bundled file", {
+  root <- withr::local_tempdir()
+  folder <- file.path(root, "tpl")
+  outside <- file.path(root, "outside")
+  dir.create(folder)
+  dir.create(outside)
+  link <- file.path(folder, "gf_dataset.yaml")
+  # A file symlink needs a privilege on Windows; a junction (to a folder) none.
+  made <- if (.Platform$OS.type == "windows") {
+    Sys.junction(outside, link)
+  } else {
+    file.create(file.path(outside, "gf_dataset.yaml"))
+    file.symlink(file.path(outside, "gf_dataset.yaml"), link)
+  }
+  skip_if_not(isTRUE(made), "links cannot be created here")
+
+  fn <- app_fn("resolve_template_dataset_path")
+  expect_identical(fn("gf_dataset.yaml", file.path(folder, "t.yaml")), "")
+  # Nor is a file reached through a link to a folder, whatever its name.
+  writeLines("id: x", file.path(outside, "ds.yaml"))
+  link_folder <- if (.Platform$OS.type == "windows") Sys.junction else file.symlink
+  expect_true(link_folder(outside, file.path(folder, "away")))
+  expect_identical(fn("away/ds.yaml", file.path(folder, "t.yaml")), "")
+  # And when the link leads nowhere.
+  unlink(outside, recursive = TRUE)
+  expect_identical(fn("gf_dataset.yaml", file.path(folder, "t.yaml")), "")
+})
+
 # ---- dta_template_choices / default / allow_custom -------------------------
 
 test_that("dta_template_choices() expands a plain character vector of choices", {

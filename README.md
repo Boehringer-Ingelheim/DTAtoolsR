@@ -49,8 +49,7 @@ once installed).
 - File-presence validation (`DTADataSetFile`) for non-tabular deliverables
 - Detailed, queryable validation results (`results()`, `messages()`,
   `inspect()`, `explain_messages()`)
-- Export validated tables to disk with optional compression and MD5
-  checksums
+- Export tables to disk with optional compression and MD5 checksums
 - Generate Word documentation tables directly from specifications, or the
   whole agreement as a document (`write_dta()`)
 - Generate a standalone, self-contained HTML validation report
@@ -845,11 +844,15 @@ datasets(dta_mixed, "clinical_data")
 dta_mixed[["delivery_manifest"]]
 ```
 
-### Write validated data to file
+### Write a table to file
 
-Use `write_table_to_file()` to export a validated table with optional
-sorting, compression, and an MD5 checksum sidecar file. This ensures only
-tables that have already passed validation are written to disk.
+Use `write_table_to_file()` to export a table with optional sorting,
+compression, and an MD5 checksum sidecar file. It does not require the table
+to have passed validation. It does refuse, with a `dta_import_values_lost`
+error, a table in which a column that held values unreadable as their declared
+type still has a missing value: writing such a value as an empty cell would
+change what the file says. A repaired column that holds another blank is
+refused too. See `?write_table_to_file`.
 
 ```r
 write_table_to_file(
@@ -1040,7 +1043,7 @@ write_validation_report(dta, "validation_report.html")
 YAML, upload a data file per dataset, run validation, browse the errors, edit
 the metadata and export the document — including the HTML validation report,
 via a "Report" download button alongside the CSV/TSV/XLSX exports. It needs
-the suggested packages **shiny**, **bslib** and **DT**. Datasets of every type
+the suggested packages **shiny**, **bslib**, **DT** and **shinyjs**. Datasets of every type
 — tabular, matrix and file — can be added and edited there; a matrix dataset
 gets a Row labels editor and a Matrix layout editor for its data columns, size
 and cell values.
@@ -1704,7 +1707,7 @@ row-level validation.
 | `colspec(x, id)`               | Single DTAColumnSpec by column ID                            |
 | `rules(x)`                     | List of DTARule objects from a collection or dataset          |
 | `metadata(x)`                  | DTAMetaData from a DTA object                                |
-| `write_table_to_file(...)`     | Write a validated table to disk (TSV/CSV, gzip, MD5)         |
+| `write_table_to_file(...)`     | Write a table to disk (TSV/CSV, gzip, MD5)                   |
 | `write_columns_to_yaml(x, file)` | Serialise specs to YAML                                    |
 | `write_columns_to_json(x, file)` | Serialise specs to JSON                                    |
 | `write_dta(x, file, format)`   | Write the whole DTA as a document (docx, pdf, md)            |

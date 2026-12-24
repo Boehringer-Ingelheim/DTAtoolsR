@@ -485,6 +485,29 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #'   byte order mark (\code{"UTF-16"}, \code{"UTF-32"}) writes it once, at the
 #'   start of the file.
 #' @param ... Additional arguments passed to write.table.
+#' @details
+#' A typed table is refused with a \code{dta_import_values_lost} error when a
+#' column in which typing it left values unread (they could not be read as
+#' their declared type) is still in the table and still holds a missing value
+#' (\code{NA} or blank text): such a value was typed as missing, so the file would not reproduce it and
+#' would reach a different validation verdict. No file is written, and a file
+#' the call was to replace is left unchanged. The record does not say which
+#' missing value is which once a table has been edited, so a column that was
+#' repaired but holds another blank is refused too: remove its missing values,
+#' or correct the delivery and load it again. A CSV or TSV delivery loaded with
+#' \code{stream = "always"} keeps the delivered text of such a value, and that
+#' text is what is written.
+#'
+#' The record travels with the table as an attribute and names the columns, so
+#' it stays when values are repaired in R and when the table is typed again;
+#' loading the delivery again starts a new one. Until then
+#' \code{\link{check}()} can go on reporting repaired values as import errors.
+#' Renaming a column, or building a new data frame from the table, loses the
+#' record or part of it, and the refusal with it: for example
+#' \code{subset()}, \code{transform()}, \code{merge()},
+#' \code{dplyr::group_by()}, selecting columns of a data frame with \code{[},
+#' building one anew from its columns, or combining tables (at most the first
+#' one's record is kept).
 #' @return Invisibly, a list with \code{tables} (the data as written),
 #'   \code{table} (the table's name), \code{md5sum} (the checksum as a
 #'   single string, or \code{NA_character_} when \code{get_md5sum = FALSE}),
@@ -586,6 +609,33 @@ write_table_to_file <- function(
     as.data.frame(table_data, check.names = FALSE),
     path = source_file
   )
+
+  # A value the import could not read as its declared type is NA in the typed
+  # table, and writing it would turn a bad value into an empty cell. Typing
+  # records on the table where that happened; the record stays through edits,
+  # so it stops the export only for a column that is still there and still has
+  # a missing value: NA, or the blank text that typing reads as missing.
+  lost <- attr(table_data, "dta_import_lost", exact = TRUE)
+  # A column that is no longer in the table reads as NULL: nothing missing.
+  blank <- vapply(lost$column, function(column) {
+    x <- table_data[[column]]
+    any(is.na(x)) || ((is.character(x) || is.factor(x)) && any(trimws(x) %in% ""))
+  }, logical(1))
+  if (any(blank)) {
+    lost <- lost[blank, ]
+    columns <- unique(lost$column)
+    n_lost <- dta_narrow_count(sum(lost$n))
+    cli::cli_abort(
+      c(
+        "The table cannot be written: values may be lost.",
+        "x" = "{n_lost} value{?s} could not be read as the declared type when the table was typed, e.g. {.val {lost$raw[[1]]}} in column {.field {columns[[1]]}}.",
+        "x" = "{cli::qty(columns)}Column{?s} {.field {columns}} still {?has/have} missing values.",
+        "i" = "{cli::qty(columns)}Correct the delivery and load it again, or remove the missing values of {?that column/those columns}: fill them in, drop their rows or drop the column{?s}.",
+        "i" = "Or load a CSV or TSV delivery with {.code stream = \"always\"}, which keeps such a value as text."
+      ),
+      class = "dta_import_values_lost"
+    )
+  }
 
   # Unquoted output is only a table again if no cell or column name contains
   # the separator, a line break or a quote: write.table() writes them raw, and

@@ -1263,3 +1263,21 @@ limitations:
       millions of groups or keys needs that memory whatever the batch size. The
       memory case measures a delivery whose one uniqueness rule Arrow counts,
       and no group rule.
+
+  - id: LIM-045
+    title: A renamed column or a rebuilt data frame is exported with an empty cell where a value could not be read
+    affects: [REQ-EXPORT-026, REQ-FILE-029]
+    reference: >
+      R/DTADataSetTabular-class.R (write_table_to_file);
+      tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-035)
+    consequence: >
+      Typing records on the table, by column name, where a value could not be
+      read, and write_table_to_file() refuses the export while such a column
+      still has a missing value. A column renamed afterwards no longer matches
+      the record, and a data frame built anew from the typed one (subset(),
+      transform(), merge(), dplyr::group_by(), selecting columns of a data
+      frame with [, combining tables) loses the record or part of it. The
+      missing value is then written as an empty cell, and the file can validate
+      where the delivery did not. Correct the delivery and load it again instead
+      of renaming or rebuilding a table that has import errors, or look for
+      import errors before editing it.

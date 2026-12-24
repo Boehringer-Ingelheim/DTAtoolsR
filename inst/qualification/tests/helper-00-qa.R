@@ -182,6 +182,13 @@ qa_requires <- function(...) {
   invisible(TRUE)
 }
 
+qa_skip_unless_linked <- function(made) {
+  if (!isTRUE(made)) {
+    testthat::skip("no link can be created in the temporary folder")
+  }
+  invisible(TRUE)
+}
+
 qa_skip_unless_scale <- function(tier) {
   order <- c(quick = 1L, standard = 2L, full = 3L)
   if (order[[qa_scale()]] < order[[tier]]) {

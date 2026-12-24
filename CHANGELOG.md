@@ -80,9 +80,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - `check()` of a query over a streamed file that had been removed, or whose
   converted copy had been cleaned up, aborted with an Arrow error; the table now
-  fails and names the file, as a streamed table does. A query over, or a union of, deliveries in another encoding of which
-  one had changed was judged on the converted copy of the old file; it now
-  fails. Load that file again and build the query or union from the new table.
+  fails and names the file, as a streamed table does. A query over, or a union
+  of, deliveries in another encoding of which one had changed was judged on the
+  converted copy of the old file; it now fails. Load that file again and build
+  the query or union from the new table.
 
 - `check()` failed a streamed table over a file system other than the local one
   (an S3 bucket, a subtree) as "file not found". Such a table is now judged,
@@ -98,6 +99,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   "Should be" now states what the check recorded, or else the finding's own
   message.
 
+- `write_table_to_file()` refuses a table from which the import left values out.
+  A value that cannot be read as its declared type (text in a `SAS Num` column,
+  say) is missing in the loaded table, and it was written as an empty cell, so
+  the written file could validate clean where the delivery had failed. The call
+  now stops with class `dta_import_values_lost`, names the number of such values,
+  the first one and the columns, and writes nothing. It refuses only while such a
+  column is still in the table and still has a missing value, so a table repaired
+  in R (the value filled in, the row or the column dropped) is written. A column
+  that was repaired but holds another blank is refused too: fill or remove its
+  missing values, or correct the delivery and load it again. A CSV or TSV
+  delivery loaded with `stream = "always"` keeps the delivered text of such a
+  value, and that text is what is written. Renaming the column, or building a
+  new data frame from the table, loses the refusal (see
+  `?write_table_to_file`).
+- A template's `datasets:` reference with a directory part (`../x.yaml`,
+  `sub/x.yaml`, an absolute path) that did not resolve inside the template's
+  folder was answered with a bundled file of the same name, if there was one:
+  the document was built from a different dataset and nothing said so. Such a
+  reference now resolves to nothing and creation is refused; only a bare file
+  name still reaches a bundled file, and only when the template's folder holds
+  nothing of that name (a link there that leads outside it is refused too).
 - The installation qualification fails on a file under the installed `shiny/`
   or `extdata/` folder that the released file list does not hold (IQ-ENV-025);
   only altered and missing files were detected.
