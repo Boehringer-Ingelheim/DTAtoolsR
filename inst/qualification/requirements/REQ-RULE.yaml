@@ -250,11 +250,15 @@ requirements:
   - id: REQ-RULE-022
     text: >
       A grouped rule shall partition the table by all of its grouping columns
-      and evaluate its constraints once per group.
+      and evaluate its constraints once per group. The order in which
+      violating groups are reported shall not depend on the locale of the
+      session.
     risk: high
     category: functional
     covers: [DTARuleGroupCondition, rule_check_group_condition]
-    source: R/evaluateRules.R
+    source: >
+      R/evaluateRules.R (the groups are sorted in byte order); CHANGELOG.md,
+      "Grouped-rule violations report in byte order, identically everywhere"
 
   - id: REQ-RULE-023
     text: >

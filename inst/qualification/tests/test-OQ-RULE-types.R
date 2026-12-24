@@ -113,9 +113,11 @@ test_that("OQ-RULE-024 | a range rule accepts its bounds either way round | REQ-
   by_min_max <- rule_check_range(
     DTARuleColRange(id = "r", columns = "AGE", min = 18, max = 70), frame
   )
+  # 17 and 71 lie outside 18 to 70; 30 does not.
   qa_step(
-    "a range and a min/max pair naming the same band agree",
-    rt_violations(by_range), rt_violations(by_min_max)
+    "a range and a min/max pair naming the same band both find the two values outside it",
+    list(range = 2L, min_max = 2L),
+    list(range = rt_violations(by_range), min_max = rt_violations(by_min_max))
   )
 })
 
@@ -141,6 +143,14 @@ test_that("OQ-RULE-026 | a range rule requires exactly one target column | REQ-R
   qa_step(
     "naming two columns is refused at construction with the range-columns class",
     TRUE, inherits(err, "dta_rule_range_columns")
+  )
+  none <- tryCatch(
+    DTARuleColRange(id = "r", columns = character(0), range = c(1, 2)),
+    error = function(e) e
+  )
+  qa_check(
+    "naming no column is refused as well, naming what is missing",
+    inherits(none, "condition") && grepl("columns", conditionMessage(none), fixed = TRUE)
   )
 })
 

@@ -321,7 +321,8 @@ method(rules, DTAColumnSpecCollection) <- function(x, ...) {
 #' @importFrom cli cli_abort cli_alert
 #' @export
 #'
-#' @param file Character. Path to the YAML file containing specifications.
+#' @param file Character. Path to the YAML file containing specifications. A URL
+#'   or a connection is read too.
 #' @return An object of class DTAColumnSpecCollection.
 #' @examples
 #' # Sample YAML file content
@@ -350,6 +351,7 @@ method(rules, DTAColumnSpecCollection) <- function(x, ...) {
 #' specs <- import_specs_from_yaml(yaml_file)
 #' specs
 import_specs_from_yaml <- function(file) {
+  dta_require_spec_file(file, "YAML")
   yaml <- yaml::read_yaml(file)
 
   if (is.null(yaml$columns)) {
@@ -431,7 +433,9 @@ specs_from_list <- function(
 
   if (length(columns) > 0) {
     dta_columns <- lapply(columns, dta_column_spec_from_list)
-    lapply(dta_columns, dta_warn_numeric_values_on_text_column)
+    # On the values as written: the constructor has already turned a number in
+    # a list that also holds text into text.
+    Map(dta_warn_numeric_values_on_text_column, dta_columns, lapply(columns, `[[`, "values"))
   }
 
   return(DTAColumnSpecCollection(
@@ -493,6 +497,34 @@ dta_rule_from_list <- function(x) {
   do.call(DTARuleFactory, x)
 }
 
+# A path that names no file is refused here, with the class the other readers
+# use: left to the parser, yaml raises a translated connection error that does
+# not name the path, and jsonlite reads the path itself as JSON text. What the
+# parser reads without such a file passes: a connection, a URL it opens and,
+# for JSON, the text itself.
+dta_require_spec_file <- function(file, format) {
+  # For JSON, character input holding a brace and a double quote, in one string
+  # or across several lines, is taken for the specification itself and handed
+  # to the parser, whatever stands before the brace (a byte-order mark, an
+  # empty line, a comment). A path holding both is not checked here either.
+  holds <- function(mark) any(grepl(mark, file, fixed = TRUE, useBytes = TRUE))
+  json_text <- format == "JSON" && is.character(file) && holds("{") && holds("\"")
+  if (inherits(file, "connection") || json_text) {
+    return(invisible(NULL))
+  }
+  if (!is.character(file) || length(file) != 1L) {
+    cli::cli_abort(
+      "{.arg file} must be one {format} file path, URL or connection.",
+      class = "dta_file_argument_invalid"
+    )
+  }
+  url <- if (format == "JSON") "^https?://" else "^(file|https?|ftps?)://"
+  if (!grepl(url, file) && !file.exists(file)) {
+    cli::cli_abort("{format} file does not exist: {.file {file}}", class = "dta_file_not_found")
+  }
+  invisible(NULL)
+}
+
 #' @title Warn About Permitted Values YAML Read as Numbers
 #' @description
 #' YAML applies implicit typing to unquoted scalars, so `values: [1.10, 2.00]`
@@ -503,16 +535,12 @@ dta_rule_from_list <- function(x) {
 #' The original spelling is gone by the time the parser hands the list over, so
 #' this cannot be repaired here. It can only be pointed at.
 #' @param spec A `DTAColumnSpec`.
+#' @param written The `values` as the specification holds them: in a list that
+#'   mixes numbers and text, `spec` holds the numbers as text already.
 #' @return `invisible(NULL)`, called for the warning.
 #' @keywords internal
-dta_warn_numeric_values_on_text_column <- function(spec) {
-  values <- spec@values
-  if (is.null(values) || length(values) == 0) {
-    return(invisible(NULL))
-  }
-
-  flat <- unlist(values, use.names = FALSE)
-  if (!is.numeric(flat)) {
+dta_warn_numeric_values_on_text_column <- function(spec, written) {
+  if (!any(rapply(as.list(written), is.numeric, how = "unlist"))) {
     return(invisible(NULL))
   }
 
@@ -529,7 +557,7 @@ dta_warn_numeric_values_on_text_column <- function(spec) {
   }
 
   cli::cli_warn(c(
-    "Column {.field {spec@id}} holds text, but its permitted {.field values} \\
+    "Column {.field {spec@id}} holds text, but permitted {.field values} of it \\
      were read as numbers.",
     x = "YAML reads an unquoted {.code 1.10} as the number {.val {1.1}}, so a \\
          value written {.val 1.10} in the data will not match.",
@@ -570,7 +598,10 @@ dta_warn_numeric_values_on_text_column <- function(spec) {
 #' of the YAML counterpart is \code{\link{import_specs_from_yaml}}.
 #' @importFrom jsonlite fromJSON
 #' @export
-#' @param file Character. Path to the JSON file containing specifications.
+#' @param file Character. Path to the JSON file containing specifications. An
+#'   http(s) URL and a connection that is unopened or opened in binary mode are
+#'   read too, and so is the JSON text itself, told from a path by holding an
+#'   opening brace and a double quote.
 #' @examples
 #' specs <- create_example_DTAColumnSpecCollection()
 #' json_file <- tempfile(fileext = ".json")
@@ -581,6 +612,7 @@ dta_warn_numeric_values_on_text_column <- function(spec) {
 #'
 #' @return A DTAColumnSpecCollection object.
 import_specs_from_json <- function(file) {
+  dta_require_spec_file(file, "JSON")
   json <- jsonlite::fromJSON(file, simplifyVector = FALSE)
   if (is.null(json$columns)) {
     cli::cli_abort("JSON file must contain a 'columns' section.")

@@ -176,16 +176,21 @@ requirements:
 
   - id: REQ-TYPE-012
     text: >
-      Strict numeric conversion shall read "42" and " 42 " as 42, "-3.5" as
-      -3.5, "1e3" as 1000, "0x10" as 16 and "Inf" as infinity, none of them
-      missing or unconvertible; shall mark "", "   " and NA missing and not
-      unconvertible, with no value; shall mark "abc", "1,5" and "TRUE"
-      unconvertible and not missing, with no value; and shall mark "NaN"
-      unconvertible and not missing, with the value NaN.
+      Strict numeric conversion shall read "42" and " 42 " as 42, "+12" and
+      "012" as 12, "-3.5" as -3.5, "1e3" as 1000, "0x10" as 16, and "Inf" and
+      "-Inf" as the infinities, none of them missing or unconvertible; shall
+      mark "", "   " and NA missing and not unconvertible, with no value; shall
+      mark "abc", "1,5", "TRUE", "N/A" and "NULL" unconvertible and not
+      missing, with no value; and shall mark "NaN" unconvertible and not
+      missing, with the value NaN.
     risk: high
     category: functional
     covers: [apply_rules, check]
     source: >
+      DTA_YAML_GUIDE.md, "matrix.cells -- what every cell may hold", which reads
+      a cell exactly as a tabular column of the same type (the missing forms,
+      "+12", "012", "1e3", "NaN", "Inf", "-Inf", "N/A", "NULL", "abc", "1,5";
+      an infinity is a number that the finiteness check then refuses);
       vignettes/DTAtools.Rmd, table of raw matrix cells (the missing forms,
       white space only, surrounding blanks, exponent, hexadecimal "as in
       tabular data", "NaN", "Inf", "abc", "1,5"); README.md (a numeric column:

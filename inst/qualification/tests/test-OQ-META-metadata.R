@@ -54,7 +54,8 @@ qmeta_full <- function() {
     template = list(id = "clinical-transfer", version = "1.0"),
     study = list(id = "DEMO-001", protocol_id = "PROTOCOL-01"),
     sections = list(
-      responsibilities = list(title = "Responsibilities", text = "Review files.\n\nReport discrepancies.")
+      responsibilities = list(title = "Responsibilities", text = "Review files.\n\nReport discrepancies."),
+      retention = list(title = "Retention", text = "Keep the files for ten years.")
     ),
     dtatools_version = "1.2.3"
   )
@@ -208,9 +209,13 @@ test_that("OQ-META-006 | a bare ISO date, a date with trailing text, and a datel
     list(
       column = "transmission$date_first_transfer",
       raw = "2026-12-31 at the earliest",
+      declared_type = "Date",
       reason = "trailing_residue"
     ),
-    list(column = issues$column[[1]], raw = issues$raw[[1]], reason = issues$reason[[1]])
+    list(
+      column = issues$column[[1]], raw = issues$raw[[1]],
+      declared_type = issues$declared_type[[1]], reason = issues$reason[[1]]
+    )
   )
   qa_step("the import issue carries no row - metadata has none", TRUE, is.na(issues$row[[1]]))
 })
@@ -244,28 +249,28 @@ test_that("OQ-META-008 | validate_transmission_dates flags a first-transfer date
   ))
   result_bad <- validate_transmission_dates(bad)
   qa_step("an inverted date range is invalid", FALSE, result_bad$is_valid)
-  qa_step(
-    "the message names the problem",
-    "date_first_transfer cannot be after date_last_transfer",
-    result_bad$messages
+  qa_check("the messages are character", is.character(result_bad$messages))
+  message <- paste(result_bad$messages, collapse = " ")
+  qa_check(
+    "the message names the problem: both transfer dates",
+    grepl("date_first_transfer", message, fixed = TRUE) && grepl("date_last_transfer", message, fixed = TRUE)
   )
 
-  ok <- DTAMetaData(transmission = list(
-    date_first_transfer = as.Date("2026-01-01"),
-    date_last_transfer = as.Date("2026-06-01")
-  ))
-  qa_step(
-    "dates in order are valid, with the documented fixed message",
-    list(is_valid = TRUE, messages = "All transmission dates are valid"),
-    validate_transmission_dates(ok)
+  # "No later than" includes the same day.
+  valid <- list(
+    "dates in order" = DTAMetaData(transmission = list(
+      date_first_transfer = as.Date("2026-01-01"), date_last_transfer = as.Date("2026-06-01")
+    )),
+    "first and last transfer on the same day" = DTAMetaData(transmission = list(
+      date_first_transfer = as.Date("2026-03-15"), date_last_transfer = as.Date("2026-03-15")
+    )),
+    "no transmission data" = DTAMetaData(title = "no transmission")
   )
-
-  none <- DTAMetaData(title = "no transmission")
-  qa_step(
-    "no transmission data at all is reported valid, not an error",
-    list(is_valid = TRUE, messages = "No transmission data to validate"),
-    validate_transmission_dates(none)
-  )
+  for (label in names(valid)) {
+    result <- validate_transmission_dates(valid[[label]])
+    qa_step(paste0(label, ": is_valid"), TRUE, result$is_valid)
+    qa_check(paste0(label, ": the messages are character"), is.character(result$messages))
+  }
 })
 
 # ---- accessors ----------------------------------------------------------------------
@@ -431,55 +436,79 @@ test_that("OQ-META-017 | a full metadata document survives a YAML round trip | R
   qa_step("supplier survives", original@supplier, restored@supplier)
   qa_step("template survives - it is machine-owned provenance and must round-trip exactly", original@template, restored@template)
   qa_step("dtatools_version survives as the same text", "1.2.3", restored@dtatools_version)
-  qa_step(
-    "transmission's own dates survive, once read back through the same date parser that wrote them",
-    format(original@transmission$date_first_transfer, "%Y-%m-%d"),
-    format(restored@transmission$date_first_transfer, "%Y-%m-%d")
-  )
+  qa_step("the whole transmission survives, its dates as dates", original@transmission, restored@transmission)
+  qa_step("every section survives, title and text", original@sections, restored@sections)
 
   qa_step(
-    "version_history's own dates come back as character (as loaded from YAML), which the class documents as legitimate",
-    "character", class(restored@version_history[[1]]$date)
+    "every version_history record survives, its date as the ISO text it was written as",
+    list(
+      list(version = "1.0", date = "2025-10-01", changes = "Initial version"),
+      list(version = "2.0", date = "2026-01-15", changes = "Final review and approval")
+    ),
+    restored@version_history
   )
   qa_step(
-    "and get_version_history_df() still normalises them back to the original Date",
-    format(original@version_history[[1]]$date, "%Y-%m-%d"),
-    format(get_version_history_df(restored)$date[[1]], "%Y-%m-%d")
+    "and get_version_history_df() still normalises them back to the original Dates",
+    c("2025-10-01", "2026-01-15"),
+    format(get_version_history_df(restored)$date, "%Y-%m-%d")
   )
 })
 
 test_that("OQ-META-018 | import_issues is never written to YAML, but the original text of a qualified date is, so a round trip reproduces the issue | REQ-META-017 REQ-META-018", {
-  original <- DTAMetaData(title = "t", transmission = list(date_last_transfer = "2026-12-31 at the earliest"))
-  qa_step("the source object has one import issue", 1L, nrow(metadata_import_errors(original)))
+  # Every kind of issue the requirement names, on each field that can raise it:
+  # the text, the reason, and the date it resolves to (none for a phrase).
+  cases <- list(
+    list(field = "date", raw = "2026-05-01 pending signature", reason = "trailing_residue", resolved = "2026-05-01"),
+    list(field = "date", raw = "after approval", reason = "not_convertible", resolved = NA_character_),
+    list(field = "date_first_transfer", raw = "2026-01-10 in the morning", reason = "trailing_residue", resolved = "2026-01-10"),
+    list(field = "date_last_transfer", raw = "2026-12-31 at the earliest", reason = "trailing_residue", resolved = "2026-12-31")
+  )
+  value_of <- function(md, field) if (field == "date") md@date else md@transmission[[field]]
+  written_of <- function(x, field) if (field == "date") x$date else x$transmission[[field]]
+  round_trip <- function(md) {
+    path <- file.path(qa_tempdir(), "metadata.yaml")
+    yaml::write_yaml(as.list(md), path)
+    do.call(DTAMetaData, qa_read_yaml(path))
+  }
 
-  as_list <- as.list(original)
-  qa_check(
-    "as.list() never carries import_issues - it is derived from the data, not author-supplied",
-    !"import_issues" %in% names(as_list)
-  )
-  qa_step(
-    "the qualifying text itself is written, not just the resolved Date",
-    "2026-12-31 at the earliest", as_list$transmission$date_last_transfer
-  )
+  for (case in cases) {
+    label <- paste0(case$field, " '", case$raw, "'")
+    original <- if (case$field == "date") {
+      DTAMetaData(title = "t", date = case$raw)
+    } else {
+      DTAMetaData(title = "t", transmission = stats::setNames(list(case$raw), case$field))
+    }
+    qa_step(paste0(label, ": the source object has one import issue"), 1L, nrow(metadata_import_errors(original)))
 
-  path <- file.path(qa_tempdir(), "dirty.yaml")
-  yaml::write_yaml(as_list, path)
-  restored <- do.call(DTAMetaData, qa_read_yaml(path))
+    as_list <- as.list(original)
+    qa_check(paste0(label, ": as.list() never carries import_issues"), !"import_issues" %in% names(as_list))
+    qa_step(paste0(label, ": the original text is written"), case$raw, written_of(as_list, case$field))
 
-  restored_issues <- metadata_import_errors(restored)
-  qa_step(
-    "the reloaded document reports the one import issue it started with",
-    1L, nrow(restored_issues)
-  )
-  qa_step(
-    "and the issue carries the same reason and the same raw text",
-    list(reason = "trailing_residue", raw = "2026-12-31 at the earliest"),
-    list(reason = restored_issues$reason[[1]], raw = restored_issues$raw[[1]])
-  )
-  qa_step(
-    "the date itself still resolves to 2026-12-31",
-    "2026-12-31", format(restored@transmission$date_last_transfer, "%Y-%m-%d")
-  )
+    restored <- round_trip(original)
+    issues <- metadata_import_errors(restored)
+    qa_step(paste0(label, ": the reloaded document reports one issue"), 1L, nrow(issues))
+    qa_step(
+      paste0(label, ": with the same reason and raw text"),
+      list(reason = case$reason, raw = case$raw),
+      list(reason = issues$reason[[1]], raw = issues$raw[[1]])
+    )
+    qa_step(
+      paste0(label, ": and the date it resolved to"),
+      case$resolved, format(value_of(restored, case$field), "%Y-%m-%d")
+    )
+
+    # A value changed after loading is written as itself and carries no issue.
+    changed <- original
+    if (case$field == "date") {
+      changed@date <- as.Date("2027-02-03")
+    } else {
+      changed@transmission[[case$field]] <- as.Date("2027-02-03")
+    }
+    qa_step(paste0(label, ": a changed value is written as itself"), "2027-02-03", written_of(as.list(changed), case$field))
+    reread <- round_trip(changed)
+    qa_step(paste0(label, ": and reads back without an issue"), 0L, nrow(metadata_import_errors(reread)))
+    qa_step(paste0(label, ": as the new date"), "2027-02-03", format(value_of(reread, case$field), "%Y-%m-%d"))
+  }
 })
 
 # ---- the tool version stamp --------------------------------------------------------

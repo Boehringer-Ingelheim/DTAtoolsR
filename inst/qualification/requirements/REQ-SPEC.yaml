@@ -67,12 +67,23 @@ requirements:
 
   - id: REQ-SPEC-006
     text: >
-      A value written in a specification shall keep the text it was written
-      with, so that a code such as 007 is not silently read as the number 7.
+      A quoted value written in a specification shall keep the text it was
+      written with, so that a code such as "007" is read as 007. Among the
+      permitted values of a text column, an unquoted value that YAML reads as
+      a number shall not be taken silently: reading the specification shall
+      warn, naming the column. Among those of a numeric column, an unquoted
+      decimal number that the column's type admits, whose whole-number part
+      does not begin with a zero followed by a further digit, and that is at
+      most 2147483647 in magnitude where it has no fraction, shall be read as
+      that number and raise no warning. What YAML makes of other unquoted
+      spellings is a limitation (LIM-046).
     risk: high
     category: integrity
     covers: [import_specs_from_yaml, DTAColumnSpec]
-    source: README section "YAML Column Format"
+    source: >
+      README section "YAML Column Format"; DTA_YAML_GUIDE.md, the YAML
+      pitfalls (quote anything that must stay text; an unquoted number is a
+      number; quote all values of a text column)
 
   # ---- constructing a specification directly -----------------------------------
 
@@ -142,7 +153,7 @@ requirements:
       accepts.
     risk: medium
     category: interface
-    covers: [DTADataSetFactory, DTAFileFactory, DTAColumnSpecStructureFactory]
+    covers: [DTADataSetFactory, DTAFileFactory, DTAColumnSpecStructureFactory, DTARuleFactory]
     source: R/DTADataSet-class.R
 
   # ---- writing a specification back --------------------------------------------

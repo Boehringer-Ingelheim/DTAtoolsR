@@ -4,10 +4,13 @@
 \alias{dta_warn_numeric_values_on_text_column}
 \title{Warn About Permitted Values YAML Read as Numbers}
 \usage{
-dta_warn_numeric_values_on_text_column(spec)
+dta_warn_numeric_values_on_text_column(spec, written)
 }
 \arguments{
 \item{spec}{A \code{DTAColumnSpec}.}
+
+\item{written}{The \code{values} as the specification holds them: in a list that
+mixes numbers and text, \code{spec} holds the numbers as text already.}
 }
 \value{
 \code{invisible(NULL)}, called for the warning.

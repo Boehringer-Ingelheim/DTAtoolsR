@@ -67,6 +67,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- A specification that lists an unquoted number beside text for a text column,
+  such as `values: [007, "A"]`, warns like one that lists only numbers. The
+  number was turned into text (`"7"`) without a word.
+- `DTARuleFactory()` names the supported rule types when it refuses one, as the
+  other factories do. An empty or double `type`, which ended in R's translated
+  `switch()` error, and a missing one are refused in the same terms.
+- `import_specs_from_yaml()` and `import_specs_from_json()` refuse a file that
+  does not exist with a `dta_file_not_found` condition naming the path, as the
+  other readers do. The YAML reader raised a translated connection error that
+  did not name the file, and the JSON reader read the path itself as JSON text.
+  A URL, a connection and, for JSON, the text itself (a string holding a `{`
+  and a `"`) are read as before. No path, or two, is refused with
+  `dta_file_argument_invalid`. `import_specs_from_yaml("stdin")` read the
+  process's standard input and is now refused as a missing file; pass
+  `file("stdin")` to read standard input. Where the working directory holds a
+  file called `stdin`, the path is accepted and standard input, not that file,
+  is still what is read.
 - `inspect()` on a streamed table, or on a query over a dataset, whose file had
   been rewritten after `check()` showed the new file's rows as those of the old
   findings, and `write_table_to_file()` exported them. Both now stop with a

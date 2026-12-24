@@ -5,7 +5,7 @@
 # so they cannot collide with a helper from another area sourced into the same
 # session). Everything here either drives that generator across
 # qa_parity_seeds() cases, or builds one small, hand-placed case naming a
-# specific mechanism -- an undeclared column keyed differently, or a defect at
+# specific mechanism -- a key column typed differently, or a defect at
 # a batch edge -- so that a failure there points at the mechanism rather than
 # at a seed a reader has to reproduce and diagnose from scratch.
 
@@ -63,8 +63,8 @@ test_that("OQ-STREAM-022 | the file-based campaign varies its shape and delivers
   n_rules <- vapply(cases, function(x) length(x$specs@rules), integer(1))
   gzipped <- vapply(cases, function(x) grepl("[.]gz$", x$path), logical(1))
 
-  qa_check("the number of declared columns never drops below the generator's minimum of three", min(n_columns) >= 3L)
-  qa_check("nor exceeds its maximum of six", max(n_columns) <= 6L)
+  qa_check("the number of declared columns never drops below the generator's minimum of four", min(n_columns) >= 4L)
+  qa_check("nor exceeds its maximum of seven", max(n_columns) <= 7L)
   qa_check("the number of rules never drops below one", min(n_rules) >= 1L)
   qa_check("nor exceeds three", max(n_rules) <= 3L)
   qa_check("and both differ from case to case", length(unique(n_columns)) > 1L && length(unique(n_rules)) > 1L)
@@ -95,7 +95,9 @@ test_that("OQ-STREAM-023 | the eager and streaming engines agree on a file with 
     case <- list(
       path = path,
       declared = basename(path),
-      specs = qp_collection(qp_column_pool()[c("ID", "AGE")], qp_rules(c("ID", "AGE"))),
+      specs = DTAColumnSpecCollection(
+        columns = qp_column_pool()[c("ID", "AGE", "XKEY")], rules = qp_rules(c("ID", "AGE"), extra = 2:4)
+      ),
       rows = n
     )
 
@@ -178,7 +180,9 @@ test_that("OQ-STREAM-026 | the eager and streaming engines agree on an R-typed t
     )
     case <- list(
       frame = as.data.frame(columns, stringsAsFactors = FALSE),
-      specs = qp_collection(qp_memory_pool()[c("ID", "AGE")], qp_rules(c("ID", "AGE"))),
+      specs = DTAColumnSpecCollection(
+        columns = qp_memory_pool()[c("ID", "AGE", "XKEY")], rules = qp_rules(c("ID", "AGE"), extra = 2:4)
+      ),
       rows = n,
       batch_rows = 3L,
       seed = 900L + n
@@ -195,36 +199,59 @@ test_that("OQ-STREAM-026 | the eager and streaming engines agree on an R-typed t
 
 # ---- the reduced, named divergence case ------------------------------------
 
-test_that("OQ-STREAM-027 | an undeclared column read by a rule is keyed identically on both engines | REQ-STREAM-021", {
+test_that("OQ-STREAM-027 | a text key that differs only in numeric formatting is two keys on both engines | REQ-STREAM-021", {
   # The reduced form of the campaign's core case, kept separate so a failure
   # names the mechanism rather than a seed: "1.5" and "1.50" are one number and
-  # two strings. Because nothing declares XKEY, both engines are required to
-  # key it as text, and the answer -- no duplicate -- has to be the same
-  # whichever engine read the file.
+  # two strings. XKEY is declared as text, so neither engine may read it as a
+  # number. No specification mentions XPAD.
   dir <- qa_tempdir()
-  path <- file.path(dir, "undeclared_key.csv")
-  writeLines(c("ID,XKEY", "A001,1.5", "A002,1.50", "A003,2"), path)
-
-  # Construction now refuses this (REQ-SPEC-027); a legacy object restored
-  # from a saved session is not validated, so the engines must still agree.
-  specs <- qp_legacy_collection(
+  specs <- DTAColumnSpecCollection(
     columns = list(
-      ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 8, nullable = FALSE)
+      ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 8, nullable = FALSE),
+      XKEY = DTAColumnSpec(id = "XKEY", type = "SAS Char", nullable = FALSE)
     ),
     rules = list(DTARuleColUnique(id = "xkey_unique", columns = "XKEY"))
   )
 
-  case <- list(path = path, declared = basename(path), specs = specs, rows = 3)
-  eager <- qp_run(case, "never")
-  lazy <- qp_run(case, "always")
-
-  qa_step("validation status agrees between the two engines", eager$status, lazy$status)
-  qa_step("sorted error detail agrees between the two engines", eager$errors, lazy$errors)
-  qa_step(
-    "three textually distinct values are keyed as three distinct keys, so the table is valid on both",
-    list(ok = TRUE, n_rule_errors = 0L),
-    list(ok = eager$status$ok, n_rule_errors = as.integer(eager$status$n_rule_errors))
+  # A specification that declares no column accepts the rule all the same, and
+  # validate_file_stream() evaluates it on a key nobody declared.
+  keyed <- DTAColumnSpecCollection(
+    columns = list(), rules = list(DTARuleColUnique(id = "xkey_unique", columns = "XKEY"))
   )
+
+  # The second file writes one text twice, which shows that the rule runs. Both
+  # are written before any engine reads: on Windows a streamed file stays open
+  # until it is collected, and cannot be written again.
+  paths <- vapply(c("1.50", "1.5"), function(second) {
+    path <- file.path(dir, sprintf("text_key_%s.csv", second))
+    writeLines(c("ID,XKEY,XPAD", "A001,1.5,p1", sprintf("A002,%s,p2", second), "A003,2,p3"), path)
+    path
+  }, character(1))
+
+  # With the Arrow precompute off, the streaming engine answers the rule batch
+  # by batch.
+  for (precompute in c(TRUE, FALSE)) {
+    withr::local_options(DTAtools.stream_arrow_unique = precompute)
+    for (second in c("1.50", "1.5")) {
+      path <- paths[[second]]
+      case <- list(path = path, declared = basename(path), specs = specs, rows = 3)
+      eager <- qp_run(case, "never")
+      lazy <- qp_run(case, "always")
+      of <- sprintf("(1.5 and %s, precompute %s)", second, precompute)
+
+      qa_step(paste("validation status agrees between the two engines", of), eager$status, lazy$status)
+      qa_step(paste("sorted error detail agrees between the two engines", of), eager$errors, lazy$errors)
+      qa_step(
+        paste("XPAD is reported as undeclared, and the key only when a text repeats", of),
+        c("columnspec NA XPAD", if (second == "1.5") "rule xkey_unique NA"),
+        sort(paste(eager$errors$source, eager$errors$rule_id, eager$errors$column), method = "radix")
+      )
+      qa_step(
+        paste("an undeclared key is a duplicate only when its text repeats", of),
+        if (second == "1.5") 1L else 0L, validate_file_stream(keyed, path, verbose = FALSE)$n_rule_errors
+      )
+    }
+  }
 })
 
 # ---- batch-boundary cases ----------------------------------------------------

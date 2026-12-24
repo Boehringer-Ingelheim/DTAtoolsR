@@ -348,7 +348,11 @@ test_that("OQ-CONT-030 | transport text that is not valid UTF-8 is refused namin
     list(column = grepl("NAME", msg, fixed = TRUE), row = grepl("row 2", msg, fixed = TRUE), encoding = grepl("UTF-8", msg, fixed = TRUE))
   )
   qa_step("the message is itself valid text, so it does not repeat the bad byte", TRUE, validUTF8(msg))
-  qa_step("and it names the file but not the directory it lies in", FALSE, grepl(dirname(p), msg, fixed = TRUE))
+  qa_step(
+    "and it names the file but not the directory it lies in",
+    list(file = TRUE, directory = FALSE),
+    list(file = grepl(basename(p), msg, fixed = TRUE), directory = cont_names_dir(msg, dirname(p)))
+  )
 
   # A delivery of the same file aborts as a load error caused by that refusal.
   d <- cont_run(cont_of(cont_tab("ae", list(DTAtools::DTAFileXPT("ae.xpt")), cont_empty_specs())), p, exdir = cont_exdir("OQ-CONT-030"))

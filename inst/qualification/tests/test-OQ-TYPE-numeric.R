@@ -8,7 +8,9 @@
 # would be to get wrong -- a hex literal, a factor, a hidden decimal --
 # rather than exercising it incidentally through a rule.
 #
-# The 13 inputs and their three outcomes are the ones REQ-TYPE-012 writes out.
+# The 18 inputs and their three outcomes are the ones REQ-TYPE-012 writes out.
+# The function is internal, so the cases that call it are white-box; OQ-TYPE-051
+# asks the same of check().
 
 # ---- fixtures ---------------------------------------------------------------
 
@@ -16,14 +18,16 @@ tn_matrix <- function() {
   data.frame(
     input = c(
       "42", " 42 ", "-3.5", "1e3", "0x10", "Inf", "NaN",
-      "", "   ", NA_character_, "abc", "1,5", "TRUE"
+      "", "   ", NA_character_, "abc", "1,5", "TRUE",
+      "+12", "012", "-Inf", "N/A", "NULL"
     ),
     # Expected value after conversion (NA where not representable).
-    value = c(42, 42, -3.5, 1000, 16, Inf, NaN, NA, NA, NA, NA, NA, NA),
+    value = c(42, 42, -3.5, 1000, 16, Inf, NaN, NA, NA, NA, NA, NA, NA, 12, 12, -Inf, NA, NA),
     missing = c(
       FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE,
       TRUE, TRUE, TRUE,
-      FALSE, FALSE, FALSE
+      FALSE, FALSE, FALSE,
+      FALSE, FALSE, FALSE, FALSE, FALSE
     ),
     unconvertible = c(
       FALSE, FALSE, FALSE, FALSE, FALSE, FALSE,
@@ -32,7 +36,8 @@ tn_matrix <- function() {
       # as OQ-TYPE-035 (REQ-TYPE-015, LIM-002).
       TRUE,
       FALSE, FALSE, FALSE,
-      TRUE, TRUE, TRUE
+      TRUE, TRUE, TRUE,
+      FALSE, FALSE, FALSE, TRUE, TRUE
     ),
     stringsAsFactors = FALSE
   )
@@ -55,7 +60,7 @@ tn_label <- function(x) {
 
 # ---- the semantics matrix -----------------------------------------------------
 
-test_that("OQ-TYPE-030 | strict numeric conversion matches its documented value, missing flag and unconvertible flag for 13 input forms | REQ-TYPE-012", {
+test_that("OQ-TYPE-030 | strict numeric conversion matches its documented value, missing flag and unconvertible flag for 18 input forms | REQ-TYPE-012 | tags: white-box", {
   m <- tn_matrix()
   for (i in seq_len(nrow(m))) {
     result <- dta_as_numeric_strict(m$input[i])
@@ -67,7 +72,7 @@ test_that("OQ-TYPE-030 | strict numeric conversion matches its documented value,
   }
 })
 
-test_that("OQ-TYPE-031 | missing and unconvertible never both hold for the same value | REQ-TYPE-013", {
+test_that("OQ-TYPE-031 | missing and unconvertible never both hold for the same value | REQ-TYPE-013 | tags: white-box", {
   m <- tn_matrix()
   # Run over the whole matrix at once, exercising the vectorised form rather
   # than the scalar-at-a-time calls OQ-TYPE-030 makes.
@@ -87,9 +92,49 @@ test_that("OQ-TYPE-031 | missing and unconvertible never both hold for the same 
   )
 })
 
+test_that("OQ-TYPE-051 | check() reads the number forms of a delivered column as documented | REQ-TYPE-012", {
+  dir <- qa_tempdir()
+  path <- file.path(dir, "numbers.csv")
+  writeLines(c(
+    "ID,X", "1,+12", "2,012", "3,1e3", "4,0x10", "5,\"   \"", "6,",
+    "7,NaN", "8,N/A", "9,NULL", "10,\"1,5\"", "11,abc", "12,Inf", "13,-Inf", "14,TRUE"
+  ), path)
+  ds <- DTADataSetTabular(
+    id = "numbers",
+    specs = DTAColumnSpecCollection(
+      columns = list(
+        ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = FALSE),
+        X = DTAColumnSpec(id = "X", type = "SAS Num", nullable = TRUE)
+      ),
+      # The range shows what was read: 12, 12, 1000, 16 and the two infinities
+      # are all outside it.
+      rules = list(DTARuleColRange(id = "x_range", columns = "X", range = c(17, 999)))
+    ),
+    files = list(DTAFileCSV(filename = "numbers.csv"))
+  )
+  for (stream in c("never", "always")) {
+    checked <- check(load_file(ds, file = path, handler_index = 1, stream = stream), persist = FALSE, quiet = TRUE)
+    msgs <- as.data.frame(messages(checked))
+    qa_step(
+      sprintf("the texts that are no number are import errors, rows 7 to 11 and 14 (%s)", stream),
+      c(7:11, 14L), sort(as.integer(msgs$row[msgs$source == "import"]))
+    )
+    outside <- as.data.frame(inspect(checked, id = msgs$id[msgs$source == "rule"]))
+    qa_step(
+      sprintf("+12 and 012 are read as 12, 1e3 as 1000, 0x10 as 16, the infinities as such (%s)", stream),
+      list(row = c(1:4, 12:13), value = c(12, 12, 1000, 16, Inf, -Inf)),
+      list(row = as.integer(outside[["failing_.row"]]), value = as.numeric(outside[["failing_X"]]))
+    )
+    qa_step(
+      sprintf("the blank and the empty cell are missing, which the column allows (%s)", stream),
+      0L, sum(msgs$row %in% 5:6)
+    )
+  }
+})
+
 # ---- typed inputs take an early return, never unconvertible -----------------
 
-test_that("OQ-TYPE-032 | a Date or POSIXct input takes the early-return branch and is never unconvertible | REQ-TYPE-014", {
+test_that("OQ-TYPE-032 | a Date or POSIXct input takes the early-return branch and is never unconvertible | REQ-TYPE-014 | tags: white-box", {
   # Dates and date-times carry their own numeric representation and are
   # converted through it directly (as.numeric()), never through text parsing
   # -- so there is no text to fail to parse, and no such value can ever be
@@ -107,7 +152,7 @@ test_that("OQ-TYPE-032 | a Date or POSIXct input takes the early-return branch a
   qa_check("no POSIXct value is ever unconvertible", !any(result_ts$unconvertible))
 })
 
-test_that("OQ-TYPE-033 | a numeric or logical input takes the early-return branch and is never unconvertible | REQ-TYPE-014", {
+test_that("OQ-TYPE-033 | a numeric or logical input takes the early-return branch and is never unconvertible | REQ-TYPE-014 | tags: white-box", {
   n <- c(1.5, NA, -2)
   result_n <- dta_as_numeric_strict(n)
   qa_step("an already-numeric column passes through unchanged", n, result_n$values)
@@ -119,7 +164,7 @@ test_that("OQ-TYPE-033 | a numeric or logical input takes the early-return branc
   qa_check("no logical value is ever unconvertible", !any(result_l$unconvertible))
 })
 
-test_that("OQ-TYPE-034 | a factor of digits converts through its printed labels, not its integer level codes | REQ-TYPE-014", {
+test_that("OQ-TYPE-034 | a factor of digits converts through its printed labels, not its integer level codes | REQ-TYPE-014 | tags: white-box", {
   f <- factor(c("500", "600", "700"))
   result <- dta_as_numeric_strict(f)
 
@@ -136,7 +181,7 @@ test_that("OQ-TYPE-034 | a factor of digits converts through its printed labels,
 
 # ---- a pinned limitation ------------------------------------------------------
 
-test_that("OQ-TYPE-035 | the text 'NaN' is classified as unconvertible rather than missing | REQ-TYPE-015", {
+test_that("OQ-TYPE-035 | the text 'NaN' is classified as unconvertible rather than missing | REQ-TYPE-015 | tags: white-box", {
   result <- dta_as_numeric_strict("NaN")
   qa_check("'NaN' parses to the double NaN", is.nan(result$values))
   # Arguable, but it is the behaviour on record: registered as LIM-002 rather

@@ -69,6 +69,7 @@ else is optional and its absence is recorded rather than fatal:
 | `R6` | the live event log during the run | results are unaffected |
 | `shiny`, `bslib`, `DT`, `shinyjs` | the application tests | reported as not executed |
 | `chromote` + Chrome | the installation stage records the browser found; no test case drives one | recorded as not available |
+| links in the temporary folder (a symbolic link; for OQ-APP-099 on Windows a junction) | the cases that a link out of a template or library folder is not followed (OQ-APP-099, OQ-TMPL-097) | reported as not executed |
 | `ps` | memory measurements | those figures are blank |
 | package installed with `--install-tests` | the developer suite as supplementary evidence | reported as unavailable |
 | Windows: installed from a binary, or with `--build` | a check of every installed file against R's MD5 sums | reported as not executed |

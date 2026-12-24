@@ -74,6 +74,12 @@ test_that("permitted values a YAML parser turned into numbers are flagged", {
 
   expect_warning(specs_from_list(columns), "read as numbers")
 
+  # A number beside text in one list: the constructor turns it into text, so
+  # only the values as written still show it.
+  columns_mixed <- columns
+  columns_mixed[[1]]$values <- list(7L, "A")
+  expect_warning(specs_from_list(columns_mixed), "read as numbers")
+
   # Quoted values are exactly what the author wanted, and say nothing.
   columns_quoted <- columns
   columns_quoted[[1]]$values <- c("1.10", "2.00")
@@ -164,4 +170,60 @@ test_that("the example constructors reject a non-scalar index by class", {
   expect_error(create_example_DTAColumnSpecCollection(c(1, 2)), class = "dta_example_index_invalid")
   expect_error(create_example_DTAColumnSpec(c(1, 2)), class = "dta_example_index_invalid")
   expect_s7_class(create_example_DTAColumnSpecCollection(1), DTAColumnSpecCollection)
+})
+
+test_that("a specification file that does not exist is refused naming the path, for YAML and JSON", {
+  path <- file.path(tempfile("no-such-dir-"), "specs-to-import.yaml")
+  for (read in list(import_specs_from_yaml, import_specs_from_json)) {
+    err <- expect_error(read(path), class = "dta_file_not_found")
+    expect_true(grepl("specs-to-import.yaml", conditionMessage(err), fixed = TRUE))
+  }
+})
+
+test_that("the specification readers read what their parser reads without a plain path", {
+  yaml <- tempfile(fileext = ".yaml")
+  writeLines(c("columns:", "  A:", "    id: A", "    type: SAS Char"), yaml)
+  json <- '{"columns":{"A":{"id":"A","type":"SAS Char"}}}'
+  url <- paste0("file://", if (.Platform$OS.type == "windows") "/", normalizePath(yaml, winslash = "/"))
+
+  inputs <- list(
+    function() import_specs_from_yaml(url),
+    function() import_specs_from_yaml(file(yaml)),
+    function() import_specs_from_json(json),
+    function() import_specs_from_json(c("{", sub("^\\{", "", json)))
+  )
+  for (read in inputs) {
+    specs <- suppressMessages(read())
+    expect_identical(names(specs@columns), "A")
+  }
+})
+
+test_that("JSON text is read whatever stands before its first brace", {
+  json <- '{"columns":{"A":{"id":"A","type":"SAS Char"}}}'
+  read <- function(text) names(suppressMessages(import_specs_from_json(text))@columns)
+
+  expect_identical(read(c("", json)), "A")
+  expect_identical(read(paste("/* export */", json)), "A")
+  expect_identical(read(paste(json, "// from x.json")), "A")
+  # jsonlite reads past a byte-order mark and says so.
+  expect_warning(marked <- read(paste0("\ufeff", json)), "byte-order-mark")
+  expect_identical(marked, "A")
+})
+
+test_that("a missing JSON file whose name holds braces is still not found", {
+  names <- c(
+    "[draft].json", "{study}.JSON", "{a}", "[a]", "{a}.txt", "{study}/spec",
+    "[v1] spec.json.bak", "\"C:/quoted/spec.json\""
+  )
+  for (name in names) {
+    expect_error(import_specs_from_json(name), class = "dta_file_not_found")
+  }
+})
+
+test_that("a specification reader refuses no path or two with a package error", {
+  for (read in list(import_specs_from_yaml, import_specs_from_json)) {
+    for (bad in list(character(0), c("a", "b"), NULL, 1)) {
+      expect_error(read(bad), class = "dta_file_argument_invalid")
+    }
+  }
 })

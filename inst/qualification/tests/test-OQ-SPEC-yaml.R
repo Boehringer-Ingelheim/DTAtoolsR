@@ -310,32 +310,78 @@ test_that("OQ-SPEC-004 | the parsed form of a specification builds the same obje
 
 test_that("OQ-SPEC-005 | an unreadable specification raises rather than half-loading | REQ-SPEC-005", {
   dir <- qa_tempdir()
+  put <- function(name, lines) {
+    path <- file.path(dir, name)
+    writeLines(lines, path)
+    path
+  }
+  # The outcome of a read: the condition it raised, or the object it returned.
+  read <- function(expr) tryCatch(expr, error = function(e) e)
+  # The class of a refusal and the words that say what is wrong. Each word is
+  # something the case itself wrote into the file, or a lint code the
+  # documentation of lint_dta() lists.
+  refused <- function(result, class, words) {
+    text <- if (inherits(result, "condition")) paste(conditionMessage(result), collapse = " ") else ""
+    inherits(result, class) && all(vapply(words, grepl, logical(1), x = text, fixed = TRUE))
+  }
 
   # A file that is not YAML at all.
-  broken <- file.path(dir, "broken.yaml")
-  writeLines(c("datasets: [", "  this is not: valid: yaml:"), broken)
+  broken <- put("broken.yaml", c("datasets: [", "  this is not: valid: yaml:"))
   qa_check(
-    "malformed YAML raises a condition",
-    inherits(tryCatch(read_dta_from_yaml(broken), error = function(e) e), "condition")
+    "malformed YAML is refused as unreadable, naming the file",
+    refused(read(read_dta_from_yaml(broken)), "dta_lint_error", c("yaml_unreadable", "broken.yaml"))
   )
 
-  # A file that parses but describes nothing the package can use. Yielding a
-  # partial object here would be the dangerous outcome: the checks it did
-  # describe would run and report success, and the ones it lost would never be
-  # missed.
-  empty <- file.path(dir, "empty.yaml")
-  writeLines("something_else: true", empty)
-  result <- tryCatch(read_dta_from_yaml(empty), error = function(e) e)
+  # A file that parses but describes nothing the package can use.
+  unknown <- put("empty.yaml", "something_else: true")
   qa_check(
-    "a specification naming no datasets does not yield a usable transfer object",
-    inherits(result, "condition") ||
-      length(datasets(result)) == 0
+    "a document of unknown keys is refused, naming the key",
+    refused(read(read_dta_from_yaml(unknown)), "dta_lint_error", c("document_field_unknown", "something_else"))
   )
 
-  missing <- file.path(dir, "does-not-exist.yaml")
+  # The dangerous outcome: a specification that is half right. Yielding an
+  # object here would run the checks it did describe, report success, and the
+  # ones it lost would never be missed. The control is the same file without
+  # the misspelt key.
+  whole <- c(
+    "datasets:",
+    "  - id: ae",
+    "    type: tabular",
+    "    files: {filename: ae.csv, type: csv}",
+    "    columns:",
+    "      USUBJID: {id: USUBJID, type: SAS Char}"
+  )
+  control <- read(read_dta_from_yaml(put("whole.yaml", whole)))
+  qa_step("the control file reads, with its one dataset", "ae", names(datasets(control)))
+  half <- put("half.yaml", c(whole, "dataset:", "  - id: dm"))
   qa_check(
-    "a path that does not exist raises a condition",
-    inherits(tryCatch(read_dta_from_yaml(missing), error = function(e) e), "condition")
+    "a misspelt second key refuses the whole file instead of yielding the part that was read",
+    refused(read(read_dta_from_yaml(half)), "dta_lint_error", c("document_field_unknown", "'dataset'"))
+  )
+
+  qa_check(
+    "a path that does not exist is refused as not found, naming the path",
+    refused(read(read_dta_from_yaml(file.path(dir, "does-not-exist.yaml"))), "dta_file_not_found", "does-not-exist.yaml")
+  )
+
+  # The column specification reader, which covers the same requirement.
+  qa_check(
+    "a column file that is not YAML is refused, naming the file and the line",
+    refused(
+      read(import_specs_from_yaml(put("broken-columns.yaml", c("columns: [", "  this is not: valid: yaml:")))),
+      "error", c("broken-columns.yaml", "line 2")
+    )
+  )
+  qa_check(
+    "a misspelt column key is refused, naming it",
+    refused(
+      read(import_specs_from_yaml(put("typo.yaml", c("columns:", "  A:", "    id: A", "    type: SAS Char", "    lenght: 3")))),
+      "dta_lint_error", c("column_spec_invalid", "lenght")
+    )
+  )
+  qa_check(
+    "a column file that does not exist is refused as not found, naming the path",
+    refused(read(import_specs_from_yaml(file.path(dir, "no-columns.yaml"))), "dta_file_not_found", "no-columns.yaml")
   )
 })
 
@@ -368,6 +414,66 @@ test_that("OQ-SPEC-006 | a code written with leading zeros stays text | REQ-SPEC
     c("007", "010"),
     as.character(colspec(collection, "CODE")@values)
   )
+  qa_step(
+    "a column built directly keeps them too",
+    c("007", "010"),
+    as.character(DTAColumnSpec(id = "CODE", type = "SAS Char", values = c("007", "010"))@values)
+  )
+
+  # Unquoted, YAML itself types the value as a number before the package sees
+  # it (DTA_YAML_GUIDE.md, "Quote anything that must stay text"). The package
+  # cannot recover the text; what it must not do is take it silently.
+  warnings_of <- function(name, type, lines) {
+    file <- file.path(dir, name)
+    writeLines(c("columns:", "  CODE:", "    id: CODE", paste("    type:", type), "    values:", lines), file)
+    said <- character(0)
+    withCallingHandlers(
+      import_specs_from_yaml(file),
+      warning = function(w) {
+        said <<- c(said, gsub("[[:space:]]+", " ", conditionMessage(w)))
+        invokeRestart("muffleWarning")
+      }
+    )
+    said
+  }
+  bare <- warnings_of("unquoted.yaml", "SAS Char", c("      - 007", "      - 010"))
+  qa_step(
+    "unquoted values on a text column raise one warning, naming the column and that they are numbers",
+    list(warnings = 1L, column = TRUE, numbers = TRUE),
+    list(warnings = length(bare), column = any(grepl("CODE", bare, fixed = TRUE)), numbers = any(grepl("numbers", bare, fixed = TRUE)))
+  )
+  mixed <- warnings_of("mixed.yaml", "SAS Char", c("      - 007", '      - "A"'))
+  qa_step(
+    "one unquoted number beside quoted text is not taken silently either",
+    list(warnings = 1L, column = TRUE),
+    list(warnings = length(mixed), column = any(grepl("CODE", mixed, fixed = TRUE)))
+  )
+  # KNOWN DEFECT, pinned rather than endorsed (LIM-046): YAML 1.1 reads 007 as
+  # the number seven, so its zeros are gone.
+  qa_step(
+    "the spelling of that number is not recovered",
+    c("7", "A"),
+    suppressWarnings(as.character(colspec(import_specs_from_yaml(file.path(dir, "mixed.yaml")), "CODE")@values))
+  )
+  numbers <- c("      - 0", "      - 10", "      - -3", "      - 0.5", "      - 2147483647")
+  qa_step(
+    "the control, a numeric column with unquoted decimal numbers, raises none",
+    0L, length(warnings_of("numeric.yaml", "SAS Num", numbers))
+  )
+  qa_step(
+    "and they are read as those numbers",
+    c(0, 10, -3, 0.5, 2147483647),
+    as.numeric(colspec(import_specs_from_yaml(file.path(dir, "numeric.yaml")), "CODE")@values)
+  )
+
+  # KNOWN DEFECT, pinned rather than endorsed (LIM-046): a whole number with a
+  # leading zero is octal to YAML 1.1, on a numeric column too, so 010 is eight
+  # and 011 is nine. When it is fixed, the expected values are 10 and 11.
+  warnings_of("octal.yaml", "SAS Num", c("      - 010", "      - 011"))
+  qa_step(
+    "on a numeric column 010 and 011 are read as octal",
+    c(8, 9), as.numeric(colspec(import_specs_from_yaml(file.path(dir, "octal.yaml")), "CODE")@values)
+  )
 })
 
 test_that("OQ-SPEC-020 | a specification survives a round trip through YAML | REQ-SPEC-014", {
@@ -398,17 +504,22 @@ test_that("OQ-SPEC-020 | a specification survives a round trip through YAML | RE
     "the same columns come back",
     names(original), names(restored)
   )
-  for (id in names(original)) {
-    before <- colspec(original, id)
+  # Written down from the constructor calls above.
+  declared <- list(
+    SUBJID = list(type = "Char", backend = "SAS", length = 8, nullable = FALSE, values = character(0), pattern = "^S[0-9]{7}$"),
+    SEX = list(type = "Char", backend = "SAS", length = 1, nullable = FALSE, values = c("M", "F"), pattern = NA_character_),
+    CODE = list(type = "Char", backend = "SAS", length = 3, nullable = TRUE, values = c("007", "010"), pattern = NA_character_),
+    AGE = list(type = "Num", backend = "SAS", length = NA_real_, nullable = TRUE, values = character(0), pattern = NA_character_)
+  )
+  for (id in names(declared)) {
     after <- colspec(restored, id)
     qa_step(
-      sprintf("column %s keeps its declared shape", id),
+      sprintf("column %s keeps its type, length, nullability, permitted values and pattern", id),
+      declared[[id]],
       list(
-        nullable = before@nullable,
-        values = as.character(before@values %||% character(0)),
-        pattern = as.character(before@pattern %||% NA_character_)
-      ),
-      list(
+        type = after@structure@type,
+        backend = after@structure@backend,
+        length = as.numeric(after@structure@length %||% NA_real_),
         nullable = after@nullable,
         values = as.character(after@values %||% character(0)),
         pattern = as.character(after@pattern %||% NA_character_)
@@ -431,21 +542,33 @@ test_that("OQ-SPEC-021 | a specification written to JSON parses and describes th
     columns = list(
       ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 8, nullable = FALSE),
       AGE = DTAColumnSpec(id = "AGE", type = "SAS Num", nullable = TRUE)
-    )
+    ),
+    rules = list(DTARuleColRange(id = "age_range", columns = "AGE", range = c(18, 70)))
   )
   path <- file.path(dir, "columns.json")
   write_columns_to_json(collection, file = path)
 
-  parsed <- jsonlite::fromJSON(path, simplifyVector = FALSE)
-  qa_check("the file parses as JSON", is.list(parsed))
+  qa_check("the file parses as JSON", jsonlite::validate(paste(readLines(path), collapse = "\n")))
+  back <- import_specs_from_json(path)
+  qa_step("read back, it has the same columns", c("ID", "AGE"), names(back))
   qa_step(
-    "and names the same columns",
-    TRUE,
-    all(vapply(
-      c("ID", "AGE"),
-      function(id) any(grepl(id, paste(unlist(parsed), collapse = " "), fixed = TRUE)),
-      logical(1)
-    ))
+    "with the same types, lengths and nullability",
+    list(types = c("Char", "Num"), length = 8, nullable = c(FALSE, TRUE)),
+    list(
+      types = vapply(c("ID", "AGE"), function(id) colspec(back, id)@structure@type, character(1), USE.NAMES = FALSE),
+      length = as.numeric(colspec(back, "ID")@structure@length),
+      nullable = vapply(c("ID", "AGE"), function(id) colspec(back, id)@nullable, logical(1), USE.NAMES = FALSE)
+    )
+  )
+  qa_step("and one rule", 1L, length(rules(back)))
+  rule <- rules(back)[[1]]
+  qa_step(
+    "the same one, on the same column with the same bounds",
+    list(id = "age_range", range_rule = TRUE, columns = "AGE", bounds = c(18, 70)),
+    list(
+      id = rule@id, range_rule = S7::S7_inherits(rule, DTARuleColRange),
+      columns = as.character(unlist(rule@columns)), bounds = as.numeric(c(rule@min, rule@max))
+    )
   )
 })
 

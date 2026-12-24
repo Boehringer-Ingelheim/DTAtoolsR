@@ -20,11 +20,14 @@ test_that("OQ-SPEC-030 | a column specification carries everything declared abou
   qa_step(
     "every declared property is carried",
     list(
-      id = "SUBJID", label = "Subject identifier", nullable = FALSE,
+      id = "SUBJID", label = "Subject identifier", description = "Unique per subject",
+      backend = "SAS", type = "Char", length = 8, nullable = FALSE,
       pattern = "^S[0-9]{7}$"
     ),
     list(
-      id = spec@id, label = spec@label, nullable = spec@nullable,
+      id = spec@id, label = spec@label, description = spec@description,
+      backend = spec@structure@backend, type = spec@structure@type,
+      length = as.numeric(spec@structure@length), nullable = spec@nullable,
       pattern = as.character(spec@pattern)
     )
   )
@@ -239,21 +242,38 @@ test_that("OQ-SPEC-035 | metadata and rules are built as their own classes | REQ
   )
 })
 
-test_that("OQ-SPEC-036 | a factory refuses a type it does not know | REQ-SPEC-013", {
+test_that("OQ-SPEC-036 | a factory refuses a type it does not know and names those it does | REQ-SPEC-013", {
   # Silently building something else, or nothing, would put a specification
-  # into service that does not describe what its author wrote.
-  qa_check(
-    "an unknown dataset type raises a condition",
-    inherits(tryCatch(DTADataSetFactory(id = "x", type = "nonsense"), error = function(e) e), "condition")
+  # into service that does not describe what its author wrote. The accepted
+  # names are those of DTA_YAML_GUIDE.md and of each factory's help page.
+  refusals <- list(
+    dataset = list(
+      call = function() DTADataSetFactory(id = "x", type = "nonsense"),
+      accepted = c("tabular", "matrix", "file")
+    ),
+    file = list(
+      call = function() DTAFileFactory(type = "nonsense", filename = "a"),
+      accepted = c("csv", "tsv", "sas7bdat", "xpt", "any")
+    ),
+    `column structure` = list(
+      call = function() DTAColumnSpecStructureFactory(type = "XYZ Char"),
+      accepted = c("SAS", "R")
+    ),
+    rule = list(
+      call = function() DTARuleFactory(id = "x", type = "nonsense"),
+      accepted = c("col_condition", "col_range", "col_unique", "group_condition")
+    )
   )
-  qa_check(
-    "an unknown file type raises a condition",
-    inherits(tryCatch(DTAFileFactory(type = "nonsense", filename = "a"), error = function(e) e), "condition")
-  )
-  qa_check(
-    "an unknown rule type raises a condition",
-    inherits(tryCatch(DTARuleFactory(id = "x", type = "nonsense"), error = function(e) e), "condition")
-  )
+  for (kind in names(refusals)) {
+    err <- tryCatch(refusals[[kind]]$call(), error = function(e) e)
+    accepted <- refusals[[kind]]$accepted
+    message <- if (inherits(err, "error")) conditionMessage(err) else ""
+    qa_step(
+      sprintf("an unknown %s type raises an error that names every accepted one", kind),
+      accepted,
+      accepted[vapply(accepted, function(a) grepl(paste0("\\b", a, "\\b"), message), logical(1))]
+    )
+  }
 })
 
 test_that("OQ-SPEC-037 | every shipped example constructor builds its class | REQ-SPEC-023", {
