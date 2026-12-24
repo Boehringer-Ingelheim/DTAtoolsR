@@ -235,9 +235,9 @@ dta_normalise_extensions <- function(extensions) {
 # DTAFile performs.
 #
 # Deliberately carries no roxygen block, exactly like method(matches_filename,
-# DTAFile): the generic's own block documents `x` and `file` and produces no
-# \usage section, and a documented method here would generate one that
-# contradicts the generic's (x, ...) signature. What this method does that the
+# DTAFile): the generic's own block documents the page, and a documented method
+# here would add a usage line that contradicts the generic's (x, ...)
+# signature. What this method does that the
 # base does not is described in the DTAFileAny class documentation, where the
 # `extensions` property is introduced.
 method(matches_filename, DTAFileAny) <- function(x, file) {

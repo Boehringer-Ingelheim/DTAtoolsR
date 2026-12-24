@@ -94,7 +94,9 @@ method(check, DTARule) <- function(x, index = 1) {
 #'
 #' Factory function to create a DTARule object of a specified type.
 #'
-#' @param id A character string specifying the rule identifier.
+#' @param id A character string specifying the rule identifier. Each run of
+#'   whitespace in it is replaced by one underscore, so `"check age"` names the
+#'   rule `check_age`.
 #' @param type A character string specifying the type of rule to create.
 #'   Supported types are \code{"col_condition"}, \code{"col_range"},
 #'   \code{"col_unique"}, and \code{"group_condition"}.

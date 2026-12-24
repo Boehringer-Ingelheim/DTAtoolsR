@@ -19,12 +19,23 @@ read_file_execution(x, ...)
 read_file_execution(x, ...)
 }
 \arguments{
-\item{x}{A \code{DTAFileTSV} object containing file reading parameters.}
+\item{x}{A \code{DTAFile} object (or subclass) containing file reading
+parameters.}
 
-\item{...}{A \code{file} argument giving the path to the file to be read, and an
-optional \code{specs} argument: a \code{DTAColumnSpecCollection}. When supplied,
-every column is read as text and the declared types are applied
-afterwards, in R; without it, column types are inferred.}
+\item{...}{Arguments of the concrete methods:
+\describe{
+\item{file}{Path of the file to read. Required; when not named, the first
+unnamed argument is used.}
+\item{specs}{A \code{DTAColumnSpecCollection} or \code{NULL} (the
+default). For a delimited file, supplying it makes every column be
+returned as text, so nothing is guessed; the declared types are applied
+later, by \code{\link{load_file}()} and \code{\link{check}()}. Without it,
+column types are inferred. For a SAS dataset or transport file it decides
+how a SAS date, datetime or time column is rendered.}
+\item{column_names}{Character vector or \code{NULL}: names to use instead
+of a delimited file's header. A SAS dataset or transport file refuses it
+with class \code{dta_column_names_unsupported}.}
+}}
 }
 \value{
 An Arrow Table containing the file's contents.
@@ -46,19 +57,19 @@ An Arrow Table with the file's contents.
 Reads a data file using the parameters specified in a
 \code{DTAFile} object or one of its subclasses.
 
-\code{DTAFileTabular} is a virtual class. This method needs to be
-implemented in derived classes like \code{DTAFileTSV},
-\code{DTAFileCSV} or \code{DTAFileDelim}.
+\code{DTAFileTabular} itself has no delimiter, so this method only aborts.
+Derived classes such as \code{DTAFileTSV}, \code{DTAFileCSV} or
+\code{DTAFileDelim} implement it.
 
 Reads a CSV file using the parameters specified in a \code{DTAFileCSV}
 object, via \code{dta_read_delim_normalized()}. Any values declared in
 \code{missing_values} are honoured as missing, in addition to the empty
-string, which is always treated as missing.
+string and \code{"NA"}, which are always treated as missing.
 
 Reads a delimited file using the parameters specified in a
 \code{DTAFileDelim} object, via \code{dta_read_delim_normalized()}. Any
-values declared in \code{missing_values} are honoured as missing, in
-addition to the empty string, which is always treated as missing.
+values declared in \code{missing_values} are honoured as missing, in addition to the empty
+string and \code{"NA"}, which are always treated as missing.
 
 Reads a SAS dataset with \pkg{haven} and returns it as an Arrow Table, after
 normalising it as described in \code{\link{DTAFileSAS7BDAT}}.
@@ -66,7 +77,7 @@ normalising it as described in \code{\link{DTAFileSAS7BDAT}}.
 Reads a TSV file using the parameters specified in a \code{DTAFileTSV}
 object, via \code{dta_read_delim_normalized()}. Any values declared in
 \code{missing_values} are honoured as missing, in addition to the empty
-string, which is always treated as missing.
+string and \code{"NA"}, which are always treated as missing.
 
 Reads a SAS transport file with \pkg{haven} and returns it as an Arrow Table,
 after normalising it as described in \code{\link{DTAFileSAS7BDAT}}.

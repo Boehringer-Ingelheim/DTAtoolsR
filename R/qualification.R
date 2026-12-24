@@ -1859,12 +1859,13 @@ qual_read_index <- function(root) {
 #'   report's approval block.
 #' @param include_unit_tests One of `"auto"`, `"never"` or `"always"`. Whether
 #'   to also run the developer test suite as supplementary evidence. It is only
-#'   reachable when the package was installed with its tests.
+#'   reachable when the package was installed with its tests. `"auto"` skips it
+#'   at `scale = "quick"`.
 #' @param perf_floor Optional numeric. A throughput in rows per second that the
 #'   performance stage must reach. `NULL` records throughput without judging
 #'   it, which is the right default when the target hardware is unknown.
-#' @param seed Integer. Seed for the randomised differential cases, so a run is
-#'   reproducible.
+#' @param seed Integer. Random seed set before the run and recorded in its
+#'   `results/run.json`. The streaming parity campaign uses fixed seeds of its own.
 #' @param quiet Logical. Suppress the progress and summary output.
 #'
 #' @return Invisibly, an object of class `dta_qualification` with the verdict,

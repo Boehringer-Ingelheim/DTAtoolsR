@@ -28,9 +28,9 @@ line break, a tab) is dropped.
 
 A description cell may carry markers on their own lines:
 \code{#@values: a;b;c} gives the permitted values (separated by
-\code{value_sep}) and \code{#@pattern: <regex>} gives a pattern. Both
-markers, and everything after them, are removed from the stored
-description.}
+\code{value_sep}) and \code{#@pattern: <regex>} gives a pattern. The
+marker lines are removed from the stored description; its other lines are
+kept.}
 
 \item{value_sep}{Character. Separator dividing the values. Default: ";"}
 }
@@ -39,8 +39,11 @@ A DTAColumnSpecCollection object.
 }
 \description{
 Parses a table in a Word document into a DTAColumnSpecCollection. The table
-layout is the one \code{\link[=export_specs_table]{export_specs_table()}} writes, so a specification exported
-to Word, reviewed there, and read back arrives at the same columns.
+layout is the one \code{\link[=export_specs_table]{export_specs_table()}} writes, so a specification can be
+exported to Word, reviewed there and read back. The table carries each
+column's id, label, type, format, length, nullable, description, permitted
+values and pattern. \code{examples} and \code{colclass} are not written to it, and
+rules are not either.
 
 A column's permitted values and pattern travel in its Description cell, on
 lines of their own: \verb{#@values: "A"; "B"} and \verb{#@pattern: ^[A-Z]\{3\}$}. A

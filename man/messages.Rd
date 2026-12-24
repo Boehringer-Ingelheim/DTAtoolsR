@@ -32,6 +32,11 @@ Returns one row per validation message to support debugging workflows.
 The output combines column spec, rule and import failures into a single
 flat table.
 
+The per-cell column spec and import findings kept are capped (option
+\code{DTAtools.max_errors}). Beyond the cap this table lists only the rows that
+were kept and does not say that there are more: \code{\link[=results]{results()}} counts all of
+them, and \code{\link[=collect_full_errors]{collect_full_errors()}} returns them for a streamed table.
+
 Methods are available for \code{DTA}, \code{DTADataSet}, and \code{DTADataSetTabular}.
 }
 \examples{

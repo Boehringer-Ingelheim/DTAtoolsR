@@ -28,11 +28,12 @@
 #'   Defaults to tab (\code{"\\t"}).
 #' @param has_header Logical; \code{TRUE} if the first row is a header. Default
 #'   is \code{TRUE}.
-#' @param quote Character or \code{NULL}; quoting character for fields. Default
-#'   is \code{'"'}.
+#' @param quote Character; the quoting character for fields, or \code{""} for
+#'   no quoting. Default is \code{'"'}.
 #' @param missing_values Character. Values the file writes for a missing cell
 #'   (for instance \code{"."} in the SAS convention), honoured in addition to
-#'   the empty string. The default \code{""} declares nothing and keeps the
+#'   the empty string and \code{"NA"}, which are always treated as missing.
+#'   The default \code{""} declares nothing and keeps the
 #'   reader's own missing set.
 #' @param newlines_in_values Logical; \code{TRUE} if a quoted field may contain
 #'   a line break. Default \code{FALSE}. See \code{\link{DTAFileTabular}}.
@@ -103,14 +104,9 @@ DTAFileDelim <- S7::new_class(
 #' @description
 #' Reads a delimited file using the parameters specified in a
 #' \code{DTAFileDelim} object, via \code{dta_read_delim_normalized()}. Any
-#' values declared in \code{missing_values} are honoured as missing, in
-#' addition to the empty string, which is always treated as missing.
+#' values declared in \code{missing_values} are honoured as missing, in addition to the empty
+#' string and \code{"NA"}, which are always treated as missing.
 #'
-#' @param x A \code{DTAFileDelim} object containing file reading parameters.
-#' @param ... A `file` argument giving the path to the file to be read, and an
-#'   optional `specs` argument: a `DTAColumnSpecCollection`. When supplied,
-#'   every column is read as text and the declared types are applied
-#'   afterwards, in R; without it, column types are inferred.
 #'
 #' @return An Arrow Table with the file's contents.
 ##' @name read_file_execution
@@ -135,11 +131,8 @@ method(read_file_execution, DTAFileDelim) <- function(x, ...) {
 #' Opens a delimited file as a lazy \code{arrow::Dataset}, using the separator
 #' declared on the \code{DTAFileDelim} object -- the same one its eager reader
 #' uses. Any values declared in \code{missing_values} are honoured as missing,
-#' in addition to the empty string, which is always treated as missing.
-#' @param x A \code{DTAFileDelim} object containing file reading parameters.
-#' @param ... A `file` argument giving the path to the file, and an optional
-#'   `specs` argument: a `DTAColumnSpecCollection`. When supplied, every
-#'   column is read as text; without it, column types are inferred.
+#' in addition to the empty
+#' string and \code{"NA"}, which are always treated as missing.
 #' @return An \code{arrow::Dataset}.
 #' @usage open_file_execution(x, ...)
 method(open_file_execution, DTAFileDelim) <- function(x, ...) {

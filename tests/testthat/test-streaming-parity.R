@@ -1,6 +1,6 @@
-# This file tests how the engine copes with rules that contradict their columns
-# (stale, restored or legacy specs). The class refuses to build them, so the
-# constructor is shadowed by the rule-unchecked variant for the whole file.
+# The generated cases have a uniqueness rule on XKEY, a column the specs do not
+# declare. The class refuses such a rule, so the constructor is shadowed by the
+# rule-unchecked variant for the whole file.
 DTAColumnSpecCollection <- unchecked_collection
 
 # Randomised parity between the in-memory and the streaming path.

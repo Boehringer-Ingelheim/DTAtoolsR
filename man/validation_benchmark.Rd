@@ -13,7 +13,7 @@ validation_benchmark(x)
 A one-row \code{data.frame}, or \code{NULL}.
 }
 \description{
-Returns the one-row metrics \code{data.frame} attached by \code{check()} or
+Returns the one-row metrics \code{data.frame} attached by \code{check()} on a \code{DTA} or by
 \code{validate_file_stream()} when called with \code{benchmark = TRUE}, or \code{NULL}
 when the result was not benchmarked.
 }

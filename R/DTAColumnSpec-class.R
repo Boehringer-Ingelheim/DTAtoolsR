@@ -147,13 +147,17 @@ dta_column_id_problem <- function(id) {
 #' @param type Character or NULL. The type of the column.
 #' @param format Character or NULL. The format of the column.
 #' @param length Numeric or NULL. The max character length.
-#' @param nullable Logical or NULL. Whether the column can be null.
+#' @param nullable Logical or NULL. Whether the column may hold missing values;
+#'   NULL behaves like \code{FALSE}.
 #' @param pattern Character or NULL. The pattern of the column: a
 #'   Perl-compatible regular expression, matched with a match limit (a value that
-#'   reaches it is reported as not checked). It may contain a date mask such as
-#'   \code{<<yyyy-MM-dd>>}, matching only an in-range date or time written
-#'   that way (see the \code{pattern} argument of \code{\link{DTAFile}} for the
-#'   tokens); a malformed mask is refused here.
+#'   reaches it is reported as not checked). A value passes when the pattern
+#'   matches anywhere in it, so write \code{^} and \code{$} to match the whole
+#'   value. It may contain a date mask such as
+#'   \code{<<yyyy-MM-dd>>}, matching only a date or time written that way whose
+#'   components are each in range: the day is not checked against the month and
+#'   \code{yyyy} is 2000-2099 (see the \code{pattern} argument of
+#'   \code{\link{DTAFile}} for the tokens); a malformed mask is refused here.
 #' @param values Character or numeric vector, or NULL. The permitted values of
 #'   the column. A list is accepted and flattened to a vector.
 #' @param examples Character or numeric vector, or NULL. Example value(s) for
@@ -414,8 +418,8 @@ get_arrow_type <- function(x) {
 
 #' @title Create Example DTAColumnSpec
 #' @description
-#' S7 method to create and return an example DTAColumnSpec object.
-#' @param index Numeric. Selector for different example objects.
+#' Creates and returns an example DTAColumnSpec object.
+#' @param index Numeric. Which example to return, 1 to 5.
 #' @importFrom cli cli_abort
 #' @return An example DTAColumnSpec object based on the provided index.
 #' @examples
@@ -534,7 +538,8 @@ method(print, DTAColumnSpec) <- function(x, ...) {
 #' \code{\link{write_columns_to_json}()} both serialise the result of this
 #' method, and \code{\link{specs_from_list}()} reads it back.
 #'
-#' A method is defined for every class that appears in a saved specification.
+#' There is a method for the column specifications, their parts, the rules and
+#' the metadata, but none for a file handler, a dataset or a container.
 #' Each returns that object's own properties; nested objects are converted
 #' recursively, so \code{as.list()} on a
 #' \code{\link{DTAColumnSpecCollection}} yields a list of column lists rather
@@ -551,8 +556,10 @@ method(print, DTAColumnSpec) <- function(x, ...) {
 #' entries (\code{type}, \code{format}, \code{length}) are omitted when unset.
 #' @param x A DTAtools object: a \code{\link{DTAColumnSpec}},
 #'   \code{\link{DTAColumnSpecCollection}},
-#'   \code{\link{DTAColumnSpecStructure}} (or its SAS subclass),
-#'   \code{\link{DTAMetaData}}, or any \code{\link{DTARule}} subclass.
+#'   \code{\link{DTAColumnSpecStructure}} (or its SAS or R subclass),
+#'   \code{DTAMatrixSpec}, \code{DTAColumnSpecCell},
+#'   \code{DTAColumnSpecRowLabel}, \code{\link{DTAMetaData}}, or any
+#'   \code{\link{DTARule}} subclass.
 #' @param ... Additional arguments (ignored).
 #' @return A named list of the object's properties (unset structure
 #'   properties omitted; unset \code{\link{DTAColumnSpec}} properties kept as

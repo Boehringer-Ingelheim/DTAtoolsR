@@ -33,19 +33,25 @@
 #'   (\code{"\\t"}).
 #' @param has_header Logical; \code{TRUE} if the first row is a header. Default
 #'   is \code{TRUE}.
-#' @param quote Character or \code{NULL}; quoting character for fields. Default
-#'   is \code{'"'}.
+#' @param quote Character; the quoting character for fields, or \code{""} for
+#'   no quoting. Default is \code{'"'}.
 #' @param newlines_in_values Logical; \code{TRUE} if a quoted field may contain
 #'   a line break. Default is \code{FALSE}, which is Arrow's own default and
 #'   what every file written by a well-behaved exporter satisfies.
 #'
-#'   The setting exists because a quoted line break is only a problem when it
-#'   straddles one of the fixed-size blocks the file is read in (see
-#'   \code{DTAtools.stream_block_size}): a small file with quoted newlines reads
-#'   correctly either way, and the same data past the first block fails with
-#'   "CSV parse error: straddling object straddles two block boundaries". Turning
-#'   this on makes the reader hold a block open until the quoted value ends, at
-#'   some cost in parse speed -- which is why it is not the default.
+#'   The setting exists because a quoted line break is a problem in a file
+#'   larger than one of the fixed-size blocks it is read in (see
+#'   \code{DTAtools.stream_block_size}), where the boundary between two blocks
+#'   can fall in the row that holds it. A file that fits in one block is read
+#'   correctly either way. Across a boundary, \code{FALSE} can end in an Arrow
+#'   CSV parse error or, without any error, split the row in two. \code{TRUE}
+#'   makes the reader hold a block open until the quoted value ends, at some
+#'   cost in parse speed -- which is why it is not the default. It does not
+#'   cover every case: where a boundary falls between the CR and the LF of a CR
+#'   LF inside a quoted value, the LF is lost without an error, under
+#'   \code{TRUE} too, streamed and in memory. This is a known defect.
+#'   A block at least as large as the file's
+#'   uncompressed text in UTF-8, set before loading it, reads it in one piece.
 #' @param encoding Character; the character encoding of the file, as accepted by
 #'   \code{\link[base]{iconv}}. Default is \code{"UTF-8"}.
 #'
@@ -58,7 +64,9 @@
 #'   convert once, and a re-delivery replaces it rather than adding to it. Both
 #'   paths therefore produce the same verdict for the same file, which is the
 #'   point -- including for a quoted value containing a line break, which is
-#'   copied byte for byte rather than normalised.
+#'   copied byte for byte rather than normalised. A known defect is the
+#'   exception: a streamed check can, at random, stop early without an error and
+#'   pass a file with a malformed row, which the in-memory reader refuses.
 #'
 #'   The cost is disk and one pass, not memory. Conversion runs at an order of
 #'   20 MB/s -- 21 MB/s measured here on a 172 MiB, 1,000,000 x 20 latin1 CSV,
@@ -67,7 +75,8 @@
 #'   latin1 that is mostly ASCII, up to twice it for text that is wholly
 #'   accented, and the full decoded size for a \code{.gz} source. A very large
 #'   non-UTF-8
-#'   delivery needs that much free space under \code{tempdir()}; declaring
+#'   delivery needs that much free space in the package's temporary directory
+#'   (\code{tempdir()}, or the option \code{DTAtools.temp_dir}); declaring
 #'   \code{"UTF-8"} for a file that really is UTF-8 costs nothing at all. The
 #'   block the conversion works in is
 #'   \code{options(DTAtools.transcode_block_bytes = )}, 4 MiB by default; it
@@ -216,13 +225,10 @@ DTAFileTabular <- S7::new_class(
 #' @title Read File for DTAFileTabular Objects
 #' @name read_file_execution
 #' @description
-#' \code{DTAFileTabular} is a virtual class. This method needs to be
-#' implemented in derived classes like \code{DTAFileTSV},
-#' \code{DTAFileCSV} or \code{DTAFileDelim}.
+#' \code{DTAFileTabular} itself has no delimiter, so this method only aborts.
+#' Derived classes such as \code{DTAFileTSV}, \code{DTAFileCSV} or
+#' \code{DTAFileDelim} implement it.
 #' @importFrom cli cli_abort
-#' @param x A \code{DTAFileTabular} object containing file reading parameters.
-#' @param ... A single `file` argument: character string specifying the path
-#'   to the file to be read.
 #' @return An Arrow Table with the file's contents (the base method only
 #'   aborts: it is implemented by the concrete subclasses).
 #' @usage read_file_execution(x, ...)
@@ -236,14 +242,10 @@ method(read_file_execution, DTAFileTabular) <- function(x, ...) {
 #' @title Open File Lazily for DTAFileTabular Objects
 #' @name open_file_execution
 #' @description
-#' \code{DTAFileTabular} is a virtual class. This method needs to be
-#' implemented in derived classes like \code{DTAFileTSV},
-#' \code{DTAFileCSV} or \code{DTAFileDelim}, each of which knows its own
-#' delimiter.
+#' \code{DTAFileTabular} itself has no delimiter, so this method only aborts.
+#' Derived classes such as \code{DTAFileTSV}, \code{DTAFileCSV} or
+#' \code{DTAFileDelim} implement it, each with its own delimiter.
 #' @importFrom cli cli_abort
-#' @param x A \code{DTAFileTabular} object containing file reading parameters.
-#' @param ... A single `file` argument: character string specifying the path
-#'   to the file to be opened.
 #' @return An \code{arrow::Dataset}.
 #' @usage open_file_execution(x, ...)
 method(open_file_execution, DTAFileTabular) <- function(x, ...) {
@@ -417,8 +419,9 @@ dta_encoding_is_utf8 <- function(encoding) {
 #' plausible-looking wrong answer about someone's data is worse than a clear
 #' no.
 #' @param encoding A single encoding name.
-#' @return `TRUE` for the UTF-16/32 and UCS-2/4 families, in the spellings
-#'   `iconv` accepts for them.
+#' @return `TRUE` when the name starts with `utf` or `ucs` followed by `16`,
+#'   `32`, `2` or `4`, with `-`, `_` or nothing between. Other aliases, such as
+#'   `UNICODE`, are not recognised.
 #' @keywords internal
 dta_encoding_is_wide <- function(encoding) {
   grepl("^(utf|ucs)[-_]?(16|32|2|4)", tolower(encoding))
@@ -666,7 +669,9 @@ dta_refuse_invalid_header_bytes <- function(header_names, path, encoding) {
 #' A block whose bytes are not valid in the declared encoding, or which holds a
 #' `0x00` byte (no delimited file has any use for one, and it is the signature
 #' of a binary file or of a wide encoding declared as a narrow one), aborts the
-#' conversion naming the byte offset at which the trouble starts.
+#' conversion naming the byte offset at which the trouble starts. The
+#' exception: `0x00` bytes at the very end of a piece, as at the end of a last
+#' line without a terminator, are dropped by `rawToChar()` and not reported.
 #'
 #' @section Cost:
 #' One pass, single-threaded, of an order of 20 MB/s. Measured on this
@@ -700,7 +705,7 @@ dta_refuse_invalid_header_bytes <- function(header_names, path, encoding) {
 #'   [base::iconv()]. A name this platform cannot convert from, and a wide
 #'   encoding (see [dta_encoding_is_wide()]), are both refused before the file
 #'   is opened.
-#' @return The path of a UTF-8 copy under `tempdir()`. Cached for the session
+#' @return The path of a UTF-8 copy in `dta_temp_dir()`. Cached for the session
 #'   on the source's path, size and modification time together with the
 #'   declared encoding, so repeated loads of an unchanged file convert once; a
 #'   new copy of a re-delivered file supersedes the old one, which is deleted.
@@ -1964,9 +1969,9 @@ dta_delim_reader_plan <- function(
 #' given the identical names, skip and column types, so a file cannot present
 #' itself differently depending on which one loaded it.
 #'
-#' The scan's read block -- and with it the size of a batch, and peak memory --
-#' comes from [dta_stream_block_size()]; see there for why `batch_rows` cannot
-#' do that job on a delimited file.
+#' The scan's read block -- and with it the size of a batch -- comes from
+#' [dta_stream_block_size()]; see there for why `batch_rows` cannot set it on a
+#' delimited file.
 #'
 #' @section A file that is not UTF-8:
 #' Arrow re-encodes by wrapping the INPUT STREAM, which only the in-memory
@@ -2162,10 +2167,11 @@ dta_read_delim_normalized <- function(
       skip_rows = plan$skip,
       encoding = plan$encoding,
       # The same block the lazy path reads in. It buys this reader nothing --
-      # it holds the whole table either way -- but a quoted line break is
-      # refused exactly when it straddles a block boundary, so a reader on a
-      # different block accepts files the other refuses. That is the one
-      # outcome these two are written to prevent.
+      # it holds the whole table either way -- but what becomes of a quoted
+      # line break depends on where a block boundary falls (refused, or read
+      # wrongly without an error: DEV-022), so a reader on a different block
+      # would disagree with the other. That is the one outcome these two are
+      # written to prevent.
       block_size = dta_stream_block_size()
     ),
     col_types = plan$col_types,

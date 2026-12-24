@@ -69,6 +69,11 @@
 #' beyond the limits, and a name that cannot be written on some file systems
 #' when an entry needs it, each refuse the archive. An entry that inflates to
 #' another size than it declares is stopped near the declared size and removed.
+#' Entries of a zip archive below `__MACOSX/`, entries with a name or folder
+#' that starts with a dot and the Finder's icon file (the name `Icon` followed
+#' by a carriage return) are `ignored` as system files, even when a file entry
+#' names them.
+#'
 #' In `on_error = "abort"` mode a refusal reaches the caller with its own
 #' condition class.
 #'
@@ -104,7 +109,12 @@
 #' @param on_error `"abort"` (the default) stops at the first failure, leaves
 #'   `x` as it was and removes every file the call extracted (an empty `exdir`
 #'   it created may remain). `"skip"` binds what can be bound,
-#'   lists the rest as `refused` and warns once.
+#'   lists the rest as `refused` and warns once. When no file could be bound, a
+#'   `"skip"` call aborts with class `dta_delivery_nothing_loaded`, and so does
+#'   an `"abort"` call that no earlier failure stopped (no file entry takes any
+#'   of the files, say); the condition's field `plan` holds the table of files.
+#'   A path in `files` that does not exist aborts with class
+#'   `dta_delivery_bad_input` in both modes.
 #' @param exdir Directory below which a call extracts. `NULL` means
 #'   `file.path(tempdir(), "DTAtools_delivery")`.
 #'

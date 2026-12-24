@@ -1,6 +1,6 @@
 # Writing a DTAtools Data Transfer Specification (YAML)
 
-Self-contained authoring reference (DTAtools, `dev` branch, Nov 2026). A
+Self-contained authoring reference for DTAtools. A
 specification is **one YAML file** that is both the human-readable Data
 Transfer Agreement (DTA) document and the machine contract that every
 delivered file is validated against. You will not have the package, its docs or
@@ -215,9 +215,10 @@ CSV is comma-separated, TSV tab-separated; `.gz` files are read transparently.
 package does the decoding). They take none of `encoding`, `has_header`, `quote`,
 `missing_values` and `newlines_in_values` — passing one to the factory is
 refused (`dta_file_unknown_key`), and the lint reports it as an unknown file
-field — and the file is always read into memory, never streamed. A `sas7bdat`
-or `xpt` handler declared inside a `type: file` dataset is coerced to a
-reader-less `any` handler, since that dataset never parses its files.
+field — and the file is always read into memory, never streamed. Inside a
+`type: file` dataset a handler of any other type is turned into a reader-less
+`any` handler, since that dataset never parses its files; it keeps its filename,
+pattern, file counts, `info` and `container`.
 
 An `xpt` entry reads a transport file that holds exactly one dataset. A
 transport library that holds several is split by `load_delivery()` (below), so a
@@ -413,7 +414,7 @@ column and an undeclared extra column are both errors. Declare every column.
 | `label` | Short human label (≤ 40 chars, SAS-label style). |
 | `description` | What the value means, its unit, origin, derivation, and when it may be blank. |
 | `type` | Always prefixed with its type system, `SAS ` or `R `. **`SAS`**: `SAS Char`, `SAS Num` (decimal), `SAS Int` (whole number), `SAS Date`, `SAS Time`, `SAS DateTime`. **`R`**: `R character`, `R numeric` (`R double` is accepted), `R integer`, `R logical`, `R Date`, `R POSIXct`, `R hms` — see *The `R` type system* below. A bare `Char` or `character` is refused. A dataset may mix the two. |
-| `format` | Optional, prefixed like the type. **SAS**: prefixed `SAS `, then `$w.` (Char), `w.` / `w.d` / `BESTw.` (Num), `w.` / `BESTw.` (Int), `DATEw.`, `TIMEw.`, `DATETIMEw.`. **R**: prefixed `R `, then a date/time format such as `R %d/%m/%Y`, only on `R Date`, `R POSIXct` and `R hms`. Must fit the type. A declared format **is** checked: a value that cannot be displayed in it (too wide, too many decimals, not date/time display text) or, for R, does not match it, is reported. |
+| `format` | Optional, prefixed like the type. **SAS**: prefixed `SAS `, then `$w.` (Char), `w.` / `w.d` / `BESTw.` (Num), `w.` / `BESTw.` (Int), `DATEw.`, `TIMEw.`, `DATETIMEw.`. **R**: prefixed `R `, then a date/time format such as `R %d/%m/%Y`, only on `R Date`, `R POSIXct` and `R hms`. Must fit the type. A declared format **is** checked: a value that cannot be displayed in it (too wide, too many decimals, not date/time display text) or, for R, does not match it, is reported. For `SAS Date`, `SAS Time` and `SAS DateTime` only the shape of the text is checked: `31FEB2025` and `15AUG` pass `DATE9.`, `12:75:99` passes `TIME8.` and `01OCT25:45:99:99` passes `DATETIME18.`. Use an `R` date or time type when the value must be a real one (`R Date` rejects `31/02/2025` under `%d/%m/%Y`). |
 | `length` | Max length in characters (applies to text values; of the R types only `R character` takes it). Together with a declared `format`, this is what enforces width. |
 | `nullable` | `true` / `false`. **Always set it explicitly** — if omitted, missing values fail. |
 | `values` | Closed list of permitted values (controlled terminology). |
@@ -629,6 +630,17 @@ true statement:
 
 Write descriptions that a data manager at the supplier can act on: unit, source
 system, derivation, CDISC/SDTM variable it maps to, blank-when conditions.
+
+### Date masks in patterns
+
+A column `pattern`, a rule's `pattern` condition and a file entry's `filename`
+with `pattern: true` may embed a date or time mask in `<<...>>`, for example
+`"^<<yyyy-MM-dd>>$"` or `"^lab_<<yyyyMMdd>>\\.csv$"`. The rest stays an
+ordinary regular expression. The tokens are `yyyy`, `yy`, `MMMM`, `MMM`, `MM`,
+`dd`, `d`, `HH`, `H`, `mm` and `ss`; other characters inside the mask are
+literal. Each component is checked against its own range only: the day is not
+checked against the month (`2024-02-30` passes) and `yyyy` means 2000-2099. A
+malformed mask is refused.
 
 ---
 
