@@ -731,7 +731,7 @@ messages(dta)</code></pre>
     <!-- ===== UNDERSTANDING OUTPUT ===== -->
     <h3 id="section-1-5">📊 Understanding the Output — What <code>results()</code> Shows</h3>
     <p>
-      <code>results()</code> returns a data frame with one row per validated dataset. Here is what each column means:
+      <code>results()</code> returns a data frame with one row per table (per file, for a file dataset). Its main columns:
     </p>
 
     <div class="table-wrap">
@@ -752,12 +752,7 @@ messages(dta)</code></pre>
           <tr>
             <td><code>status</code></td>
             <td>Overall validation result as a string</td>
-            <td><code>"validated"</code> / <code>"failed"</code> / <code>"skipped"</code> / <code>"not_validated"</code></td>
-          </tr>
-          <tr>
-            <td><code>ok</code></td>
-            <td>Boolean pass/fail — use this for programmatic checks (e.g. <code>if (results(dta)$ok)</code>)</td>
-            <td><code>TRUE</code> / <code>FALSE</code></td>
+            <td><code>"validated"</code> / <code>"failed"</code> / <code>"not_validated"</code> / <code>"unspecified"</code> (no column specification to check against)</td>
           </tr>
           <tr>
             <td><code>n_columnspec_errors</code></td>
@@ -778,11 +773,15 @@ messages(dta)</code></pre>
       </table>
     </div>
 
+    <p><code>results()</code> has no <code>ok</code> column. For one verdict in a script, use
+    <code>isTRUE(attr(dta, "last_validation_ok"))</code> after <code>dta &lt;- check(dta)</code>, or
+    <code>validation_status(ds)$ok</code> for the tables of one dataset.</p>
+
     <div class="callout callout-warn">
       <div class="callout-icon">⚠️</div>
       <div class="callout-body">
         <strong>Even one import error fails the table</strong>
-        <p>A dataset with <code>n_import_errors = 1</code> will always have <code>ok = FALSE</code> (status: <code>"failed"</code>),
+        <p>A table with <code>n_import_errors = 1</code> will always be reported as <code>"failed"</code>,
         even if all column spec and rule checks would otherwise pass.</p>
       </div>
     </div>
@@ -1073,7 +1072,7 @@ messages(dta)</code></pre>
         <p style="font-size:.88rem">The column is declared <code>SAS Num</code> but the cell contains <code>"unknown"</code>.
         R can't convert that to a number, so it becomes <code>NA</code> and an import error is recorded.</p>
         <ul>
-          <li>Always causes <code>ok = FALSE</code> (status: <code>"failed"</code>)</li>
+          <li>Always gives the table status <code>"failed"</code></li>
           <li>Cell is stored as <code>NA</code></li>
           <li>See <code>import_raw</code> in <code>inspect()</code></li>
         </ul>
@@ -1110,8 +1109,8 @@ messages(dta)</code></pre>
     <h3 id="section-3-1-h">📖 Rules Overview</h3>
     <p>
       Rules check that columns make sense <em>together</em>, not just individually.
-      They are defined under a <code>rules:</code> key inside your dataset spec and run
-      after all column spec checks have passed.
+      They are defined under a <code>rules:</code> key inside your dataset spec and are
+      evaluated in the same run as the column checks, whether or not those pass.
     </p>
 
     <p>DTAtools supports four built-in rule types:</p>
@@ -1455,7 +1454,13 @@ condition_rule <- DTARuleColCondition(
 
 # Attach rules to specs
 specs_with_rules <- DTAColumnSpecCollection(
-  columns = list(...),
+  columns = list(
+    PATIENT_ID   = col_id,
+    AGE          = col_age,
+    VISIT        = col_visit,
+    CONSENT      = DTAColumnSpec(id = "CONSENT", type = "SAS Char"),
+    CONSENT_DATE = DTAColumnSpec(id = "CONSENT_DATE", type = "SAS Char")
+  ),
   rules   = list(age_rule, unique_rule, condition_rule)
 )</code></pre>
     </div>
@@ -1510,7 +1515,7 @@ specs_with_rules <- DTAColumnSpecCollection(
     </div>
 
     <!-- ===== EXPORTING ===== -->
-    <h3 id="section-4-5">💾 Exporting Validated Data</h3>
+    <h3 id="section-4-5">💾 Exporting Data</h3>
 
     <div class="code-wrap">
       <div class="code-label"><span>R</span><button class="copy-btn" onclick="copyCode(this)">📋 Copy</button></div>
@@ -1627,7 +1632,7 @@ write_validation_report(dta, file = "validation_report.html", max_repeats = Inf)
     <p>Everything so far reads the data into memory before checking it. For a file
     larger than the memory available that is not merely slow — it is impossible,
     because the table has to exist as an R object before a single row can be validated.</p>
-    <p>The answer is to scan the file in batches, holding one batch at a time. The
+    <p>The answer is to scan the file in batches and check one batch at a time. The
     ordinary way to ask for that is the <code>stream</code> argument on
     <code>load_file()</code>, which decides how the table is <em>held</em> once loaded.</p>
 
@@ -1642,7 +1647,7 @@ dta &lt;- load_file(dta, 1, file = "transfer.csv", stream = "always")
 # Default "auto": "never" below 512 MB on disk, "always" above it.
 dta &lt;- load_file(dta, 1, file = "transfer.csv")
 
-dta &lt;- check(dta, quiet = TRUE)   # same verdict either way</code></pre>
+dta &lt;- check(dta, quiet = TRUE)   # same verdict either way (one exception below)</code></pre>
     </div>
 
     <p><code>TRUE</code> and <code>FALSE</code> work as aliases for <code>"always"</code>
@@ -1668,12 +1673,12 @@ dta &lt;- check(dta, batch_rows = 262144L, max_errors = 1000L)</code></pre>
           <tr>
             <td>The file fits in memory comfortably</td>
             <td><code>"never"</code> (or just the default)</td>
-            <td>Roughly twice as fast, and import errors are reported immediately at load.</td>
+            <td>Import errors are reported immediately at load.</td>
           </tr>
           <tr>
             <td>The file is larger than memory, or close to it</td>
             <td><code>"always"</code></td>
-            <td>The only option that works at all. Memory stays flat regardless of row count.</td>
+            <td>The table is never built as one object.</td>
           </tr>
           <tr>
             <td>You will validate the same table many times</td>
@@ -1682,8 +1687,8 @@ dta &lt;- check(dta, batch_rows = 262144L, max_errors = 1000L)</code></pre>
           </tr>
           <tr>
             <td>A large <em>compressed</em> file (<code>.csv.gz</code>)</td>
-            <td><code>"always"</code>, explicitly</td>
-            <td><code>"auto"</code> compares the size <em>on disk</em>, which is far smaller than the materialised size — so it under-triggers here.</td>
+            <td><code>"auto"</code></td>
+            <td><code>"auto"</code> multiplies a <code>.gz</code> file's size on disk by an expansion estimate (4×) before comparing it with the threshold.</td>
           </tr>
           <tr>
             <td>You just want a verdict, with no <code>DTA</code> object</td>
@@ -1702,8 +1707,11 @@ dta &lt;- check(dta, batch_rows = 262144L, max_errors = 1000L)</code></pre>
     <div class="callout callout-tip">
       <div class="callout-icon">⚠️</div>
       <div class="callout-body">
-        <strong>Streaming finds import errors later, not fewer.</strong>
-        <p>Both paths reach the same verdict and the same error counts. They differ in
+        <strong>Streaming finds import errors later.</strong>
+        <p>Both paths reach the same verdict and the same error counts, apart from a
+        known defect: a streamed check can, at random, stop early without an error and
+        pass a file with a malformed row, which reading into memory refuses. The paths
+        also differ in
         <em>when</em>: reading into memory coerces the columns during
         <code>load_file()</code> and records the issues there and then, while a lazy table
         has no rows yet — so its issues surface during <code>check()</code>. After a
@@ -1730,19 +1738,20 @@ validate_file_stream(specs, "transfer.csv", fail_fast = TRUE)
 validate_file_stream(specs, "transfer.csv", on_missing_column = "stop")</code></pre>
     </div>
 
-    <p>Nothing in the scan grows with the number of rows:</p>
+    <p>The scan never builds the table as one object, but its memory is not independent
+    of the file:</p>
 
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>What</th><th>Bounded by</th></tr>
+          <tr><th>What is held</th><th>How much</th></tr>
         </thead>
         <tbody>
-          <tr><td>Column-spec checks</td><td>the batch size</td></tr>
-          <tr><td>Range and if/then rules</td><td>the batch size</td></tr>
-          <tr><td><code>col_unique</code></td><td>the number of distinct keys</td></tr>
-          <tr><td><code>group_condition</code></td><td>the number of distinct groups</td></tr>
-          <tr><td>Retained error detail</td><td><code>max_errors</code></td></tr>
+          <tr><td>Data Arrow has read ahead of the check</td><td>in Arrow's own memory; by its default Arrow pauses only once about 1 GiB is queued, so a smaller file can be held there whole</td></tr>
+          <tr><td>The batch being checked (column specs, range and if/then rules)</td><td>one batch</td></tr>
+          <tr><td><code>col_unique</code></td><td>every distinct key</td></tr>
+          <tr><td><code>group_condition</code></td><td>an entry for every distinct group</td></tr>
+          <tr><td>Error detail</td><td>at most <code>max_errors</code> rows of each kind in RAM</td></tr>
         </tbody>
       </table>
     </div>
@@ -1750,12 +1759,15 @@ validate_file_stream(specs, "transfer.csv", on_missing_column = "stop")</code></
     <div class="callout callout-tip">
       <div class="callout-icon">💡</div>
       <div class="callout-body">
-        <strong>This buys feasibility, not speed.</strong>
-        <p>Measured across a sixteen-fold increase in input, the working set held by the
-        scan stayed flat at about 19 MB while the in-memory path's grew from 51 MB to
-        272 MB — but scanning runs roughly <em>twice as slow</em>, because every batch pays
-        its own overhead. Use it when <em>holding</em> the file is the problem; for a file
-        that fits comfortably, <code>check()</code> is faster.</p>
+        <strong>In the benchmark, process memory grew more slowly.</strong>
+        <p>In <code>benchmarks/bench_streaming.R</code> (20 columns, 2 % bad rows, one
+        uniqueness and one grouped rule, each run in a fresh R process), going from 50,000
+        to 800,000 rows took peak resident memory from 415 to 662 MB for the streamed check
+        and from 412 to 1084 MB for the in-memory one; a process that had only loaded the
+        package stood at 283 MB. R's own heap peaked at 317 MB in the streamed check at both
+        200,000 and 800,000 rows. These figures are from one run on one machine; the in-memory
+        peak in particular has differed by more than 100 MB between runs.
+        Use it when <em>holding</em> the file is the problem.</p>
       </div>
     </div>
 
@@ -1873,12 +1885,12 @@ validate_file_stream(specs, "transfer.csv", on_missing_column = "stop")</code></
           </tr>
           <tr>
             <td class="cheat-fn">write_table_to_file(ds, table, filename, ...)</td>
-            <td>Export validated data to TSV/CSV (optional gzip + MD5)</td>
+            <td>Export a table to TSV/CSV (optional gzip + MD5)</td>
             <td>(file written)</td>
           </tr>
           <tr>
             <td class="cheat-fn">validate_file_stream(specs, path, ...)</td>
-            <td>Validate a delimited file by scanning it, without loading it into memory</td>
+            <td>Validate a delimited file by scanning it, without loading it</td>
             <td>validation details</td>
           </tr>
           <tr>

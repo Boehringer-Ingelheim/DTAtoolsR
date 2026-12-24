@@ -1663,7 +1663,7 @@ served over HTTP.
 - **Word template:** a `.docx` file in `export-templates/`. Every `.docx` there that contains a `{PLACEHOLDER}` marker is offered automatically in the app's export dialog, from every
   configured source, labelled with the file name without its extension; non-`.docx` files, dotfiles and Word lock files (`~$x.docx`) are ignored.
   A `.docx` without any marker would export with nothing substituted, so the app does not offer it unless `dta-app.yaml` lists it, and the
-  validator warns `export_template_no_placeholders`. Markers are replaced wherever they appear. A marker is
+  validator warns `export_template_no_placeholders`. Markers are replaced in the body, headers and footers, not in footnotes, endnotes or comments. A marker is
   an upper-case name in single braces, for example `{DTA_TITLE}` or `{SUPPLIER_NAME}`, and `{#DATASETS}` ... `{/DATASETS}` repeats a span once
   per dataset. In R, `?DTAtools::export_with_template` documents the full set and `DTAtools::dta_template_placeholders()` lists it. The
   `.docx` files are not template-library files and do not appear in the creation-template picker.

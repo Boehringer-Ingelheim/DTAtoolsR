@@ -17,7 +17,6 @@ An \code{arrow::RecordBatchReader}.
 \description{
 Wraps an Arrow table or an R data frame as a reader that yields fixed-size
 record batches. Used to run the streaming path over data that is already in
-memory -- chiefly to prove the streaming and non-streaming paths agree, and
-to let a caller bound memory even when the input did not arrive as a stream.
+memory -- chiefly to prove the streaming and non-streaming paths agree.
 }
 \keyword{internal}

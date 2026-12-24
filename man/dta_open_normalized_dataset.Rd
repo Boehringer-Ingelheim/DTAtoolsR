@@ -41,9 +41,9 @@ asks for it. Its eager twin is \code{\link[=dta_read_delim_normalized]{dta_read_
 given the identical names, skip and column types, so a file cannot present
 itself differently depending on which one loaded it.
 
-The scan's read block -- and with it the size of a batch, and peak memory --
-comes from \code{\link[=dta_stream_block_size]{dta_stream_block_size()}}; see there for why \code{batch_rows} cannot
-do that job on a delimited file.
+The scan's read block -- and with it the size of a batch -- comes from
+\code{\link[=dta_stream_block_size]{dta_stream_block_size()}}; see there for why \code{batch_rows} cannot set it on a
+delimited file.
 }
 \section{A file that is not UTF-8}{
 

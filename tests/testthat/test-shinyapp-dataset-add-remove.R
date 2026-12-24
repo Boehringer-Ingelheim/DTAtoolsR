@@ -178,13 +178,10 @@ test_that("a new dataset is appended last, leaving existing positions unchanged"
 
 test_that("an added dataset of each type survives a YAML round trip", {
   # THE regression this guards: dta_add_dataset() builds an EMPTY
-  # DTAColumnSpecCollection (columns = list()) for a tabular dataset, and
-  # .dta_compact() then drops the resulting empty `columns:` key from the
-  # serialized YAML entirely (see dta_to_yaml_text() above). Reading that
+  # DTAColumnSpecCollection (columns = list()) for a tabular dataset, and the
+  # empty `columns:` key is dropped from the serialized YAML. Reading that
   # document back has to reconstruct a dataset with zero columns rather than
-  # erroring or dropping the dataset -- this is a real bug another agent is
-  # fixing in R/DTAColumnSpecCollection-class.R, not something to work around
-  # here.
+  # erroring or dropping the dataset.
   add <- app_fn("dta_add_dataset")
   to_yaml <- app_fn("dta_to_yaml_text")
   read_yaml_text <- app_fn("dta_read_yaml_text")

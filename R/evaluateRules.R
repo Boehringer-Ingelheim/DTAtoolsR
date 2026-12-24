@@ -1487,7 +1487,6 @@ evaluate_conditions <- function(conditions, df, numeric_cache = NULL) {
 #' Both `@condition` and `@then` may also be written as a YAML sequence of
 #' single-column mappings; they are normalised to the named form.
 #'
-#' If `@condition` is empty, the `@then` part applies to **all rows**.
 #' @param numeric_cache A named list from [dta_build_numeric_cache()], or
 #'   `NULL` to convert each column on demand.
 #' @return A list with elements `id`, `valid`, and `message`.
@@ -2089,7 +2088,7 @@ apply_rules <- function(rules, df, verbose = TRUE) {
 #' )
 #' df <- data.frame(SUBJID = c("S1", "S2", "S3"), stringsAsFactors = FALSE)
 #'
-#' # Every rule passes, so the call returns quietly.
+#' # Every rule passes: the call reports each pass and does not abort.
 #' validate_rules(specs, df)
 #' @export
 validate_rules <- function(DTAColumnSpecCollection, table) {

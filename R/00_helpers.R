@@ -245,9 +245,8 @@ dta_backend_types <- function(backend) {
 
 # The CSV read block, in bytes. This is the unit a delimited scan is actually
 # batched in -- see dta_stream_block_size(). Eight times Arrow's own 1 MiB
-# default, because measurement put the cost of the difference at about 50 MB
-# and the benefit at rather more than that; the reasoning is in
-# benchmarks/bench_block_size.R and summarised below.
+# default, which on the benchmark file added about 48 MB to Arrow's pool peak;
+# the reasoning is in benchmarks/bench_block_size.R and summarised below.
 `__DTAtools_stream_block_size_default__` <- 8388608L
 
 #' @title The Read Block a Delimited Scan Is Batched In
@@ -261,27 +260,22 @@ dta_backend_types <- function(backend) {
 #' `batch_rows = 10,000` did cut them down to 9. An 8 MiB block gave one batch
 #' of all 46,000 rows.
 #'
-#' Peak memory during a scan is therefore governed by this block size times
-#' Arrow's read-ahead, not by `batch_rows`.
+#' Neither the block size nor `batch_rows` bounds how far Arrow reads ahead of
+#' the check: by its default it pauses only once about 1 GiB is queued.
 #'
 #' @section Why 8 MiB rather than Arrow's 1 MiB:
-#' Read-ahead is what a larger block costs, and it is much smaller than the
-#' phrase "proportional cost in resident memory" suggests. Measured by
+#' What a larger block added to Arrow's memory pool was measured by
 #' `benchmarks/bench_block_size.R`, whose every replicate is kept in
 #' `benchmarks/block_size.csv` so that the figures below can be checked: on a
-#' 204 MB, 1e6 x 20 CSV (214 bytes a row) across eight CPU threads, Arrow's
-#' pool peaked at 230 MB with a 1 MiB block and 277 MB with an 8 MiB one -- 48
-#' MB, against a floor of 230 MB that is the error and grouping accumulators
-#' rather than read-ahead.
+#' 204 MB, 1e6 x 20 CSV (214 bytes a row) across eight CPU threads, the pool
+#' peaked at 230 MB with a 1 MiB block and 277 MB with an 8 MiB one, 48 MB
+#' more.
 #'
 #' That figure is reproducible in a way the timings are not: across three
 #' replicates the pool peak varied by at most 4.4 MB, and at five of the seven
-#' block sizes not at all. The marginal cost is flat only where read-ahead
-#' actually dominates -- 2.9 to 5.0 MB per MiB between 1 and 4 MiB, where the
-#' accumulator floor still swamps it, then 9.2, 8.6, 8.9 and 8.6 MB per MiB
-#' over the steps from 4 to 64 MiB. That upper figure is close enough to one
-#' block in flight per CPU thread to be worth assuming on a machine with more
-#' of them.
+#' block sizes not at all. The marginal cost was 2.9 to 5.0 MB per MiB between
+#' 1 and 4 MiB, then 9.2, 8.6, 8.9 and 8.6 MB per MiB over the steps from 4 to
+#' 64 MiB.
 #'
 #' What the 48 MB buys is two things. Batches grow, 4,897 rows at 1 MiB against
 #' 39,185 at 8 MiB, so there are far fewer R-level round trips per row; and
@@ -296,19 +290,19 @@ dta_backend_types <- function(backend) {
 #' Time is the weaker half of the case and is reported as such. Median over
 #' three replicates: 19.5 s at 1 MiB, 14.7 s at 8 MiB, 12.9 s at 16 MiB, with
 #' ranges (12.7-15.6 s and 10.7-13.2 s for the latter two) that overlap. 16 MiB
-#' is the faster setting and a fair override where there is memory to spare; it
-#' is not the default because its extra 69 MB of read-ahead scales with core
-#' count, so the same setting costs several times as much on a large host as on
-#' the small one a default has to be safe on. Past 16 MiB there is nothing left
-#' to buy: 32 MiB yields the same thirteen batches as 16 MiB, the `batch_rows`
-#' cap of 131,072 having begun to bind, and 64 MiB costs 487 MB more than 8 MiB
-#' without beating 16 MiB on time.
+#' had the lower median and is a fair override where there is memory to spare; it
+#' is not the default because its pool peak on that file was 69 MB above that
+#' of 8 MiB, and how that difference changes with the machine was not measured.
+#' Past 16 MiB the timings show no further gain: 32 MiB yields as many batches as
+#' 16 MiB (thirteen), the `batch_rows` cap of 131,072 having begun to bind, and
+#' 64 MiB costs 487 MB more than 8 MiB, and its median time, 12.8 s, is within
+#' noise of the 12.9 s at 16 MiB.
 #'
 #' One caveat, since the block is in bytes and the numeric gate is in rows:
 #' rows per batch is about the block size divided by the width of a row, so
 #' 8 MiB clears 20,000 rows only for files up to roughly 420 bytes a row. A
-#' much wider file gets smaller batches and less of the benefit, at the same
-#' cost. Raise the option for those.
+#' much wider file gets smaller batches and less of the benefit. Raise the
+#' option for those.
 #'
 #' @return A single positive integer number of bytes, from
 #'   `getOption("DTAtools.stream_block_size")`, defaulting to 8 MiB.
@@ -342,7 +336,7 @@ dta_stream_block_size <- function() {
 # How many BYTES `dta_transcode_to_utf8()` converts per pass. The block bounds
 # memory rather than tuning speed: 4 MiB of source text, its decoded UTF-8 form
 # and the raw vector written back are all held at once, which is the same order
-# as the read block a scan already costs and small enough that the copy of a
+# as the scan's read block and small enough that the copy of a
 # 100 GB file never grows the R session.
 #
 # Bytes rather than lines because the converter cuts the stream at the last
@@ -524,7 +518,7 @@ dta_resolve_stream_mode <- function(
 #' the tables against their column specs and rules),
 #' \code{\link{DTADataSetFile}} (checks that the delivered files exist, are
 #' readable and are not empty) and \code{\link{DTADataSet}} (the base method,
-#' which checks structure only). Each method accepts its own set of named
+#' which only aborts: a subclass is required). Each method accepts its own set of named
 #' arguments through \code{...}; they are documented per method below.
 #'
 #' The verdict is not the return value. Read it with
@@ -543,8 +537,8 @@ dta_resolve_stream_mode <- function(
 #' so no table of that call is given a verdict.
 #' @param x An object to check: a \code{\link{DTA}}, or any
 #'   \code{\link{DTADataSet}} subclass.
-#' @param ... Named arguments for the individual methods; see the per-method
-#'   descriptions below.
+#' @param ... Arguments of the individual methods; see the "Arguments for"
+#'   sections below.
 #' @return The validated object, invisibly, with its validation state updated
 #'   and a \code{"last_validation_summary"} attribute attached. The exact shape
 #'   is documented per method below.
@@ -556,7 +550,7 @@ dta_resolve_stream_mode <- function(
 #' @name check
 #' @export
 # The generic is defined in this file, rather than in an individual class file,
-# because R files are collated alphabetically and several class files need it
+# because this file is collated first (see `Collate:`) and several class files need it
 # to exist already when they register their methods.
 #
 # `inherits = FALSE` is load-bearing, not tidiness.
@@ -589,8 +583,10 @@ if (!exists("check", mode = "function", inherits = FALSE)) {
 #' prefixes of type and format are supported and match, then dispatches to the appropriate
 #' backend-specific constructor.
 #'
-#' @param type Character. The type specification, potentially prefixed with a backend identifier.
-#' @param format Character. The format specification, potentially prefixed with a backend identifier.
+#' @param type Character. The type specification, prefixed with its backend
+#'   (\code{"SAS "} or \code{"R "}).
+#' @param format Character. The format specification, prefixed with its backend
+#'   like \code{type}.
 #' @param length Integer or NULL. The length specification for the column (optional).
 #'
 #' @return An object of class \code{DTAColumnSpecStructureSAS} for the
@@ -1032,11 +1028,10 @@ dta_abort_duplicate_keys <- function(given, what) {
 #' @title Create a DTAFile Object
 #'
 #' @description
-#' Constructs a DTAFile object for a specified backend (e.g., SAS or R),
-#' based on the provided type and file path.
+#' Constructs the DTAFile handler of one file type.
 #'
-#' `type` may name any format in either supported list: the readable formats a
-#' tabular dataset needs (`csv`, `tsv`, `sas7bdat`, `xpt`) or `any`, the reader-less
+#' `type` names a file type: one of the readable formats a tabular dataset needs
+#' (`csv`, `tsv`, `sas7bdat`, `xpt`) or `any`, the reader-less
 #' handler a \code{\link{DTADataSetFile}} uses for a deliverable that is never
 #' parsed. Which of those a given dataset will accept is enforced by the dataset
 #' itself -- \code{\link{DTADataSetTabular}} requires every handler to be
@@ -1053,7 +1048,7 @@ dta_abort_duplicate_keys <- function(given, what) {
 #'   the file type does not take or one written twice is an error of class
 #'   \code{dta_file_unknown_key} or \code{dta_duplicate_key}.
 #'
-#' @return An object derived from class \code{DTAFile}, depending on the backend specified.
+#' @return An object derived from class \code{DTAFile}, depending on the file type.
 #'
 #' @examples
 #' DTAFileFactory(type = "csv", filename = "clinical_data.csv")

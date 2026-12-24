@@ -18,9 +18,11 @@
 #'   expression of its own.
 #' @param pattern Logical; if \code{TRUE}, \code{filename} is treated as a regex
 #'   pattern. Default is \code{FALSE}. A pattern may contain a date mask such as
-#'   \code{<<yyyyMMddHHmm>>}, which matches only an in-range date and time
-#'   written that way (tokens \code{yyyy yy MMMM MMM MM dd d HH H mm ss}; other
-#'   characters inside the mask are literal); a malformed mask is refused here.
+#'   \code{<<yyyyMMddHHmm>>}, which matches only a date and time written that
+#'   way whose components are each in range: the day is not checked against the
+#'   month and \code{yyyy} is 2000-2099 (tokens
+#'   \code{yyyy yy MMMM MMM MM dd d HH H mm ss}; other characters inside the
+#'   mask are literal); a malformed mask is refused here.
 #'   The property keeps the mask as written. The token table is in the
 #'   template repository \code{README.md}, section "Date masks in patterns".
 #' @param number_of_files Numeric or \code{NULL}; the exact number of files
@@ -207,9 +209,9 @@ if (!exists("min_number_of_files", mode = "function", inherits = FALSE)) {
 #' @title Get min number of files
 #' @description Returns the min number of files specified in a `DTAFile` object.
 #'
-#' @param x An object of class `DTAFile`.
+#' @param x An object of class \code{DTAFile} or \code{DTADataSet}.
 #' @param ... Not used by current methods; reserved for future extensions.
-#' @return The number of files.
+#' @return The number of files, or \code{NULL} for a bound that is not set.
 #'
 #' @examples
 #' file_info <- DTAFile("file.txt", number_of_files = 1)
@@ -232,9 +234,9 @@ if (!exists("max_number_of_files", mode = "function", inherits = FALSE)) {
 #' @title Get max number of files
 #' @description Returns the max number of files specified in a `DTAFile` object.
 #'
-#' @param x An object of class `DTAFile`.
+#' @param x An object of class \code{DTAFile} or \code{DTADataSet}.
 #' @param ... Not used by current methods; reserved for future extensions.
-#' @return The number of files.
+#' @return The number of files, or \code{NULL} for a bound that is not set.
 #'
 #' @examples
 #' file_info <- DTAFile("file.txt", number_of_files = 1)
@@ -403,8 +405,6 @@ dta_container_regex <- function(glob) {
   paste0("^", paste(parts, collapse = ""), "$")
 }
 
-# NULL when `value` is an acceptable container, else the sentence that says
-# why not. Shared by the constructor and the validator.
 # Why a file entry's count bounds cannot hold, or NULL. Each bound is NULL (no
 # bound) or one finite non-negative whole number -- an unbounded maximum is an
 # unset one, so NA and Inf are refused -- and the minimum is not above the
@@ -460,6 +460,8 @@ dta_entry_count_bounds <- function(h) {
   list(lo = lo, hi = hi)
 }
 
+# NULL when `value` is an acceptable container, else the sentence that says
+# why not. Shared by the constructor and the validator.
 dta_container_value_problem <- function(value) {
   if (is.null(value)) {
     return(NULL)
@@ -727,8 +729,20 @@ dta_check_readable_file <- function(x, file, namecheck, .caller) {
 #'
 #' @param x A \code{DTAFile} object (or subclass) containing file reading
 #'   parameters.
-#' @param ... Additional arguments; the concrete methods expect a single
-#'   unnamed/named `file` argument giving the path to the file to be read.
+#' @param ... Arguments of the concrete methods:
+#'   \describe{
+#'     \item{file}{Path of the file to read. Required; when not named, the first
+#'       unnamed argument is used.}
+#'     \item{specs}{A \code{DTAColumnSpecCollection} or \code{NULL} (the
+#'       default). For a delimited file, supplying it makes every column be
+#'       returned as text, so nothing is guessed; the declared types are applied
+#'       later, by \code{\link{load_file}()} and \code{\link{check}()}. Without it,
+#'       column types are inferred. For a SAS dataset or transport file it decides
+#'       how a SAS date, datetime or time column is rendered.}
+#'     \item{column_names}{Character vector or \code{NULL}: names to use instead
+#'       of a delimited file's header. A SAS dataset or transport file refuses it
+#'       with class \code{dta_column_names_unsupported}.}
+#'   }
 #'
 #' @return An Arrow Table containing the file's contents.
 #'
@@ -842,9 +856,16 @@ method(read_file, DTAFile) <- function(x, file, namecheck = TRUE, specs = NULL, 
 #' same file the same way.
 #'
 #' @param x A \code{DTAFile} object (or subclass).
-#' @param ... A \code{file} argument giving the path, and an optional
-#'   \code{specs} argument (a \code{DTAColumnSpecCollection}) whose declared
-#'   types pin the columns at parse time.
+#' @param ... Arguments of the concrete methods:
+#'   \describe{
+#'     \item{file}{Path of the file to open. Required; when not named, the first
+#'       unnamed argument is used.}
+#'     \item{specs}{A \code{DTAColumnSpecCollection} or \code{NULL} (the
+#'       default). Supplying it pins the columns as text at parse time; without
+#'       it, column types are inferred.}
+#'     \item{column_names}{Character vector or \code{NULL}: names to use instead
+#'       of the file's header.}
+#'   }
 #' @return An \code{arrow::Dataset}.
 #'
 #' @section Methods:
@@ -889,7 +910,9 @@ method(open_file_execution, DTAFile) <- function(x, ...) {
 #' which is what lets a file larger than memory be validated at all.
 #'
 #' Both apply the same name checks and the same column-type pinning, so the two
-#' differ in when the data is read, not in what it is read as.
+#' differ in when the data is read, not in what it is read as. A known defect
+#' is the exception: a scan of an opened file can, at random, stop early without
+#' an error, and so never reach a malformed row that \code{read_file()} refuses.
 #'
 #' Only the delimited handlers can be opened lazily. A SAS dataset
 #' (\code{\link{DTAFileSAS7BDAT}}) or SAS transport file
@@ -907,24 +930,25 @@ method(open_file_execution, DTAFile) <- function(x, ...) {
 #' batches of about 10,485 rows for \code{batch_rows} of 131,072 and of
 #' 1,000,000 alike, while the 8 MiB default gave one batch of all 46,000 rows.
 #'
-#' Peak memory during a scan is therefore governed by the block size times
-#' Arrow's read-ahead, not by \code{batch_rows}. Change it with
-#' \code{options(DTAtools.stream_block_size = )}, in bytes. Read-ahead is about
-#' one block in flight per CPU thread, so the cost of moving it is roughly the
-#' difference times the core count -- 48 MB, measured, between a 1 MiB block and
-#' the 8 MiB default on eight threads. Lower it on a memory-starved machine;
-#' raise it for a file whose rows are much wider than about 420 bytes, where
-#' 8 MiB no longer yields a batch large enough for the Arrow numeric parse.
+#' Change the block size with \code{options(DTAtools.stream_block_size = )}, in
+#' bytes, before loading the file: it is read when the file is opened. It does
+#' not bound the scan's memory: Arrow reads ahead of the check,
+#' and by its default pauses only once about 1 GiB is queued. On a 204 MB file
+#' and eight threads Arrow's memory pool peaked 48 MB higher with the 8 MiB
+#' default than with 1 MiB blocks. Raise it for a file whose rows are much
+#' wider than about 420 bytes, where 8 MiB no longer yields a batch large
+#' enough for the Arrow numeric parse.
 #'
 #' A non-UTF-8 \code{encoding} declared on the handler is honoured here too,
 #' although Arrow's dataset scanner has no re-encoding step of its own: the
 #' file is converted once, streaming and in bounded memory, to a UTF-8 copy
-#' under \code{\link[base]{tempdir}()} which the scan then reads. The copy is
+#' in \code{tempdir()}, or in the directory the option \code{DTAtools.temp_dir}
+#' names, which the scan then reads. The copy is
 #' cached for the session and costs disk rather than memory; see
 #' \code{\link{DTAFileTabular}}. The wide encodings (UTF-16, UTF-32, UCS-2,
 #' UCS-4) are the exception -- a newline byte is not a character boundary
-#' there, so such a file is refused and must be read with
-#' \code{stream = "never"}.
+#' there, so such a file is refused, by the in-memory reader as well: convert
+#' it to UTF-8 first.
 #'
 #' @param x A \code{DTAFile} object (or subclass) containing file reading
 #'   parameters.
@@ -1035,7 +1059,8 @@ dta_print_file_count <- function(x) {
 #' @importFrom cli cli_alert_info cli_alert
 #' @param x A DTAtools object.
 #' @param ... Additional arguments (not used).
-#' @return Invisibly, \code{x}.
+#' @return \code{x}, invisibly, for a file handler, the metadata and a column
+#'   structure. What a dataset method returns is not meant to be used.
 #' @examples
 #' # A file handler, and one restricted to particular endings.
 #' print_info(DTAFileCSV(filename = "data.csv"))

@@ -1,10 +1,6 @@
 # -----------------------------------------------------------------------------
 # Theme: modern Boehringer Ingelheim brand palette
 # -----------------------------------------------------------------------------
-# NOTE: Replace the hex values below with the official Boehringer Ingelheim
-# brand palette where available. The values here are a BI-style green/teal
-# family chosen to look on-brand and modern.
-#
 # Type is IBM Plex Sans (body/headings) and IBM Plex Mono (identifiers/code),
 # loaded from Google Fonts at run time with a Segoe UI / system fallback --
 # same mechanism as before, just a different family. --bs-font-monospace is
@@ -790,7 +786,7 @@ bi_css <- function(colors = dta_app_config_defaults()$colors) {
       color: var(--bi-green-dark);
     }
 
-    /* Non-floating footer: DTAtools version + author + GitHub link. Sits in the
+    /* Non-floating footer: DTAtools version, label and repository link. Sits in the
        normal document flow at the bottom of the page (never fixed/floating). */
     .app-footer {
       margin-top: 32px; padding: 16px 24px; border-top: 1px solid var(--bi-pending-border);
@@ -802,7 +798,7 @@ bi_css <- function(colors = dta_app_config_defaults()$colors) {
       background: var(--bi-green-light); color: var(--bi-green-dark);
       border-radius: 999px; padding: 1px 9px; font-weight: 600;
     }
-    /* foot-sep is now an empty, aria-hidden span (app.R) -- a plain CSS rule
+    /* foot-sep is now an empty, aria-hidden span (ui_components.R) -- a plain CSS rule
        draws the 1px divider instead of a Unicode bullet in the markup. */
     .app-footer .foot-sep { display: inline-block; width: 1px; height: 12px; background: var(--bi-pending-border); opacity: 1; }
     .app-footer a { color: var(--bi-green); text-decoration: none; font-weight: 600; }
@@ -839,10 +835,6 @@ bi_css <- function(colors = dta_app_config_defaults()$colors) {
        The rows are icon + title + one line of explanation, so the menu says
        what each editor changes instead of relying on a tooltip the three
        separate buttons used to carry. */
-    /* No pseudo-element rules here. test-run-dta-app.R scans every app file
-       for namespaced package calls to catch undeclared dependencies, and a CSS
-       double-colon pseudo-element reads to that scanner as a package named
-       after the selector it follows. */
     .ds-edit-toggle { font-weight: 500; }
     .ds-edit-menu {
       min-width: 19rem;

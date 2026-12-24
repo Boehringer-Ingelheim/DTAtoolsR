@@ -182,6 +182,8 @@ test_that("the skip_on_cran() tests above are not silently skipped on CI", {
   # way to observe a package-LOAD failure -- the failure happens while DTAtools
   # is being loaded, so it cannot be seen from a session where it already is --
   # and both are gated on skip_on_cran(), which skips unless NOT_CRAN is set.
+  # Both also need a source tree, so under `R CMD check` they skip whatever
+  # NOT_CRAN says; the CI step described at the end of this comment runs them.
   #
   # `R CMD check` does not set it. These tests used to run under it only because
   # fourteen test files each called Sys.setenv(NOT_CRAN = "true") at file level,
@@ -197,7 +199,7 @@ test_that("the skip_on_cran() tests above are not silently skipped on CI", {
   # itself never skips -- both branches assert.
   # The source-tree tests also skip under R CMD check (no R/*.R in the
   # install). A CI step must run `devtools::test(filter =
-  # "generic-guards|source-portability|templateGuide-collect")` from the
+  # "generic-guards|source-portability|templateGuide-collect|rulePhrasing")` from the
   # checkout with DTATOOLS_REQUIRE_SOURCE_TREE=true; then a missing tree fails.
   if (identical(Sys.getenv("DTATOOLS_REQUIRE_SOURCE_TREE"), "true")) {
     expect_gt(length(source_r_files()), 0)

@@ -434,7 +434,7 @@ dta_as_logical_token <- function(x) {
 #' column that is already logical, numeric, `Date` or `POSIXt`: the column spec
 #' check reports a value of the wrong class, import has nothing to parse.
 #'
-#' An `Int` target is always stored as R `integer`: the declaration decides the
+#' An `Int` target converted from text is stored as R `integer`: the declaration decides the
 #' storage, never the values in hand, so the same column types identically
 #' whether it is converted whole or batch by batch. A value that cannot be
 #' stored as declared -- fractional, non-finite, or outside the int32 range --

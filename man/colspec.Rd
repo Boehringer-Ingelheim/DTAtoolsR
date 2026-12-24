@@ -10,11 +10,13 @@ colspec(x, ...)
 colspec(x, ...)
 }
 \arguments{
-\item{x}{An object of class DTADataSetTabular}
+\item{x}{A \code{DTAColumnSpecCollection} or \code{DTADataSetTabular} object.}
 
 \item{...}{Additional named arguments:
 \describe{
-\item{id}{Character. The ID of the column to retrieve.}
+\item{id}{The column to retrieve: its ID (a single string) or its
+position (a single whole number). An ID or position that does not
+exist is an error of class \code{dta_colspec_not_found}.}
 }}
 }
 \value{

@@ -11,7 +11,7 @@
 #
 # Rules this file obeys (see validateTemplate.R for the reasons):
 #   * YAML lists are read with `[[`, never `$`.
-#   * `%||%` here is base R's (NULL only); emptiness is tested with length().
+#   * `%||%` replaces NULL only; emptiness is tested with length().
 #   * Every sort uses method = "radix".
 #
 # Contract (every table is a data.frame(check.names = FALSE) of character

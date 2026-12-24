@@ -643,6 +643,8 @@ method(print_info, DTAMetaData) <- function(x, ...) {
 
 #' @title Format Contact Information
 #' @description Helper to format contact list as readable string
+#' @param contact A contact, as a list, or a value that is returned as text.
+#' @return A character string.
 #' @keywords internal
 .format_contact <- function(contact) {
   if (!is.list(contact)) {

@@ -7,13 +7,13 @@
 create_example_DTARuleColCondition(index = 1)
 }
 \arguments{
-\item{index}{rule selector}
+\item{index}{Which example to return; only 1.}
 }
 \value{
 An example \code{DTARuleColCondition} object.
 }
 \description{
-create example for DTARule
+create example for DTARuleColCondition
 }
 \examples{
 create_example_DTARuleColCondition()

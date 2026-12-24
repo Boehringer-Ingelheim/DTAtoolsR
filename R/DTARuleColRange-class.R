@@ -1,6 +1,6 @@
 #' @title DTARuleColRange Class
 #' @description
-#' Represents a rule for checking the range of values in a specific columns of
+#' Represents a rule for checking the range of values in specific columns of
 #'  a data table.
 #'
 #' @import S7
@@ -149,7 +149,7 @@ method(print, DTARuleColRange) <- function(x, ...) {
 #' @title Create an Example Column-Range Rule
 #' @description
 #' create example for DTARuleColRange
-#' @param index rule selector
+#' @param index Which example to return; only 1.
 #' @importFrom cli cli_abort
 #' @examples
 #' create_example_DTARuleColRange()
