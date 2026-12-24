@@ -164,10 +164,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   With `newlines_in_values = FALSE`, the default, a row can be split in two,
   and a CR LF inside a value can lose its LF even with `TRUE`. This is not
   fixed yet; it is registered as DEV-022, and the "no result changes either
-  way" of the 0.25.0
-  entry does not hold for such a file.
-  Stale comments, test titles and statements in the qualification suite's
-  documents are corrected too.
+  way" of the 0.25.0 entry does not hold for such a file. A second defect found
+  in review is registered as DEV-023, also not fixed: a streamed check of a
+  file with a malformed row can, at random, end early without an
+  error and report the table as validated. Stale comments, test titles and
+  statements in the qualification suite's documents are corrected too.
 
 - The installation qualification fails on a file under the installed `shiny/`
   or `extdata/` folder that the released file list does not hold (IQ-ENV-025);

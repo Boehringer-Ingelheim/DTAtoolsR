@@ -589,7 +589,7 @@ deviations:
   - id: DEV-022
     title: A quoted line break can be misread without an error at some read block sizes
     status: open
-    severity: major
+    severity: critical
     affects: [REQ-FILE-002]
     observed: >
       A delimited file is read by Arrow in blocks of
@@ -597,7 +597,7 @@ deviations:
       one block a quoted line break near a block boundary can be read wrongly
       with no error, at the default size too, streamed and in memory alike.
       With newlines_in_values = FALSE, the default, a boundary in a row ahead
-      of its quoted line break makes the read fail or splits the row in two:
+      of its quoted line break can make the read fail or split the row in two:
       the row 2,"aa LF b,b" is read as two rows, which a check passes where the
       columns allow both halves, and TRUE reads it correctly. Where the boundary falls between the CR and the
       LF of a CR LF inside a quoted value, the LF is lost, under FALSE and
@@ -632,6 +632,51 @@ deviations:
       R/DTAFileTabular-class.R (dta_read_delim_normalized,
       dta_open_normalized_dataset); inst/qualification/tests/
       test-OQ-FILE-handlers.R (OQ-FILE-004)
+    opened: 2026-12-24
+
+  - id: DEV-023
+    title: A streamed check can pass a malformed file because a parse error is lost
+    status: pending
+    severity: critical
+    affects: [REQ-FILE-017, REQ-ROBUST-003, REQ-FILE-022, REQ-ROBUST-014,
+      REQ-PERF-012]
+    observed: >
+      A streamed scan of a delimited file can end early, without any error,
+      although a later read block holds a row the parser refuses. Measured with
+      default settings (Windows, arrow 25.0.1), several loops running at once,
+      on a 19 MB file without quotes whose row 1000000 has one field too many:
+      2 of 7079 streamed check() calls reported the table as validated, 1 of
+      5648 validate_file_stream() calls returned ok = TRUE, and 2 of 3784 plain
+      Arrow scans, without DTAtools, ended without an error, so the loss happens
+      inside Arrow. The four of these runs whose row count was recorded had read
+      655360 of 1747627 rows. Loading the same file in memory refused it in all 11125
+      tries. Which run is hit is random, so no qualification case can reproduce
+      it reliably, and the entry is pending rather than open.
+    expected: >
+      A data row with more fields than the header aborts the read, for a file
+      opened lazily too (REQ-FILE-017), and a delivery that is not readable as
+      declared raises a condition rather than validate as a partial table
+      (REQ-ROBUST-003). The in-memory and streamed paths reach the same verdict
+      (REQ-FILE-022), and repeated validations of an unchanged delivery report
+      identical messages (REQ-ROBUST-014, REQ-PERF-012).
+    impact: >
+      A delivery that should be refused can be reported as validated, with
+      nothing that flags it: the only sign seen was a row count below the
+      file's, and results() and validation_status() carry no row count.
+      Judging from the row counts, the rows after the point where the scan
+      stopped are not checked at all. A second check() of the same object does
+      not rescan an unchanged file, so it keeps the wrong pass.
+      check(force = TRUE), or loading the file again, does rescan it, and since
+      the defect was rare in these measurements that scan will usually refuse
+      the file.
+    workaround: >
+      Load with stream = "never" and check in memory: a passing verdict was not
+      seen there in 11125 tries, and the table then has to fit in memory. To
+      detect a wrong pass of validate_file_stream(), compare the
+      n_rows_scanned attribute of its result with the number of data rows in
+      the file.
+    reference: >
+      R/streamingValidation.R (validate_file_stream, dta_validate_table_stream)
     opened: 2026-12-24
 
 limitations:
@@ -682,7 +727,8 @@ limitations:
       cause appears only in the nested error text. A supplier reading the first
       line of the message looks at the header, which is not what is wrong.
       open_file(), documented as reading only the schema, raises the same abort
-      rather than deferring it to the first scan.
+      for a row in the first block it reads rather than deferring it to the
+      first scan; it does not see a row further on.
 
   - id: LIM-005
     title: A logical column built in R can satisfy only an R logical declaration, never a SAS type

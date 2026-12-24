@@ -426,7 +426,10 @@ method(`[`, DTA) <- function(x, i) {
 #' \code{"never"}. The session-wide default is
 #' \code{getOption("DTAtools.stream")}.
 #'
-#' Both paths find the same errors and produce the same verdict. They differ in
+#' Both paths find the same errors and produce the same verdict. A known
+#' defect breaks this: a streamed check of a file with a malformed row can, at
+#' random, end early without an error and report the table as validated
+#' (DEV-023 in the qualification register). The paths also differ in
 #' \emph{when}: the in-memory path computes import errors during
 #' \code{load_file()}, while the streaming path finds them per batch during
 #' \code{\link{check}()}. So after a streaming load, the dataset's
@@ -917,7 +920,8 @@ dta_emit_summary_message <- function(summary_message) {
 #' Four options change how a streamed table is read. Where no quoted field
 #' holds a line break, none of them changes what is reported: a table that can
 #' be read gets the same verdict, the same counts and the same error detail
-#' whatever they are set to. The block size matters in two ways. A row longer
+#' whatever they are set to. (A file with a malformed row is another matter:
+#' see \code{\link{load_file}()}.) The block size matters in two ways. A row longer
 #' than the block can stop the read. And in a file larger than one block, the
 #' default size included, a quoted line break can be read wrongly without any
 #' error, so that data passes which should fail, or fails which should pass:

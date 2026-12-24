@@ -90,7 +90,10 @@ file far larger than memory can be validated.}
 \code{"never"}. The session-wide default is
 \code{getOption("DTAtools.stream")}.
 
-Both paths find the same errors and produce the same verdict. They differ in
+Both paths find the same errors and produce the same verdict. A known
+defect breaks this: a streamed check of a file with a malformed row can, at
+random, end early without an error and report the table as validated
+(DEV-023 in the qualification register). The paths also differ in
 \emph{when}: the in-memory path computes import errors during
 \code{load_file()}, while the streaming path finds them per batch during
 \code{\link{check}()}. So after a streaming load, the dataset's

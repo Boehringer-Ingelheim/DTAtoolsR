@@ -167,7 +167,8 @@ so no table of that call is given a verdict.
 Four options change how a streamed table is read. Where no quoted field
 holds a line break, none of them changes what is reported: a table that can
 be read gets the same verdict, the same counts and the same error detail
-whatever they are set to. The block size matters in two ways. A row longer
+whatever they are set to. (A file with a malformed row is another matter:
+see \code{\link{load_file}()}.) The block size matters in two ways. A row longer
 than the block can stop the read. And in a file larger than one block, the
 default size included, a quoted line break can be read wrongly without any
 error, so that data passes which should fail, or fails which should pass:
