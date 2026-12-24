@@ -22,7 +22,7 @@ cat("Verdict:", verdict, "\n")
 if (!verdict %in% c("PASS", "PASS WITH NOT-EXECUTED TESTS")) {
   # Name what failed: the job log is readable without fetching the evidence.
   log <- readLines(file.path(bundle, "run.log"), warn = FALSE)
-  writeLines(grep("\t(failure|error)\t", log, value = TRUE))
+  writeLines(substr(grep("\t(failure|error)\t", log, value = TRUE), 1, 800))
   stop("The qualification run did not pass (verdict: ", verdict, ").")
 }
 
