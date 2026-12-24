@@ -258,7 +258,7 @@ The evidence helpers are in `tests/helper-00-qa.R`:
 `qa_skip_unless_scale` `qa_skip_unless_memory_gb` `qa_skip_unless_browser`
 `qa_skip_unless_linked`
 `qa_tempdir` `qa_artifact_dir` `qa_perf` `qa_perf_recorded` `qa_subprocess`
-`qa_messages_norm` `qa_counts` `qa_tier_rows` `qa_parity_seeds`
+`qa_child_env` `qa_messages_norm` `qa_counts` `qa_tier_rows` `qa_parity_seeds`
 
 Fixtures and the closed-form oracle are in `tests/helper-generators.R`:
 `qa_specs` `qa_frame` `qa_oracle` `qa_oracle_counts` `qa_oracle_locations`

@@ -433,6 +433,13 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' @title Write DTA Table to File
 #' @description
 #' Write a named DTA table saved in a DTADataSetTabular object to a file.
+#'
+#' A table held lazily (streamed, or a query over a dataset) is read from its
+#' files for this. When \code{check()} has judged it and a file has been
+#' changed or removed since (its size or modification time differs), nothing is
+#' written and the call stops with a \code{dta_delivery_changed} error; run
+#' \code{check()} again. This is noticed for files on the local file system
+#' only.
 #' @importFrom dplyr arrange across everything
 #' @importFrom magrittr %>%
 #' @importFrom utils write.table
@@ -548,6 +555,10 @@ write_table_to_file <- function(
   }
 
   table_data <- DTADataSetTabular@tables[[table]]
+  # A lazy table is read from its files now: after check(), they have to be the
+  # ones that were checked.
+  table_data <- dta_restore_copy(table_data)
+  dta_refuse_changed_delivery(table_data, DTADataSetTabular@validation_index[[table]]$source_signal)
   # Named in a refusal, before arranging turns a lazy table into a query that
   # no longer knows the file it reads.
   source_file <- dta_single_source_file(table_data)
@@ -1270,37 +1281,38 @@ dta_load_tabular <- function(x, file, handler, name, stream, column_names = NULL
 
 # The files a lazily held table plans to scan that are no longer there.
 #
-# Only an Arrow `Dataset` is inspected. That is what `load_file(stream =
-# "always")` produces, it is the only holding whose backing files are knowable
-# without consuming it (the file list is read from the plan, not from disk), and
-# it is the one `dta_table_change_signal()` already fingerprints the same way. A
-# materialised Table has no files; a reader or a query is left to the scanner,
-# which is where any other failure has always surfaced.
+# An Arrow `Dataset`, which is what `load_file(stream = "always")` produces, and
+# a query over one: their backing files are knowable without consuming them (the
+# file list is read from the plan, not from disk). A materialised Table has no
+# files; a reader is left to the scanner, which is where any other failure has
+# always surfaced.
 #
 # `dta_dataset_source_files()`, not `$files`, for the same reason the change
 # signal uses it: a dataset over a non-UTF-8 delivery scans a transcoded COPY,
 # and the copy is neither what the user delivered nor what they can act on. Read
 # from `$files` this reported an absent delivery by a `tempdir()` path the user
 # never chose, and reported an absent COPY -- which is the session's own
-# housekeeping, not a delivery failure -- as though the data had gone. A missing
-# copy is instead re-made by `dta_refresh_transcoded_dataset()`, which runs
-# immediately before this in `check()`.
+# housekeeping, not a delivery failure -- as though the data had gone. The
+# missing copy of a dataset is instead re-made by
+# `dta_refresh_transcoded_dataset()`, which runs immediately before this in
+# `check()`; a query or a union keeps its copy, so that one counts. Another
+# file system is asked about its own paths, which `file.exists()` does not know.
 #
 # Returns `character(0)` -- "nothing missing, carry on" -- for every other
 # holding and whenever the file list cannot be read at all. An unfamiliar
 # holding is a reason to fall back to scanning, not a reason to fail.
 #' @keywords internal
 dta_missing_table_files <- function(table) {
-  if (!inherits(table, "Dataset")) {
-    return(character(0))
-  }
-
-  files <- dta_dataset_source_files(table)
-  if (length(files) == 0) {
-    return(character(0))
-  }
-
-  files[!file.exists(files)]
+  files <- dta_local_source_files(table)
+  elsewhere <- lapply(dta_lazy_sources(table), function(source) {
+    fs <- source$filesystem
+    if (is.null(fs) || inherits(fs, "LocalFileSystem")) {
+      return(character(0))
+    }
+    info <- tryCatch(fs$GetFileInfo(source$files), error = function(e) list())
+    source$files[vapply(info, function(i) i$type == arrow::FileType$NotFound, logical(1))]
+  })
+  c(files[!file.exists(files)], unlist(elsewhere))
 }
 
 # Whether a tabular dataset holds a number of files outside the bounds its
@@ -1973,6 +1985,8 @@ S7::method(check, DTADataSetTabular) <- function(
       x@tables[[table_name]] <- refreshed
       table_hash <- dta_table_change_signal(current_table)
     }
+    # Taken before the scan, so a file rewritten while it runs counts as changed.
+    source_signal <- dta_table_source_signal(current_table)
 
     # A lazy table is a scan plan over files, not data, and the plan holds only
     # while those files are there. Scanning one whose file has since been
@@ -1985,6 +1999,9 @@ S7::method(check, DTADataSetTabular) <- function(
     # (NA size, NA mtime), so a repeated check() skips exactly as it would for
     # an undelivered file target rather than re-reporting the same absence.
     absent_files <- dta_missing_table_files(current_table)
+    # A query stays on the converted copy it was made over: judging that copy
+    # would pass the new delivery without reading it.
+    outdated_files <- dta_outdated_copy_files(current_table)
 
     # What a matrix adds to a table (its header findings, the row bounds) is
     # derived from state recorded at load time, so it can have gone stale. That
@@ -1996,6 +2013,11 @@ S7::method(check, DTADataSetTabular) <- function(
       sprintf(
         "Table '%s' cannot be read: file '%s' not found.",
         table_name, absent_files[[1]]
+      )
+    } else if (length(outdated_files) > 0) {
+      sprintf(
+        "Table '%s' cannot be read: file '%s' changed after it was loaded; load it again and build the query or union again.",
+        table_name, outdated_files[[1]]
       )
     } else {
       table_structure$failure
@@ -2017,6 +2039,7 @@ S7::method(check, DTADataSetTabular) <- function(
         validated_at = validated_at,
         ok = FALSE,
         table_hash = table_hash,
+        source_signal = source_signal,
         specs_hash = specs_hash,
         n_columnspec_errors = details$n_columnspec_errors,
         n_rule_errors = details$n_rule_errors,
@@ -2133,6 +2156,7 @@ S7::method(check, DTADataSetTabular) <- function(
       validated_at = validated_at,
       ok = isTRUE(details$ok),
       table_hash = table_hash,
+      source_signal = source_signal,
       specs_hash = specs_hash,
       n_columnspec_errors = details$n_columnspec_errors,
       n_rule_errors = details$n_rule_errors,

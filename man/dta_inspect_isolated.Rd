@@ -13,9 +13,10 @@ dta_inspect_isolated(x, msgs)
 }
 \value{
 A list: \code{detail}, the \code{inspect()} rows of the groups that could be
-read (\code{NULL} when none could), and \code{failures}, a named character vector
+read (\code{NULL} when none could), \code{failures}, a named character vector
 with the reason (its trailing white space trimmed) of each group that
-could not, named by \code{dta_inspect_group()}.
+could not, named by \code{dta_inspect_group()}, and \code{changed}, the names of
+those that could not because their delivery was changed or removed.
 }
 \description{
 One batched \code{inspect()} for all of \code{msgs} -- the call re-collects every

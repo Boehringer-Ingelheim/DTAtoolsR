@@ -29,6 +29,7 @@ test_that("OQ-STREAM-021 | the file-based campaign exercises every validation ax
   # they never triggered anything to disagree about, and would prove nothing.
   results <- qp_file_results(qa_parity_seeds())
   seen <- c(columnspec = FALSE, rule = FALSE, import = FALSE)
+  cell_checks <- character(0)
 
   for (entry in results) {
     errors <- entry$eager$errors
@@ -36,9 +37,17 @@ test_that("OQ-STREAM-021 | the file-based campaign exercises every validation ax
       sources <- as.character(errors$source)
       seen[["columnspec"]] <- seen[["columnspec"]] || any(sources == "columnspec")
       seen[["rule"]] <- seen[["rule"]] || any(sources == "rule")
+      cell_checks <- union(cell_checks, errors$keyword[sources == "columnspec"])
     }
     seen[["import"]] <- seen[["import"]] || entry$eager$n_import_errors > 0
   }
+
+  # A column no specification declares is a finding of its own, in every case
+  # that carries one: it says nothing about any cell having been checked.
+  qa_step(
+    "cells were found wrong by their codelist, their length and their type",
+    c("enum", "maxLength", "type"), sort(intersect(cell_checks, c("enum", "maxLength", "type")), method = "radix")
+  )
 
   qa_step(
     "every axis the campaign claims to exercise appeared at least once",
@@ -58,6 +67,7 @@ test_that("OQ-STREAM-022 | the file-based campaign varies its shape and delivers
   qa_check("nor exceeds its maximum of six", max(n_columns) <= 6L)
   qa_check("the number of rules never drops below one", min(n_rules) >= 1L)
   qa_check("nor exceeds three", max(n_rules) <= 3L)
+  qa_check("and both differ from case to case", length(unique(n_columns)) > 1L && length(unique(n_rules)) > 1L)
   # Both deliveries have to occur, or half the reader is untested by this
   # campaign.
   qa_check("at least one generated case is delivered compressed", any(gzipped))
@@ -123,6 +133,7 @@ test_that("OQ-STREAM-025 | the R-typed campaign carries the R types and axes it 
   type_names <- c("double", "integer", "character", "factor", "logical", "Date", "POSIXct")
   found <- stats::setNames(rep(FALSE, length(type_names)), type_names)
   axes <- c(columnspec = FALSE, rule = FALSE)
+  cell_checks <- character(0)
 
   for (entry in results) {
     for (column in entry$case$frame) {
@@ -135,6 +146,7 @@ test_that("OQ-STREAM-025 | the R-typed campaign carries the R types and axes it 
       sources <- as.character(errors$source)
       axes[["columnspec"]] <- axes[["columnspec"]] || any(sources == "columnspec")
       axes[["rule"]] <- axes[["rule"]] || any(sources == "rule")
+      cell_checks <- union(cell_checks, errors$keyword[sources == "columnspec"])
     }
   }
 
@@ -143,6 +155,10 @@ test_that("OQ-STREAM-025 | the R-typed campaign carries the R types and axes it 
     stats::setNames(rep(TRUE, length(type_names)), type_names), found
   )
   qa_check("the columnspec axis was exercised", axes[["columnspec"]])
+  qa_step(
+    "cells were found wrong by their codelist, their length and their type",
+    c("enum", "maxLength", "type"), sort(intersect(cell_checks, c("enum", "maxLength", "type")), method = "radix")
+  )
   qa_check("the rule axis was exercised", axes[["rule"]])
 
   if (requireNamespace("bit64", quietly = TRUE)) {
@@ -394,15 +410,26 @@ test_that("OQ-STREAM-031 | inspect() reports the same row context for a streamed
     # A columnspec message carries its row context under context_*; a rule
     # message instead carries a failing-row preview under failing_* (see
     # dta_inspect_tabular_message()). Whichever this message has, compare it.
-    compare_cols <- intersect(
-      grep("^(context_|failing_)", names(eager_info), value = TRUE),
-      grep("^(context_|failing_)", names(lazy_info), value = TRUE)
-    )
-    qa_check(paste("row detail is reported on both engines for", k), length(compare_cols) > 0)
+    detail_of <- function(info) sort(grep("^(context_|failing_)", names(info), value = TRUE), method = "radix")
+    compare_cols <- detail_of(eager_info)
+    qa_check(paste("row detail is reported for", k), length(compare_cols) > 0)
+    qa_step(paste("in the same columns on both engines for", k), compare_cols, detail_of(lazy_info))
     qa_step(
       paste("and it matches between the eager and the streamed engine for", k),
       ip_as_char(eager_info[, compare_cols, drop = FALSE]),
       ip_as_char(lazy_info[, compare_cols, drop = FALSE])
     )
   }
+
+  # A held table whose file is gone cannot be read again. Windows refuses to
+  # delete a file Arrow still holds open, so its readers are collected first.
+  invisible(gc())
+  unlink(path)
+  qa_check("the delivered file is gone", !file.exists(path))
+  gone <- tryCatch(inspect(lazy, id = lazy_msgs$id[[1]], as_tibble = FALSE), error = function(e) e)
+  # Any crash is an error too, so the message has to be about the file.
+  qa_check(
+    "inspect() then raises an error that names the file, and returns no table",
+    inherits(gone, "error") && grepl(basename(path), conditionMessage(gone), fixed = TRUE)
+  )
 })

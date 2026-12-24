@@ -86,6 +86,13 @@ written). Called mainly for the side effect of writing the file.
 }
 \description{
 Write a named DTA table saved in a DTADataSetTabular object to a file.
+
+A table held lazily (streamed, or a query over a dataset) is read from its
+files for this. When \code{check()} has judged it and a file has been
+changed or removed since (its size or modification time differs), nothing is
+written and the call stops with a \code{dta_delivery_changed} error; run
+\code{check()} again. This is noticed for files on the local file system
+only.
 }
 \details{
 A typed table is refused with a \code{dta_import_values_lost} error when a

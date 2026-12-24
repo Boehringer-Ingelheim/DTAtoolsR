@@ -67,6 +67,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- `inspect()` on a streamed table, or on a query over a dataset, whose file had
+  been rewritten after `check()` showed the new file's rows as those of the old
+  findings, and `write_table_to_file()` exported them. Both now stop with a
+  `dta_delivery_changed` error, and the export writes nothing. A delivery in
+  another encoding that is gone is no longer exported from its converted copy.
+  `explain_messages()` says the values and rows could not be read, still naming
+  what each column should have held, and the HTML report shows only the
+  messages and warns. The report's "Inputs" table says "changed since
+  validation" for such a file, where it gave the new file's size and time as
+  those of the validated one. Run `check()` again after a delivery changes.
+
+- `check()` of a query over a streamed file that had been removed, or whose
+  converted copy had been cleaned up, aborted with an Arrow error; the table now
+  fails and names the file, as a streamed table does. A query over, or a union
+  of, deliveries in another encoding of which one had changed was judged on the
+  converted copy of the old file; it now fails. Load that file again and build
+  the query or union from the new table.
+
+- `check()` failed a streamed table over a file system other than the local one
+  (an S3 bucket, a subtree) as "file not found". Such a table is now judged,
+  and judged again by every `check()`; the report's "Inputs" table says its
+  size is "not available", and a change to its files is not looked for, though a
+  file that is gone fails its table.
+
+- `inspect()` and `write_table_to_file()` raised an Arrow error for a streamed
+  table whose converted copy had been cleaned up; the copy is made again.
+
+- `explain_messages()` printed "Must be one of: .", "Must be of type: ." or
+  "Must be at most  character(s)." for a finding whose rows could not be read.
+  "Should be" now states what the check recorded, or else the finding's own
+  message.
+
 - `write_table_to_file()` refuses a table from which the import left values out.
   A value that cannot be read as its declared type (text in a `SAS Num` column,
   say) is missing in the loaded table, and it was written as an empty cell, so

@@ -574,7 +574,7 @@ streaming load the dataset's `@import_issues` is empty until `check()` has run.
 | Situation | Use | Why |
 |---|---|---|
 | The file fits in memory comfortably | `"never"`, or just the default | About twice as fast, and import errors are reported immediately at load |
-| The file is larger than memory, or close to it | `"always"` | The only option that works at all; memory stays flat regardless of row count |
+| The file is larger than memory, or close to it | `"always"` | The only option that works at all; the table is never built as one object |
 | You will validate the same table many times | `"never"` | Every scan re-parses from disk; an in-memory table is parsed once |
 | A large compressed file (`.csv.gz`) | `"auto"` handles it | The size test multiplies a `.gz`'s on-disk bytes by an expansion estimate (4×), so a big compressed table streams by default |
 | You just want a verdict, with no `DTA` object | `validate_file_stream()` | Same scan and same result shape, without building the object model |
@@ -605,16 +605,15 @@ details$n_columnspec_errors   # per-axis counts, as check() reports them
 as.data.frame(details)    # one row per error: source, row, column, keyword, message
 ```
 
-Nothing in the scan grows with the number of rows. Memory is bounded by the
-batch size for the column checks and by `max_errors` for the per-cell detail
-held in RAM; the scan reads only the columns the specs and rules actually
-consult. A uniqueness rule over text keys runs inside Arrow's engine — the
-distinct keys never enter R at all — so a per-row-unique subject ID is
-checkable at any file size (`options(DTAtools.stream_arrow_unique = FALSE)`
-opts out). Grouped rules hold state per distinct group. There are no abort
-budgets: a scan runs to its verdict. Measured across a 16-fold increase in
-input, the working set stayed flat at ~19 MB while the in-memory path grew
-from 51 MB to 272 MB.
+The scan never builds the table as one object, but its memory is not
+independent of the file. The column checks see one batch at a time,
+`max_errors` caps the per-cell detail held in RAM, and the scan reads only
+the columns the specs and rules actually consult. What does grow: Arrow reads
+ahead of the check, with its defaults up to about 1 GiB; a grouped rule keeps
+state for every distinct group; and a uniqueness rule keeps every distinct key.
+Over text keys Arrow's engine counts them where it can, so they take Arrow's
+memory and never enter R (`options(DTAtools.stream_arrow_unique = FALSE)` opts
+out). There are no abort budgets: a scan runs to its verdict.
 
 **This buys feasibility, not speed.** Scanning runs about twice as slow as
 validating a table already in memory, because every batch pays its own

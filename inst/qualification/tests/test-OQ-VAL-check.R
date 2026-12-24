@@ -55,14 +55,19 @@ test_that("OQ-VAL-020 | only the named tables are validated | REQ-VAL-014", {
   ds <- load_file(ds, file = two, handler_index = 2)
   qa_step("both deliveries are loaded before the check", c("one", "two"), sort(names(tables(ds))))
 
-  status <- validation_status(check(ds, tables = "one", persist = FALSE, quiet = TRUE))
+  of_each <- function(checked) {
+    status <- validation_status(checked)
+    c(one = status$status[status$table == "one"], two = status$status[status$table == "two"])
+  }
   qa_step(
-    "naming one table validates that one and leaves the other untouched",
+    "naming one table through tables validates that one and leaves the other untouched",
     c(one = "validated", two = "not_validated"),
-    c(
-      one = status$status[status$table == "one"],
-      two = status$status[status$table == "two"]
-    )
+    of_each(check(ds, tables = "one", persist = FALSE, quiet = TRUE))
+  )
+  qa_step(
+    "and so does naming it through tab",
+    c(one = "not_validated", two = "validated"),
+    of_each(check(ds, tab = "two", persist = FALSE, quiet = TRUE))
   )
 })
 
@@ -119,6 +124,43 @@ test_that("OQ-VAL-022 | force revalidates, and so does a change to either input 
     "and the new specification is the one applied",
     FALSE, validation_status(check(widened, persist = FALSE, quiet = TRUE))$ok
   )
+
+  # A changed table must not reuse the verdict of the table it replaced. The
+  # replacement is made by writing the property, so that the record of the old
+  # verdict is still there for check() to judge: load_file() discards it.
+  changed <- ds
+  changed@tables[[names(tables(ds))[[1]]]] <- arrow::as_arrow_table(
+    data.frame(ID = c("A001", "TOOLONG99"), stringsAsFactors = FALSE)
+  )
+  rechecked <- check(changed, persist = FALSE, quiet = TRUE)
+  qa_step("a changed table forces revalidation on its own", "validated", vc_call_status(rechecked))
+  qa_step(
+    "and the new contents are the ones judged: nine characters in a column of eight",
+    list(ok = FALSE, errors = 1L),
+    list(
+      ok = validation_status(rechecked)$ok,
+      errors = as.integer(validation_status(rechecked)$n_columnspec_errors)
+    )
+  )
+
+  # The same for a delivery read from disk as it is scanned: its file rewritten
+  # in place, under the same name.
+  streamed <- check(
+    vc_dataset(
+      data.frame(ID = c("A001", "A002"), stringsAsFactors = FALSE), vc_id_specs(), dir,
+      stream = "always"
+    ),
+    persist = FALSE, quiet = TRUE
+  )
+  qa_step(
+    "an untouched streamed delivery reuses its verdict",
+    "skipped", vc_call_status(check(streamed, persist = FALSE, quiet = TRUE))
+  )
+  delivery <- file.path(dir, streamed@files[[1]]@filename)
+  utils::write.csv(data.frame(ID = c("A001", "TOOLONG99")), delivery, row.names = FALSE, quote = FALSE)
+  again <- check(streamed, persist = FALSE, quiet = TRUE)
+  qa_step("a rewritten file forces revalidation on its own", "validated", vc_call_status(again))
+  qa_step("and it is now judged invalid", FALSE, validation_status(again)$ok)
 })
 
 test_that("OQ-VAL-023 | a persisted verdict is readable back from its artifact | REQ-VAL-017", {
@@ -136,15 +178,25 @@ test_that("OQ-VAL-023 | a persisted verdict is readable back from its artifact |
   )
   table_name <- names(tables(ds))[[1]]
 
-  from_memory <- validation_errors(ds, table_name, source = "memory")
-  from_artifact <- validation_errors(ds, table_name, source = "artifact")
-
+  verdict <- function(details) list(ok = details$ok, n = as.integer(details$n_columnspec_errors))
+  # One value, X, is neither M nor F.
+  expected <- list(ok = FALSE, n = 1L)
   qa_step(
-    "the artifact reports the same verdict as the run that wrote it",
-    list(ok = from_memory$ok, n = as.integer(from_memory$n_columnspec_errors)),
-    list(ok = from_artifact$ok, n = as.integer(from_artifact$n_columnspec_errors))
+    "the run that wrote the artifact finds one error",
+    expected, verdict(validation_errors(ds, table_name, source = "memory"))
   )
-  qa_check("an artifact file was written", length(list.files(artifacts, recursive = TRUE)) > 0)
+  qa_step(
+    "the artifact reports the same verdict",
+    expected, verdict(validation_errors(ds, table_name, source = "artifact"))
+  )
+  # The artifact is what is read, not the result still held in memory.
+  tampered <- ds
+  tampered@validation_store[[table_name]]$ok <- TRUE
+  qa_step(
+    "a change to the result held in memory does not reach the artifact read",
+    FALSE, validation_errors(tampered, table_name, source = "artifact")$ok
+  )
+  qa_step("one artifact file was written", 1L, length(list.files(artifacts, recursive = TRUE)))
 
   # An artifact that has been moved or deleted must be an error, never an
   # empty result that would read as a clean table.
@@ -192,26 +244,53 @@ test_that("OQ-VAL-025 | thread use changes scheduling, not the answer | REQ-VAL-
     ),
     list(DTARuleColRange(id = "age_range", columns = "AGE", range = c(18, 70)))
   )
-  frame <- data.frame(
-    ID = c("A001", "bad", "A003", "TOOLONG"),
-    AGE = c("30", "99", "abc", "40"),
-    stringsAsFactors = FALSE
-  )
+  # Sixty rows with one defect per place. use_threads only matters to a scan of
+  # several read blocks, so the delivery is streamed with blocks of 128 bytes.
+  frame <- data.frame(ID = sprintf("A%03d", 1:60), AGE = rep("30", 60), stringsAsFactors = FALSE)
+  frame$ID[2] <- "bad"
+  frame$AGE[17] <- "99"
+  frame$AGE[33] <- "abc"
+  frame$ID[50] <- "TOOLONG"
+  path <- file.path(dir, "threads.csv")
+  utils::write.csv(frame, path, row.names = FALSE, quote = FALSE)
 
+  withr::local_options(list(DTAtools.stream_block_size = 128))
   # The same file both times. Two files would differ in name, and the target
   # column would then differ for a reason that has nothing to do with threads.
-  path <- file.path(dir, "threads.csv")
-  utils::write.csv(frame, path, row.names = FALSE, na = "")
   load_once <- function() {
     ds <- DTADataSetTabular(
       id = "qual", specs = specs,
       files = list(DTAFileCSV(filename = "threads.csv"))
     )
-    load_file(ds, file = path, handler_index = 1, stream = "never")
+    load_file(ds, file = path, handler_index = 1, stream = "always")
   }
+
+  held <- tables(load_once())[[1]]
+  qa_check("the delivery is scanned, not held in memory", inherits(held, "Dataset"))
+  reader <- arrow::Scanner$create(held)$ToRecordBatchReader()
+  blocks <- 0L
+  while (!is.null(reader$read_next_batch())) blocks <- blocks + 1L
+  qa_check("and it is scanned in several blocks", blocks > 1L, detail = blocks)
+
   threaded <- check(load_once(), persist = FALSE, quiet = TRUE, use_threads = TRUE)
   serial <- check(load_once(), persist = FALSE, quiet = TRUE, use_threads = FALSE)
 
+  # Row 2 breaks the pattern and row 50 both the length and the pattern. Row 33
+  # holds no number, and row 17 a number outside the range.
+  expected <- qa_sort_locations(data.frame(
+    source = c("columnspec", "columnspec", "columnspec", "import"),
+    column = c("ID", "ID", "ID", "AGE"),
+    keyword = c("pattern", "maxLength", "pattern", "not_convertible"),
+    row = c(2L, 50L, 50L, 33L)
+  ))
+  runs <- list("with threads" = threaded, "without threads" = serial)
+  for (label in names(runs)) {
+    qa_step(paste("the findings are on the planted rows", label), expected, qa_locations(runs[[label]]))
+    qa_step(
+      paste("and the range rule is broken by one row", label),
+      c(age_range = 1L), qa_rule_rows(qa_messages_norm(runs[[label]]))
+    )
+  }
   qa_step(
     "the same file reports the same messages with and without threads",
     qa_messages_norm(serial), qa_messages_norm(threaded)
