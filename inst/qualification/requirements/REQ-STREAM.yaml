@@ -347,8 +347,8 @@ requirements:
       preview, as inspect() reports for the same message on the same data
       held in memory, without materialising the table in full to do so; when
       the held table cannot be safely re-read, because it is a stream already
-      consumed or a file it reads, directly or through a query, was changed or
-      removed after the check, inspect() shall say so rather than report an
+      consumed or a local file it reads, directly or through a query, was changed
+      or removed after the check, inspect() shall say so rather than report an
       empty or a clean result, or rows that were not validated.
     risk: medium
     category: functional

@@ -85,7 +85,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   and asks to load the file again.
 
 - `check()` failed a streamed table over a file system other than the local one
-  (an S3 bucket, a subtree) as "file not found".
+  (an S3 bucket, a subtree) as "file not found". Such a table is now judged,
+  and judged again by every `check()`; the report's "Inputs" table says its
+  size is "not available", and a change to its files is not looked for.
 
 - `inspect()` and `write_table_to_file()` raised an Arrow error for a streamed
   table whose converted copy had been cleaned up; the copy is made again.

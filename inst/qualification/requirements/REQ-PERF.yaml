@@ -39,7 +39,7 @@ requirements:
       standalone HTML report shall state its verdict and list its findings, the
       Word document shall describe the declared columns and rules it was
       checked against, and the exported data file shall hold its rows as they
-      were checked: when a file behind a lazily held table was changed or
+      were checked: when a local file behind a lazily held table was changed or
       removed after the check, none shall be written.
     risk: high
     category: functional

@@ -551,8 +551,8 @@ S7::method(messages, DTA) <- function(
 #'   zero.
 #'
 #'   The rows of a streamed table, or of a query over a dataset, are read from
-#'   its files again. When a file has been changed or removed since
-#'   \code{check()} (its size or modification time differs), a message that needs
+#'   its files again. When a file on the local file system has been changed or
+#'   removed since \code{check()} (its size or modification time differs), a message that needs
 #'   a row stops \code{inspect()} with a \code{dta_delivery_changed} error; run
 #'   \code{check()} again. One such table stops \code{inspect()} of every message
 #'   of its dataset at once, and \code{write_validation_report()} then has no

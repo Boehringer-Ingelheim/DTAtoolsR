@@ -542,7 +542,16 @@ test_that("a table on a file system that is not the local one is judged, not tak
     found <- messages(ds, as_tibble = FALSE)
     expect_identical(found$rule_id, "age_range")
     expect_identical(as.numeric(inspect(ds, id = found$id, as_tibble = FALSE)$failing_AGE), 70)
+    inputs <- DTAtools:::.report_inputs_df(DTA(datasets = list(d = ds), metadata = create_example_DTAMetaData()))
+    expect_identical(inputs$`Size (bytes)`, "not available")
   }
+
+  # Nothing there can be dated, so a table is judged anew every time.
+  ds <- check(DTADataSetTabular(id = "d", specs = specs, tables = list(t = data)), persist = FALSE, quiet = TRUE)
+  invisible(gc())
+  writeLines(c("ID,AGE", "a,30", "b,40"), file.path(dir, "sub", "a.csv"))
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_identical(NROW(messages(ds, as_tibble = FALSE)), 0L)
 })
 
 # A Latin-1 delivery loaded in a stream, which scans a UTF-8 copy.

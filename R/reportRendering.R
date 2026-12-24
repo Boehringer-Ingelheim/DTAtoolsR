@@ -420,7 +420,9 @@
 #' reader: nothing to name, nothing to hash) or `in memory`. Sizes and
 #' modification times are read from the file
 #' system. A streamed table whose file was changed since `check()` saw it says
-#' so instead: what is on disk now is not what the verdict rests on. Nothing is
+#' so instead: what is on disk now is not what the verdict rests on. A file on a
+#' file system other than the local one is named, and said to be `not
+#' available`. Nothing is
 #' hashed here, because a delivery can be tens of gigabytes
 #' and the report must not re-read it.
 #' @param x A DTA object.
@@ -433,10 +435,12 @@
 #'   attached.
 .report_inputs_df <- function(x) {
   input_row <- function(dataset, table, kind, path = NA_character_, hash = NA_character_,
-                        container = "", changed = FALSE) {
+                        container = "", changed = FALSE, local = TRUE) {
     size <- NA_character_
     modified <- NA_character_
-    if (!is.na(path)) {
+    if (!is.na(path) && !local) {
+      size <- "not available"
+    } else if (!is.na(path)) {
       info <- suppressWarnings(file.info(path))
       if (is.na(info$size)) {
         size <- "file not found"
@@ -496,8 +500,9 @@
         if (length(files) == 0) files <- NA_character_
         kind <- if (inherits(tbl, "Dataset")) "streamed" else "lazy query"
         changed <- dta_changed_files(tbl, ds@validation_index[[nm]]$source_signal)
+        local <- dta_local_source_files(tbl)
         for (path in files) {
-          rows[[length(rows) + 1L]] <- input_row(id, nm, kind, path, container = chain_of(nm), changed = path %in% changed)
+          rows[[length(rows) + 1L]] <- input_row(id, nm, kind, path, container = chain_of(nm), changed = path %in% changed, local = path %in% local)
         }
       } else if (inherits(tbl, "RecordBatchReader")) {
         # Read once and spent: no file to name and nothing to hash.

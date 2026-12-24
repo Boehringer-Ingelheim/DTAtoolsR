@@ -2291,6 +2291,12 @@ dta_table_change_signal <- function(x) {
   }
 
   if (inherits(x, "Dataset")) {
+    # Another file system's paths mean nothing to file.info(): its sizes and
+    # times would read as missing, the same before and after a change, and a
+    # changed table would be skipped. No signal, so it is checked every time.
+    if (!inherits(x$filesystem, "LocalFileSystem")) {
+      return(NULL)
+    }
     # The delivered file's own identity, even when the scan reads a transcoded
     # UTF-8 copy of it: the copy's mtime is when the conversion ran, which
     # would otherwise make every session revalidate an unchanged delivery.

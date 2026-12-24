@@ -438,7 +438,8 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' files for this. When \code{check()} has judged it and a file has been
 #' changed or removed since (its size or modification time differs), nothing is
 #' written and the call stops with a \code{dta_delivery_changed} error; run
-#' \code{check()} again.
+#' \code{check()} again. This is noticed for files on the local file system
+#' only.
 #' @importFrom dplyr arrange across everything
 #' @importFrom magrittr %>%
 #' @importFrom utils write.table
