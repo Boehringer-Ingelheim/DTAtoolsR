@@ -4277,11 +4277,18 @@ dta_matrix_needs_reload <- function(before, after, dataset) {
   if (!dta_is_matrix_ds(ds) || length(ds@tables) == 0L) {
     return(FALSE)
   }
-  layout <- function(dta) {
-    cols <- dta_get_dataset(dta, dataset)@specs@columns
-    list(names(cols), length(cols) > 0L && identical(dta_row_label_header(cols[[1L]]), FALSE))
+  !identical(dta_matrix_layout(dta_get_dataset(before, dataset)), dta_matrix_layout(ds))
+}
+
+# What of a matrix dataset's specification decides how a file's header line is
+# split: the row-label IDs in order, and whether the first has no header field.
+# NULL for any other dataset.
+dta_matrix_layout <- function(ds) {
+  if (!dta_is_matrix_ds(ds)) {
+    return(NULL)
   }
-  !identical(layout(before), layout(after))
+  cols <- ds@specs@columns
+  list(names(cols), length(cols) > 0L && identical(dta_row_label_header(cols[[1L]]), FALSE))
 }
 
 # ---- Matrix layout form --------------------------------------------------

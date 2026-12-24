@@ -3661,7 +3661,8 @@ server <- function(input, output, session) {
       loaded <- c(loaded, nm)
       loaded_recs[[length(loaded_recs) + 1L]] <- list(
         file = nm, table = tbl, path = staged,
-        read = dta_read_signature(dta_get_dataset(rv$dta, dsname), hi)
+        read = dta_read_signature(dta_get_dataset(rv$dta, dsname), hi),
+        layout = dta_matrix_layout(dta_get_dataset(rv$dta, dsname))
       )
       existing <- unique(c(existing, tbl))
     }
@@ -3992,7 +3993,8 @@ server <- function(input, output, session) {
         file = loaded$name[i], table = tbl,
         container = if (from) loaded$container[i],
         path = loaded$path[i],
-        read = dta_read_signature(dta_get_dataset(rv$dta, ds), loaded$handler[i])
+        read = dta_read_signature(dta_get_dataset(rv$dta, ds), loaded$handler[i]),
+        layout = dta_matrix_layout(dta_get_dataset(rv$dta, ds))
       )))
     }
     rv$uploads <- up
@@ -4983,6 +4985,8 @@ server <- function(input, output, session) {
   # Values are converted as a file is read, so a table whose read signature
   # changed is read again. One that cannot be is unloaded: what is bound holds
   # the old specification's reading, and a check of it would judge neither.
+  # A matrix whose row labels changed is left as it is: check() refuses such a
+  # table and asks for the file again (notify_matrix_reload()).
   reread_stale <- function(dsname) {
     ds <- dta_get_dataset(rv$dta, dsname)
     if (identical(ds@type, "file")) {
@@ -4997,7 +5001,7 @@ server <- function(input, output, session) {
       if (is.na(signature)) next
       kept <- list()
       for (rec in up[[key]]) {
-        if (!identical(rec$read, signature)) {
+        if (!identical(rec$read, signature) && identical(rec$layout, dta_matrix_layout(ds))) {
           res <- dta_reread(rv$dta, dsname, rec, hi)
           if (res$ok) {
             rv$dta <- res$value
