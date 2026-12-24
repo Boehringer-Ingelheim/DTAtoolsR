@@ -794,3 +794,280 @@ test_that("write_table_to_file() takes blank text for a missing value", {
     }
   }
 })
+
+# ---- line breaks and quotes inside values --------------------------------
+
+wt_text <- function(values, stream = "never") {
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char"),
+    V = DTAColumnSpec(id = "V", type = "SAS Char")
+  ))
+  frame <- data.frame(ID = as.character(seq_along(values)), V = values)
+  list(
+    specs = specs,
+    ds = DTADataSetTabular(
+      id = "d", specs = specs, files = list(DTAFileCSV(filename = "back.csv")),
+      tables = list(t1 = frame)
+    )
+  )
+}
+# The bytes of the file, as text.
+wt_bytes <- function(path, gzip = FALSE) {
+  con <- if (gzip) gzfile(path, "rb") else file(path, "rb")
+  on.exit(close(con))
+  rawToChar(readBin(con, "raw", 1e5))
+}
+# What rows end with where the file was written.
+wt_eol <- if (.Platform$OS.type == "windows") "\r\n" else "\n"
+
+test_that("write_table_to_file() writes a line break inside a value as it is", {
+  values <- c("a\nb", "c\r\nd", "e\rf")
+  text <- wt_text(values)
+  dir <- withr::local_tempdir()
+  # By hand: only the row ends are the platform's.
+  expected <- paste0(
+    c("\"ID\",\"V\"", "\"1\",\"a\nb\"", "\"2\",\"c\r\nd\"", "\"3\",\"e\rf\""),
+    wt_eol,
+    collapse = ""
+  )
+  for (compression in c("none", "gzip")) {
+    out <- file.path(dir, paste0(compression, ".csv"))
+    write_table_to_file(text$ds, "t1", out,
+      sep = ",", quote = TRUE, arrange_by = NULL, compression = compression, quiet = TRUE, get_md5sum = FALSE
+    )
+    expect_identical(wt_bytes(out, compression == "gzip"), expected, info = compression)
+  }
+  # Another separator, and another encoding: the same line breaks.
+  out <- file.path(dir, "tab.tsv")
+  write_table_to_file(text$ds, "t1", out, quote = TRUE, arrange_by = NULL, quiet = TRUE, get_md5sum = FALSE)
+  expect_identical(wt_bytes(out), gsub(",", "\t", expected))
+  out <- file.path(dir, "latin1.csv")
+  write_table_to_file(text$ds, "t1", out,
+    sep = ",", quote = TRUE, arrange_by = NULL, fileEncoding = "latin1", quiet = TRUE, get_md5sum = FALSE
+  )
+  expect_identical(wt_bytes(out), expected)
+
+  # An eol of the caller's is written as given.
+  rows <- c("\"ID\",\"V\"", "\"1\",\"a\nb\"", "\"2\",\"c\r\nd\"", "\"3\",\"e\rf\"")
+  for (eol in c("\n", "\r\n")) {
+    out <- file.path(dir, paste0("eol", nchar(eol), ".csv"))
+    write_table_to_file(text$ds, "t1", out,
+      sep = ",", quote = TRUE, arrange_by = NULL, eol = eol, quiet = TRUE, get_md5sum = FALSE
+    )
+    expect_identical(wt_bytes(out), paste0(rows, eol, collapse = ""))
+  }
+})
+
+test_that("write_table_to_file() writes values with quotes and line breaks that read back", {
+  values <- c("say \"hi\"", "\"lead", "trail\"", "back\\slash", "a,b", "a\nb", "c\r\nd")
+  text <- wt_text(values)
+  out <- file.path(withr::local_tempdir(), "back.csv")
+  write_table_to_file(text$ds, "t1", out,
+    sep = ",", quote = TRUE, arrange_by = NULL, quiet = TRUE, get_md5sum = FALSE
+  )
+  # RFC 4180: a quote inside a field is doubled.
+  expect_match(wt_bytes(out), "\"say \"\"hi\"\"\"", fixed = TRUE)
+  expect_match(wt_bytes(out), "\"\"\"lead\"", fixed = TRUE)
+  for (stream in c("never", "always")) {
+    loaded <- load_file(
+      DTADataSetTabular(id = "d", specs = text$specs, files = list(DTAFileCSV(filename = "back.csv"))),
+      file = out, handler_index = 1, stream = stream, name = "t1"
+    )
+    got <- as.data.frame(dplyr::collect(tables(loaded)[["t1"]]))
+    expect_identical(got$V, values, info = stream)
+  }
+  # The caller's qmethod still wins.
+  escaped <- file.path(dirname(out), "escaped.csv")
+  write_table_to_file(text$ds, "t1", escaped,
+    sep = ",", quote = TRUE, arrange_by = NULL, qmethod = "escape", quiet = TRUE, get_md5sum = FALSE
+  )
+  expect_match(wt_bytes(escaped), "\"say \\\"hi\\\"\"", fixed = TRUE)
+})
+
+# ---- append ---------------------------------------------------------------
+
+test_that("write_table_to_file() refuses to append and leaves the file as it was", {
+  ds <- wt_text("x")$ds
+  dir <- withr::local_tempdir()
+  out <- file.path(dir, "out.tsv")
+  writeLines("EARLIER", out)
+  for (compression in c("none", "gzip")) {
+    for (overwrite in c(TRUE, FALSE)) {
+      expect_error(
+        write_table_to_file(ds, "t1", out, append = TRUE, overwrite = overwrite, compression = compression, quiet = TRUE),
+        class = "dta_append_unsupported"
+      )
+    }
+  }
+  # By a prefix of the name and by position, as write.table() would take it.
+  expect_error(write_table_to_file(ds, "t1", out, app = TRUE, overwrite = TRUE, quiet = TRUE), class = "dta_append_unsupported")
+  expect_identical(readLines(out), "EARLIER")
+  expect_identical(list.files(dir, all.files = TRUE, no.. = TRUE), "out.tsv")
+  write_table_to_file(ds, "t1", out, append = FALSE, overwrite = TRUE, quiet = TRUE, get_md5sum = FALSE)
+  expect_identical(readLines(out), c("ID\tV", "1\tx"))
+})
+
+# ---- arranging -------------------------------------------------------------
+
+test_that("write_table_to_file() arranges a factor column by its text", {
+  frame <- data.frame(ID = c("c", "a", "b"), F = factor(c("z", "y", "y"), levels = c("z", "y")))
+  held <- function(table) {
+    DTADataSetTabular(id = "d", specs = specs_from_list(NULL), files = list(DTAFileCSV(filename = "x.csv")), tables = list(t1 = table))
+  }
+  written <- function(table, ...) wt_written(held(table), ...)
+  # "y" before "z", whatever the levels say; ties by the next column.
+  all_up <- c("ID,F", "a,y", "b,y", "c,z")
+  by_f <- c("ID,F", "a,y", "b,y", "c,z")
+  holdings <- list(
+    frame = frame,
+    table = arrow::as_arrow_table(frame),
+    query = dplyr::filter(arrow::as_arrow_table(frame), ID != "")
+  )
+  for (name in names(holdings)) {
+    table <- holdings[[name]]
+    expect_identical(written(table), all_up, info = name)
+    expect_identical(written(table, arrange_desc = TRUE), c("ID,F", "c,z", "b,y", "a,y"), info = name)
+    expect_identical(written(table, arrange_by = "F"), by_f, info = name)
+    expect_identical(written(table, arrange_by = "F", arrange_desc = TRUE), c("ID,F", "c,z", "a,y", "b,y"), info = name)
+  }
+})
+
+test_that("write_table_to_file() arranges every column type it can hold", {
+  frame <- data.frame(
+    lgl = c(TRUE, FALSE, NA),
+    int64 = bit64::as.integer64(c("2", "10", "1")),
+    wait = as.difftime(c(10, 2, 1), units = "secs"),
+    clock = hms::as_hms(c(30, 20, 10)),
+    none = NA_character_
+  )
+  ds <- DTADataSetTabular(id = "d", specs = specs_from_list(NULL), files = list(DTAFileCSV(filename = "x.csv")), tables = list(t1 = frame))
+  expect_identical(wt_written(ds, arrange_by = "int64"), c(
+    "lgl,int64,wait,clock,none",
+    ",1,1,00:00:10,",
+    "TRUE,2,10,00:00:30,",
+    "FALSE,10,2,00:00:20,"
+  ))
+  expect_length(wt_written(ds), 4L)
+})
+
+test_that("write_table_to_file() sorts text by its bytes, not by the session's collation", {
+  ds <- wt_text(c("b", "a", "B"))$ds
+  expect_identical(wt_written(ds, arrange_by = "V"), c("ID,V", "3,B", "2,a", "1,b"))
+})
+
+# ---- renaming a column that lost a value ------------------------------------
+
+test_that("write_table_to_file() refuses a renamed column that lost a value", {
+  lost <- wt_lost()
+  renamed <- lost$frame
+  names(renamed)[2] <- "AGE2"
+  by_dplyr <- dplyr::rename(lost$frame, AGE2 = AGE)
+  held <- list(
+    lost$make(renamed), lost$make(by_dplyr),
+    wt_assign(lost$ds, arrow::as_arrow_table(renamed)),
+    # The stored table itself, renamed lazily.
+    wt_assign(lost$ds, dplyr::rename(lost$ds@tables[["t1"]], AGE2 = AGE))
+  )
+  for (ds in held) {
+    message <- wt_refusal(ds)
+    expect_match(message, "\"x\" in column AGE.", fixed = TRUE)
+    expect_match(message, "Column AGE2 still has missing values", fixed = TRUE)
+    expect_match(message, "AGE is no longer in the table", fixed = TRUE)
+  }
+
+  # Renamed and repaired: written. Dropped, with nothing new: written.
+  renamed$AGE2[2] <- 40
+  expect_identical(wt_written(lost$make(renamed), arrange_by = NULL), c("ID,AGE2", "A1,30", "A2,40", "A3,50"))
+  expect_identical(wt_written(lost$make(lost$frame["ID"]), arrange_by = NULL), c("ID", "A1", "A2", "A3"))
+  dropped <- lost$frame
+  dropped$AGE <- NULL
+  expect_identical(wt_written(lost$make(dropped), arrange_by = NULL), c("ID", "A1", "A2", "A3"))
+  # A new column with a blank beside a dropped one cannot be told from a rename.
+  dropped$NOTE <- c("", "n", "n")
+  wt_refusal(lost$make(dropped))
+  # A column the table had when the value was lost is not a new name for it.
+  lost2 <- wt_lost(third = " ")
+  frame <- lost2$frame
+  frame$ID[1] <- NA
+  frame$AGE <- NULL
+  expect_identical(wt_written(lost2$make(frame), arrange_by = NULL), c("ID", "", "A2", "A3"))
+})
+
+test_that("write_table_to_file() keeps each record's column names through a later typing", {
+  specs <- DTAColumnSpecCollection(columns = list(
+    A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = TRUE),
+    B = DTAColumnSpec(id = "B", type = "SAS Num", nullable = TRUE)
+  ))
+  make <- function(frame) DTADataSetTabular(id = "d", specs = specs, tables = list(t1 = frame))
+  typed <- function(frame) as.data.frame(tables(make(frame))[["t1"]])
+
+  first <- typed(data.frame(A = c("1", "2"), B = c("y", "3")))
+  names(first)[2] <- "B2"
+  first$A <- c("x", "2")
+  again <- typed(first)
+  again$A[1] <- 5
+  message <- wt_refusal(make(again))
+  expect_match(message, "Column B2 still has missing values", fixed = TRUE)
+})
+
+# ---- the count of values that could not be read ------------------------------
+
+test_that("write_table_to_file() does not count blanks of the column among the lost values", {
+  specs <- DTAColumnSpecCollection(columns = list(A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = TRUE)))
+  make <- function(frame) DTADataSetTabular(id = "d", specs = specs, tables = list(t1 = frame))
+  typed <- function(frame) as.data.frame(tables(make(frame))[["t1"]])
+
+  frame <- typed(data.frame(A = c("x", "y", "", "")))
+  # Put back as text with x repaired: y is the only unread value.
+  frame$A <- c("1", "y", "", "")
+  message <- wt_refusal(make(frame))
+  expect_match(message, "x 1 value could not be read", fixed = TRUE)
+  expect_no_match(message, "At most", fixed = TRUE)
+
+  # Typed once more while the blanks are already missing: they cannot be told
+  # from the values lost before, so the count is a bound and says so.
+  frame <- typed(data.frame(A = c("x", "y", "", "")))
+  frame$A <- as.character(frame$A)
+  frame$A[1] <- "bad"
+  expect_match(wt_refusal(make(frame)), "At most 3 values could not be read", fixed = TRUE)
+})
+
+# ---- a table whose file is gone ----------------------------------------------
+
+test_that("write_table_to_file() says which file of a lazy table is gone", {
+  dir <- withr::local_tempdir()
+  specs <- DTAColumnSpecCollection(columns = list(A = DTAColumnSpec(id = "A", type = "SAS Char")))
+  held <- function(dataset) {
+    DTADataSetTabular(
+      id = "d", specs = specs, files = list(DTAFileCSV(filename = "data.csv")), tables = list(t1 = dataset)
+    )
+  }
+  local <- file.path(dir, "local")
+  subtree <- file.path(dir, "subtree")
+  for (path in c(local, subtree)) {
+    dir.create(path)
+    writeLines(c("A", "x"), file.path(path, "data.csv"))
+  }
+  fs <- arrow::SubTreeFileSystem$create(subtree, arrow::LocalFileSystem$create())
+  sets <- list(
+    local = held(arrow::open_dataset(file.path(local, "data.csv"), format = "csv")),
+    subtree = held(arrow::open_dataset(fs$path(""), format = "csv"))
+  )
+  # Arrow holds a file it has read for a while, which Windows will not delete.
+  invisible(gc())
+  unlink(file.path(c(local, subtree), "data.csv"))
+  out <- file.path(dir, "out.tsv")
+  writeLines("OLD", out)
+  for (name in names(sets)) {
+    for (arrange_by in list("all", NULL)) {
+      condition <- expect_error(
+        write_table_to_file(sets[[name]], "t1", out, arrange_by = arrange_by, overwrite = TRUE, quiet = TRUE),
+        class = "dta_file_not_found"
+      )
+      expect_match(cli::ansi_strip(conditionMessage(condition)), "data.csv", fixed = TRUE, info = name)
+      # Arrow's own error is kept beneath it.
+      expect_s3_class(condition$parent, "error")
+    }
+  }
+  expect_identical(readLines(out), "OLD")
+})

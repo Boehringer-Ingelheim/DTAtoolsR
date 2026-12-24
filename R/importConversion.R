@@ -627,6 +627,9 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
     column <- col_names[[i]]
     target <- targets[[i]]
 
+    # Missing before this typing: the values an earlier one could not read and
+    # that are still missing are among these, and cannot be told from blanks.
+    missing_before <- sum(is.na(.subset2(cols, column)))
     coerced <- dta_coerce_column(.subset2(cols, column), target)
 
     if (is.null(coerced)) {
@@ -667,13 +670,16 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
       reason = kept_reason,
       stringsAsFactors = FALSE
     )
+    # What an earlier typing lost in this column counts only as far as values
+    # were still missing; where some were, the count is an upper bound.
+    carried <- min(sum(earlier$n[earlier$column == column]), missing_before)
     lost[[length(lost) + 1L]] <- data.frame(
       column = column,
-      # What an earlier typing lost in this column counts only as far as values
-      # are still missing. That is an upper bound where the column also holds
-      # other blanks: they cannot be told from the values lost earlier.
-      n = as.double(min(n_offending + sum(earlier$n[earlier$column == column]), sum(is.na(coerced$values)))),
+      n = as.double(n_offending) + carried,
       raw = parts[[length(parts)]]$raw[[1]],
+      bound = carried > 0,
+      # The columns the table had, to know a renamed one by.
+      known = I(list(col_names)),
       stringsAsFactors = FALSE
     )
   }
