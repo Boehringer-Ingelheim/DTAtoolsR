@@ -22,7 +22,9 @@ write_dataset_metadata(
 \arguments{
 \item{x}{A DTADataSet, DTADataSetTabular, or DTADataSetFile object}
 
-\item{file}{Character. Output file path}
+\item{file}{Character. Output file path. A path whose extension is that of
+another of these formats than \code{format} is refused, with a condition of
+class \code{dta_export_extension_mismatch}.}
 
 \item{format}{Character. Output format: "docx", "pdf", or "md". If NULL
 (the default), inferred from the file extension, falling back to "docx"

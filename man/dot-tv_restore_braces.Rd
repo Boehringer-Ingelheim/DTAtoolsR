@@ -4,13 +4,15 @@
 \alias{.tv_restore_braces}
 \title{Put back the braces \code{\link[=.tv_protect_braces]{.tv_protect_braces()}} replaced}
 \usage{
-.tv_restore_braces(x)
+.tv_restore_braces(x, nonce)
 }
 \arguments{
 \item{x}{A character vector.}
+
+\item{nonce}{Character. The nonce the braces were protected with.}
 }
 \value{
-\code{x}, with U+E000/U+E001 turned back into \verb{\{}/\verb{\}}.
+\code{x}, with this export's stand-ins turned back into \verb{\{}/\verb{\}}.
 }
 \description{
 Put back the braces \code{\link[=.tv_protect_braces]{.tv_protect_braces()}} replaced

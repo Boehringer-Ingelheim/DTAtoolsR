@@ -23,8 +23,11 @@ For a \code{\link{DTAColumnSpec}} or
 \code{\link{DTAColumnSpecStructure}}, a list holding that column's JSON
 Schema fragment. For a \code{\link{DTAColumnSpecCollection}}, the finished
 schema already serialised: a length-1 character vector of class
-\code{"json"}, describing an array whose \code{items} carry one property
-per column.
+\code{"json"}, describing an array whose \code{items} are objects with one
+property per column, all of them required and, as \code{\link{check}()}
+reports a column that is not declared, no other property allowed. A
+collection without columns declares nothing, so its schema allows any
+property.
 }
 \description{
 Renders a column specification as JSON Schema: the type, and the length,

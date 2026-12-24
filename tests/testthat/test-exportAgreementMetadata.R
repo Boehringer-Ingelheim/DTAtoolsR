@@ -51,7 +51,11 @@ test_that("the {AGREEMENT_SECTIONS} block shows a clause without text as missing
   # Spaces and line breaks alone are no text either.
   dta <- .agreement_export_dta()
   dta@metadata@sections$draft$text <- " \n\n "
-  export_with_template(dta, template, out, quiet = TRUE)
+  # The first clause's text spells {STUDY_TABLE}, which stays, and is reported.
+  expect_warning(
+    export_with_template(dta, template, out, quiet = TRUE),
+    class = "dta_template_blocks_unrendered"
+  )
   paragraphs <- .docx_paragraphs(out)
   expect_identical(paragraphs[[match("Unfinished clause", paragraphs) + 1L]], "(not specified)")
   expect_true("Keep this last." %in% paragraphs)
