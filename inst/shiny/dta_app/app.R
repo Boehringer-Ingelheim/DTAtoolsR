@@ -6523,15 +6523,14 @@ server <- function(input, output, session) {
       return()
     }
     before <- isolate(rv$dta)
-    vals <- trimws(strsplit(input$col_values %||% "", "\n")[[1]])
-    vals <- vals[nzchar(vals)]
     r <- dta_set_column(
       isolate(rv$dta), ed,
       id = id, label = input$col_label,
       backend = input$col_backend, type = input$col_type,
       format = input$col_format, length = input$col_length,
       nullable = isTRUE(input$col_nullable),
-      values = if (length(vals)) vals else NULL,
+      # As typed: dta_set_column() trims a new line and keeps an unchanged one.
+      values = strsplit(input$col_values %||% "", "\n", fixed = TRUE)[[1]],
       pattern = input$col_pattern, description = input$col_desc,
       old_id = isolate(rv$col_edit_id),
       # NULL (field not on the page) keeps the column's examples; otherwise

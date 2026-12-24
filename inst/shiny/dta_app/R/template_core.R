@@ -1100,6 +1100,15 @@ apply_template_expressions <- function(dta, study_fallback = NULL) {
   dta
 }
 
+# One inline dataset body, tokens and bindings already resolved, as a dataset. It
+# goes through YAML text so that it is read, and checked, as a dataset file is.
+dta_template_inline_dataset <- function(ref) {
+  tf <- tempfile(fileext = ".yaml")
+  on.exit(unlink(tf), add = TRUE)
+  writeLines(dta_as_yaml(ref), tf, useBytes = TRUE)
+  DTAtools::read_dataset_from_yaml(tf)
+}
+
 # Build a new DTA object from a creation template + selected option values.
 #
 # `selections` is a named list keyed by option id (unchanged from before this
@@ -1403,10 +1412,7 @@ create_dta_from_template <- function(template_def, template_path, selections = l
           ds <- DTAtools::read_dataset_from_yaml(p)
         } else if (is.list(ref)) {
           ref <- resolve_dataset_tokens(ref, token_env, ref$id)
-          tf <- tempfile(fileext = ".yaml")
-          yaml_txt <- yaml::as.yaml(ref, indent = 2, line.sep = "\n")
-          writeLines(yaml_txt, tf, useBytes = TRUE)
-          ds <- DTAtools::read_dataset_from_yaml(tf)
+          ds <- dta_template_inline_dataset(ref)
         }
 
         if (is.null(ds)) {

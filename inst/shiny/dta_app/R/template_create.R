@@ -305,10 +305,7 @@ build_template_datasets <- function(def, index, selections, source_label = NULL,
       ref <- apply_dataset_files_effects(ref, dataset_effects)
       ref <- resolve_dataset_tokens(ref, token_env, ref$id)
       built_names <- c(built_names, as.character(ref$id %||% ""))
-      tf <- tempfile(fileext = ".yaml")
-      yaml_txt <- yaml::as.yaml(ref, indent = 2, line.sep = "\n")
-      writeLines(yaml_txt, tf, useBytes = TRUE)
-      ds <- DTAtools::read_dataset_from_yaml(tf)
+      ds <- dta_template_inline_dataset(ref)
     }
 
     if (is.null(ds)) {

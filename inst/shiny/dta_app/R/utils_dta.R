@@ -3118,11 +3118,25 @@ dta_condition_operators <- function() {
 # as.list(structure) yields "SAS " for a NULL format (paste("SAS", NULL)); here
 # type/format/length are emitted only when actually present.
 
-# Drop NULL and zero-length elements recursively so emitted YAML has no blanks.
+# YAML text of a specification. Every number is written as write_columns_to_yaml()
+# writes it (up to 15 significant digits): the default of yaml::as.yaml() is 7,
+# which moves a range bound or a permitted value.
+dta_as_yaml <- function(x) {
+  yaml::as.yaml(
+    x,
+    indent = 2, line.sep = "\n",
+    handlers = list(numeric = get("dta_yaml_number", envir = asNamespace("DTAtools")))
+  )
+}
+
+# Drop unset (NULL) and zero-length elements recursively so emitted YAML has no
+# blanks. A NULL member of a sequence is not unset: it is the `~` (missing) of
+# `in: [x, ~]`, and dropping it would change the condition.
 .dta_compact <- function(x) {
   if (is.list(x)) {
+    member <- if (is.null(names(x))) vapply(x, is.null, logical(1)) else rep(FALSE, length(x))
     x <- lapply(x, .dta_compact)
-    keep <- vapply(x, function(v) !(is.null(v) || length(v) == 0), logical(1))
+    keep <- member | lengths(x) > 0
     x <- x[keep]
     if (length(x) == 0) {
       return(NULL)
@@ -3691,7 +3705,7 @@ dta_to_yaml_text <- function(dta) {
   dta_try({
     lst <- .dta_compact(dta_to_list(dta))
     dta_yaml_blank_lines(
-      yaml::as.yaml(lst %||% list(), indent = 2, line.sep = "\n"),
+      dta_as_yaml(lst %||% list()),
       max_depth = 3L
     )
   })
@@ -3706,7 +3720,7 @@ dta_dataset_to_yaml_text <- function(dta, dataset) {
     # max_depth 1, not 3: this document is a `datasets:` entry hoisted to the
     # root, so the same keys sit two levels shallower than in the full document.
     dta_yaml_blank_lines(
-      yaml::as.yaml(lst %||% list(), indent = 2, line.sep = "\n"),
+      dta_as_yaml(lst %||% list()),
       max_depth = 1L
     )
   })
@@ -4009,7 +4023,7 @@ dta_column_fields <- function(dta, dataset, id, default_backend = "SAS") {
     format = fmt,
     length = if (is.null(l$length)) "" else as.character(l$length),
     nullable = isTRUE(l$nullable),
-    values = if (!is.null(l$values)) paste(unlist(l$values), collapse = "\n") else "",
+    values = paste(dta_values_as_text(l$values), collapse = "\n"),
     pattern = l$pattern %||% "",
     examples = if (!is.null(l$examples)) paste(unlist(l$examples), collapse = "\n") else "",
     description = l$description %||% "",
@@ -4059,6 +4073,61 @@ dta_row_label_header_value <- function(mode, text = NULL) {
       txt
     }
   )
+}
+
+# A column's permitted values as the lines of the form's box. A number is written
+# so that it reads back as itself (100000, not 1e+05; 0.30000000000000004, not
+# 0.3).
+dta_values_as_text <- function(values) {
+  values <- unlist(values)
+  if (is.numeric(values)) {
+    get("dta_display_number", envir = asNamespace("DTAtools"))(values)
+  } else {
+    as.character(values)
+  }
+}
+
+# The permitted values the lines of the box stand for; `existing` are those the
+# column has. Lines nobody changed are those very values, and a line that still
+# shows one of them is that value, spaces at its ends and all digits included;
+# any other line is trimmed text, and a blank one is none. `same_type` FALSE (the
+# column got another type) keeps the text of a value only.
+#
+# A value with a line break, and an empty one, are not one line each: a changed
+# list could not say what became of them, so it is refused.
+dta_values_from_lines <- function(lines, existing = NULL, same_type = TRUE) {
+  existing <- unlist(existing)
+  shown <- dta_values_as_text(existing)
+  lines <- as.character(lines)
+  if (length(existing) > 0 && same_type &&
+    identical(lines, strsplit(paste(shown, collapse = "\n"), "\n", fixed = TRUE)[[1]])) {
+    return(existing)
+  }
+  hit <- match(lines, shown)
+  text <- ifelse(is.na(hit), trimws(lines), lines)
+  keep <- nzchar(trimws(text)) | (!is.na(hit) & nzchar(text))
+  text <- text[keep]
+  hit <- hit[keep]
+  if (length(text) == 0) {
+    return(NULL)
+  }
+  if (any(is.na(shown) | !nzchar(shown) | grepl("[\r\n]", shown))) {
+    stop(
+      "This column has a permitted value that is empty or holds a line break, which one line per value cannot show. ",
+      "Change its values in the Raw YAML, or clear them here first."
+    )
+  }
+  if (same_type && !anyNA(hit)) {
+    return(existing[hit])
+  }
+  if (same_type && is.numeric(existing)) {
+    number <- suppressWarnings(as.numeric(text))
+    number[!is.na(hit)] <- existing[hit[!is.na(hit)]]
+    if (!anyNA(number)) {
+      return(number)
+    }
+  }
+  text
 }
 
 # Add or update a column (rename when old_id differs). Returns dta_try().
@@ -4124,13 +4193,15 @@ dta_set_column <- function(dta, dataset, id, label = NULL, backend = "SAS",
       if (is.na(len_arg)) stop("Length must be a whole number.")
       if (len_arg < 1L) stop("Length must be a whole number of at least 1.")
     }
-    vals <- NULL
-    if (!is.null(values) && length(values) > 0) {
-      v <- trimws(values)
-      v <- v[nzchar(v)]
-      if (length(v) > 0) vals <- v
-    }
+    same_type <- !is.null(existing) &&
+      identical(dta_column_to_list(existing)$type, type_arg)
+    vals <- dta_values_from_lines(values, if (!is.null(existing)) existing@values, same_type)
     patt <- if (!is.null(pattern) && nzchar(pattern)) pattern else NULL
+    # A one-line box drops the line breaks of a pattern; handed back otherwise
+    # as it was shown, it is the pattern the column has.
+    if (!is.null(existing) && identical(patt, gsub("[\r\n]", "", existing@pattern))) {
+      patt <- existing@pattern
+    }
     lbl <- if (!is.null(label) && nzchar(label)) label else NULL
     desc <- if (!is.null(description) && nzchar(description)) description else NULL
     # `examples`: NULL keeps the column's own (callers without the field);

@@ -354,26 +354,46 @@ method(rules, DTAColumnSpecCollection) <- function(x, ...) {
 import_specs_from_yaml <- function(file) {
   dta_require_spec_file(file, "YAML")
   yaml <- yaml::read_yaml(file)
+  dta_check_specs_keys(yaml, "YAML")
 
-  if (is.null(yaml$columns)) {
-    cli::cli_abort("YAML file must contain a 'columns' section.")
-  }
+  columns <- yaml[["columns"]]
+  rules <- yaml[["rules"]]
 
   # Every problem at once, before any constructor stops at the first.
-  dta_lint_enforce(lint_dta(list(columns = yaml$columns, rules = yaml$rules)))
+  dta_lint_enforce(lint_dta(list(columns = columns, rules = rules)))
 
-  columns <- yaml$columns
-
-  if (is.null(yaml$rules)) {
+  if (is.null(rules)) {
     rules <- list()
     cli::cli_alert(
       "No 'rules' section found in YAML. Proceeding without rules."
     )
-  } else {
-    rules <- yaml$rules
   }
 
   return(specs_from_list(columns, rules))
+}
+
+# What import_specs_from_yaml() and import_specs_from_json() accept at the top of
+# a file: a `columns:` section, and beside it only the keys of a tabular dataset,
+# each once. Both read `columns` and `rules` of a standalone dataset file and
+# leave its other keys alone; a key no such file has (`rule:`) would be left alone
+# too, and the rules under it lost.
+dta_check_specs_keys <- function(x, format) {
+  given <- if (is.list(x)) names(x)
+  if (is.null(given) || is.null(x[["columns"]])) {
+    cli::cli_abort("{format} file must contain a 'columns' section.")
+  }
+  dta_abort_duplicate_keys(given, paste("The", format, "file"))
+  unknown <- setdiff(given, dta_dataset_keys("tabular"))
+  if (length(unknown) > 0L) {
+    shown <- ifelse(nzchar(unknown), unknown, "(no name)")
+    cli::cli_abort(
+      c(
+        "The {format} file has {.val {shown}} at its top level, which no column specification has.",
+        "i" = "{.field columns} and {.field rules} are read; the other keys of a tabular dataset are accepted and not read."
+      ),
+      class = "dta_dataset_unknown_key", keys = unknown
+    )
+  }
 }
 
 #' @title Create DTAColumnSpecCollection from Components
@@ -595,6 +615,14 @@ dta_warn_numeric_values_on_text_column <- function(spec, written) {
 #' Reads a JSON file written by \code{\link{write_columns_to_json}} and creates
 #' the DTAColumnSpecCollection it describes, including its rules. The reader
 #' of the YAML counterpart is \code{\link{import_specs_from_yaml}}.
+#'
+#' The top level holds \code{columns} and, optionally, \code{rules}. The other
+#' keys of a tabular dataset are accepted and not read; any other key is an error
+#' of class \code{dta_dataset_unknown_key} that names it, and a key written twice
+#' one of class \code{dta_duplicate_key}. The text \code{"Inf"} or
+#' \code{"-Inf"} as the \code{min} or \code{max} of a range rule is an open
+#' side: JSON has no infinity, and that is how
+#' \code{\link{write_columns_to_json}} writes one.
 #' @importFrom jsonlite fromJSON
 #' @export
 #' @param file Character. Path to the JSON file containing specifications. An
@@ -613,10 +641,23 @@ dta_warn_numeric_values_on_text_column <- function(spec, written) {
 import_specs_from_json <- function(file) {
   dta_require_spec_file(file, "JSON")
   json <- jsonlite::fromJSON(file, simplifyVector = FALSE)
-  if (is.null(json$columns)) {
-    cli::cli_abort("JSON file must contain a 'columns' section.")
-  }
-  specs_from_list(json$columns, json$rules)
+  dta_check_specs_keys(json, "JSON")
+  specs_from_list(json[["columns"]], dta_json_open_sides(json[["rules"]]))
+}
+
+# JSON has no infinity, so write_columns_to_json() writes the open side of a range
+# rule as the text "Inf" or "-Inf". A bound is always a number, so that text in
+# the place of one can mean nothing else.
+dta_json_open_sides <- function(rules) {
+  lapply(rules, function(rule) {
+    if (is.list(rule) && identical(rule[["type"]], "col_range")) {
+      for (side in intersect(names(rule), c("min", "max"))) {
+        if (identical(rule[[side]], "Inf")) rule[[side]] <- Inf
+        if (identical(rule[[side]], "-Inf")) rule[[side]] <- -Inf
+      }
+    }
+    rule
+  })
 }
 
 # Whether the text of a Nullable cell starts with one of `words` (lower case) as
@@ -813,7 +854,6 @@ columns_specs_from_word <- function(
     value <- as.character(row[[name]])
     if (length(value) != 1 || blank(value)) NULL else trimws(value)
   }
-  unquote <- function(x) gsub("^[\"']|[\"']$", "", trimws(x))
 
   # The rest of the line after a tag. Cut at a real line break: the earlier
   # character class `[^\\n]` excluded a backslash and the LETTER n, which cut a
@@ -867,7 +907,9 @@ columns_specs_from_word <- function(
       dta_word_split_values(values_line, value_sep)
     }
     pattern_line <- tag_line(description, "#@pattern:")
-    pattern <- if (is.null(pattern_line)) NULL else unquote(pattern_line)
+    # Quoted like one permitted value; the line holds no line break, so a
+    # separator of one leaves it whole.
+    pattern <- if (is.null(pattern_line)) NULL else dta_word_split_values(pattern_line, "\n")
     if (!is.null(description)) {
       # Drop each tag line together with the line break before it.
       description <- trimws(gsub("[\r\n]*#@(values|pattern):[^\r\n]*", "", description))
@@ -1135,6 +1177,10 @@ write_columns_to_yaml <- function(
 #' read back unchanged. A specification holding a number above
 #' `1.797693134862315e308` (the largest finite double included) is written with
 #' 17 digits throughout.
+#'
+#' The open side of a range rule (\code{-Inf} or \code{Inf}) is written as the
+#' text \code{"-Inf"} or \code{"Inf"}, and a missing member of a condition's
+#' \code{in} or \code{not_in} list as \code{null}.
 #' @importFrom jsonlite write_json
 #' @export
 #'
@@ -1155,12 +1201,23 @@ write_columns_to_json <- function(
 ) {
   # jsonlite writes an unset (NULL) property as `{}`, which reads back as an
   # empty list that the typed properties reject. Omit unset properties, as the
-  # YAML output does; as.list() itself is left alone.
+  # YAML output does; as.list() itself is left alone. A NULL member of a sequence
+  # is no unset property: it is the missing value of `in: [x, ~]`, written `null`.
   drop_unset <- function(x) {
     if (!is.list(x)) {
       return(x)
     }
-    lapply(x[!vapply(x, is.null, logical(1))], drop_unset)
+    if (!is.null(names(x))) {
+      x <- x[!vapply(x, is.null, logical(1))]
+      # The same missing member in a list built in R is an NA of a vector, which
+      # jsonlite writes as the text "NA" or leaves out of its array.
+      for (op in intersect(names(x), c("in", "not_in"))) {
+        if (is.atomic(x[[op]]) && anyNA(x[[op]])) {
+          x[[op]] <- lapply(unname(x[[op]]), function(v) if (is.na(v)) NULL else v)
+        }
+      }
+    }
+    lapply(x, drop_unset)
   }
   spec <- drop_unset(as.list(columns))
   jsonlite::write_json(
@@ -1168,6 +1225,7 @@ write_columns_to_json <- function(
     path = file,
     pretty = pretty,
     auto_unbox = TRUE,
+    null = "null",
     digits = dta_json_digits(spec)
   )
 }

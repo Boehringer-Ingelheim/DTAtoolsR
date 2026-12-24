@@ -715,6 +715,11 @@
       if (is.list(choice)) .dta_template_own_entries(choice[["options"]]) else list()
     }), recursive = FALSE))
   }
+  rows <- c(rows, .dta_template_check_entry_ids(path, "dta_creation_template", id, version, list(
+    option = opts,
+    `party slot` = .dta_template_own_entries(def[["party_slots"]]),
+    `vocabulary slot` = .dta_template_own_entries(def[["vocabulary_slots"]])
+  )))
   if (is.list(opts)) {
     for (opt in opts) {
       for (p in .dta_template_option_targets(opt)) {
@@ -1332,6 +1337,25 @@
   paste0(prefix, where, ": ", row$message)
 }
 
+# An option or a slot without a usable `id` is dropped when the template is
+# used: what it writes is never written, and a slot marked `required:` is never
+# asked for. `entries` is a list of entries per noun.
+.dta_template_check_entry_ids <- function(path, kind, id, version, entries) {
+  rows <- list()
+  for (noun in names(entries)) {
+    no_id <- vapply(entries[[noun]], function(entry) {
+      !is.list(entry) || length(entry[["id"]]) != 1L || !nzchar(as.character(entry[["id"]]))
+    }, logical(1))
+    for (i in which(no_id)) {
+      rows[[length(rows) + 1L]] <- .dta_template_row(
+        path, kind, id, version, "error", "entry_id_missing",
+        sprintf("The %s at position %d of those this file writes has no 'id', so it is dropped when the template is used.", noun, i)
+      )
+    }
+  }
+  rows
+}
+
 # The entries a file itself writes in a keyed collection section (`options:`,
 # `datasets:`, `party_slots:`, `vocabulary_slots:`), in either form: the bare
 # sequence, or the verb mapping's add: and modify: (the other verbs hold ids,
@@ -1832,11 +1856,22 @@
   # Resolution itself can still abort -- a cycle, or a chain past the depth
   # limit -- and those are errors, not warnings: neither produces a usable
   # term list.
+  own_key <- paste0(vocab[["id"]], "@", vocab[["version"]])
   err <- tryCatch(
-    {
-      .dta_template_engine_get("resolve_vocabulary_inheritance")(vocab, resolver)
-      NULL
-    },
+    withCallingHandlers(
+      {
+        .dta_template_engine_get("resolve_vocabulary_inheritance")(vocab, resolver)
+        NULL
+      },
+      # A code `remove_terms:` misspells stays permitted. The app only warns;
+      # here it is an error, of the file that wrote it and not of its children.
+      dta_vocabulary_remove_unknown = function(w) {
+        if (identical(w$vocabulary, own_key)) {
+          add("error", "vocabulary_extends_failed", conditionMessage(w))
+        }
+        invokeRestart("muffleWarning")
+      }
+    ),
     error = function(e) e
   )
   if (!is.null(err)) {
