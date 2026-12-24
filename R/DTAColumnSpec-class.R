@@ -65,11 +65,23 @@ dta_normalise_spec_values <- function(values) {
   result
 }
 
-# What every id has in common: a single, non-missing, non-empty string.
+# What every id has in common: a single, non-missing, non-empty string of valid
+# text without control characters (U+0000-U+001F, U+007F-U+009F). Text that is
+# not valid cannot be compared with a header, which the readers hand over as
+# valid UTF-8. The five control characters that are ASCII whitespace (tab to
+# carriage return) are left to the whitespace check of each kind of id.
 # Returns NULL when it is one, else the reason (for validators).
 dta_id_shape_problem <- function(id) {
   if (!is.character(id) || length(id) != 1L || is.na(id) || !nzchar(id)) {
     return("@id must be a single, non-missing, non-empty string.")
+  }
+  id <- enc2utf8(id)
+  if (!validUTF8(id)) {
+    return("@id is not valid text in its encoding.")
+  }
+  code <- utf8ToInt(id)
+  if (any((code < 32L & !code %in% 9:13) | (code >= 127L & code <= 159L))) {
+    return("@id cannot contain control characters.")
   }
   NULL
 }
@@ -102,22 +114,14 @@ dta_column_field_names <- function() {
 # dta_id_problem() allows: the readers trim a header's edges
 # (dta_clean_column_names()), so an id that starts or ends with a space could
 # never match a header, and a tab or line break cannot be written in a header
-# or a YAML key. Every id valid under dta_id_problem() stays valid here (for a
-# string R can scan: an id with bytes that are invalid in the locale and a
-# space at its edge is refused, which it was not before).
+# or a YAML key. Every id valid under dta_id_problem() is valid here.
 # Returns NULL when valid, else the reason (for validators).
 dta_column_id_problem <- function(id) {
   shape <- dta_id_shape_problem(id)
   if (!is.null(shape)) {
     return(shape)
   }
-  # A string R cannot scan (bytes that are not valid in this locale) is judged as
-  # it always was: grepl() warns and finds no whitespace.
-  other_whitespace <- tryCatch(
-    grepl("\\s", gsub(" ", "", id, fixed = TRUE)),
-    error = function(e) FALSE
-  )
-  if (other_whitespace) {
+  if (grepl("\\s", gsub(" ", "", id, fixed = TRUE))) {
     return("@id cannot contain whitespace other than spaces between characters (no tabs or line breaks).")
   }
   if (startsWith(id, " ") || endsWith(id, " ")) {
@@ -138,7 +142,7 @@ dta_column_id_problem <- function(id) {
 #'   the data, so spaces and punctuation are allowed (\code{"Subject ID"},
 #'   \code{"Dose mg/kg"}). It cannot start or end with a space, and it cannot
 #'   contain whitespace other than spaces between characters (no tab or line
-#'   break).
+#'   break), control characters or bytes that are not valid text.
 #' @param label Character or NULL. The label of the column.
 #' @param type Character or NULL. The type of the column.
 #' @param format Character or NULL. The format of the column.
@@ -715,8 +719,11 @@ method(as_json_schema_length, DTAColumnSpec) <- function(x) {
 #'   \code{\link{DTAColumnSpecStructure}}, a list holding that column's JSON
 #'   Schema fragment. For a \code{\link{DTAColumnSpecCollection}}, the finished
 #'   schema already serialised: a length-1 character vector of class
-#'   \code{"json"}, describing an array whose \code{items} carry one property
-#'   per column.
+#'   \code{"json"}, describing an array whose \code{items} are objects with one
+#'   property per column, all of them required and, as \code{\link{check}()}
+#'   reports a column that is not declared, no other property allowed. A
+#'   collection without columns declares nothing, so its schema allows any
+#'   property.
 #' @examples
 #' as_json_schema(DTAColumnSpec(id = "AGE", type = "SAS Num"))
 #'

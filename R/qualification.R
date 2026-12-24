@@ -590,13 +590,38 @@ qual_requirements_df <- function(root, api = NULL) {
   out[order(out$id), , drop = FALSE]
 }
 
+# What is wrong with one entry of deviations.yaml, as text; character(0) when
+# nothing is. A status outside the three is no detail: "Open" is not "open", so
+# the entry would need no binding (M7) and no reproduction (the verdict). A key
+# the register does not know would be dropped, and with it what it says.
+qual_register_problems <- function(entry, known, deviation) {
+  id <- entry$id %||% "(no id)"
+  bad <- character(0)
+  unknown <- setdiff(names(entry), known)
+  if (length(unknown)) {
+    bad <- c(bad, sprintf("unknown key %s", paste(unknown, collapse = ", ")))
+  }
+  if (deviation) {
+    if (!isTRUE(entry$status %in% c("open", "pending", "closed"))) {
+      bad <- c(bad, sprintf(
+        "status must be open, pending or closed, not %s",
+        if (is.null(entry$status)) "absent" else paste(entry$status, collapse = ", ")
+      ))
+    } else if (identical(entry$status, "closed") != !is.null(entry$closed)) {
+      bad <- c(bad, "the date closed belongs to an entry with status closed, and to no other")
+    }
+  }
+  if (length(bad)) sprintf("%s: %s", id, paste(bad, collapse = "; "))
+}
+
 qual_deviations_df <- function(root) {
   path <- file.path(root, "deviations.yaml")
   empty_dev <- data.frame(
     id = character(0), title = character(0), status = character(0),
     severity = character(0), affects = character(0), observed = character(0),
     expected = character(0), impact = character(0), workaround = character(0),
-    reference = character(0), opened = character(0), stringsAsFactors = FALSE
+    reference = character(0), opened = character(0), closed = character(0),
+    resolution = character(0), stringsAsFactors = FALSE
   )
   empty_lim <- data.frame(
     id = character(0), title = character(0), affects = character(0),
@@ -606,12 +631,23 @@ qual_deviations_df <- function(root) {
     return(list(deviations = empty_dev, limitations = empty_lim))
   }
   doc <- yaml::read_yaml(path)
+  problems <- c(
+    unlist(lapply(doc$deviations, qual_register_problems, known = names(empty_dev), deviation = TRUE)),
+    unlist(lapply(doc$limitations, qual_register_problems, known = names(empty_lim), deviation = FALSE))
+  )
+  if (length(problems)) {
+    cli::cli_abort(c(
+      "The deviation register does not satisfy its schema.",
+      # Ids and keys are the file's text, not cli markup.
+      stats::setNames(.cli_escape(problems), rep("x", length(problems)))
+    ))
+  }
 
   devs <- lapply(doc$deviations %||% list(), function(d) {
     data.frame(
       id = d$id %||% NA_character_,
       title = d$title %||% NA_character_,
-      status = d$status %||% "open",
+      status = d$status,
       severity = d$severity %||% NA_character_,
       affects = paste(unlist(d$affects %||% character(0)), collapse = " "),
       observed = d$observed %||% NA_character_,
@@ -624,6 +660,7 @@ qual_deviations_df <- function(root) {
       # incomplete record: the date is what ties the closure to the release
       # that made it true.
       closed = as.character(d$closed %||% NA_character_),
+      resolution = d$resolution %||% NA_character_,
       stringsAsFactors = FALSE
     )
   })
@@ -850,11 +887,15 @@ qual_meta_checks <- function(req_df, dev_df, lim_df, disc_df, tests_df, exp_df,
     length(not_exported) == 0, paste(not_exported, collapse = ", ")
   )
 
+  # Exactly one: qual_deviation_status() calls a deviation reproduced when any of
+  # its bindings holds, so a second one could hide that the first no longer does.
   open_devs <- dev_df$id[dev_df$status == "open"]
-  unbound <- setdiff(open_devs, qual_discover_deviation_refs(tests_dir))
+  bindings <- qual_discover_deviation_refs(tests_dir)
+  n_bound <- vapply(open_devs, function(id) sum(bindings == id), integer(1))
   add(
-    "M7", "Every open deviation is bound by a qa_known_deviation() call",
-    length(unbound) == 0, paste(unbound, collapse = ", ")
+    "M7", "Every open deviation is bound by exactly one qa_known_deviation() call",
+    all(n_bound == 1L),
+    paste(sprintf("%s is bound %d times", open_devs, n_bound)[n_bound != 1L], collapse = ", ")
   )
 
   snap <- qual_find_snapshot_calls(tests_dir)
@@ -1044,6 +1085,7 @@ qual_grep_sources <- function(tests_dir, pattern) {
 # a deviation merely discussed in a comment satisfy the check that it is
 # tested, which is exactly the gap this check exists to close -- and comments
 # about deviations are common here, because that is where the reasoning lives.
+# One id per binding, so an id bound twice is returned twice.
 qual_discover_deviation_refs <- function(tests_dir) {
   files <- sort(list.files(tests_dir, pattern = "\\.[Rr]$", full.names = TRUE))
   ids <- character(0)
@@ -1071,7 +1113,7 @@ qual_discover_deviation_refs <- function(tests_dir) {
       }
     }
   }
-  unique(ids)
+  ids
 }
 
 # ---- environment ------------------------------------------------------------
@@ -1310,7 +1352,9 @@ qual_unit_tests_run <- function(dir, timeout_sec) {
   writeLines(
     c(
       sprintf(".libPaths(%s)", qual_deparse_chr(.libPaths())),
-      "Sys.setenv(TESTTHAT_PARALLEL = \"FALSE\")",
+      # NOT_CRAN as every developer run of the suite has it: without it
+      # skip_on_cran() leaves out the tests that need time or a child process.
+      "Sys.setenv(TESTTHAT_PARALLEL = \"FALSE\", NOT_CRAN = \"true\")",
       load_line,
       sprintf(
         "res <- testthat::test_dir(%s, reporter = \"silent\", stop_on_failure = FALSE,",
@@ -1628,7 +1672,7 @@ qual_write_summary_txt <- function(x, dir) {
     "",
     sprintf(
       "Test cases       : %d executed, %d passed, %d failed, %d errored, %d not executed",
-      nrow(x$tests), sum(x$tests$status == "pass"),
+      sum(x$tests$status != "skip"), sum(x$tests$status == "pass"),
       sum(x$tests$status == "fail"),
       sum(x$tests$status %in% c("error", "file_error")),
       sum(x$tests$status == "skip")

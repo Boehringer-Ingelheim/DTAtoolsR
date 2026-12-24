@@ -2488,3 +2488,39 @@ test_that("a LibreOffice conversion that writes no PDF says what the converter r
   expect_match(conditionMessage(err), "status 3", fixed = TRUE)
   expect_false(file.exists(pdf))
 })
+
+test_that("a file extension that names another output format is refused before anything is written", {
+  dta <- create_example_DTA()
+  ds <- create_example_DTADataSetTabular(2)
+  dir <- withr::local_tempdir()
+  template <- file.path(dir, "template.docx")
+  print(officer::body_add_par(officer::read_docx(), "{DTA_TITLE}"), target = template)
+  target <- function(name) file.path(dir, name)
+  refused <- list(
+    list("a.docx", "md"), list("a.docx", "pdf"), list("a.pdf", "docx"),
+    list("a.pdf", "md"), list("a.md", "docx"), list("a.MD", "pdf")
+  )
+  for (case in refused) {
+    info <- paste(case, collapse = " as ")
+    for (write in list(
+      function(...) write_dta(dta, ...), function(...) write_dataset_metadata(ds, ...)
+    )) {
+      expect_error(
+        write(target(case[[1]]), format = case[[2]], quiet = TRUE),
+        class = "dta_export_extension_mismatch", info = info
+      )
+    }
+  }
+  expect_error(
+    export_with_template(dta, template, target("a.md"), quiet = TRUE),
+    class = "dta_export_extension_mismatch"
+  )
+  expect_identical(list.files(dir), "template.docx")
+
+  # The matching extension in another letter case, one that names no output
+  # format, and none at all are accepted.
+  for (name in c("b.MD", "b.txt", "b")) {
+    write_dta(dta, target(name), format = "md", quiet = TRUE)
+    expect_identical(readLines(target(name), n = 1), "# Data Transfer Agreement", info = name)
+  }
+})

@@ -572,7 +572,7 @@ test_that("OQ-SPEC-021 | a specification written to JSON parses and describes th
   )
 })
 
-test_that("OQ-SPEC-022 | a column renders as a JSON Schema fragment | REQ-SPEC-016 REQ-SPEC-017", {
+test_that("OQ-SPEC-022 | a column renders as a JSON Schema fragment, and a collection as the schema of its rows | REQ-SPEC-016 REQ-SPEC-017", {
   bounded <- DTAColumnSpec(
     id = "ID", type = "SAS Char", length = 8, nullable = FALSE,
     pattern = "^S[0-9]{7}$"
@@ -616,6 +616,14 @@ test_that("OQ-SPEC-022 | a column renders as a JSON Schema fragment | REQ-SPEC-0
     "a codelist reaches the schema as its permitted values",
     c("M", "F"), as.character(unlist(as_json_schema(coded)$enum))
   )
+
+  whole <- jsonlite::fromJSON(
+    as_json_schema(DTAColumnSpecCollection(columns = list(bounded, coded))),
+    simplifyVector = FALSE
+  )
+  qa_step("a collection is an array of objects", c("array", "object"), c(whole$type, whole$items$type))
+  qa_step("each requires the declared columns", list("ID", "SEX"), whole$items$required)
+  qa_step("and holds no other", FALSE, whole$items$additionalProperties)
 })
 
 test_that("OQ-SPEC-046 | a dataset entry without an id is refused | REQ-SPEC-025", {

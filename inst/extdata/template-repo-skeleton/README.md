@@ -732,7 +732,7 @@ A column specification is passed into `DTAColumnSpec`. Supported fields are:
 
 | Field | Purpose |
 | --- | --- |
-| `id` | Required column identifier: the exact text of the column's header. Spaces and punctuation are allowed between characters (`Subject ID`, `Wt. (kg)`); no space at the start or end, and no whitespace other than spaces between characters (tabs, line breaks and other whitespace such as an ideographic space are refused). A matrix row label is the exception, see below. |
+| `id` | Required column identifier: the exact text of the column's header. Spaces and punctuation are allowed between characters (`Subject ID`, `Wt. (kg)`); no space at the start or end, and no whitespace other than spaces between characters (tabs, line breaks and other whitespace such as an ideographic space are refused, and so are control characters and bytes that are not valid text). A matrix row label is the exception, see below. |
 | `label` | Human-readable column label. |
 | `type` | Data type, always prefixed with its type system: the `SAS` or `R` types below. |
 | `format` | Format string, prefixed like the type: a SAS format (`SAS $10.`) or an R date/time format (`R %Y-%m-%d`). |

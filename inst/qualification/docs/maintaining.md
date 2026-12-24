@@ -98,8 +98,9 @@ description of software that no longer exists.
 Do all four:
 
 1. **Close the entry** in `deviations.yaml`: `status: closed` and
-   `closed: <YYYY-MM-DD>`. Leave the entry in place; closed entries are
-   history and still appear in the report.
+   `closed: <YYYY-MM-DD>`, and `resolution:` where how it was closed needs
+   saying. Leave the entry in place; closed entries are history and still
+   appear in the report.
 2. **Remove the `qa_known_deviation()` call** and rewrite that test to assert
    the correct behaviour. Assert the *fix*, not merely the absence of the bug:
    cover the shapes a caller actually arrives with.
@@ -120,8 +121,8 @@ Register it rather than working around it.
   `DEV-nnn` entry with `status: open`, and **exactly one**
   `qa_known_deviation("DEV-nnn", <expr>)` binding somewhere in the suite. M7
   fails if an open entry has no binding (a comment that mentions the call is
-  none); more than one binding makes the register ambiguous about what is being
-  tracked.
+  none) or more than one, which would make the register ambiguous about what is
+  being tracked.
 
   `<expr>` must be `TRUE` **while the defect is still observable**. Write it as
   the narrowest observation you can: if it is too broad it will keep passing
@@ -142,11 +143,14 @@ Register it rather than working around it.
   binding. Pin the behaviour with a normal `qa_step()` and a comment naming the
   entry, the way `LIM-004` and `LIM-009` already are.
 
-Every entry needs the full schema: `title`, `severity` for a deviation,
-`affects` (requirement ids), `observed`, `expected`,
-`impact`, `workaround`, `reference`, `opened`. Write `impact` for a reader
-deciding whether they can ship: what does this cost the person relying on the
-software?
+Every deviation needs the full schema: `title`, `status`, `severity`, `affects`
+(requirement ids), `observed`, `expected`, `impact`, `workaround`, `reference`,
+`opened`. Write `impact` for a reader deciding whether they can ship: what does
+this cost the person relying on the software? A limitation has `title`,
+`affects`, `consequence` and `reference`. A run stops on a deviation whose
+`status` is not `open`, `pending` or `closed`, on one whose `closed:` date and
+status disagree, and on any key other than these, `id`, `closed` and
+`resolution`.
 
 ### You changed anything under `inst/`
 
@@ -330,7 +334,7 @@ The meta checks guard the suite against itself. Each names what is wrong.
 | M4 | A requirement has no test case | Write one, or delete the requirement |
 | M5 | An exported symbol is in no requirement's `covers:` | Cover it, usually with a new requirement |
 | M6 | A `covers:` entry is not an export | Remove it, or export the symbol |
-| M7 | An open deviation has no `qa_known_deviation()` binding | Bind it, or close the entry if it is fixed |
+| M7 | An open deviation has no `qa_known_deviation()` binding, or more than one | Bind it once, or close the entry if it is fixed |
 | M8 | A snapshot expectation exists | Replace it with a stated expected value |
 | M9 | Duplicate deviation or limitation id | Renumber |
 | M10 | A case this run selected reported no result (a skip is a result) | Usually a file-level error; read `run.log` |

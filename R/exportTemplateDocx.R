@@ -95,7 +95,9 @@
 #'
 #' @param dta A [DTA] object.
 #' @param template Character. Path to the template `.docx` file.
-#' @param output Character. Path to the `.docx` file to create.
+#' @param output Character. Path to the `.docx` file to create. A path with the
+#'   extension `.pdf` or `.md` is refused, with a condition of class
+#'   `dta_export_extension_mismatch`.
 #' @param variables Optional named list of additional or overriding placeholder
 #'   values. Names may include or omit the surrounding braces. Default: `NULL`.
 #' @param quiet Logical. If `TRUE`, suppresses the progress message. It never
@@ -164,6 +166,7 @@ export_with_template <- function(
   if (!file.exists(template)) {
     cli::cli_abort("Template file not found: {.file {template}}")
   }
+  .refuse_contradicting_extension(output, "docx", arg = "output")
   if (file.exists(output) && !overwrite) {
     cli::cli_abort(c(
       "File {.file {output}} already exists.",
@@ -180,6 +183,7 @@ export_with_template <- function(
   # Every author text, in the placeholders and in the table blocks alike, is
   # made safe for XML once, here (see .xml_safe_deep()).
   dta <- .xml_safe_deep(dta)
+  dta@metadata@sections <- .fill_empty_clauses(dta@metadata@sections)
   dta_vars <- .extract_template_variables(dta)
   user_vars <- .xml_safe_deep(.normalize_template_variables(variables))
   all_vars <- utils::modifyList(dta_vars, user_vars)
@@ -227,7 +231,7 @@ export_with_template <- function(
   c(
     "{DTA_TITLE}" = "Agreement title",
     "{DTA_VERSION}" = "Agreement version",
-    "{DTA_DATE}" = "Agreement date (ISO 8601)",
+    "{DTA_DATE}" = "Agreement date, or when it has none the version-history date of the current version (of the last entry when none names it), ISO 8601",
     "{DTA_HEADER}" = "Document header line",
     "{DOCUMENT_NAME}" = "Name of this kind of document (default: Data Transfer Agreement)",
     "{DOCUMENT_ABBREVIATION}" = "Abbreviation of the document name (default: DTA)",
@@ -422,7 +426,7 @@ dta_template_placeholders <- function(dta = NULL) {
   list(
     "{DTA_TITLE}" = .tv_scalar(meta@title),
     "{DTA_VERSION}" = .tv_scalar(meta@version),
-    "{DTA_DATE}" = .tv_scalar(meta@date),
+    "{DTA_DATE}" = .tv_scalar(.current_version_date(meta)),
     "{DTA_HEADER}" = .tv_scalar(meta@header),
     "{DOCUMENT_NAME}" = .export_document_name(),
     "{DOCUMENT_ABBREVIATION}" = .export_ctx$document_abbreviation %||% "DTA",
@@ -891,7 +895,7 @@ dta_template_placeholders <- function(dta = NULL) {
   # Pass 0 wrote the braces of every dataset value as stand-ins so neither
   # pass above could read a value as a placeholder; both have run now.
   if (file.exists(main)) {
-    .tv_restore_braces_in_xml(main)
+    .tv_restore_braces_in_xml(main, nonce)
   }
   if (length(unresolved) > 0) {
     # Double braces so cli/glue renders the tokens literally instead of trying

@@ -26,7 +26,7 @@ si_write_lines <- function(lines, path) {
   path
 }
 
-test_that("OQ-SPEC-059 | a column id may hold spaces between characters and is carried exactly; an edge space, a tab or a line break is refused | REQ-SPEC-033", {
+test_that("OQ-SPEC-059 | a column id may hold spaces between characters and is carried exactly; an edge space, a tab, a line break, a control character or invalid text is refused | REQ-SPEC-033", {
   # REQ-SPEC-033, first sentence: spaces between characters, including two in
   # a row, and every id that has no whitespace at all.
   accepted <- c(
@@ -58,7 +58,9 @@ test_that("OQ-SPEC-059 | a column id may hold spaces between characters and is c
   # REQ-SPEC-033, second sentence: refused, each with the named class.
   refused <- list(
     " Subject ID", "Subject ID ", " ", "\tSubject", "Subject\tID", "Subject\nID",
-    "Subject\rID", "Subject\vID", "Subject\fID", "Subject ID\n", "", NA_character_, c("A", "B")
+    "Subject\rID", "Subject\vID", "Subject\fID", "Subject ID\n", "Subject\001ID", "Subject\037ID", "Subject\177ID",
+    # Two bytes that begin no UTF-8 character, before a tab.
+    `Encoding<-`(rawToChar(as.raw(c(0x61, 0xff, 0x09, 0x62))), "UTF-8"), "", NA_character_, c("A", "B")
   )
   for (id in refused) {
     qa_check(

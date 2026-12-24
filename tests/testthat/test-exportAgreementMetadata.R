@@ -35,9 +35,26 @@ test_that("default Word exports study identity and ordered plain agreement parag
   expect_true(all(diff(match(headings, paragraphs)) > 0))
   expect_true("First paragraph {DTA_TITLE} | `code` \u00fc\nSecond line" %in% paragraphs)
   expect_true("Second paragraph <b>literal</b> & {STUDY_TABLE}" %in% paragraphs)
+  # A clause without text keeps its heading; the text is shown as missing, as
+  # in the Markdown document.
+  expect_identical(paragraphs[[match("Unfinished clause", paragraphs) + 1L]], "(not specified)")
   xml <- .read_docx_body_xml(out)
   expect_match(xml, "&lt;b&gt;literal&lt;/b&gt;", fixed = TRUE)
   expect_false(grepl("<b>literal</b>", xml, fixed = TRUE))
+})
+
+test_that("the {AGREEMENT_SECTIONS} block shows a clause without text as missing, too", {
+  template <- tempfile(fileext = ".docx")
+  out <- tempfile(fileext = ".docx")
+  on.exit(unlink(c(template, out), force = TRUE), add = TRUE)
+  print(officer::body_add_par(officer::read_docx(), "{AGREEMENT_SECTIONS}"), target = template)
+  # Spaces and line breaks alone are no text either.
+  dta <- .agreement_export_dta()
+  dta@metadata@sections$draft$text <- " \n\n "
+  export_with_template(dta, template, out, quiet = TRUE)
+  paragraphs <- .docx_paragraphs(out)
+  expect_identical(paragraphs[[match("Unfinished clause", paragraphs) + 1L]], "(not specified)")
+  expect_true("Keep this last." %in% paragraphs)
 })
 
 test_that("Markdown study and sections retain order and escape plain narrative", {

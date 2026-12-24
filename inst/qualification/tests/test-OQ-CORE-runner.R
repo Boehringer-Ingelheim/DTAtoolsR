@@ -545,6 +545,17 @@ test_that("OQ-CORE-009 | developer evidence is reported by name, and says it doe
     TRUE,
     grepl("not because they change the verdict", text, fixed = TRUE)
   )
+  # REQ-CORE-010 fails a run whose evidence is incomplete, this file included.
+  said <- gsub("[[:space:]]+", " ", text)
+  qa_step(
+    "the one thing here that does change it is a result file that cannot be written",
+    c(results = TRUE, file = TRUE, nothing = FALSE),
+    c(
+      results = grepl("no result of a developer test changes the verdict", said, fixed = TRUE),
+      file = grepl("Only a failure to write `results/unit-tests.csv` does", said, fixed = TRUE),
+      nothing = grepl("nothing here contributes", said, fixed = TRUE)
+    )
+  )
 
   clean <- qual_report_unit(
     list(unit_tests = list(run = TRUE, reason = NA_character_, summary = summary, failures = NULL))
@@ -1007,4 +1018,86 @@ test_that("OQ-CORE-035 | the HTML and Word reports show recorded text as written
     "the Word report shows the text",
     tester %in% officer::docx_summary(officer::read_docx(paste0(report, ".docx")))$text
   )
+})
+
+test_that("OQ-CORE-036 | a skipped case is not counted as executed, and a warning no case expected is listed in the report | REQ-CORE-003 REQ-CORE-005 | tags: white-box", {
+  dir <- qa_tempdir()
+  writeLines(
+    c(
+      "test_that(\"OQ-XX-001 | passes | REQ-XX-001\", {",
+      "  qa_step(\"one is one\", 1L, 1L)",
+      "})",
+      "test_that(\"OQ-XX-002 | passes and warns | REQ-XX-001\", {",
+      "  warning(\"a planted warning\")",
+      "  qa_step(\"two is two\", 2L, 2L)",
+      "})",
+      "test_that(\"OQ-XX-003 | skips | REQ-XX-001\", {",
+      "  testthat::skip(\"a planted reason\")",
+      "})"
+    ),
+    file.path(dir, "test-OQ-XX-warn.R")
+  )
+  results <- qa_core_run(dir)
+
+  # The frame of a real run, carrying the results of those three cases.
+  run <- run_qualification(
+    qa_tempdir(),
+    stages = character(0), scale = "quick", formats = "md", quiet = TRUE
+  )
+  run$tests <- qual_tests_df(results, "OQ")
+  run$expectations <- qual_expectations_df(results, "OQ")
+
+  summary <- readLines(qual_write_summary_txt(run, qa_tempdir()))
+  qa_step(
+    "three cases, one skipped: two executed, one not",
+    "Test cases       : 2 executed, 2 passed, 0 failed, 0 errored, 1 not executed",
+    grep("^Test cases", summary, value = TRUE)
+  )
+
+  report <- qual_report_md(run)
+  from <- grep("^### 8.4 Warnings raised by test cases$", report)
+  qa_step("the report has one section for warnings", 1L, length(from))
+  section <- report[seq(from, grep("^## 9", report))]
+  rows <- grep("^[|] OQ", section, value = TRUE)
+  # The warning() call stands on line 5 of the file written above.
+  qa_step(
+    "its one row names the case, the file and line, and the warning",
+    c(rows = 1L, case = 1L, place = 1L, text = 1L),
+    c(
+      rows = length(rows), case = sum(grepl("OQ-XX-002", rows, fixed = TRUE)),
+      place = sum(grepl("test-OQ-XX-warn.R:5", rows, fixed = TRUE)),
+      text = sum(grepl("a planted warning", rows, fixed = TRUE))
+    )
+  )
+})
+
+test_that("OQ-CORE-037 | a deviation register with an unknown status, a missing closing date or an unknown key aborts the read | REQ-CORE-007 | tags: white-box", {
+  read_with <- function(...) {
+    dir <- qa_tempdir()
+    writeLines(c(...), file.path(dir, "deviations.yaml"))
+    tryCatch(qual_deviations_df(dir), error = function(e) e)
+  }
+  good <- read_with(
+    "deviations:",
+    "  - {id: DEV-901, status: open}",
+    "  - {id: DEV-902, status: closed, closed: 2026-01-02, resolution: repaired}",
+    "limitations:",
+    "  - {id: LIM-901, consequence: none}"
+  )
+  qa_step("control: a register within the schema is read", c("open", "closed"), good$deviations$status)
+  qa_step("with how an entry was closed", c(NA, "repaired"), good$deviations$resolution)
+
+  faults <- list(
+    list("deviations: [{id: DEV-901, status: Open}]", "DEV-901: status must be open, pending or closed, not Open"),
+    list("deviations: [{id: DEV-901}]", "DEV-901: status must be open, pending or closed, not absent"),
+    list("deviations: [{id: DEV-901, status: closed}]", "DEV-901: the date closed belongs to"),
+    list("deviations: [{id: DEV-901, status: open, closed: 2026-01-02}]", "DEV-901: the date closed belongs to"),
+    list("deviations: [{id: DEV-901, status: open, imapct: high}]", "DEV-901: unknown key imapct"),
+    list("limitations: [{id: LIM-901, status: open}]", "LIM-901: unknown key status")
+  )
+  for (fault in faults) {
+    err <- read_with(fault[[1]])
+    said <- if (inherits(err, "error")) gsub("[[:space:]]+", " ", cli::ansi_strip(conditionMessage(err))) else ""
+    qa_check(paste("aborts, saying:", fault[[2]]), grepl(fault[[2]], said, fixed = TRUE))
+  }
 })

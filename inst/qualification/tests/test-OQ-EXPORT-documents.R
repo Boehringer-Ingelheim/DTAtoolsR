@@ -634,7 +634,7 @@ test_that("OQ-EXPORT-011 | format = \"pdf\" produces a genuine PDF when a backen
   )
 })
 
-test_that("OQ-EXPORT-012 | write_dta refuses to overwrite an existing file and leaves it untouched | REQ-EXPORT-009", {
+test_that("OQ-EXPORT-012 | write_dta refuses to overwrite an existing file and leaves it untouched, and every document writer refuses the extension of another format | REQ-EXPORT-009", {
   dir <- qa_tempdir()
   out <- file.path(dir, "existing.docx")
   writeLines("not a real document, just a marker of the original content", out)
@@ -649,6 +649,22 @@ test_that("OQ-EXPORT-012 | write_dta refuses to overwrite an existing file and l
     "overwrite = TRUE replaces it with the agreement",
     "Clinical Data Specification" %in% officer::docx_summary(officer::read_docx(out))$text
   )
+
+  # REQ-EXPORT-009, last sentence: the extension of another format.
+  empty <- qa_tempdir()
+  ds <- et_dta()[["clinical_data"]]
+  template <- et_write_template("{DTA_TITLE}", dir)
+  attempts <- list(
+    "write_dta() md into .docx" = function() write_dta(et_dta(), file.path(empty, "a.docx"), format = "md", quiet = TRUE),
+    "write_dta() docx into .PDF" = function() write_dta(et_dta(), file.path(empty, "a.PDF"), format = "docx", quiet = TRUE),
+    "write_dataset_metadata() pdf into .md" = function() write_dataset_metadata(ds, file.path(empty, "a.md"), format = "pdf", quiet = TRUE),
+    "export_with_template() into .md" = function() export_with_template(et_dta(), template, file.path(empty, "a.md"), quiet = TRUE)
+  )
+  for (nm in names(attempts)) {
+    err <- tryCatch(attempts[[nm]](), error = function(e) e)
+    qa_check(paste(nm, "is refused with class dta_export_extension_mismatch"), inherits(err, "dta_export_extension_mismatch"))
+  }
+  qa_step("and nothing was written", character(0), list.files(empty))
 })
 
 test_that("OQ-EXPORT-013 | write_dataset_metadata refuses to overwrite an existing file and leaves it untouched | REQ-EXPORT-009", {
@@ -901,6 +917,18 @@ test_that("OQ-EXPORT-020 | export_with_template fills every placeholder present 
     ),
     strsplit(qa_docx_text(out), "\n", fixed = TRUE)[[1]]
   )
+
+  # No date of its own, and the entry of the current version is not the last.
+  undated <- et_with_meta(
+    date = NULL, version = "2.0",
+    version_history = list(
+      list(version = "2.0", date = as.Date("2026-11-05"), changes = "Second"),
+      list(version = "1.0", date = as.Date("2026-01-03"), changes = "First")
+    )
+  )
+  dated <- file.path(dir, "dated.docx")
+  export_with_template(undated, et_write_template("Date: {DTA_DATE}", dir), dated, quiet = TRUE)
+  qa_step("{DTA_DATE} falls back to the history date of the current version", "Date: 2026-11-05", qa_docx_text(dated))
 })
 
 test_that("OQ-EXPORT-021 | export_with_template leaves an unmatched placeholder and warns about it | REQ-EXPORT-014", {
@@ -2703,11 +2731,26 @@ test_that("OQ-EXPORT-070 | transmission details and dataset name and description
   )
 })
 
-test_that("OQ-EXPORT-071 | a missing metadata field is shown as (not specified) in the Markdown file | REQ-EXPORT-044", {
+test_that("OQ-EXPORT-071 | a missing metadata field is shown as (not specified) in the Markdown file, and so is an empty clause in every document | REQ-EXPORT-044", {
   lines <- et_md_written(et_with_meta(transmission = list(notification = NA_character_, frequency = "weekly")), "na.md")
   qa_check("the NA field reads (not specified)", any(grepl("^\\| Notification \\| \\(not specified\\) \\|$", lines, ignore.case = TRUE)))
   qa_check("a present sibling is unaffected", any(grepl("^\\| Frequency \\| weekly \\|$", lines, ignore.case = TRUE)))
   qa_check("the text NA is never written as a value", !any(grepl("\\| NA \\|", lines)))
+
+  dir <- qa_tempdir()
+  dta <- et_with_meta(sections = list(draft = list(title = "Unfinished clause", text = "")))
+  after_heading <- function(text) text[[grep("Unfinished clause$", text) + 1L]]
+  # Markdown has a blank line between the heading and its text.
+  lines <- et_md_written(dta, "clause.md")
+  headed <- lines[nzchar(lines)]
+  headed <- headed[grep("^#+ .*Unfinished clause$", headed) + 0:1]
+  qa_step("Markdown: the text under the clause's heading", "(not specified)", headed[[2]])
+  word <- file.path(dir, "clause.docx")
+  write_dta(dta, word, quiet = TRUE)
+  qa_step("Word: the text under the clause's heading", "(not specified)", after_heading(officer::docx_summary(officer::read_docx(word))$text))
+  filled <- file.path(dir, "clause-template.docx")
+  export_with_template(dta, et_write_template("{AGREEMENT_SECTIONS}", dir), filled, quiet = TRUE)
+  qa_step("template: the text under the clause's heading", "(not specified)", after_heading(officer::docx_summary(officer::read_docx(filled))$text))
 })
 
 test_that("OQ-EXPORT-072 | export_with_template keeps an existing output unless overwrite = TRUE | REQ-EXPORT-045", {

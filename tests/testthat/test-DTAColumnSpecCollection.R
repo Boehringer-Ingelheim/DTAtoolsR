@@ -227,3 +227,40 @@ test_that("a specification reader refuses no path or two with a package error", 
     }
   }
 })
+
+test_that("a key that merely begins with columns or rules is not read as that section", {
+  yaml <- withr::local_tempfile(fileext = ".yaml")
+  json <- withr::local_tempfile(fileext = ".json")
+  writeLines(c("columns_draft:", "  - {id: A, type: SAS Char}"), yaml)
+  expect_error(import_specs_from_yaml(yaml), "must contain a 'columns' section")
+  writeLines('{"columns_draft": [{"id": "A", "type": "SAS Char"}]}', json)
+  expect_error(import_specs_from_json(json), "must contain a 'columns' section")
+
+  writeLines(c(
+    "columns:", "  - {id: A, type: SAS Num}",
+    "rules_draft:", "  - {id: r, type: col_range, columns: A, min: 1}"
+  ), yaml)
+  expect_length(suppressMessages(import_specs_from_yaml(yaml))@rules, 0L)
+  writeLines(
+    '{"columns": [{"id": "A", "type": "SAS Num"}], "rules_draft": [{"id": "r", "type": "col_range", "columns": "A", "min": 1}]}',
+    json
+  )
+  expect_length(import_specs_from_json(json)@rules, 0L)
+})
+
+test_that("the JSON Schema of a collection describes a row as an object that holds its columns and no other", {
+  schema <- function(...) {
+    jsonlite::fromJSON(as_json_schema(DTAColumnSpecCollection(columns = list(...))), simplifyVector = FALSE)
+  }
+  two <- schema(DTAColumnSpec(id = "A", type = "SAS Num"), DTAColumnSpec(id = "B", type = "SAS Char"))
+  expect_identical(two$type, "array")
+  expect_identical(two$items$type, "object")
+  expect_identical(names(two$items$properties), c("A", "B"))
+  expect_identical(two$items$required, list("A", "B"))
+  expect_identical(two$items$additionalProperties, FALSE)
+
+  # No column declared: check() then checks nothing, so nothing is forbidden.
+  none <- schema()
+  expect_identical(none$items$type, "object")
+  expect_false("additionalProperties" %in% names(none$items))
+})

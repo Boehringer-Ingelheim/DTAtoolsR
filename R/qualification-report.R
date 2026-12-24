@@ -39,9 +39,15 @@ qual_md_table <- function(df, align = NULL) {
 }
 
 qual_md_kv <- function(pairs) {
+  shown <- function(x) {
+    if (length(x) == 0) {
+      return(MISSING_VALUE_DISPLAY)
+    }
+    paste(ifelse(is.na(x), MISSING_VALUE_DISPLAY, format(x)), collapse = ", ")
+  }
   qual_md_table(data.frame(
     Item = names(pairs),
-    Value = vapply(pairs, function(x) paste(format(x), collapse = ", "), character(1)),
+    Value = vapply(pairs, shown, character(1)),
     stringsAsFactors = FALSE
   ))
 }
@@ -190,6 +196,13 @@ qual_report_md <- function(x) {
     "### 8.3 Documented limitations",
     "",
     qual_md_table(x$limitations[, c("id", "title", "affects", "consequence"), drop = FALSE]),
+    "",
+    "### 8.4 Warnings raised by test cases",
+    "",
+    "A warning that no test case expected changes neither the result of its case",
+    "nor the verdict. Each is listed here to be assessed.",
+    "",
+    qual_md_table(qual_report_warnings(x)),
     "",
     "## 9. Tests not executed",
     "",
@@ -415,6 +428,17 @@ qual_report_failures <- function(x) {
   )
 }
 
+# A warning a case expected was caught by its expectation and never gets here.
+qual_report_warnings <- function(x) {
+  e <- x$expectations[x$expectations$type == "warning", , drop = FALSE]
+  data.frame(
+    `Test case` = e$tc_id,
+    Location = ifelse(is.na(e$file), "", sprintf("%s:%s", e$file, e$line)),
+    Warning = qual_truncate(e$message, 300),
+    check.names = FALSE, stringsAsFactors = FALSE
+  )
+}
+
 qual_report_skips <- function(x) {
   skipped <- x$tests[x$tests$status == "skip", , drop = FALSE]
   discovered <- x$discovered[
@@ -466,8 +490,9 @@ qual_report_unit <- function(x) {
     "",
     "It is supplementary in what it shows, too: that the code was tested during",
     "development, not that this installation behaves as specified. The latter",
-    "claim rests on the stages above, and nothing here contributes to the",
-    "verdict.",
+    "claim rests on the stages above, and no result of a developer test changes",
+    "the verdict. Only a failure to write `results/unit-tests.csv` does: the",
+    "evidence bundle is then incomplete, which fails the run.",
     "",
     qual_md_kv(list(
       "Location" = s$path,

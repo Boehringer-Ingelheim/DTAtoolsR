@@ -8,6 +8,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- `write_dta()`, `write_dataset_metadata()` and `export_with_template()` refuse
+  a path whose extension names another output format than the one to be written
+  (`write_dta(dta, "a.docx", format = "md")` wrote Markdown into `a.docx`), with
+  a condition of class `dta_export_extension_mismatch`.
+- A column, rule or row-label id with a control character, or with bytes that
+  are not valid text, is refused. Such an id could match no header, and invalid
+  bytes hid a tab from the whitespace check.
+- `as_json_schema()` of a collection states `type: object` for a row and
+  `additionalProperties: false`, so a tool that applies the schema reports an
+  undeclared column, as `check()` does. A collection without columns still
+  allows any.
+- `run_qualification()` stops on a deviation register with a status other than
+  `open`, `pending` or `closed` (`Open` was read as not open and needed no
+  test), with a closing date that disagrees with the status, or with an unknown
+  key. Meta check M7 fails on an open deviation that is bound more than once.
+  The `resolution` of a closed deviation is part of the evidence files.
 - **`kind_unknown`, `id_missing` and `version_missing` are errors in
   `validate_template()` for a file whose name carries a template suffix.** They
   were warnings, though the app does not offer such a file (it only names it
@@ -67,6 +83,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- `{DTA_DATE}` in a Word template is no longer blank for a DTA without a date
+  whose version history dates its current version; it reads the date the
+  built-in documents print.
+- `export_with_template()` no longer turns the characters U+E000 and U+E001 of a
+  template or a value (glyphs of a symbol font) into braces.
+- An agreement clause without text reads "(not specified)" in Word documents as
+  well; it was a heading over nothing there.
+- `import_specs_from_yaml()` and `import_specs_from_json()` no longer read a key
+  that merely begins with `columns` or `rules` (`columns_draft`) as that section.
+- Qualification: `SUMMARY.txt` no longer counts a skipped case as executed; the
+  report lists the warnings of test cases (section 8.4), shows a missing value
+  as "(not specified)" instead of `NA`, and states that a failure to write the
+  developer suite's result file fails the run; the developer suite runs with
+  `NOT_CRAN` set, so that its `skip_on_cran()` tests run.
 - A specification that lists an unquoted number beside text for a text column,
   such as `values: [007, "A"]`, warns like one that lists only numbers. The
   number was turned into text (`"7"`) without a word.

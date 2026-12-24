@@ -354,23 +354,22 @@ method(rules, DTAColumnSpecCollection) <- function(x, ...) {
 import_specs_from_yaml <- function(file) {
   dta_require_spec_file(file, "YAML")
   yaml <- yaml::read_yaml(file)
+  # `[[`, not `$`: `$` would read a key `columns_draft` as `columns`.
+  columns <- yaml[["columns"]]
+  rules <- yaml[["rules"]]
 
-  if (is.null(yaml$columns)) {
+  if (is.null(columns)) {
     cli::cli_abort("YAML file must contain a 'columns' section.")
   }
 
   # Every problem at once, before any constructor stops at the first.
-  dta_lint_enforce(lint_dta(list(columns = yaml$columns, rules = yaml$rules)))
+  dta_lint_enforce(lint_dta(list(columns = columns, rules = rules)))
 
-  columns <- yaml$columns
-
-  if (is.null(yaml$rules)) {
+  if (is.null(rules)) {
     rules <- list()
     cli::cli_alert(
       "No 'rules' section found in YAML. Proceeding without rules."
     )
-  } else {
-    rules <- yaml$rules
   }
 
   return(specs_from_list(columns, rules))
@@ -613,10 +612,10 @@ dta_warn_numeric_values_on_text_column <- function(spec, written) {
 import_specs_from_json <- function(file) {
   dta_require_spec_file(file, "JSON")
   json <- jsonlite::fromJSON(file, simplifyVector = FALSE)
-  if (is.null(json$columns)) {
+  if (is.null(json[["columns"]])) {
     cli::cli_abort("JSON file must contain a 'columns' section.")
   }
-  specs_from_list(json$columns, json$rules)
+  specs_from_list(json[["columns"]], json[["rules"]])
 }
 
 # Whether the text of a Nullable cell starts with one of `words` (lower case) as
@@ -955,8 +954,11 @@ method(as_json_schema, DTAColumnSpecCollection) <- function(x) {
 
   schema <- list(
     type = "array",
-    items = list(properties = properties, required = required)
+    items = list(type = "object", properties = properties, required = required)
   )
+  if (length(properties) > 0) {
+    schema$items$additionalProperties <- FALSE
+  }
 
   # `digits = NA` is jsonlite's "as many as a double holds" (15 significant
   # digits); its default of 4 decimal places turned a permitted value of

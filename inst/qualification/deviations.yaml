@@ -14,17 +14,20 @@
 # the software is worse than none.
 #
 # `status` has three values. `open` means the defect is live AND a test in this
-# suite binds it, which every open entry must have. `pending` means it is
-# registered but the area work package that binds it has not landed yet; the
-# meta checks skip it, and promoting it to `open` is part of adding that test.
-# `closed` means it was fixed, and the entry stays for history.
+# suite binds it, which every open entry must have. `pending` means the defect is
+# documented but this suite does not itself reproduce it; it needs no binding,
+# and it is promoted to `open` with its binding as soon as a test here observes
+# it. `closed` means it was fixed: the entry stays for history and carries the
+# date (`closed:`) and, where that needs saying, how it was closed
+# (`resolution:`). Any other status, and a key the register does not know, stops
+# a run.
 
 deviations:
   - id: DEV-001
     title: The SAS format BEST12. is inferred as an integer type
     status: closed
     severity: minor
-    affects: [REQ-CORE-006, REQ-TYPE-001]
+    affects: [REQ-TYPE-001]
     observed: >
       DTAColumnSpecStructureSAS(format = "BEST12.") infers type "Int".
     expected: >

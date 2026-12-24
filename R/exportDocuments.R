@@ -25,7 +25,9 @@
 #' @importFrom tools file_ext
 #'
 #' @param x A DTA object to export
-#' @param file Character. Output file path (with .docx, .pdf, or .md extension)
+#' @param file Character. Output file path (with .docx, .pdf, or .md extension).
+#'   A path whose extension is that of another of these formats than `format` is
+#'   refused, with a condition of class `dta_export_extension_mismatch`.
 #' @param format Character. Output format: "docx" (default), "pdf", or "md"
 #'   (GitHub-flavoured Markdown, see Details). If NULL, inferred from file
 #'   extension. A PDF is made from the Word document by the backend that
@@ -148,6 +150,7 @@ write_dta <- function(
   if (!format %in% c("docx", "pdf", "md")) {
     cli::cli_abort("'format' must be 'docx', 'pdf', or 'md'.")
   }
+  .refuse_contradicting_extension(file, format)
 
   if (file.exists(file) && !overwrite) {
     cli::cli_abort("File '{file}' already exists. Set overwrite = TRUE to replace.")
@@ -225,6 +228,51 @@ write_dta <- function(
     cli::cli_alert_success("Document saved to {file}")
   }
   invisible(doc)
+}
+
+#' Refuse an output path whose extension names another export format
+#'
+#' `.docx`, `.pdf` and `.md` each name one of the formats the document writers
+#' produce. A file of one format under the extension of another does not open,
+#' so it is refused before anything is written. A path without an extension, or
+#' with any other one, is accepted.
+#'
+#' @param file Character. The output path.
+#' @param format Character. The format that would be written there: `"docx"`,
+#'   `"pdf"` or `"md"`.
+#' @param arg Character. The caller's name for `file`, for the message.
+#' @return Invisibly, `NULL`; aborts with class
+#'   `dta_export_extension_mismatch`.
+#' @keywords internal
+.refuse_contradicting_extension <- function(file, format, arg = "file") {
+  ext <- tolower(tools::file_ext(file))
+  if (ext %in% setdiff(c("docx", "pdf", "md"), format)) {
+    cli::cli_abort(
+      c(
+        "{.arg {arg}} {.file {file}} has the extension of another format than {.val {format}}, the format to be written.",
+        i = "Give the file the extension {.val {paste0('.', format)}}, or ask for the format its extension names."
+      ),
+      class = "dta_export_extension_mismatch"
+    )
+  }
+  invisible(NULL)
+}
+
+#' Give every agreement clause without text the text of a missing value
+#'
+#' The Word builder writes a clause's text as it is, so an empty one left a
+#' heading over nothing where the Markdown document reads "(not specified)".
+#' Empty is what `.md_paragraphs()` finds empty, so both documents agree.
+#' @param sections The `sections` of a `DTAMetaData`.
+#' @return `sections`, with the text of each empty clause replaced.
+#' @keywords internal
+.fill_empty_clauses <- function(sections) {
+  lapply(sections, function(section) {
+    if (length(.md_paragraphs(section$text)) == 0L) {
+      section$text <- MISSING_VALUE_DISPLAY
+    }
+    section
+  })
 }
 
 #' Write a document to a staging file, then move it into place
@@ -371,7 +419,7 @@ write_dta <- function(
     doc <- .add_spacer(doc)
   }
 
-  doc <- .add_agreement_sections(doc, meta@sections, level = 1)
+  doc <- .add_agreement_sections(doc, .fill_empty_clauses(meta@sections), level = 1)
 
   # Datasets: facts, files, column specifications and validation rules.
   if (length(dta@datasets) > 0) {
@@ -633,8 +681,8 @@ write_dta <- function(
   }
   children <- lapply(sections, function(section) {
     title <- .md_clean_title(paste(as.character(section$title %||% ""), collapse = " "))
-    # A clause without text keeps its heading, as in Word: the missing text
-    # is shown like every other missing value.
+    # A clause without text keeps its heading, and the missing text is shown
+    # like every other missing value; Word does the same (.fill_empty_clauses()).
     text <- .md_paragraphs(section$text)
     .md_section(
       if (nzchar(title)) title else "Untitled section",
@@ -1540,7 +1588,9 @@ dta_pdf_backend <- function() {
 #' @importFrom cli cli_abort cli_alert_success
 #'
 #' @param x A DTADataSet, DTADataSetTabular, or DTADataSetFile object
-#' @param file Character. Output file path
+#' @param file Character. Output file path. A path whose extension is that of
+#'   another of these formats than `format` is refused, with a condition of
+#'   class `dta_export_extension_mismatch`.
 #' @param format Character. Output format: "docx", "pdf", or "md". If NULL
 #'   (the default), inferred from the file extension, falling back to "docx"
 #'   when the file has none. A PDF that a fallback backend made warns with class
@@ -1607,6 +1657,7 @@ write_dataset_metadata <- function(
   if (!format %in% c("docx", "pdf", "md")) {
     cli::cli_abort("'format' must be 'docx', 'pdf', or 'md'.")
   }
+  .refuse_contradicting_extension(file, format)
 
   if (file.exists(file) && !overwrite) {
     cli::cli_abort("File '{file}' already exists. Set overwrite = TRUE to replace.")

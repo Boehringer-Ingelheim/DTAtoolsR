@@ -146,11 +146,16 @@ requirements:
       write_dta() and write_dataset_metadata() shall refuse to overwrite an
       existing file unless overwrite = TRUE, raising a condition and leaving
       the existing file's content unchanged; overwrite = TRUE shall replace
-      that file with the new document.
+      that file with the new document. They shall also refuse, with a
+      condition of class dta_export_extension_mismatch and before anything is
+      written, a file whose extension (docx, pdf or md, in any letter case) is
+      that of another format than the one to be written, as shall
+      export_with_template(), which writes docx only, for an extension pdf or
+      md.
     risk: high
     category: integrity
-    covers: [write_dta, write_dataset_metadata]
-    source: R/exportDocuments.R
+    covers: [write_dta, write_dataset_metadata, export_with_template]
+    source: R/exportDocuments.R; R/exportTemplateDocx.R
     notes: >
       The replacing half is what the argument's documentation says ("whether
       to overwrite existing files"), and REQ-EXPORT-045 states the same for
@@ -230,7 +235,10 @@ requirements:
       user-supplied Word template with the corresponding value extracted from
       the DTA, shall leave a placeholder with no corresponding value
       untouched, and shall warn, naming it, when it does -- with quiet = TRUE
-      as well (REQ-EXPORT-048).
+      as well (REQ-EXPORT-048). {DTA_DATE} shall read the date write_dta()
+      prints: the DTA's date or, when it has none, the date of the
+      version-history entry of its current version (of the last entry when none
+      names that version).
     risk: high
     category: functional
     covers: [export_with_template]
@@ -577,7 +585,8 @@ requirements:
       repetition shall render as the text it is and not as markup: a value
       that spells a block placeholder shall not be rendered as that block,
       and a value that spells an inline placeholder shall not itself be
-      substituted. A bookmark inside the region shall appear in the first
+      substituted. A private-use character (U+E000, U+E001) that the template
+      or a value holds shall stay as it is. A bookmark inside the region shall appear in the first
       repetition only, as one start with its matching end, so that the output
       holds no two bookmarks of the same name or id.
     risk: medium
@@ -944,11 +953,14 @@ requirements:
     text: >
       A metadata field that is missing (NA) shall be shown in the Markdown
       files written by write_dta() as the text "(not specified)", and never
-      as an empty value or as the text "NA".
+      as an empty value or as the text "NA". An agreement clause whose text is
+      empty shall keep its heading and read "(not specified)" in the Markdown
+      file, in the Word document and where a Word template places
+      {AGREEMENT_SECTIONS}.
     risk: low
     category: functional
-    covers: [write_dta]
-    source: R/formattingHelpers.R; R/exportDocuments.R
+    covers: [write_dta, export_with_template]
+    source: R/formattingHelpers.R; R/exportDocuments.R; R/exportTemplateDocx.R
 
   - id: REQ-EXPORT-045
     text: >
