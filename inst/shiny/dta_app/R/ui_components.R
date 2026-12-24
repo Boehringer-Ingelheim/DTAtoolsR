@@ -127,7 +127,7 @@ edit_status_tag <- function() {
 
 # The body of the "Create new version" modal opened by edit_menu()'s
 # create_new_version row, kept a pure function of its arguments -- like
-# ds_edit_menu_item() and contact_detail_block() above -- so it is testable
+# ds_edit_menu_item() and contact_detail_block() below -- so it is testable
 # without testServer(). `new_version_msg` is rendered separately via
 # uiOutput() rather than folded into this body, because a rejected version
 # (e.g. one that collides with version_history) needs to show an inline
@@ -716,12 +716,6 @@ template_source_status_row <- function(source) {
   )
 }
 
-# Failed-source diagnostics: name, scheme, and the error -- already redacted
-# by resolve_template_source()/redact_secrets() (template_sources.R) before it
-# ever reaches here, so this never has to know how to strip a credential
-# itself. NULL when nothing failed, so a call site can splice this straight
-# into a tagList() without an extra length() check first.
-#
 # The library-layout warnings (a file outside its kind's folder, or a source
 # pointed at a kind folder, see build_template_index()), shown as a compact
 # list. `x` is the template index, whose "layout_warnings" attribute is read,
@@ -732,6 +726,12 @@ template_layout_warnings <- function(x) {
   as.character(x %||% character(0))
 }
 
+# Failed-source diagnostics: name, scheme, and the error -- already redacted
+# by resolve_template_source()/redact_secrets() (template_sources.R) before it
+# ever reaches here, so this never has to know how to strip a credential
+# itself. NULL when nothing failed, so a call site can splice this straight
+# into a tagList() without an extra length() check first.
+#
 #
 # `skipped` is the index's "skipped" attribute: the files left out, one line each.
 template_source_diagnostics_ui <- function(sources, layout_warnings = character(0),

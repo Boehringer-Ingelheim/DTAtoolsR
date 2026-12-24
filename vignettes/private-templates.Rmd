@@ -148,9 +148,8 @@ not a second split on the colon inside `https://`. The optional `#ref` names
 a branch or tag to shallow-clone (`--depth 1`); omitted, it defaults to
 `HEAD`.
 
-Both **Bitbucket Data Center** (production, in this deployment's case) and
-**GitHub** (used to mirror the same repository for CI) are reached the same
-way — plain HTTPS, credential in `DTATOOLS_TEMPLATE_GIT_TOKEN`:
+**Bitbucket Data Center** and **GitHub** are reached the same way — plain
+HTTPS, credential in `DTATOOLS_TEMPLATE_GIT_TOKEN`:
 
 ```r
 # Bitbucket Data Center HTTP access token, sent as HTTP Basic auth
@@ -1674,9 +1673,8 @@ Pipelines, the feature `bitbucket-pipelines.yml` configures, exists only on
 **Bitbucket Cloud**. **Bitbucket Server / Data Center has no Pipelines
 feature at all** — copying `bitbucket-pipelines.yml` there does not fail
 loudly, it just never runs, since there is nothing on that side reading the
-file. If your Bitbucket is Server or Data Center (as this project's own
-production deployment is — see "Deploying on Posit Connect" above), use the
-`Jenkinsfile` instead: a declarative Jenkins pipeline that installs DTAtools
+file. If your Bitbucket is Server or Data Center, use the `Jenkinsfile`
+instead: a declarative Jenkins pipeline that installs DTAtools
 and runs the same `lint_template_repo(".")` check, triggered by
 a Jenkins job configured against the Bitbucket Server webhook (or a
 Multibranch Pipeline scanning it) rather than an `on:` block in the file

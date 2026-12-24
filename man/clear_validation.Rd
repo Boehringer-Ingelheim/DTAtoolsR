@@ -23,7 +23,7 @@ selected targets.}
 }}
 }
 \value{
-Invisibly returns \'x\'.
+Invisibly returns \code{x}.
 
 Invisibly returns \code{x}.
 }

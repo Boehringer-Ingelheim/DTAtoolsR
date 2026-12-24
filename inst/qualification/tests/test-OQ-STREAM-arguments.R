@@ -177,7 +177,7 @@ test_that("OQ-STREAM-004 | has_header decides whether the first line is names or
   )
 })
 
-# ---- batch_rows: memory scheduling, not a second answer --------------------
+# ---- batch_rows: a maximum per batch, not a second answer ------------------
 
 test_that("OQ-STREAM-005 | batch_rows changes scheduling only: three sizes reach the identical verdict | REQ-STREAM-004", {
   dir <- qa_tempdir()

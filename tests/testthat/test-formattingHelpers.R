@@ -20,7 +20,7 @@ test_that(".format_scalar_value renders the empty and typed cases", {
   expect_equal(.format_scalar_value(c("a", "b")), "a, b")
   # ... while a named list degrades to its NAMES, discarding the values. This is
   # documented as a should-not-happen path (callers are expected to flatten
-  # first, R/formattingHelpers.R:251-255).
+  # first, see .format_scalar_value()).
   expect_equal(.format_scalar_value(list(a = 1, b = 2)), "a, b")
 })
 
@@ -191,7 +191,7 @@ test_that(".format_scalar_value renders a vector element by element", {
 })
 
 test_that(".format_scalar_value truncates strings longer than 80 characters", {
-  # R/formattingHelpers.R:266-268: >80 chars becomes the first 77 plus "...",
+  # .format_scalar_value(): >80 chars becomes the first 77 plus "...",
   # i.e. exactly 80 characters wide.
   short <- strrep("B", 80)
   expect_identical(.format_scalar_value(short), short)

@@ -296,11 +296,6 @@ DTADataSetTabular <- S7::new_class(
 #' @title Get Column by ID Method
 #' @description
 #' Method to get a column format by its ID from the collection.
-#' @param x An object of class DTADataSetTabular
-#' @param ... Additional named arguments:
-#'   \describe{
-#'     \item{id}{Character. The ID of the column to retrieve.}
-#'   }
 #' @return A DTAColumnSpec object corresponding to the specified ID.
 #' @examples
 #' ds <- create_example_DTADataSetTabular(2)
@@ -318,7 +313,7 @@ method(colspec, DTADataSetTabular) <- function(x, id) {
 #' @title Get DTAColumnSpecCollection (specs) from DTADataSetTabular Object
 #' @description
 #' Method to extract the full DTAColumnSpecCollection from a DTADataSetTabular object.
-#' @param x An object of class DTADataSet.
+#' @param x An object of class DTADataSetTabular.
 #' @param ... Additional arguments (not used).
 #' @return A DTAColumnSpecCollection object.
 #' @examples
@@ -1074,7 +1069,6 @@ method(columns, DTADataSetTabular) <- function(x) {
 #' @title Get Rules
 #' @description
 #' Method to get Rules from DTADataSet.
-#' @param x An object of class DTADataSetTabular
 #' @return A list of DTARule objects, or NULL if no rules are defined.
 #' @examples
 #' ds <- create_example_DTADataSetTabular(2)
@@ -1088,7 +1082,7 @@ method(rules, DTADataSetTabular) <- function(x, ...) {
 
 #' @title Create Example DTADataSetTabular
 #' @description
-#' S7 method to create and return an example DTADataSetTabular object.
+#' Creates and returns an example DTADataSetTabular object.
 #' @importFrom cli cli_abort
 #' @param index Integer. Index of the example to create.
 #'
@@ -1221,8 +1215,7 @@ method(print_short_info, DTADataSetTabular) <- function(x, ...) {
 #' @title Load a file into a DTADataSetTabular
 #' @description
 #' Load the content of the file into dataset
-#' @param x An object of class DTADataSetTabular
-#' @param ... Additional named arguments:
+#' @section Arguments for a tabular dataset:
 #'   \describe{
 #'     \item{file}{file to be loaded}
 #'     \item{handler_index}{Single character or numeric index selecting the file
@@ -1625,7 +1618,7 @@ method(dta_table_structure, DTADataSetTabular) <- function(x, name, table, ...) 
 
 #' @title Validation Status for DTADataSetTabular
 #' @description Returns a compact status table for validated tables.
-#' @param x A \'DTADataSetTabular\' or \'DTADataSetFile\' object.
+#' @param x A \code{DTADataSetTabular} or \code{DTADataSetFile} object.
 #' @param ... Additional arguments:
 #'   \describe{
 #'     \item{tables}{NULL (default), character table names, or numeric table indices.}
@@ -1711,11 +1704,11 @@ S7::method(validation_status, DTADataSetTabular) <- function(x, tables = NULL) {
 #' @description
 #' Returns detailed validation output for one table, either from in-memory
 #' store or from persisted artifact.
-#' @param x A \'DTADataSetTabular\' or \'DTADataSetFile\' object.
+#' @param x A \code{DTADataSetTabular} or \code{DTADataSetFile} object.
 #' @param ... Additional arguments:
 #'   \describe{
 #'     \item{table}{Character or numeric table identifier.}
-#'     \item{source}{Character. One of \'auto\', \'memory\', or \'artifact\'.}
+#'     \item{source}{Character. One of \code{"auto"}, \code{"memory"}, or \code{"artifact"}.}
 #'   }
 #' @return A list with detailed validation output, of class
 #'   \code{dta_validation_details}. Use \code{as.data.frame()} on it to get one
@@ -1772,13 +1765,13 @@ S7::method(validation_errors, DTADataSetTabular) <- function(
 
 #' @title Clear Validation State
 #' @description Clears in-memory validation state for one or all tables.
-#' @param x A \'DTADataSetTabular\' object.
+#' @param x A \code{DTADataSetTabular} object.
 #' @param ... Additional arguments:
 #'   \describe{
 #'     \item{tables}{NULL (default), character table names, or numeric table indices.}
 #'     \item{remove_artifacts}{Logical. If \'TRUE\', delete artifact files for selected tables.}
 #'   }
-#' @return Invisibly returns \'x\'.
+#' @return Invisibly returns \code{x}.
 #' @usage clear_validation(x, ...)
 #' @name clear_validation
 #' @export
@@ -1815,10 +1808,10 @@ S7::method(clear_validation, DTADataSetTabular) <- function(
 #' Marks validation as outdated for specified tables when specs are changed.
 #' It is not called automatically: call it yourself after changing \code{@specs}
 #' so the next \code{check()} revalidates.
-#' @param x A \'DTADataSetTabular\' object.
+#' @param x A \code{DTADataSetTabular} object.
 #' @param tables NULL (default) to invalidate all tables, or character/numeric
 #'   table identifiers.
-#' @return Invisibly returns \'x\'.
+#' @return Invisibly returns \code{x}.
 #' @keywords internal
 invalidate_by_spec_change <- function(x, tables = NULL) {
   target_tables <- dta_table_id_to_names(x, tables)
@@ -1843,8 +1836,7 @@ invalidate_by_spec_change <- function(x, tables = NULL) {
 #' Validates all tables or a specific table within a DTADataSetTabular object,
 #' prints a validation summary to the console, and updates the object's
 #' validation state.
-#' @param x A \code{DTADataSetTabular} object.
-#' @param ... Additional named arguments:
+#' @section Arguments for a tabular dataset:
 #'   \describe{
 #'     \item{tables}{NULL (default), character table names, or numeric table
 #'       indices. If NULL and `tab` is also NULL, checks all tables.}
@@ -1858,15 +1850,16 @@ invalidate_by_spec_change <- function(x, tables = NULL) {
 #'     \item{artifact_dir}{Character or NULL. Optional output directory for
 #'       persisted validation artifacts.}
 #'     \item{quiet}{Logical. If TRUE, suppresses console output. Default is FALSE.}
-#'     \item{batch_rows}{Integer. Rows per batch when scanning a table that was
+#'     \item{batch_rows}{Integer. The most rows in a batch of a table that was
 #'       loaded with \code{stream = "always"}. Ignored for a table held in
 #'       memory. Defaults to
 #'       \code{getOption("DTAtools.stream_batch_rows", 131072L)}. On a delimited
 #'       file a batch is one Arrow read block of about
 #'       \code{getOption("DTAtools.stream_block_size")} bytes (8 MiB by
-#'       default), and \code{batch_rows} only \emph{caps} a batch that is
-#'       already larger. Peak memory during such a scan is therefore governed by
-#'       the block size times Arrow's read-ahead, not by \code{batch_rows}.}
+#'       default, as set when the file was loaded), and \code{batch_rows} only
+#'       \emph{caps} a batch that is already larger. Neither bounds the scan's
+#'       memory: Arrow reads ahead of the check, and by its default pauses only
+#'       once about 1 GiB is queued.}
 #'     \item{max_errors}{Integer, \code{Inf}, or NULL to hold everything in
 #'       memory. Cap on the number of per-cell errors whose detail is held in
 #'       RAM while scanning. Defaults to
@@ -1879,7 +1872,7 @@ invalidate_by_spec_change <- function(x, tables = NULL) {
 #'       \code{\link{collect_full_errors}()} reassembles. It applies to a table
 #'       held in memory as well, where it bounds retained detail only: there is
 #'       no spill there, so the dropped rows are recovered only by checking
-#'       again with a larger cap. A table constructed in R and checked straight
+#'       again with a larger cap and \code{force = TRUE}. A table constructed in R and checked straight
 #'       away, whose complete detail is wanted, should therefore pass
 #'       \code{max_errors = Inf} -- it is already in memory, so the cap buys
 #'       nothing and costs the detail.}
@@ -1901,16 +1894,13 @@ invalidate_by_spec_change <- function(x, tables = NULL) {
 #'       result carries a \code{structural_only} attribute so no reader mistakes
 #'       it for a verdict on the rows. Falls back to scanning when the columns
 #'       cannot be determined without consuming the table.
-#'
 #'       Unlike \code{fail_fast} and \code{use_threads}, this is \emph{not}
 #'       ignored for a table held in memory: the column names are known there
 #'       too, so the gate applies to every holding.}
 #'     \item{use_threads}{Logical, default TRUE. Whether Arrow's Scanner uses
 #'       multiple threads for I/O and decompression while scanning. Arrow
 #'       buffers batches ahead of R in its own C++ pool, outside the R heap and
-#'       invisible to \code{gc()}, so FALSE is the lever to reach for when
-#'       resident memory rather than speed is what binds. Ignored for a table
-#'       held in memory.}
+#'       invisible to \code{gc()}. Ignored for a table held in memory.}
 #'   }
 #' @return Invisibly returns the updated \code{DTADataSetTabular} object `x`,
 #'   with \code{validation_index}/\code{validation_store} updated and a
@@ -2129,9 +2119,11 @@ S7::method(check, DTADataSetTabular) <- function(
     # the verdicts of every other table in the dataset. The absence is reported
     # as THIS table's failure instead, in the same file-presence shape a file
     # dataset uses for an undelivered target. The skip gate above has already
-    # run, and the change signal of a Dataset whose files are gone is stable
-    # (NA size, NA mtime), so a repeated check() skips exactly as it would for
-    # an undelivered file target rather than re-reporting the same absence.
+    # run. A dataset on the local file system whose files are gone keeps a
+    # stable change signal (NA size, NA mtime), so a repeated check() skips it,
+    # as it would an undelivered file target. A dataset on another file system,
+    # a query or a union has no signal: it is checked, and the absence reported,
+    # every time.
     absent_files <- dta_missing_table_files(current_table)
     # A query stays on the converted copy it was made over: judging that copy
     # would pass the new delivery without reading it.

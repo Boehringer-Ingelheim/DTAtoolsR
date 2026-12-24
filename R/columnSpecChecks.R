@@ -1530,6 +1530,10 @@ dta_columnspec_error_tally <- function(full_error) {
 #' @param settled Character. The keywords whose absence of violations may be
 #'   reported as a pass. Defaults to all of them; pass a subset (or
 #'   `character(0)`) for a scan that could not settle them.
+#' @param matrix Logical. `TRUE` for a matrix dataset: the matrix-only rows are
+#'   listed. Otherwise they appear only when the tally holds errors for them.
+#' @param structure_declared Named integer vector or NULL. The number of header
+#'   and dimension constraints per keyword, which no column declares.
 #' @return A data frame with one row per keyword and columns `check`,
 #'   `keyword`, `status`, `columns_declared`, `columns_checked`,
 #'   `columns_failed`, `n_errors` and `failed_columns` (the failing column

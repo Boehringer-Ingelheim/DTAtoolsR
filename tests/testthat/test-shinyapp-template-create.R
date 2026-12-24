@@ -156,8 +156,7 @@ index_over <- function(root) {
   app_fn("build_template_index")()
 }
 
-# A trivial inline dataset entry, the exact shape the pre-existing 55 tests
-# already use for a minimal, always-buildable dataset.
+# A trivial inline dataset entry: a minimal, always-buildable dataset.
 mini_dataset_entry <- function() {
   list(id = "mini_ds", type = "file", files = list(filename = "mini.csv", type = "csv"))
 }
@@ -944,7 +943,7 @@ test_that("create_dta_from_template() builds the full extends: family through th
 
 # ---- Backward compatibility: every new argument defaults to a no-op --------
 
-test_that("create_dta_from_template() with none of the four new arguments behaves exactly as before", {
+test_that("create_dta_from_template() without provenance writes no @template", {
   real_path <- system.file(
     "extdata", "library", "templates", "biomarker_gf.dta-template.yaml",
     package = "DTAtools"
