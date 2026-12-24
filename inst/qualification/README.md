@@ -68,7 +68,7 @@ else is optional and its absence is recorded rather than fatal:
 | a PDF backend (Microsoft Word on Windows, LibreOffice, TinyTeX, LaTeX) | PDF report | no PDF |
 | `R6` | the live event log during the run | results are unaffected |
 | `shiny`, `bslib`, `DT`, `shinyjs` | the application tests | reported as not executed |
-| `shinytest2`, `chromote` + Chrome | browser tests of the application | reported as not executed |
+| `chromote` + Chrome | the installation stage records the browser found; no test case drives one | recorded as not available |
 | `ps` | memory measurements | those figures are blank |
 | package installed with `--install-tests` | the developer suite as supplementary evidence | reported as unavailable |
 | Windows: installed from a binary, or with `--build` | a check of every installed file against R's MD5 sums | reported as not executed |
