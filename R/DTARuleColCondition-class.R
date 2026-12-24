@@ -129,8 +129,8 @@ method(print, DTARuleColCondition) <- function(x, ...) {
 
 #' @title Create an Example Column-Condition Rule
 #' @description
-#' create example for DTARule
-#' @param index rule selector
+#' create example for DTARuleColCondition
+#' @param index Which example to return; only 1.
 #' @importFrom cli cli_abort
 #' @examples
 #' create_example_DTARuleColCondition()

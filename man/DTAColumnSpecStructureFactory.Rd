@@ -7,9 +7,11 @@
 DTAColumnSpecStructureFactory(type = NULL, format = NULL, length = NULL)
 }
 \arguments{
-\item{type}{Character. The type specification, potentially prefixed with a backend identifier.}
+\item{type}{Character. The type specification, prefixed with its backend
+(\code{"SAS "} or \code{"R "}).}
 
-\item{format}{Character. The format specification, potentially prefixed with a backend identifier.}
+\item{format}{Character. The format specification, prefixed with its backend
+like \code{type}.}
 
 \item{length}{Integer or NULL. The length specification for the column (optional).}
 }

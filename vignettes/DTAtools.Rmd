@@ -42,7 +42,7 @@ an R API to:
    reading each column in the type the specification declares for it.
 2. **Validate** tabular data against those specifications — types, nullability, allowed values, regex patterns, and cross-column rules.
 3. **Inspect** validation results programmatically: which tables failed, which rows, which columns, which rules — and drill into individual errors with `inspect()`.
-4. **Export** validated data to files (TSV/CSV, optionally gzip-compressed, with MD5 checksums).
+4. **Export** tables to files (TSV/CSV, optionally gzip-compressed, with MD5 checksums).
 5. **Generate** Word documentation tables directly from specs — for use inside DTA/DTS documents.
 
 Validation reports on three independent axes: **column spec** errors (a value breaks a
@@ -51,8 +51,9 @@ column constraint), **rule** errors (a row breaks an inter-column rule), and
 declares for its column). See
 [Import Errors](#import-errors-values-that-do-not-fit-their-declared-type).
 
-`DTAtools` is built on the S7 object system and uses JSON Schema for fast,
-row-level validation.
+`DTAtools` is built on the S7 object system. Column constraints are expressed as
+JSON Schema keywords, which `as_json_schema()` writes out, and are evaluated
+directly in vectorised R.
 
 ---
 
@@ -145,7 +146,7 @@ DTA                              ← top-level agreement container
 
 1. `load_file(dta, dataset, file)` — reads a file into the dataset using its file
    handler, typing each column as the specification declares it
-2. `check(dta)` or `check(ds)` — runs the import, JSON Schema and rule checks;
+2. `check(dta)` or `check(ds)` — runs the import, column spec and rule checks;
    returns the updated object
 3. `results(x)` — one-row-per-table summary (pass/fail, error counts per axis)
 4. `messages(x)` — one-row-per-error detail table (`source`, column, row, rule, message, `id`)
@@ -245,6 +246,10 @@ directly to a column entry in a YAML specification.
 
 > **Note:** `values` and `pattern` are mutually exclusive — a column either has
 > a closed value list or a regex pattern, not both.
+
+A `pattern` may contain a date mask such as `<<yyyy-MM-dd>>`. Each component is
+checked against its own range only: the day is not checked against the month
+(`2024-02-30` passes) and `yyyy` means 2000-2099.
 
 Values must fit the declared `format` (for example, `SAS $10.` allows at most
 ten characters), but `BEST` formats are not enforced because they adapt their
@@ -611,7 +616,7 @@ inline_ds
 1. **Import errors** — a value that cannot be represented in the type its column
    declares. The value is stored as `NA` and the original text is retained. See
    [Import Errors](#import-errors-values-that-do-not-fit-their-declared-type).
-2. **Column spec errors** — JSON Schema validation of every row against column types,
+2. **Column spec errors** — every row is checked against the column types,
    `nullable`, `values`, `pattern`, and `length`.
 3. **Rule errors** — inter-column rules (`col_condition`, `col_range`,
    `col_unique`, `group_condition`).
@@ -695,7 +700,7 @@ from, and are prefixed by that axis:
 |----------|-------------------------------------------------------------------------------|
 | `import` | `import_row`, `import_column`, `import_raw` (the original text), `import_declared_type`, `import_reason` |
 | `columnspec` | `context_*` (the actual row values), `columnspec_keyword`, `columnspec_message`       |
-| `rule`   | `rule_id`, `failing_row_count`, `failing_*` (preview of violating rows)       |
+| `rule`   | `rule_id`, `failing_row_count`, `failing_*` (preview of violating rows), `rule_definition_class`; a `group_condition` rule adds `group_violation_*` |
 
 Because the columns differ by source, select the `id` you want by source rather
 than assuming a position. `messages()` is sorted by dataset, target, source and
@@ -756,7 +761,7 @@ detail_rule[, c(
 The package ships with a CSV that deliberately violates several column
 constraints. The error file has:
 
-- A missing `HEIGHT` column (required by spec, since `nullable: false`)
+- A missing `HEIGHT` column (every declared column must be present)
 - An invalid `GENDER` value `"Alien"` (not in the allowed list)
 - A non-numeric `BMI` cell, `"heavy"`, in a `SAS Num` column
 - An invalid `STUDYID` `"9999-9999"` (not in allowed values)
@@ -1289,8 +1294,9 @@ identical(plain, gzipped)
 
 The same holds for an anchored pattern (`^clinical_data2\.csv$` matches the
 gzipped form), for `check()`, and for `validate_file_stream()` — a compressed
-file is still scanned in batches rather than expanded into memory, and the row
-numbers it reports are positions in the file.
+file is still scanned in batches, not built as one table, and the row
+numbers it reports are positions in the file. The known streaming defect
+described further down limits this for `check()` and `validate_file_stream()`.
 
 Only gzip is claimed. Arrow can read other codecs, but accepting a suffix here
 that the reader then fails on would trade a clear "no file matched" for an
@@ -1392,7 +1398,7 @@ or a mix, and routes every file by name to the datasets whose file entries
 match it, exactly as if the files had been delivered loose. The example below
 puts the CSV file of the bundled clinical specification into a zip and loads the
 zip. The `last_delivery` attribute records what became of every file: loaded,
-opened (a container that was expanded), unused, ignored or refused.
+opened (a container that was expanded), unused, ignored, refused or ambiguous.
 
 ```{r delivery-zip}
 spec <- system.file("extdata", "clinical_dta.yaml", package = "DTAtools")
@@ -1691,7 +1697,7 @@ larger than the memory available that is not merely slow — it is impossible,
 because the table has to exist as an R object before a single row can be
 validated.
 
-The answer is to scan the file in batches, holding one batch at a time. There
+The answer is to scan the file in batches and check one batch at a time. There
 are two ways to ask for that: through the object model, or standalone.
 
 ### Choosing at load time
@@ -1719,8 +1725,10 @@ c(
 )
 ```
 
-Both reach the same verdict — `check()` scans the lazy one and materialises
-nothing:
+Both reach the same verdict — `check()` scans the lazy one without building
+the table as one object. A known defect is the exception: a streamed check can,
+at random, stop early without an error and pass a file with a malformed row,
+which reading into memory refuses.
 
 ```{r stream-load-file-check}
 eager_res <- results(check(eager_dta, quiet = TRUE, persist = FALSE))
@@ -1736,7 +1744,7 @@ What differs is *when* import errors are found. Reading into memory coerces the
 columns during `load_file()` and records the issues there and then; the lazy
 path has no rows yet, so its issues appear during `check()`. After a streaming
 load the dataset's `@import_issues` is empty until the check has run — the same
-issues, found later.
+issues, found later, apart from the defect described above.
 
 `TRUE` and `FALSE` work as aliases for `"always"` and `"never"`, and the
 session-wide default and threshold are options:
@@ -1751,32 +1759,34 @@ an expansion estimate (4×) before the comparison, so a compressed table large
 enough to matter streams by default. Either explicit `stream` value still
 overrides the guess.
 
-`check()` takes the two scan knobs, both ignored for a table already in memory:
-`batch_rows` (rows per batch, default
-`getOption("DTAtools.stream_batch_rows", 131072L)`) and `max_errors` (how much
-per-cell detail is held in RAM — it changes neither the counts nor the
-verdict, and rows past the cap spill to a session-temporary store that
-`collect_full_errors()` reassembles).
+`check()` takes two scan knobs. `batch_rows` (the most rows in a batch, default
+`getOption("DTAtools.stream_batch_rows", 131072L)`; on a delimited file the
+read block usually sets the size) is ignored for a table already in memory. `max_errors` (how much per-cell detail is kept, default
+`getOption("DTAtools.max_errors", 10000L)`) applies to every table and changes
+neither the counts nor the verdict. For a streamed table the rows past the cap
+spill to a session-temporary store that `collect_full_errors()` reassembles. A
+table in memory has no such store: check it again with a larger cap, or pass
+`max_errors = Inf` the first time to keep every row.
 
 ### Choosing between them
 
 | Situation | Use | Why |
 |---|---|---|
-| The file fits in memory comfortably | `"never"`, or the default | About twice as fast, and import errors are reported at load |
-| The file is larger than memory, or close to it | `"always"` | The only option that works at all |
+| The file fits in memory comfortably | `"never"`, or the default | Import errors are reported at load |
+| The file is larger than memory, or close to it | `"always"` | The table is never built as one object |
 | You will validate the same table many times | `"never"` | Every scan re-parses from disk; an in-memory table is parsed once |
 | A large compressed file (`.csv.gz`) | `"auto"` handles it | The size test multiplies a `.gz`'s on-disk bytes by an expansion estimate |
 | You just want a verdict, with no `DTA` object | `validate_file_stream()` | Same scan, without the object model |
 | You do not know, and sizes vary | `"auto"` (the default) | Small files stay fast; a file that would not fit switches by itself |
 
 The short version: stream when *holding* the file is the problem. What follows
-makes that concrete — what the scan bounds, and what it costs.
+makes that concrete — what the scan holds in memory.
 
 ### Scanning without a DTA object
 
 `validate_file_stream()` does the same scan given only the specs and a path,
 returning the details list directly. It opens the file as a lazy Arrow dataset
-and never holds more than one batch at a time.
+and checks one batch at a time.
 
 ```{r stream-basic}
 stream_specs <- DTAColumnSpecCollection(
@@ -1808,27 +1818,34 @@ flattens to one row per error:
 as.data.frame(details)[, c("source", "row", "column", "keyword")]
 ```
 
-### What is bounded, and what is not
+### What the scan holds in memory
 
-Nothing in the scan grows with the number of rows:
+The scan never builds the table as one object, but its memory is not
+independent of the file:
 
-| what | bounded by |
-|------|------------|
-| column-spec checks | the batch size |
-| range and if/then rules | the batch size |
-| uniqueness rules (text keys) | Arrow's engine — the distinct keys never enter R |
-| uniqueness rules (other keys) | the number of distinct keys |
-| grouped rules | the number of distinct groups |
-| error detail held in RAM | `max_errors` (the rest spills to disk, nothing is lost) |
+| what | how much |
+|------|----------|
+| data Arrow has read ahead of the check | in Arrow's own memory; by its default Arrow pauses only once about 1 GiB is queued, so a smaller file can be held there whole |
+| the batch the column-spec, range and if/then checks work on | one batch |
+| uniqueness rules | every distinct key: in Arrow's memory where Arrow counts them, otherwise in R |
+| grouped rules | an entry in R for every distinct group |
+| error detail | at most `max_errors` rows of each kind in RAM (the rest spills to disk, nothing is lost) |
 
-Measured across a sixteen-fold increase in input, the working set held by the
-scan stayed flat at about 19 MB, while the in-memory path's grew from 51 MB to
-272 MB.
+Arrow counts the keys of text-typed columns before the scan, one pass per rule.
+`?validate_file_stream` lists cases where R keeps them instead, `fail_fast =
+TRUE` among them.
 
-**This buys feasibility, not speed.** Scanning runs roughly twice as slow as
-validating a table already in memory, because each batch pays its own dispatch
-and typing overhead. Use it when *holding* the file is the problem; for a file
-that fits comfortably, `check()` is faster and there is nothing to gain here.
+In `benchmarks/bench_streaming.R` (20 columns, 2 % bad rows, one uniqueness
+and one grouped rule, each run in a fresh R process) process memory grew with
+the file, more slowly for the streamed check than for the in-memory one: going
+from 50,000 to 800,000 rows took peak resident memory from 415 to 662 MB
+streamed and from 412 to 1084 MB in memory; a process that had only loaded the
+package stood at 283 MB. R's own heap peaked at 317 MB in the streamed check
+at both 200,000 and 800,000 rows. These figures are from one run on one
+machine; the in-memory peak in particular has differed by more than 100 MB
+between runs.
+
+Use it when *holding* the file is the problem.
 
 ### Stopping early
 
@@ -2755,8 +2772,8 @@ validation axes, import errors included.
 run_dta_app()
 ```
 
-The app needs the suggested packages **shiny**, **bslib**, **DT** and **shinyjs**; if any is
-missing, `run_dta_app()` says which to install.
+The app needs the suggested packages **shiny**, **bslib**, **DT** and
+**shinyjs**; if any is missing, `run_dta_app()` says which to install.
 
 ---
 
@@ -3165,6 +3182,17 @@ datasets:
 | `run_dta_app()`             | Launch the bundled Shiny application                        |
 
 Table names are read with `names(tables(x))`.
+
+Further exported helpers:
+
+| Function | Purpose |
+|---|---|
+| `dta_from_list(x)`, `dta_dataset_from_list(x)` | Build a DTA, or a dataset, from an already parsed list such as `yaml::read_yaml()` returns |
+| `apply_rules(rules, df)`, `validate_rules(specs, table)` | Run rules on a data frame without a dataset: `apply_rules()` returns the results, `validate_rules()` aborts when a rule fails |
+| `write_dataset_metadata(x, file)`, alias `write_file_specification()` | Write the specification of one dataset as `docx`, `pdf` or `md` |
+| `validation_benchmark(x)` | Metrics of a `check()` on a DTA, or of a `validate_file_stream()` call, made with `benchmark = TRUE` |
+| `set_dta_compute_threads(n)` | Report or set the thread count of arrow's compute kernels |
+| `get_transmission_dates(x)`, `validate_transmission_dates(x)`, `get_version_history_df(x)`, `get_receiver_reviewers(x)`, `get_authorized_for_corrections(x)` | Read the transfer dates, the version history and the contacts from `metadata(dta)` |
 
 ---
 

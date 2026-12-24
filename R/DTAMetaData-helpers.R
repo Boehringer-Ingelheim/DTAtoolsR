@@ -321,7 +321,8 @@ method(as.list, DTAMetaData) <- function(x, ...) {
 #'
 #' @param x A DTAMetaData object
 #'
-#' @return A character vector of names or list of contacts authorized for corrections
+#' @return A character vector of names or list of contacts authorized for
+#'   corrections; NULL when none is set.
 #'
 #' @examples
 #' md <- create_example_DTAMetaData(2)

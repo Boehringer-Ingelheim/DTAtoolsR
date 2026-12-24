@@ -7,7 +7,9 @@
 DTARuleFactory(id, type, ...)
 }
 \arguments{
-\item{id}{A character string specifying the rule identifier.}
+\item{id}{A character string specifying the rule identifier. Each run of
+whitespace in it is replaced by one underscore, so \code{"check age"} names the
+rule \code{check_age}.}
 
 \item{type}{A character string specifying the type of rule to create.
 Supported types are \code{"col_condition"}, \code{"col_range"},

@@ -4,12 +4,10 @@
 \alias{names}
 \title{Get Names Method}
 \usage{
-names(x, ...)
+names(x)
 }
 \arguments{
 \item{x}{An object of class DTAColumnSpecCollection.}
-
-\item{...}{Additional arguments (not used).}
 }
 \value{
 A character vector of column names.

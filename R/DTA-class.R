@@ -133,7 +133,7 @@ DTA <- S7::new_class(
     if (length(dupes) > 0) {
       # Interpolated, not pasted: a dataset name is arbitrary text, and a
       # literal "{" in it would otherwise be parsed as a cli expression -- see
-      # the same reasoning in print(DTA) and method(datasets, DTA) above.
+      # the same reasoning in print(DTA) and method(datasets, DTA) below.
       cli_abort(
         "@datasets has duplicate name{?s}: {.val {dupes}}. check() reads and
         writes @datasets[[name]], so a repeated name is validated twice under
@@ -426,7 +426,10 @@ method(`[`, DTA) <- function(x, i) {
 #' \code{"never"}. The session-wide default is
 #' \code{getOption("DTAtools.stream")}.
 #'
-#' Both paths find the same errors and produce the same verdict. They differ in
+#' Both paths find the same errors and produce the same verdict, apart from a
+#' known defect: a streamed check can, at random, stop early without an error
+#' and pass a file with a malformed row, which reading into memory refuses. The
+#' paths also differ in
 #' \emph{when}: the in-memory path computes import errors during
 #' \code{load_file()}, while the streaming path finds them per batch during
 #' \code{\link{check}()}. So after a streaming load, the dataset's
@@ -450,8 +453,14 @@ method(`[`, DTA) <- function(x, i) {
 #'   \item{\code{DTAtools.stream_threshold}}{The size, in bytes, above which
 #'     \code{stream = "auto"} keeps a file lazy. 512 MB by default.}
 #'   \item{\code{DTAtools.stream_block_size}}{Bytes per Arrow read block on a
-#'     delimited file, 8 MiB by default. Read during \code{\link{check}()}
-#'     rather than here, and what governs a scan's peak memory.}
+#'     delimited file, 8 MiB by default. It is read when the file is opened, so
+#'     set it before \code{load_file()}: changing it afterwards has no effect on
+#'     a table already loaded. (One exception: \code{check()} opens the file of
+#'     a lazy table again, with the value then set, when the delivery changed
+#'     or, for a file in another encoding than UTF-8, its UTF-8 copy was
+#'     removed.) It sets the
+#'     size of a batch; it does not bound a scan's memory, since Arrow reads
+#'     ahead of the check.}
 #'   \item{\code{DTAtools.transcode_block_bytes}}{Bytes per pass when a file
 #'     whose declared \code{encoding} is not UTF-8 is converted, at load time,
 #'     to the UTF-8 copy the scan will read (see
@@ -503,15 +512,17 @@ method(`[`, DTA) <- function(x, i) {
 #'
 #' @param x A \code{DTA}, \code{DTADataSetTabular} or \code{DTADataSetFile}
 #'   object.
-#' @param ... Additional arguments passed to the method.
+#' @param ... Arguments of the individual methods; see the "Arguments for"
+#'   sections below.
 #' @return The updated object.
 #' @seealso \code{\link{check}()}, whose \code{batch_rows} and \code{max_errors}
 #'   arguments tune the scan of a streamed table. On a delimited file a batch is
 #'   one Arrow read block of about
-#'   \code{getOption("DTAtools.stream_block_size")} bytes (8 MiB by default);
-#'   \code{batch_rows} only caps a batch that is already larger, so peak memory
-#'   during a scan follows the block size times Arrow's read-ahead rather than
-#'   \code{batch_rows}.
+#'   \code{getOption("DTAtools.stream_block_size")} bytes (8 MiB by default),
+#'   as the option stood when the file was opened;
+#'   \code{batch_rows} only caps a batch that is already larger. Neither bounds
+#'   the scan's memory: Arrow reads ahead of the check, and by its default
+#'   pauses only once about 1 GiB is queued.
 #' @name load_file
 #' @export
 load_file <- new_generic("load_file", "x")
@@ -521,8 +532,7 @@ load_file <- new_generic("load_file", "x")
 #' @description
 #' Reads a file into one dataset contained in a \code{DTA} object by dataset
 #' name or index.
-#' @param x An object of class \code{DTA}.
-#' @param ... Additional named arguments:
+#' @section Arguments for a DTA:
 #'   \describe{
 #'     \item{dataset}{Single character dataset name or numeric dataset index.}
 #'     \item{file}{Path to the input file to be read.}
@@ -971,19 +981,31 @@ dta_emit_summary_message <- function(summary_message) {
 #' Provides comprehensive validation summary across all datasets.
 #'
 #' @section Options that tune a scan:
-#' Four options change how a streamed table is read. None of them changes
-#' what is reported: a table gets the same verdict, the same counts and the
-#' same error detail whatever they are set to.
+#' Four options change how a streamed table is read. Where no quoted field
+#' holds a line break, none of them changes what is reported: a table that can
+#' be read gets the same verdict, the same counts and the same error detail
+#' whatever they are set to. (A file with a malformed row is another matter:
+#' see \code{\link{load_file}()}.) The block size matters in two ways. A row longer
+#' than the block can stop the read. And in a file larger than one block, the
+#' default size included, a quoted line break can be read wrongly without any
+#' error, so that data passes which should fail, or fails which should pass:
+#' with \code{newlines_in_values = FALSE} a row can be split in two (or the
+#' read is refused), and a CR LF inside a value can lose its LF even with
+#' \code{TRUE}. See \code{\link{DTAFileTabular}()}.
 #'
 #' \describe{
 #'   \item{\code{DTAtools.stream_block_size}}{Bytes per Arrow read block on a
-#'     delimited file, 8 MiB by default. This -- times Arrow's read-ahead --
-#'     is what governs peak memory during a scan; \code{batch_rows} only
-#'     \emph{caps} a batch that is already larger. The default is eight
-#'     times Arrow's own 1 MiB, which on eight threads cost 48 MB of measured
-#'     read-ahead and bought batches large enough for the Arrow numeric parse
-#'     below to engage. Rows per batch is about the block divided by the width
-#'     of a row, so a file much wider than 420 bytes a row wants more.}
+#'     delimited file, 8 MiB by default. It is read when the file is opened:
+#'     set it before \code{\link{load_file}()}, since changing it afterwards
+#'     has no effect on a table already loaded (see there for the one
+#'     exception). It sets the size of a batch;
+#'     \code{batch_rows} only \emph{caps} a batch that is already larger.
+#'     It does not bound how far Arrow reads ahead of the check. The default is
+#'     eight times Arrow's own 1 MiB: on eight threads and a 204 MB file
+#'     Arrow's memory pool peaked 48 MB higher, and the batches became large
+#'     enough for the Arrow numeric parse below to engage. Rows per batch is
+#'     about the block divided by the width of a row, so a file much wider than
+#'     420 bytes a row wants more.}
 #'   \item{\code{DTAtools.stream_arrow_numeric}}{\code{TRUE} by default.
 #'     Whether a batch whose declared-numeric columns are entirely composed of
 #'     values Arrow and R are known to parse identically is converted inside
@@ -1009,8 +1031,7 @@ dta_emit_summary_message <- function(summary_message) {
 #'     whatever it is set to.}
 #' }
 #'
-#' @param x An object of class \code{DTA}.
-#' @param ... Additional named arguments:
+#' @section Arguments for a DTA:
 #'   \describe{
 #'     \item{datasets}{Optional. A character vector of dataset names or numeric
 #'       indices to validate. If NULL (default), validates all datasets.}
@@ -1023,17 +1044,23 @@ dta_emit_summary_message <- function(summary_message) {
 #'     \item{artifact_dir}{Character or NULL. Directory for persisted artifacts.
 #'       If NULL, uses default validation artifact directory per dataset.}
 #'     \item{quiet}{Logical. If TRUE, suppresses console output. Default is FALSE.}
-#'     \item{batch_rows}{Integer. Rows per batch when scanning a table that was
+#'     \item{validation_run}{Character or NULL (default). The identifier recorded
+#'       as \code{validation_run} for every target of this call, including the
+#'       ones skipped as unchanged (see \code{\link{results}()}); a table with
+#'       status \code{"unspecified"} records none. NULL generates one. The
+#'       dataset methods take the argument too.}
+#'     \item{batch_rows}{Integer. The most rows in a batch of a table that was
 #'       loaded with \code{stream = "always"} (see \code{\link{load_file}}).
 #'       Ignored for tables held in memory. Defaults to
 #'       \code{getOption("DTAtools.stream_batch_rows", 131072L)}. On a delimited
 #'       file a batch is one Arrow read block of about
 #'       \code{getOption("DTAtools.stream_block_size")} bytes (8 MiB by
-#'       default), and \code{batch_rows} only caps a batch that is already
-#'       larger, so peak memory follows the block size times Arrow's read-ahead
-#'       rather than \code{batch_rows}. It does bind at the top end: past about
-#'       16 MiB of block on a file of ordinary width, the row cap rather than
-#'       the block decides how large a batch gets.}
+#'       default, as set when the file was loaded), and \code{batch_rows} only
+#'       caps a batch that is already larger. Neither bounds how far Arrow
+#'       reads ahead of the check. \code{batch_rows} does bind at the top end:
+#'       with a large enough block (32 MiB on the file of
+#'       \code{benchmarks/bench_block_size.R} in the source repository, about
+#'       214 bytes a row) the largest batches are cut at the row cap.}
 #'     \item{max_errors}{Integer, \code{Inf}, or NULL to hold everything in
 #'       memory. Cap on the number of per-cell errors whose detail is held in
 #'       RAM while scanning. Defaults to
@@ -1062,8 +1089,7 @@ dta_emit_summary_message <- function(summary_message) {
 #'       reading nothing. Forwarded to every dataset, and unlike the two
 #'       arguments around it, it applies to tables held in memory as well.}
 #'     \item{use_threads}{Logical, default TRUE. Whether Arrow's Scanner uses
-#'       multiple threads while scanning. FALSE is the lever for resident
-#'       memory rather than speed. Ignored for tables held in memory.}
+#'       multiple threads while scanning. Ignored for tables held in memory.}
 #'     \item{benchmark}{Logical. If TRUE, measures runtime and memory for this
 #'       call and attaches the result as the \code{"benchmark"} attribute.
 #'       Defaults to \code{getOption("DTAtools.benchmark", FALSE)}. Opt-in
@@ -1456,8 +1482,9 @@ method(check, DTA) <- function(
   )
   other_sum <- function(what) sum(vapply(others, function(o) as.numeric(o[[what]]), numeric(1)))
   total_invalid <- sum(summary_df$n_invalid, na.rm = TRUE) + other_sum("n_invalid")
-  # An import error fails the run on its own axis, even when every table's `ok`
-  # is TRUE. Metadata import errors count on that same axis.
+  # A table with import errors is not `ok` (dta_details_ok()). Metadata import
+  # errors count on the same axis and fail the run although no table's `ok`
+  # covers them.
   total_import_errors <- sum(summary_df$n_import_errors, na.rm = TRUE) +
     n_metadata_import_errors + other_sum("n_import_errors")
   # A target with `ok = NA` was never actually judged pass or fail -- see
@@ -1663,7 +1690,7 @@ method(print, DTA) <- function(x, ...) {
 #' @description
 #' Creates an example DTA object for demonstration purposes.
 #' @param index Index of the example to create. Only \code{1} is currently
-#'   available; any other value is an error (or, for \code{2}, \code{NULL}).
+#'   available; any other value is an error.
 #' @importFrom cli cli_abort
 #' @return An object of class DTA with example data
 #' @examples

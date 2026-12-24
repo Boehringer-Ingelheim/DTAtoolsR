@@ -679,7 +679,8 @@ dta_warn_uncollectable_truncation <- function(details, frame, axis) {
 #' @description
 #' A streaming scan keeps at most `max_errors` per-cell error rows in memory
 #' and spills the rest to a session-temporary directory, so the reported
-#' counts are always exact while memory stays bounded. This reassembles the
+#' counts are always exact while the error detail held in memory stays capped.
+#' This reassembles the
 #' complete detail frame -- the in-memory head plus every spilled row -- for
 #' the requested axis.
 #'
@@ -710,7 +711,8 @@ dta_warn_uncollectable_truncation <- function(details, frame, axis) {
 #'   could not); `"import_typing"` is the typing half on its own, which a
 #'   streaming result carries separately and a materialising one does not.
 #' @return A data frame with one row per error, or `NULL` when the axis has
-#'   none. For the merged import axis, rows flagged by more than one source are
+#'   none (`"import_typing"` of a streamed result, which always carries its
+#'   frame, gives one with no rows). For the merged import axis, rows flagged by more than one source are
 #'   deduplicated by (row, column), matching how the counts were taken.
 #' @examples
 #' specs <- DTAtools::DTAColumnSpecCollection(
@@ -841,10 +843,10 @@ dta_replace_unspecified_columns <- function(df) {
 #' time, and returns the same `details` structure, so every existing consumer
 #' (`results()`, `messages()`, `inspect()`, the Shiny app) works unchanged.
 #'
-#' Nothing here scales with the number of rows. Peak memory is bounded by the
-#' batch size for the column spec axis, by the number of distinct keys for uniqueness
-#' rules, by the number of distinct groups for grouped rules, and by the
-#' retained-error cap.
+#' The table is never built as one object, but memory is not independent of the
+#' file: Arrow reads ahead of the batch being checked, a uniqueness rule keeps
+#' every distinct key and a grouped rule an entry for every distinct group. The
+#' retained-error cap bounds the error detail held.
 #'
 #' Row numbers are positions in the input, not in the batch a value happened to
 #' fall in.
@@ -876,8 +878,9 @@ dta_replace_unspecified_columns <- function(df) {
 #'   still accumulate. Precomputed rules are skipped per batch and their
 #'   result is spliced in at finalise, in rule order.
 #' @param known_columns Character. The source's full column names, when the
-#'   caller can read them without consuming the source. Used only when the
-#'   stream yields no rows: rules are then evaluated once against an empty
+#'   caller can read them without consuming the source. Used on every scan to
+#'   report columns the specs do not declare and, when the stream yields no
+#'   rows, to evaluate the rules once against an empty
 #'   table with these columns, so a rule naming a column the table lacks
 #'   still reports "could not be evaluated" exactly as the materialising path
 #'   does -- previously a header-only file certified such rules as passed.
@@ -2545,12 +2548,14 @@ dta_table_column_names <- function(table) {
 #' @title Validate a Table However It Is Held
 #' @description
 #' Dispatches to the streaming path for a lazy table and the materialising path
-#' for one already in memory, returning the same details either way. This is
+#' for one already in memory, returning the same details either way, apart from
+#' a parse error that a streamed scan can lose. This is
 #' what lets `check()` accept both without its callers knowing which they have.
 #' @param specs A `DTAColumnSpecCollection`.
-#' @param table An Arrow `Table`, `Dataset`, or reader.
+#' @param table An Arrow `Table`, `Dataset`, reader or dplyr query, or a data
+#'   frame or anything else `as.data.frame()` accepts.
 #' @param verbose Logical. Print progress.
-#' @param batch_rows Integer. Rows per batch when scanning.
+#' @param batch_rows Integer. The most rows in a batch.
 #' @param max_errors Integer, or `NULL` to hold everything in memory. Cap on
 #'   the per-cell error detail held in RAM, defaulting to 10000 and
 #'   configurable via `options(DTAtools.max_errors = )`. The default is finite
@@ -2567,8 +2572,8 @@ dta_table_column_names <- function(table) {
 #'   reason they are here: only retention is capped.
 #' @param use_threads Logical. Whether Arrow's Scanner should use multiple
 #'   threads for I/O and decompression. Arrow buffers batches ahead of R in its
-#'   own C++ pool, outside the R heap, so single-threaded scanning is the lever
-#'   when RSS rather than speed is the constraint.
+#'   own C++ pool, outside the R heap. It does not apply to the extra pass over
+#'   the key columns that a `col_unique` rule may make before the scan.
 #' @param fail_fast Logical. Stop at the first batch that shows any problem
 #'   instead of scanning to the end. The report is then explicitly incomplete
 #'   and carries a `partial_scan` attribute. Ignored for a table already held in
@@ -2980,9 +2985,8 @@ dta_open_validation_dataset <- function(path,
     grepl("\\.parquet$", path, ignore.case = TRUE)
 
   if (is_parquet) {
-    # Parquet stores its own types, so the spec-driven column types that keep a
-    # delimited reader from inferring "007" as 7 are unnecessary here: the
-    # types were fixed when the cache was written.
+    # Parquet carries its own schema, so no column type is pinned here. A cache
+    # written by cache_as_parquet() holds every column as text.
     return(arrow::open_dataset(path, format = "parquet"))
   }
 
@@ -3092,36 +3096,34 @@ cache_as_parquet <- function(specs,
 #' @title Validate a Delimited File Without Loading It
 #' @description
 #' Validates a delimited file against a set of column specs by scanning it in
-#' batches, so peak memory is governed by the batch size rather than by the size
-#' of the file. This is what makes a file larger than memory checkable at all:
-#' the eager path has to hold the whole table as an R data frame before it can
-#' validate a single row.
+#' batches, so the table is never built as one R object. The in-memory path has
+#' to hold the whole table as an R data frame before it can validate a single
+#' row.
 #'
 #' The result is the same `details` structure the in-memory path returns, so
 #' `results()`, `messages()` and `inspect()` accept it unchanged.
 #'
-#' Nothing here scales with the number of rows. Memory is bounded by the batch
-#' size for the column-spec checks, by the number of distinct keys for
-#' uniqueness rules, by the number of distinct groups for grouped rules, and by
-#' `max_errors` for the retained error detail.
+#' Memory is nevertheless not independent of the file. Arrow reads and parses
+#' ahead of the batch being checked, in memory of its own, and by its default
+#' pauses only once about 1 GiB is queued, so a smaller file can be held there
+#' whole; neither `batch_rows` nor `options(DTAtools.stream_block_size = )`
+#' changes that. A `col_unique` rule keeps every distinct key and a
+#' `group_condition` rule an entry for every distinct group. `max_errors` caps
+#' the error detail held in memory.
 #'
 #' @section Choosing between this and the in-memory path:
-#' This buys feasibility, not speed. Measured over a 16-fold increase in input,
-#' the working set this holds stayed flat at about 19 MB while the in-memory
-#' path's grew from 51 MB to 272 MB -- but scanning ran roughly twice as slow,
-#' because each batch pays its own dispatch and typing overhead.
-#'
-#' So: use this when the file is large enough that holding it is the problem.
-#' For a file that fits in memory comfortably, `validate_table()` is the faster
-#' choice and there is nothing to gain here.
+#' Use this when the file is large enough that holding it is the problem.
+#' `benchmarks/bench_streaming.R` in the source repository measures how process
+#' memory grows with the file, beside the in-memory path.
 #' @param specs A `DTAColumnSpecCollection`.
 #' @param path Character. Path to the delimited file, or to a Parquet dataset
 #'   written by [cache_as_parquet()]. The format is chosen from the path.
 #' @param delim Character. The field separator. Defaults to a comma.
 #' @param quote Character. The quoting character.
 #' @param has_header Logical. Whether the first line names the columns.
-#' @param batch_rows Integer. Rows per batch. Larger batches trade memory for
-#'   fewer per-batch overheads.
+#' @param batch_rows Integer. The most rows in a batch. On a delimited file a
+#'   batch is one read block (option `DTAtools.stream_block_size`), which this
+#'   only caps.
 #' @param max_errors Integer, or `NULL` to hold everything in memory. Cap on
 #'   the per-cell error detail held in RAM, defaulting to 10000 and
 #'   configurable via `options(DTAtools.max_errors = )`. The default is finite
@@ -3148,8 +3150,8 @@ cache_as_parquet <- function(specs,
 #'   answer and hours spent restating it per row.
 #' @param use_threads Logical. Whether Arrow's Scanner should use multiple
 #'   threads for I/O and decompression. Arrow buffers batches ahead of R in its
-#'   own C++ pool, outside the R heap. Single-threaded scanning is the lever when
-#'   RSS rather than speed is the constraint.
+#'   own C++ pool, outside the R heap. It does not apply to the extra pass over
+#'   the key columns that a `col_unique` rule may make before the scan.
 #' @param verbose Logical. Print progress.
 #' @param benchmark Logical. If TRUE, measures runtime and memory for this call
 #'   and attaches the result as the `"benchmark"` attribute on the returned
@@ -3160,21 +3162,23 @@ cache_as_parquet <- function(specs,
 #' Nothing in the scan aborts on a resource budget any more (the old
 #' `DTAtools.max_unique_keys` / `DTAtools.max_groups` options are gone: they
 #' discarded multi-hour scans at exactly the per-row-unique-key scale streaming
-#' exists for). What bounds memory instead:
+#' exists for). What keeps memory down instead:
 #'
 #' * `col_unique` rules are answered by Arrow's own grouped aggregation over
-#'   the dataset, in one extra streaming pass over just the key columns -- the
+#'   the dataset, in an extra streaming pass per rule over just its key columns -- the
 #'   distinct keys live compactly in the C++ engine, not as R strings. Key
 #'   columns the specs declare numeric are cast to numbers first, so they are
 #'   eligible too. `options(DTAtools.stream_arrow_unique = FALSE)` restores the
 #'   per-batch accumulator.
 #' * A uniqueness rule that cannot take that path falls back to an R-side key
 #'   set whose memory grows with the number of distinct keys (roughly 100 bytes
-#'   per key). That happens when the source is not a text-typed dataset (for
-#'   example Parquet, which carries its own types), when the source is a
-#'   consumable reader rather than a re-scannable dataset, or when Arrow
-#'   refuses the cast of a declared-numeric key. Grouped rules likewise hold
-#'   state per distinct group.
+#'   per key). That happens with `fail_fast = TRUE`, when the source is not a
+#'   text-typed dataset (for example a Parquet dataset that stores non-text
+#'   types, a query or a consumable reader), when a key column is declared
+#'   logical, when Arrow refuses the cast of a declared-numeric key, when an
+#'   integer key holds a hexadecimal value or -2147483648, or with the option
+#'   above set to `FALSE`. Grouped rules likewise hold state per distinct
+#'   group.
 #' * Columns nothing reads are projected out of the scan entirely. A delimited
 #'   file is scanned with every column as text, so a malformed value can never
 #'   abort the scan mid-file; each batch is then typed by the specs, in Arrow
@@ -3431,8 +3435,7 @@ dta_structural_failure_details <- function(findings, schemas = NULL) {
 #' @description
 #' Wraps an Arrow table or an R data frame as a reader that yields fixed-size
 #' record batches. Used to run the streaming path over data that is already in
-#' memory -- chiefly to prove the streaming and non-streaming paths agree, and
-#' to let a caller bound memory even when the input did not arrive as a stream.
+#' memory -- chiefly to prove the streaming and non-streaming paths agree.
 #' @param x An Arrow table, record batch, or data frame.
 #' @param batch_rows Integer. Rows per batch.
 #' @return An `arrow::RecordBatchReader`.

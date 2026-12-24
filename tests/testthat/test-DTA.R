@@ -189,12 +189,6 @@ test_that("DTA() builds metadata from ... when metadata is not supplied", {
   expect_equal(dta@metadata@title, "Constructed From Dots")
   expect_equal(dta@metadata@version, "1.0")
   expect_length(dta@datasets, 0)
-
-  # Deferred (implementation gap): DTA(metadata = DTAMetaData(title = "t")) with
-  # no `datasets` argument fails S7 property validation because @datasets is
-  # declared class_list but defaults to NULL -- the constructor never coerces
-  # the default to list(). Asserting that this builds an empty DTA needs a fix
-  # in R/DTA-class.R, so it is not asserted here.
 })
 
 test_that("DTA object is constructed correctly from reading YAML DTA", {

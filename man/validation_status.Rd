@@ -7,7 +7,7 @@
 validation_status(x, ...)
 }
 \arguments{
-\item{x}{A \'DTADataSetTabular\' or \'DTADataSetFile\' object.}
+\item{x}{A \code{DTADataSetTabular} or \code{DTADataSetFile} object.}
 
 \item{...}{Additional arguments:
 \describe{
@@ -29,8 +29,8 @@ verdict no longer applies, so the counts are \code{NA} too, while
 \code{validated_at}, \code{run_id} and \code{validation_run} still name
 the check it came from. \code{\link{check}()} validates the table again.
 A file is compared by its size and modification time. Two queries over the
-same unchanged files are not told apart. A dataset with no tables yields a zero-row data.frame with the same
-columns.
+same unchanged files are not told apart. A dataset with no tables yields a
+zero-row data.frame with the same columns.
 }
 \description{
 Returns a compact status table for validated tables.

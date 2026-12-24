@@ -17,7 +17,7 @@ source_r_files <- function(pattern = "[.]R$") {
 # Under R CMD check / covr the package runs from its installation, so the
 # source-reading and package-load tests below can never run there. A CI step
 # that runs `devtools::test(filter = "generic-guards|source-portability|
-# templateGuide-collect")` from the checkout sets DTATOOLS_REQUIRE_SOURCE_TREE=true,
+# templateGuide-collect|rulePhrasing")` from the checkout sets DTATOOLS_REQUIRE_SOURCE_TREE=true,
 # which turns the skip into a failure so those tests cannot go silently dead.
 skip_if_no_source_tree <- function(message = "package source not available") {
   if (length(source_r_files()) > 0) {

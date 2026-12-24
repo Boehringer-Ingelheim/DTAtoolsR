@@ -550,10 +550,10 @@ test_that("a quoted line break past the first block needs the handler to declare
 
 test_that("both readers straddle on the same block, so neither accepts what the other refuses", {
   # The block size used to reach only the lazy reader; the eager one always
-  # read on arrow's own 1 MiB. Since a quoted line break is refused exactly
-  # when it crosses a block boundary, that made the two disagree about whether
-  # a file was readable at all -- for this fixture, at any block large enough
-  # to cover it.
+  # read on arrow's own 1 MiB. What becomes of a quoted line break depends on
+  # where a block boundary falls (refused, or read wrongly without an error:
+  # DEV-022), so that made the two disagree about whether a file was readable
+  # at all -- for this fixture, at any block large enough to cover it.
   path <- newline_fixture()
   on.exit(unlink(path), add = TRUE)
   plain <- DTAFileCSV(filename = basename(path))
@@ -1136,7 +1136,7 @@ test_that("a latin1 header name is decoded exactly once on the lazy path", {
 })
 
 test_that("real UTF-16 and UTF-32 files are refused with advice that works (every stream mode)", {
-  # KNOWN LIMITATION: the refusal in dta_transcode_to_utf8() is a plain
+  # KNOWN LIMITATION: the refusal in dta_refuse_wide_encoding() is a plain
   # cli_abort() with no condition class, so the message fragments below are the
   # only handle on it. If a class is ever added, switch these to
   # expect_error(..., class = "<that class>").

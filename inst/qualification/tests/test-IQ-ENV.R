@@ -545,7 +545,7 @@ test_that("IQ-ENV-023 | pandoc and a headless browser are recorded without being
     if (length(found) == 1 && !is.na(found) && nzchar(found)) browser <- found
   }
   qa_check(
-    "a browser for the application's browser tests is recorded",
+    "whether a headless browser is found is recorded",
     TRUE,
     detail = if (is.na(browser)) "not available" else browser
   )

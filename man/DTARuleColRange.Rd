@@ -40,7 +40,7 @@ side open.}
 An object of class \code{DTARuleColRange}.
 }
 \description{
-Represents a rule for checking the range of values in a specific columns of
+Represents a rule for checking the range of values in specific columns of
 a data table.
 }
 \examples{

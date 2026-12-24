@@ -1,5 +1,3 @@
-#' Write a readable guide for each template of a library
-#'
 #' @title Write a readable guide for each template of a library
 #'
 #' @description
@@ -28,7 +26,9 @@
 #'   document, and a warning says so.
 #' @param organisation,organisation_unit Name of the organisation (and unit)
 #'   shown on the cover and in the page header. `NULL` (default) uses the one
-#'   set in the library's `dta-app.yaml`, if any; `""` shows none.
+#'   set in the library's `dta-app.yaml`, if any; `""` shows none. When
+#'   `organisation` is given, a `NULL` unit shows none rather than the
+#'   library's.
 #' @param overwrite Replace guides that already exist? Default `FALSE`.
 #' @param quiet Suppress the confirmation message? Default `FALSE`.
 #'

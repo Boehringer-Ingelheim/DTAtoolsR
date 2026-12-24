@@ -1,7 +1,6 @@
-# The Shiny app is shipped in inst/ and auto-sourced at launch, so nothing in
-# the normal test suite ever parses it. These tests are the safety net: a syntax
-# error or a lost file in inst/shiny/dta_app/ would otherwise only surface when
-# a user runs run_dta_app().
+# The Shiny app is shipped in inst/ and auto-sourced at launch. These tests give
+# a precise message for a syntax error or a lost file in inst/shiny/dta_app/,
+# before the server tests fail on it less clearly.
 
 test_that("the bundled app ships the files run_dta_app() needs", {
   app_dir <- .shiny_app_dir()
@@ -16,8 +15,7 @@ test_that("the bundled app ships the files run_dta_app() needs", {
 test_that("app.R parses and ends by constructing the app object", {
   app_file <- file.path(.shiny_app_dir(), "app.R")
 
-  # parse() is the only cheap way to catch a syntax error in a 3,700-line file
-  # that no other test loads.
+  # parse() is a cheap way to catch a syntax error and to name its line.
   exprs <- parse(app_file, keep.source = FALSE)
   expect_gt(length(exprs), 0)
 

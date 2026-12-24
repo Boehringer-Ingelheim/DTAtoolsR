@@ -13,16 +13,18 @@ max_number_of_files(x, ...)
 max_number_of_files(x, ...)
 }
 \arguments{
-\item{x}{An object of class \code{DTAFile}.}
+\item{x}{An object of class \code{DTAFile} or \code{DTADataSet}.}
 
 \item{...}{Not used by current methods; reserved for future extensions.}
 }
 \value{
-numeric: number of files
+numeric: number of files. A dataset's maximum is \code{Inf} when one
+of its handlers sets none; a handler returns \code{NULL} for an unset bound.
 
-numeric: number of files
+numeric: number of files. A dataset's maximum is \code{Inf} when one
+of its handlers sets none; a handler returns \code{NULL} for an unset bound.
 
-The number of files.
+The number of files, or \code{NULL} for a bound that is not set.
 }
 \description{
 S7 generic. Returns the maximum number of files expected — either a

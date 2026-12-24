@@ -2,16 +2,14 @@
 #
 # What does a larger read block actually cost?
 #
-# `DTAtools.stream_block_size` is the one knob that moves a delimited scan's
-# peak memory: `batch_rows` only slices a batch that is already larger, so on a
-# delimited file the block IS the batch. The default was Arrow's own 1 MiB for
-# as long as nobody had measured the trade, which left the choice resting on
-# the phrase "a proportional cost in resident memory" -- true, but silent about
-# the constant, and the constant is what decides whether a default is safe on a
-# small machine.
+# `DTAtools.stream_block_size` sets how large a delimited scan's batches are:
+# `batch_rows` only slices a batch that is already larger, so on a delimited
+# file the block IS the batch. The default was Arrow's own 1 MiB for
+# as long as nobody had measured what a larger block costs in memory, and that
+# is what decides whether a default is safe on a small machine.
 #
-# This benchmark measures the constant. It sweeps the block size over one
-# fixture and reports, for each:
+# This benchmark measures it. It sweeps the block size over one fixture and
+# reports, for each:
 #
 #   * rows per batch -- what the block buys, and whether a batch clears
 #     `DTAtools.stream_arrow_numeric_min_rows` so the Arrow numeric parse can
@@ -29,11 +27,11 @@
 # script re-invokes itself rather than looping.
 #
 # Every replicate is written to benchmarks/block_size.csv, not a summary of
-# them. The memory columns repeat exactly and need no replication to be
-# believed; the elapsed column does not, and a claim about speed made from one
-# run of each is how a benchmark comes to assert a difference smaller than its
-# own noise. Anything quoted from this file elsewhere in the package should be
-# checkable against the rows, which means the rows have to be there.
+# them. The memory columns differ little between replicates and the elapsed
+# column by seconds, and a claim about speed made from one run of each is how a
+# benchmark comes to assert a difference smaller than its own noise. Anything
+# quoted from this file elsewhere in the package should be checkable against
+# the rows, which means the rows have to be there.
 #
 # Usage:
 #   Rscript benchmarks/bench_block_size.R
@@ -43,7 +41,7 @@
 # The `--cols` sweep is worth running before trusting the default on a wide
 # delivery: rows per batch is about the block divided by the width of a row, so
 # a file at 2 KB a row gets a tenth of the batch this fixture does out of the
-# same 8 MiB, and correspondingly less of the benefit for the same memory.
+# same 8 MiB, and correspondingly less of the benefit.
 
 args <- commandArgs(trailingOnly = TRUE)
 
@@ -360,16 +358,14 @@ print(by_block, row.names = FALSE)
 message("")
 
 message(sprintf(
-  "pool peak varied by at most %.1f MB across %d replicates -- it is deterministic;",
+  "pool peak varied by at most %.1f MB across %d replicates;",
   max(by_block$pool_spread), reps
 ))
-message("time is not, so it is reported as a median with its full range.")
+message("time is reported as a median with its full range.")
 message("")
 
-# Segment slopes, not one line through the ends. The pool has a knee: below
-# the point where read-ahead dominates it is mostly the accumulator floor, and
-# quoting a single average across the whole sweep would attribute the shallow
-# early segments to the steep later ones.
+# Segment slopes, not one line through the ends: a single average across the
+# whole sweep would attribute a shallow segment to a steep one.
 if (nrow(by_block) > 1) {
   message("marginal cost of the next MiB of block:")
   for (i in seq_len(nrow(by_block) - 1L)) {
@@ -382,11 +378,7 @@ if (nrow(by_block) > 1) {
       lo$pool_mb, hi$pool_mb
     ))
   }
-  message(sprintf(
-    "  against %d cpu threads -- where read-ahead dominates, the marginal cost",
-    arrow::cpu_count()
-  ))
-  message("  is close to one block in flight per thread.")
+  message(sprintf("  measured with %d cpu threads.", arrow::cpu_count()))
 }
 message("")
 
@@ -414,7 +406,7 @@ if (nrow(engaged) > 0) {
 capped <- by_block[by_block$max_rows >= batch_rows, , drop = FALSE]
 if (nrow(capped) > 0) {
   message(sprintf(
-    "batch_rows (%s) becomes binding at %.0f MiB: past there the block buys read-ahead and no rows",
+    "batch_rows (%s) becomes binding at %.0f MiB: past there the largest batch cannot grow",
     format(batch_rows, big.mark = ","),
     min(capped$block_mib)
   ))
