@@ -1264,3 +1264,23 @@ test_that("the Inputs section names a lazy query and a one-shot stream for what 
   expect_true(is.na(inputs$`Source file`[[2]]))
   expect_true(all(is.na(inputs$`Content hash`)))
 })
+
+test_that("the table of failing rows writes large round numbers and durations in plain digits", {
+  rows <- data.frame(
+    Row = c(100000, 2),
+    N = c(100000, 0.00001),
+    WAIT = as.difftime(c(100000, 1.5), units = "secs"),
+    CLOCK = hms::as_hms(c(100000, 61))
+  )
+  html <- .report_kv_table_html(rows)
+  cells <- xml2::xml_text(xml2::xml_find_all(xml2::read_html(html), ".//td"))
+  # An hms is a time and stays one.
+  expect_identical(cells, c("100000", "100000", "100000", "27:46:40", "2", "0.00001", "1.5", "00:01:01"))
+  panel <- .report_inspect_panel_html(data.frame(
+    id = 1, type = "rule", message = "m",
+    failing_wait = as.difftime(100000, units = "secs")
+  ))
+  technical <- xml2::xml_find_all(xml2::read_html(panel), ".//table[contains(@class, 'inspect-kv-table')]//tr")
+  cells <- lapply(technical, function(tr) xml2::xml_text(xml2::xml_find_all(tr, ".//td")))
+  expect_identical(Filter(function(x) x[[1]] == "failing_wait", cells), list(c("failing_wait", "100000")))
+})

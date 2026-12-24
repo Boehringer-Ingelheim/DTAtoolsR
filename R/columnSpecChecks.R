@@ -536,8 +536,8 @@ dta_numeric_text <- function(x) {
 #' permitted value that is a number, and the Length), and in the technical
 #' detail of a finding in the validation report (the offending data value, the
 #' other values of the row, the permitted values, the constant and the bounds
-#' of the specification, the row numbers and the counts there). The table of
-#' failing rows of that report is not written by it. [dta_numeric_text()] is the
+#' of the specification, the row numbers and the counts there, and the numbers in
+#' its table of failing rows). [dta_numeric_text()] is the
 #' text a value is *matched* as and keeps its own rules: a `pattern` of a number
 #' column is matched against it and not against the text a finding shows, so a
 #' finding that shows `0.3333333333333333` was matched as `0.333333333333333`.
