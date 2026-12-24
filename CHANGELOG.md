@@ -67,6 +67,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- `write_table_to_file()` refuses a table from which the import left values out.
+  A value that cannot be read as its declared type (text in a `SAS Num` column,
+  say) is missing in the loaded table, and it was written as an empty cell, so
+  the written file could validate clean where the delivery had failed. The call
+  now stops with class `dta_import_values_lost`, names the number of such values,
+  the first one and the columns, and writes nothing. It refuses only while such a
+  column is still in the table and still has a missing value, so a table repaired
+  in R (the value filled in, the row or the column dropped) is written. A column
+  that was repaired but holds another blank is refused too: fill or remove its
+  missing values, or correct the delivery and load it again. A CSV or TSV
+  delivery loaded with `stream = "always"` keeps the delivered text of such a
+  value, and that text is what is written. Renaming the column, or building a
+  new data frame from the table, loses the refusal (see
+  `?write_table_to_file`).
 - A template's `datasets:` reference with a directory part (`../x.yaml`,
   `sub/x.yaml`, an absolute path) that did not resolve inside the template's
   folder was answered with a bundled file of the same name, if there was one:

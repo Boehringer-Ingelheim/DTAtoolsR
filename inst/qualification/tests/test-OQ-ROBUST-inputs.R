@@ -510,7 +510,12 @@ test_that("OQ-ROBUST-014 | two validations of one delivery agree, and so do two 
   second <- qa_messages_norm(check(ri_load(path), persist = FALSE, quiet = TRUE))
   qa_step("two validations report the same messages", first, second)
 
-  ds <- check(ri_load(path), persist = FALSE, quiet = TRUE)
+  # A table holding a value the import could not read as a number is refused by
+  # write_table_to_file() (REQ-EXPORT-026), so the exports are of a delivery
+  # whose values all read, still with its over-long identifier.
+  readable <- file.path(dir, "readable.csv")
+  writeLines(c("ID,AGE", "A0000001,30", "TOOLONGFORTHIS,40", "A0000003,50"), readable)
+  ds <- check(ri_load(readable), persist = FALSE, quiet = TRUE)
   table_name <- names(tables(ds))[[1]]
   out_one <- file.path(dir, "export-one.tsv")
   out_two <- file.path(dir, "export-two.tsv")

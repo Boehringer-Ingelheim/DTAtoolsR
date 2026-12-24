@@ -583,6 +583,9 @@ dta_coerce_column <- function(values, target) {
 #'   the issues attached and -- for an Arrow table -- the content stamp) and
 #'   `issues` (a data.frame in the shape of [dta_empty_import_errors()],
 #'   carrying the exact error count in its `"n_import_errors"` attribute).
+#'   A table with issues also carries a `"dta_import_lost"` attribute for
+#'   [write_table_to_file()]: one row per column that this or an earlier typing
+#'   of it could not read, with the number of such values and one of them.
 #' @keywords internal
 dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_per_column = dta_import_max_rows_per_column) {
   was_arrow <- inherits(table, "Table") || inherits(table, "ArrowTabular")
@@ -597,6 +600,9 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
   # exceed `.Machine$integer.max` on a wide dirty table, and an integer
   # accumulator silently becomes `NA` there. See `dta_narrow_count()`.
   n_total <- 0
+  # One row per column this typing could not read, with the exact count.
+  lost <- list()
+  earlier <- attr(df, "dta_import_lost", exact = TRUE)
   changed <- FALSE
 
   # Per-column work happens on the bare list and the data.frame is rebuilt once
@@ -661,6 +667,15 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
       reason = kept_reason,
       stringsAsFactors = FALSE
     )
+    lost[[length(lost) + 1L]] <- data.frame(
+      column = column,
+      # What an earlier typing lost in this column counts only as far as values
+      # are still missing. That is an upper bound where the column also holds
+      # other blanks: they cannot be told from the values lost earlier.
+      n = as.double(min(n_offending + sum(earlier$n[earlier$column == column]), sum(is.na(coerced$values)))),
+      raw = parts[[length(parts)]]$raw[[1]],
+      stringsAsFactors = FALSE
+    )
   }
 
   issues <- if (length(parts) == 0) {
@@ -691,6 +706,10 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
 
   if (nrow(issues) > 0) {
     attr(df, "dta_import_issues") <- issues
+    # One row per column. The issues describe this typing only; a column an
+    # earlier one could not read stays guarded in write_table_to_file().
+    new <- do.call(rbind, lost)
+    attr(df, "dta_import_lost") <- rbind(earlier[!earlier$column %in% new$column, ], new)
   }
 
   # Stamped AFTER the issues are attached, so the digest covers them. `check()`

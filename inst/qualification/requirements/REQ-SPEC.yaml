@@ -201,14 +201,23 @@ requirements:
 
   - id: REQ-SPEC-019
     text: >
-      columns(), labels(), names() and colspec() shall report a specification's
-      column identifiers, their labels, and the specification of a column
-      named or positioned, and colspec() shall raise a condition for an
-      identifier or position the specification does not contain.
+      columns() and names() shall report a specification's column identifiers
+      in the order the specification declares them, and colspec() shall return
+      the specification of a column named or positioned, carrying the label
+      the specification gives it, and shall raise a condition for an
+      identifier or position the specification does not contain. labels() of a
+      tabular dataset shall report the names of its loaded tables, in the order
+      they are held, and labels() of a column specification collection the
+      column identifiers.
     risk: medium
     category: interface
     covers: [columns, labels, names, colspec]
     source: R/DTA-class.R
+    notes: >
+      This read as though labels() reported the labels of the columns. It never
+      did: on a dataset it is documented to report table names, and a
+      collection has no method of its own, so base R's default answers with
+      names(). A column's label is read from the column.
 
   - id: REQ-SPEC-020
     text: >

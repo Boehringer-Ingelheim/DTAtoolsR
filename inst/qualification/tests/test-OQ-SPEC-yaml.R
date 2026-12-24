@@ -15,6 +15,81 @@ sy_example <- function(...) {
   path
 }
 
+# What clinical_dta.yaml declares for its dataset, copied from the file by hand.
+sy_ids <- c(
+  "STUDYID", "VISIT", "AGE", "GENDER", "INCLUDE", "HEIGHT", "WEIGHT", "BMI",
+  "STATUS", "CONSENT", "CONSENT_DATE", "AE_TERM", "SAE_TERM", "SUBJECT_ID"
+)
+sy_labels <- stats::setNames(c(
+  "Study Identifier", "Visit", "Age", "Gender", "Include in analysis",
+  "Height (cm)", "Weight (kg)", "Body Mass Index", "Visit Status",
+  "Consent Given", "Consent Date", "Adverse Event Term",
+  "Serious Adverse Event Term", "Subject Identifier"
+), sy_ids)
+sy_descriptions <- stats::setNames(c(
+  "Unique study ID", "Visit code", "Age in years", "Gender of subject",
+  "Flag for inclusion", "Height in centimeters", "Weight in kilograms",
+  "Calculated BMI", "Status of visit", "Consent status", "Date of consent",
+  "Adverse event term", "Serious adverse event term", "Unique subject ID"
+), sy_ids)
+# Each rule as the file writes it: what it applies to, its limits and outcome.
+sy_grouped <- function(description, conditions, constraint, if_name, then_name) {
+  list(
+    type = "group_condition", description = description, group_by = "SUBJECT_ID",
+    conditions = conditions,
+    constraints = list(list(
+      id = constraint, type = "requires", "if" = if_name, then = then_name,
+      if_scope = "any", then_scope = "all"
+    ))
+  )
+}
+sy_when <- function(column, value, then) {
+  list(type = "col_condition", condition = stats::setNames(list(list(equals = value)), column), then = then)
+}
+sy_bodies <- list(
+  rule_equal_example = sy_when("VISIT", "V03", list(STATUS = list(equals = "COMPLETED"))),
+  rule_unequal_example = sy_when("VISIT", "V03", list(STATUS = list(not_equals = "DROPPED"))),
+  rule_range_example = list(type = "col_range", columns = "AGE", min = 18, max = 65),
+  rule_dependency_example = sy_when("CONSENT", "YES", list(CONSENT_DATE = list(empty = FALSE))),
+  rule_unique_example = list(type = "col_unique", columns = c("SUBJECT_ID", "VISIT")),
+  check_col_condition_example = sy_when("VISIT", "V03", list(
+    STATUS = list(equals = "COMPLETED"),
+    VISIT = list(`in` = c("V03", "EOT")),
+    AGE = list(min = 10, max = 100),
+    WEIGHT = list(greater_equal = 5)
+  )),
+  group_condition_pass_example = sy_grouped(
+    "Grouped pass showcase - every row with a visit must have status",
+    list(
+      c_has_visit = list(VISIT = list(empty = FALSE)),
+      c_has_status = list(STATUS = list(empty = FALSE))
+    ),
+    "visit_requires_status", "c_has_visit", "c_has_status"
+  ),
+  group_condition_fail_example = sy_grouped(
+    "Grouped fail showcase - consented records need a consent date",
+    list(
+      c_consent_yes = list(CONSENT = list(equals = "YES")),
+      c_consent_date_present = list(CONSENT_DATE = list(empty = FALSE))
+    ),
+    "consent_requires_date_grouped", "c_consent_yes", "c_consent_date_present"
+  )
+)
+# A loaded rule in the same shape: unset parts left out, numbers as doubles.
+sy_plain <- function(x) {
+  if (is.list(x)) {
+    return(lapply(Filter(Negate(is.null), x), sy_plain))
+  }
+  if (is.numeric(x)) as.numeric(x) else x
+}
+sy_rule_contents <- function(rules) {
+  contents <- lapply(unname(rules), function(r) {
+    parts <- S7::props(r)
+    sy_plain(parts[names(parts) != "id"])
+  })
+  stats::setNames(contents, vapply(unname(rules), function(r) r@id, character(1)))
+}
+
 test_that("OQ-SPEC-001 | the shipped specification reads into a complete transfer object | REQ-SPEC-001", {
   dta <- read_dta_from_yaml(sy_example("clinical_dta.yaml"))
 
@@ -34,10 +109,28 @@ test_that("OQ-SPEC-001 | the shipped specification reads into a complete transfe
     list(id = "clinical_data", name = "Clinical data table", description_starts = lead),
     list(id = ds@id, name = ds@name, description_starts = substr(ds@description, 1, nchar(lead)))
   )
-  qa_check("it declares at least one file handler", length(files(ds)) >= 1)
-  qa_check("it declares column specifications", length(columns(ds)) > 0)
-  qa_check("it declares rules", length(rules(specs(ds))) > 0)
-  qa_check("and the transfer carries its metadata", inherits(metadata(dta), "DTAtools::DTAMetaData"))
+  qa_step(
+    "it carries the file handler the file declares",
+    "clinical_data.*.csv$", unname(vapply(files(ds), function(h) h@filename, character(1)))
+  )
+  qa_step("it carries the column specifications, in file order", sy_ids, names(columns(ds)))
+  qa_step(
+    "each with the label and the description the file gives it",
+    list(label = sy_labels, description = sy_descriptions),
+    list(
+      label = vapply(columns(ds), function(c) c@label, character(1)),
+      description = vapply(columns(ds), function(c) c@description, character(1))
+    )
+  )
+  qa_step(
+    "it carries the rules, with their limits and outcomes, in file order",
+    sy_bodies, sy_rule_contents(rules(specs(ds)))
+  )
+  qa_step(
+    "and the transfer carries the metadata the file declares",
+    list(title = "Clinical Data Specification", version = "0.1"),
+    list(title = metadata(dta)@title, version = metadata(dta)@version)
+  )
 })
 
 test_that("OQ-SPEC-002 | a single-dataset specification reads on its own | REQ-SPEC-002", {
@@ -46,7 +139,31 @@ test_that("OQ-SPEC-002 | a single-dataset specification reads on its own | REQ-S
   qa_check("a dataset is built", inherits(ds, "DTAtools::DTADataSet"))
   qa_step("with the id the specification gives", "gf_data_specs_pattern", ds@id)
   qa_step("and the label the specification gives", "Genomic Findings data table", ds@name)
-  qa_check("and with column specifications", length(names(specs(ds))) > 0)
+  qa_step(
+    "and with the column specifications the file declares",
+    c(
+      "STUDYID", "DOMAIN", "SUBJIDN", "GFGRPID", "GFREFID", "GFTESTCD", "GFTEST",
+      "GFTSTDTL", "GFCAT", "GFORRES", "GFORRESU", "GFORREF", "GFRESCAT",
+      "GFGENREF", "GFSYM", "GFGENLOC", "GFGENSR", "GFSEQID", "GFPVRID", "GFSTAT",
+      "GFREASND", "GFNAM", "GFSPEC", "MATRIX", "GFMETHOD", "GFANMETH", "VISIT",
+      "GFDTC", "GFTPT", "GFTPTREF", "GFTPTNUM", "GFSIGDTL", "SWVER"
+    ),
+    names(specs(ds))
+  )
+  # The file writes "GFORRES must have a range"; a rule read from YAML has the
+  # spaces of its id written as underscores (REQ-SPEC-033).
+  qa_step(
+    "its rules",
+    c(
+      "check_equals", "unequal_check", "unique_check", "GFORRES_must_have_a_range",
+      "dependency_check", "mutual_exclusivity_check", "overlap_check"
+    ),
+    unname(vapply(rules(specs(ds)), function(r) r@id, character(1)))
+  )
+  qa_step(
+    "and its file handler",
+    "gf_data_small_smirna.tsv", unname(vapply(files(ds), function(h) h@filename, character(1)))
+  )
 })
 
 test_that("OQ-SPEC-003 | a column specification file reads into a collection | REQ-SPEC-003", {
@@ -103,25 +220,91 @@ test_that("OQ-SPEC-003 | a column specification file reads into a collection | R
 
 test_that("OQ-SPEC-004 | the parsed form of a specification builds the same object | REQ-SPEC-004", {
   path <- sy_example("clinical_dta.yaml")
-  from_file <- read_dta_from_yaml(path)
-  from_list <- dta_from_list(yaml::read_yaml(path))
+  parsed <- yaml::read_yaml(path)
+  entry <- parsed$datasets[[1]]
 
-  # The YAML reader parses and then delegates to the list constructor. If the
-  # two disagreed, the file and its parsed form would describe different
-  # agreements, and which one applied would depend on how it was loaded.
+  # What the file declares, written out by hand: comparing the two readers with
+  # each other alone would pass with whatever both of them lost.
+  by_id <- function(x) stats::setNames(x, sy_ids)
+  declared <- list(
+    type = by_id(c(
+      "SAS Char", "SAS Char", "SAS Num", "SAS Char", "SAS Char", "SAS Num",
+      "SAS Num", "SAS Num", "SAS Char", "SAS Char", "SAS Char", "SAS Char",
+      "SAS Char", "SAS Char"
+    )),
+    nullable = by_id(sy_ids %in% c("INCLUDE", "STATUS", "CONSENT", "CONSENT_DATE", "AE_TERM", "SAE_TERM")),
+    length = by_id(c(10, 12, NA, NA, 1, rep(NA, 9))),
+    values = list(
+      STUDYID = "1234-5678",
+      VISIT = c("V01", "V02", "V03", "EOT"),
+      GENDER = c("Male", "Female", "Other"),
+      INCLUDE = c("Y", "N"),
+      STATUS = c("COMPLETED", "DROPPED", "PENDING"),
+      CONSENT = c("YES", "NO")
+    ),
+    label = sy_labels,
+    description = sy_descriptions,
+    rules = sy_bodies
+  )
+  handler <- list(filename = "clinical_data.*.csv$", pattern = TRUE, min = 1, max = 1, csv = TRUE)
+
+  described <- function(collection) {
+    columns <- stats::setNames(
+      lapply(names(collection), function(id) colspec(collection, id)),
+      names(collection)
+    )
+    with_values <- Filter(function(column) length(column@values) > 0, columns)
+    list(
+      type = vapply(columns, function(c) paste(c@structure@backend, c@structure@type), character(1)),
+      nullable = vapply(columns, function(c) c@nullable, logical(1)),
+      length = vapply(
+        columns,
+        function(c) if (is.null(c@structure@length)) NA_real_ else as.numeric(c@structure@length),
+        numeric(1)
+      ),
+      values = lapply(with_values, function(c) as.character(unlist(c@values))),
+      label = vapply(columns, function(c) c@label, character(1)),
+      description = vapply(columns, function(c) c@description, character(1)),
+      rules = sy_rule_contents(rules(collection))
+    )
+  }
+  handlers <- function(x) {
+    lapply(unname(x), function(h) {
+      list(
+        filename = h@filename, pattern = h@pattern,
+        min = as.numeric(h@min_number_of_files), max = as.numeric(h@max_number_of_files),
+        csv = inherits(h, "DTAtools::DTAFileCSV")
+      )
+    })
+  }
+
+  from_file <- read_dta_from_yaml(path)[["clinical_data"]]
+  from_list <- dta_from_list(parsed)[["clinical_data"]]
+  from_entry <- dta_dataset_from_list(entry)
+
+  built <- list(
+    "read_dta_from_yaml()" = from_file,
+    "dta_from_list()" = from_list,
+    "dta_dataset_from_list()" = from_entry
+  )
+  for (reader in names(built)) {
+    qa_step(
+      paste(reader, "builds the columns and rules the file declares"),
+      declared, described(specs(built[[reader]]))
+    )
+    qa_step(
+      paste(reader, "builds the file handler the file declares"),
+      list(handler), handlers(files(built[[reader]]))
+    )
+  }
+
   qa_step(
-    "the same datasets are built either way",
-    names(datasets(from_file)), names(datasets(from_list))
+    "specs_from_list() builds the same columns and rules from the parsed entry",
+    declared, described(specs_from_list(entry$columns, entry$rules))
   )
   qa_step(
-    "with the same columns",
-    names(columns(from_file[["clinical_data"]])),
-    names(columns(from_list[["clinical_data"]]))
-  )
-  qa_step(
-    "and the same rules",
-    vapply(rules(specs(from_file[["clinical_data"]])), function(r) r@id, character(1)),
-    vapply(rules(specs(from_list[["clinical_data"]])), function(r) r@id, character(1))
+    "dta_file_handlers_from_list() builds the same file handler",
+    list(handler), handlers(dta_file_handlers_from_list(entry$files))
   )
 })
 
