@@ -22,10 +22,7 @@ cat("Verdict:", verdict, "\n")
 if (!verdict %in% c("PASS", "PASS WITH NOT-EXECUTED TESTS")) {
   # Name what failed: the job log is readable without fetching the evidence.
   log <- readLines(file.path(bundle, "run.log"), warn = FALSE)
-  for (f in list.files(bundle, "^expectations[.]csv$", recursive = TRUE, full.names = TRUE)) {
-    e <- read.csv(f)
-    for (m in e$message[e$type %in% c("failure", "error")]) cat("FULL[", nchar(m), "] ...", substr(m, max(1, nchar(m) - 3000), nchar(m)), "\n")
-  }
+  writeLines(grep("\t(failure|error)\t", log, value = TRUE))
   stop("The qualification run did not pass (verdict: ", verdict, ").")
 }
 
