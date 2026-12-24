@@ -476,12 +476,21 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
               )
             )
           }
+          spec <- by_id[[col_name]]
+          if (is.null(spec)) next
+          # A number against a text column: YAML has already dropped any
+          # trailing zero (`1.10` is 1.1), so the value no longer matches the
+          # text the data holds, and `not_equals` then passes it.
+          if (is.null(spec@values) && is.numeric(vals) && identical(fam, "text")) {
+            fb$add(
+              "rule", rid, "warning", "rule_condition_value_unfit",
+              sprintf("%s: a number was written where the column holds text; YAML drops leading and trailing zeros, so quote the value.", where)
+            )
+          }
           # A negated comparison against a value outside the codelist is always
           # true: pointless but harmless, so it is not reported.
           positive <- op %in% c("equals", "equal", "in")
           if (!positive) next
-          spec <- by_id[[col_name]]
-          if (is.null(spec)) next
 
           if (!is.null(spec@values)) {
             if (!is.null(as_logical)) {
@@ -521,15 +530,6 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
                 )
               )
             }
-            # A number against a text column: YAML has already dropped any
-            # leading zero or trailing zero (`01` is 1, `1.10` is 1.1), so the
-            # value no longer matches the text the data holds.
-            if (is.numeric(vals) && identical(fam, "text")) {
-              fb$add(
-                "rule", rid, "warning", "rule_condition_value_unfit",
-                sprintf("%s: a number was written where the column holds text; YAML drops leading and trailing zeros, so quote the value.", where)
-              )
-            }
             if (length(problems) > 0L) {
               fb$add(
                 "rule", rid, "error", "rule_condition_value_unfit",
@@ -558,7 +558,10 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
 #' itself, so an inconsistent specification can never exist as an object.
 #'
 #' @section Codes:
-#' Errors: `yaml_unreadable`, `document_field_unknown` (a top-level key other
+#' Errors: `yaml_unreadable`, `yaml_value_rewritten` (a YAML file writes,
+#' without quotes, a whole number that is read as another value: with a leading
+#' zero, as octal; with `0x`, as hexadecimal; with a leading `+`; or beyond the
+#' 32-bit range or with a comma, as missing), `document_field_unknown` (a top-level key other
 #' than `metadata`, `containers` and `datasets`), `metadata_invalid`,
 #' `dataset_invalid`, `dataset_field_unknown` (a dataset key no dataset type
 #' has, a misspelt or abbreviated one included), `key_duplicate` (the document,
@@ -688,6 +691,42 @@ dta_lint_row <- function(dataset, object, id, severity, code, message) {
   dta_lint_with_dataset(fb$get(), dataset)
 }
 
+# The unquoted scalars of a YAML file that are read as another value than the
+# one written: a leading zero makes a whole number octal (010 is 8, and 007
+# loses its zeros), 0x hexadecimal, a leading + is dropped, and a whole number
+# beyond 32 bits, or one with a comma, is read as missing. An error for each,
+# since nothing downstream can tell what was written.
+dta_lint_yaml_rewritten <- function(path) {
+  found <- character(0)
+  note <- function(x) {
+    found <<- c(found, x)
+    x
+  }
+  whole <- function(x) {
+    if (!identical(as.character(suppressWarnings(as.integer(x))), x)) note(x)
+    x
+  }
+  tryCatch(
+    suppressWarnings(yaml::read_yaml(
+      path,
+      handlers = list(int = whole, "int#oct" = note, "int#hex" = note)
+    )),
+    error = function(e) NULL # lint_dta() reports an unreadable file as such
+  )
+  out <- dta_lint_empty()
+  for (text in unique(found)) {
+    read <- suppressWarnings(yaml::yaml.load(text))
+    out <- rbind(out, dta_lint_row(
+      "", "document", NA_character_, "error", "yaml_value_rewritten",
+      sprintf(
+        "YAML reads the unquoted %s as %s. Quote it ('%s') where it is text; write a number in plain digits, one beyond 2147483647 with '.0'.",
+        text, if (is.na(read)) "a missing value" else format(read), text
+      )
+    ))
+  }
+  out
+}
+
 dta_lint_path <- function(path) {
   if (!file.exists(path)) {
     cli::cli_abort("YAML file does not exist: {.file {path}}", class = "dta_file_not_found")
@@ -711,7 +750,7 @@ dta_lint_path <- function(path) {
       "The file does not hold a YAML mapping."
     ))
   }
-  out <- dta_lint_list(raw)
+  out <- rbind(dta_lint_yaml_rewritten(path), dta_lint_list(raw))
   version <- raw[["metadata"]][["version"]]
   if (is.list(raw[["metadata"]]) && !is.null(version) && !is.character(version)) {
     out <- rbind(out, dta_lint_row(

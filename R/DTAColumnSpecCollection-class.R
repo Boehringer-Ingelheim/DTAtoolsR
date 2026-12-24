@@ -360,7 +360,10 @@ import_specs_from_yaml <- function(file) {
   }
 
   # Every problem at once, before any constructor stops at the first.
-  dta_lint_enforce(lint_dta(list(columns = yaml$columns, rules = yaml$rules)))
+  dta_lint_enforce(rbind(
+    dta_lint_yaml_rewritten(file),
+    lint_dta(list(columns = yaml$columns, rules = yaml$rules))
+  ))
 
   columns <- yaml$columns
 

@@ -989,9 +989,13 @@ header line or without a row label column; sparse and single-cell formats;
   zeros. Unquoted `yes/no/on/off/y/n` become booleans, `1.10` becomes `1.1`.
 - `values` for a text column: quote them all. For a numeric column, unquoted numbers.
   For an `R logical` column quote `"TRUE"` and `"FALSE"` as well.
-- An unquoted whole number written with a leading zero and only the digits 0 to 7
-  is read as octal (`010` is 8), and one beyond 2147483647 is read as missing.
-  Write numbers without leading zeros.
+- A whole number that YAML would not read as written is refused
+  (`yaml_value_rewritten`): with a leading zero and only the digits 0 to 7 it is
+  octal (`010` is 8), `0x1F` is 31, a leading `+` is dropped, and one beyond
+  2147483647, or with a comma, is missing. Quote it where it is text; write a
+  number in plain digits, a very large one with `.0`.
+- A number with a decimal point is read as that number, so `1.10` is `1.1`. On a
+  text column quote it, or `not_equals: 1.10` passes a delivered `1.10`.
 - An R date/time `format` that holds a colon followed by a space (`%H: %M`) must
   be quoted: `format: 'R %H: %M'`. Unquoted, the file is unreadable.
 - Regexes: in double quotes, backslashes are doubled (`"\\."`); in single

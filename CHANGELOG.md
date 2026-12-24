@@ -67,6 +67,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- A YAML specification that writes, without quotes, a whole number YAML reads as
+  another value is refused, and `lint_dta()` reports it as
+  `yaml_value_rewritten`: `010` was read as 8 and `007` as 7, `0x1F` as 31, `+5`
+  as 5, and `2147483648` or `1,000` as missing, so `not_in: [2147483648]` and
+  `not_equals: 010` passed the very value they exclude. Quote the value where it
+  is text. A number with a decimal point is still read as before; against a text
+  column it now also warns for `not_equals` and `not_in`.
+- A rule operand that YAML reads as `TRUE` or `FALSE` (an unquoted `Y` or `N`)
+  is refused on a column that declares no type too, in a list that holds text as
+  well, and as a `pattern`. Such a rule never applied, or excluded nothing.
+- A logical column under a numeric type (`SAS Num`, `SAS Int`, `R numeric`,
+  `R integer`) fails the type check. It was read as 1 and 0 and passed.
+- A `NaN` in a numeric column that must not be missing is reported also when the
+  table is backed by Arrow (a data frame read by Arrow, a Parquet delivery). It
+  passed unless the column held another missing value.
+- A `w.d` format reports more decimals than `d` in a large number too:
+  `5000000.129` passed `12.2`.
+- A rule built in R with a `Date` bound on a date-time column, or a date-time
+  bound on a `Date` column, compared days with seconds. A `Date` now means its
+  midnight in the column's time zone, and a date-time is a date only at
+  midnight.
+- A rule that names a column twice in a clause, or an operator twice for a
+  column, is refused (`dta_condition_duplicate_error`); only the first entry
+  was read.
+- 64-bit integers (`bit64::integer64`) are compared with numbers exactly in
+  codelists, bounds and rules. A bound of 64 bits cut the fraction off the data,
+  so a maximum of 1 let 1.5 pass, and `c()` or `unlist()` of such a bound beside
+  a number read its bits. `bit64` is now imported.
+- A Word table's `Nullable` cell that still holds the form's choice (`Yes / No`,
+  `Y or N`, `?`, `TBD`, `to be confirmed`) is refused instead of read as yes.
 - A specification that lists an unquoted number beside text for a text column,
   such as `values: [007, "A"]`, warns like one that lists only numbers. The
   number was turned into text (`"7"`) without a word.

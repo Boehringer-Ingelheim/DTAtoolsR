@@ -1610,3 +1610,70 @@ test_that("a logical operand is refused on any column not declared logical", {
   expect_identical(lint(list(`in` = list("N", NA))), character(0))
   expect_identical(lint(list(equals = FALSE), "R logical"), character(0))
 })
+
+test_that("a YAML number that is not read as written refuses the specification", {
+  spec_file <- function(operand) {
+    file <- tempfile(fileext = ".yaml")
+    writeLines(c(
+      "columns:",
+      "  - {id: V, type: SAS Char, nullable: false}",
+      "rules:",
+      "  - id: r",
+      "    type: col_condition",
+      "    condition:",
+      "      V:",
+      # In a flow mapping the comma of 1,000 would separate two entries.
+      sprintf("        not_equals: %s", operand),
+      "    then: {V: {empty: true}}"
+    ), file)
+    file
+  }
+  # 007 is 7, 010 is the octal 8, 0x1F is 31, +5 is 5; the last two are read as
+  # missing. Each passed the very text it was written to exclude.
+  for (written in c("007", "010", "0x1F", "+5", "2147483648", "1,000")) {
+    file <- spec_file(written)
+    found <- suppressWarnings(lint_dta(file))
+    refused <- found[found$code == "yaml_value_rewritten", ]
+    expect_identical(refused$severity, "error", info = written)
+    expect_match(refused$message, paste("unquoted", written), fixed = TRUE)
+    expect_error(
+      suppressWarnings(import_specs_from_yaml(file)),
+      class = "dta_lint_error"
+    )
+  }
+  # Quoted it is text; plain digits are the number.
+  for (written in c("'010'", "\"2147483648\"", "0", "10", "08", "12:30")) {
+    found <- suppressWarnings(lint_dta(spec_file(written)))
+    expect_false("yaml_value_rewritten" %in% found$code, info = written)
+  }
+  # A dataset and a document are read through the same check.
+  dataset <- tempfile(fileext = ".yaml")
+  writeLines(c(
+    "id: D", "type: tabular",
+    "columns:", "  - {id: V, type: SAS Num, values: [010]}"
+  ), dataset)
+  expect_error(read_dataset_from_yaml(dataset), class = "dta_lint_error")
+  document <- tempfile(fileext = ".yaml")
+  writeLines(c(
+    "datasets:", "  - id: D", "    type: tabular",
+    "    columns:", "      - {id: V, type: SAS Num, values: [010]}"
+  ), document)
+  expect_error(read_dta_from_yaml(document), class = "dta_lint_error")
+})
+
+test_that("an unquoted decimal against a text column warns for negated operators too", {
+  # 1.10 is read as 1.1, so not_equals passes a delivered 1.10.
+  file <- tempfile(fileext = ".yaml")
+  writeLines(c(
+    "columns:",
+    "  - {id: V, type: SAS Char, nullable: false}",
+    "rules:",
+    "  - id: r",
+    "    type: col_condition",
+    "    condition: {V: {not_equals: 1.10}}",
+    "    then: {V: {empty: true}}"
+  ), file)
+  found <- lint_dta(file)
+  expect_identical(found$severity, "warning")
+  expect_identical(found$code, "rule_condition_value_unfit")
+})

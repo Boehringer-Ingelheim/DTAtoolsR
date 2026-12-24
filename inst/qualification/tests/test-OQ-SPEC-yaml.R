@@ -436,23 +436,23 @@ test_that("OQ-SPEC-006 | a code written with leading zeros stays text | REQ-SPEC
     )
     said
   }
-  bare <- warnings_of("unquoted.yaml", "SAS Char", c("      - 007", "      - 010"))
+  bare <- warnings_of("unquoted.yaml", "SAS Char", c("      - 7", "      - 10"))
   qa_step(
     "unquoted values on a text column raise one warning, naming the column and that they are numbers",
     list(warnings = 1L, column = TRUE, numbers = TRUE),
     list(warnings = length(bare), column = any(grepl("CODE", bare, fixed = TRUE)), numbers = any(grepl("numbers", bare, fixed = TRUE)))
   )
-  mixed <- warnings_of("mixed.yaml", "SAS Char", c("      - 007", '      - "A"'))
+  mixed <- warnings_of("mixed.yaml", "SAS Char", c("      - 1.10", '      - "A"'))
   qa_step(
     "one unquoted number beside quoted text is not taken silently either",
     list(warnings = 1L, column = TRUE),
     list(warnings = length(mixed), column = any(grepl("CODE", mixed, fixed = TRUE)))
   )
-  # KNOWN DEFECT, pinned rather than endorsed (LIM-046): YAML 1.1 reads 007 as
-  # the number seven, so its zeros are gone.
+  # KNOWN DEFECT, pinned rather than endorsed (LIM-046): YAML reads 1.10 as
+  # the number 1.1, so its trailing zero is gone.
   qa_step(
     "the spelling of that number is not recovered",
-    c("7", "A"),
+    c("1.1", "A"),
     suppressWarnings(as.character(colspec(import_specs_from_yaml(file.path(dir, "mixed.yaml")), "CODE")@values))
   )
   numbers <- c("      - 0", "      - 10", "      - -3", "      - 0.5", "      - 2147483647")
@@ -466,14 +466,34 @@ test_that("OQ-SPEC-006 | a code written with leading zeros stays text | REQ-SPEC
     as.numeric(colspec(import_specs_from_yaml(file.path(dir, "numeric.yaml")), "CODE")@values)
   )
 
-  # KNOWN DEFECT, pinned rather than endorsed (LIM-046): a whole number with a
-  # leading zero is octal to YAML 1.1, on a numeric column too, so 010 is eight
-  # and 011 is nine. When it is fixed, the expected values are 10 and 11.
-  warnings_of("octal.yaml", "SAS Num", c("      - 010", "      - 011"))
-  qa_step(
-    "on a numeric column 010 and 011 are read as octal",
-    c(8, 9), as.numeric(colspec(import_specs_from_yaml(file.path(dir, "octal.yaml")), "CODE")@values)
-  )
+  # YAML 1.1 would read 007 as seven, 010 as eight (octal), 0x1F as 31, +5 as 5
+  # and the last two as missing. None of them loads, on a text column or on a
+  # numeric one.
+  for (written in c("007", "010", "0x1F", "+5", "2147483648", "1,000")) {
+    for (type in c("SAS Char", "SAS Num")) {
+      file <- file.path(dir, "rewritten.yaml")
+      writeLines(c(
+        "columns:", "  CODE:", "    id: CODE", paste("    type:", type),
+        "    values:", paste("      -", written)
+      ), file)
+      findings <- suppressWarnings(lint_dta(file))
+      loaded <- tryCatch(
+        {
+          suppressWarnings(import_specs_from_yaml(file))
+          "loaded"
+        },
+        dta_lint_error = function(e) "refused"
+      )
+      qa_step(
+        paste("an unquoted", written, "on a", type, "column is reported and refused"),
+        list(errors = "yaml_value_rewritten", load = "refused"),
+        list(
+          errors = findings$code[findings$severity == "error" & findings$code == "yaml_value_rewritten"],
+          load = loaded
+        )
+      )
+    }
+  }
 })
 
 test_that("OQ-SPEC-020 | a specification survives a round trip through YAML | REQ-SPEC-014", {

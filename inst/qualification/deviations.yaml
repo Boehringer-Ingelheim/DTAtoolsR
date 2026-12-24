@@ -1283,23 +1283,19 @@ limitations:
       import errors before editing it.
 
   - id: LIM-046
-    title: YAML reads an unquoted number before the package does, and can change its value
-    affects: [REQ-SPEC-006, REQ-RULE-002, REQ-RULE-003, REQ-RULE-004, REQ-RULE-005,
-      REQ-RULE-006, REQ-RULE-010, REQ-RULE-014, REQ-MATRIX-040]
-    reference: R/DTAColumnSpecCollection-class.R (dta_warn_numeric_values_on_text_column); tests/test-OQ-SPEC-yaml.R (OQ-SPEC-006)
+    title: YAML reads an unquoted decimal number before the package does, and drops its trailing zeros
+    affects: [REQ-SPEC-006, REQ-RULE-004, REQ-RULE-005, REQ-RULE-006]
+    reference: R/lintDTA.R (dta_lint_yaml_rewritten, dta_specs_findings); tests/test-OQ-SPEC-yaml.R (OQ-SPEC-006)
     consequence: >
-      YAML types an unquoted value before the package sees it, wherever in a
-      specification it stands. A whole number written with a leading zero and
-      only the digits 0 to 7 is read as octal, among the permitted values of a
-      numeric column as of a text column, in the operands of a rule and in the
-      bounds of a range rule: values: [010, 011] permits 8 and 9, so a
-      delivered 8 passes and a delivered 10 is rejected, and equals: 010
-      compares with 8. A hexadecimal number is read as its decimal
-      value. A whole number beyond 2147483647 in magnitude is read as missing,
-      with a warning of the YAML reader. 08, 1e3, 1_000 and 12:30 stay text.
-      The package raises no warning for a numeric column or for the cell
-      values of a matrix. On a text column reading the specification warns,
-      naming the column, but what was written is not recovered:
-      values: [007, "A"] permits 7 and A and rejects the delivered text 007,
-      and 1.10 is permitted as 1.1. Write numbers without leading zeros, and
-      quote every permitted value that is text.
+      YAML types an unquoted value before the package sees it. A whole number
+      that would be read as another value than the one written is refused
+      (REQ-SPEC-006), but a number with a decimal point or an exponent is read
+      as the number it stands for: 1.10 is 1.1 and 1.0 is 1. On a numeric
+      column that is the number written. On a text column the written text is
+      lost: values: [1.10] permits 1.1 and rejects a delivered 1.10, and the
+      rule not_equals: 1.10 passes a delivered 1.10. The package warns, for the
+      permitted values when the specification is read and for a rule operand on
+      a column without permitted values when it is read or linted, but it
+      cannot recover the text. A creation or dataset template is read by the
+      template reader, which this check does not cover. Quote every value that
+      is text.
