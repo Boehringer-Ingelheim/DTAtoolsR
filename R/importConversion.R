@@ -629,9 +629,11 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
     column <- col_names[[i]]
     target <- targets[[i]]
 
-    # Missing before this typing: the values an earlier one could not read and
-    # that are still missing are among these, and cannot be told from blanks.
-    missing_before <- sum(is.na(.subset2(cols, column)))
+    # Missing before this typing, as the export refusal counts it: the values an
+    # earlier typing could not read and that are still missing are among these,
+    # and cannot be told from blanks. Counted only where there was such a value.
+    lost_before <- sum(earlier$n[earlier$column == column])
+    missing_before <- if (lost_before > 0) sum(dta_is_blank_cell(.subset2(cols, column))) else 0
     coerced <- dta_coerce_column(.subset2(cols, column), target)
 
     if (is.null(coerced)) {
@@ -674,7 +676,7 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
     )
     # What an earlier typing lost in this column counts only as far as values
     # were still missing; where some were, the count is an upper bound.
-    carried <- min(sum(earlier$n[earlier$column == column]), missing_before)
+    carried <- min(lost_before, missing_before)
     lost[[length(lost) + 1L]] <- data.frame(
       column = column,
       n = as.double(n_offending) + carried,

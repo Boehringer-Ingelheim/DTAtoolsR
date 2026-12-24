@@ -1030,14 +1030,27 @@ dta_rbind_fill <- function(dfs) {
   }
 
   all_names <- unique(unlist(lapply(dfs, names), use.names = FALSE))
+  # rbind() takes a column's class from the first frame. A frame that lacks a
+  # column gets an NA of the type the column has elsewhere, or a later date or
+  # time of day turns into a number. Where a date, a time or a factor meets
+  # another type, the column is text.
+  fill <- lapply(stats::setNames(all_names, all_names), function(nm) {
+    held <- Filter(Negate(is.null), lapply(dfs, .subset2, nm))
+    if (length(unique(lapply(held, class))) == 1L) {
+      held[[1]][NA_integer_]
+    } else if (any(vapply(held, is.object, logical(1)))) {
+      NA_character_
+    } else {
+      NA
+    }
+  })
   filled <- lapply(dfs, function(df) {
-    missing <- setdiff(all_names, names(df))
-    for (nm in missing) {
-      # An NA of the type the column has elsewhere: rbind() takes a column's
-      # class from the first frame, and a logical NA there turns a later date
-      # or time of day into a number.
-      donor <- Find(function(other) nm %in% names(other), dfs)[[nm]]
-      df[[nm]] <- donor[rep(NA_integer_, nrow(df))]
+    for (nm in all_names) {
+      if (!nm %in% names(df)) {
+        df[[nm]] <- fill[[nm]][rep(1L, nrow(df))]
+      } else if (is.character(fill[[nm]])) {
+        df[[nm]] <- as.character(df[[nm]])
+      }
     }
     df <- df[, all_names, drop = FALSE]
     rownames(df) <- NULL

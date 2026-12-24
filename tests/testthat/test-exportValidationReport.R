@@ -1308,3 +1308,32 @@ test_that("a date or a time of day stays one in inspect() when an earlier findin
   expect_identical(format(found$failing_D[!is.na(found$failing_D)]), c("2026-01-02", "2026-01-02"))
   expect_identical(format(found$failing_CLOCK[!is.na(found$failing_CLOCK)]), c("27:46:40", "27:46:40"))
 })
+
+test_that("a column that is a date in one dataset and text in another is shown as text by inspect()", {
+  dataset <- function(id, type, value) {
+    specs <- DTAColumnSpecCollection(
+      columns = list(D = DTAColumnSpec(id = "D", type = type, nullable = TRUE)),
+      rules = list(DTARuleFactory("r_d", "col_unique", columns = "D"))
+    )
+    ds <- DTADataSetTabular(id = id, specs = specs, tables = list(t1 = data.frame(D = c(value, value))))
+    check(ds, persist = FALSE, quiet = TRUE)
+  }
+  other <- DTAColumnSpecCollection(
+    columns = list(A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = TRUE)),
+    rules = list(DTARuleFactory("r_a", "col_range", columns = "A", min = 1, max = 10))
+  )
+  without <- check(
+    DTADataSetTabular(id = "n", specs = other, tables = list(t1 = data.frame(A = 99))),
+    persist = FALSE, quiet = TRUE
+  )
+  dta <- DTA(
+    datasets = list(
+      n = without,
+      a = dataset("a", "SAS Date", as.Date("2026-01-02")),
+      b = dataset("b", "SAS Char", "unknown")
+    ),
+    metadata = DTAMetaData(title = "T")
+  )
+  found <- inspect(dta)
+  expect_identical(found$failing_D[!is.na(found$failing_D)], c("2026-01-02", "2026-01-02", "unknown", "unknown"))
+})

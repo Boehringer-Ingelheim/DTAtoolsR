@@ -1016,19 +1016,21 @@ test_that("write_table_to_file() does not count blanks of the column among the l
   make <- function(frame) DTADataSetTabular(id = "d", specs = specs, tables = list(t1 = frame))
   typed <- function(frame) as.data.frame(tables(make(frame))[["t1"]])
 
-  frame <- typed(data.frame(A = c("x", "y", "", "")))
-  # Put back as text with x repaired: y is the only unread value.
-  frame$A <- c("1", "y", "", "")
+  frame <- typed(data.frame(A = c("x", "y", "3")))
+  # Put back as text with x repaired and no blank cell: y is the only unread value.
+  frame$A <- c("1", "y", "3")
   message <- wt_refusal(make(frame))
   expect_match(message, "x 1 value could not be read", fixed = TRUE)
   expect_no_match(message, "At most", fixed = TRUE)
 
-  # Typed once more while the blanks are already missing: they cannot be told
-  # from the values lost before, so the count is a bound and says so.
-  frame <- typed(data.frame(A = c("x", "y", "", "")))
-  frame$A <- as.character(frame$A)
-  frame$A[1] <- "bad"
-  expect_match(wt_refusal(make(frame)), "At most 3 values could not be read", fixed = TRUE)
+  # Typed once more while cells are already blank, as NA or as text: they cannot
+  # be told from the values lost before, so the count is a bound and says so.
+  # "bad" and the lost y are unread, two values, and three is the bound.
+  for (blank in c(NA, "", " ")) {
+    frame <- typed(data.frame(A = c("x", "y", "", "")))
+    frame$A <- c("bad", blank, blank, blank)
+    expect_match(wt_refusal(make(frame)), "At most 3 values could not be read", fixed = TRUE, info = blank)
+  }
 })
 
 # ---- a table whose file is gone ----------------------------------------------
@@ -1069,4 +1071,20 @@ test_that("write_table_to_file() says which file of a lazy table is gone", {
     }
   }
   expect_identical(readLines(out), "OLD")
+})
+
+test_that("an argument write.table() does not have is refused and names no other file to write", {
+  dir <- withr::local_tempdir()
+  withr::local_dir(dir)
+  writeLines("KEEP", "other.txt")
+  writeLines("OLD", "out.tsv")
+  ds <- create_example_DTADataSetTabular(2)
+  table <- names(tables(ds))[[1]]
+  for (extra in list(list(path = "other.txt"), list(data = 1), list(dta_pat = "other.txt"))) {
+    args <- c(list(ds, table = table, filename = "out.tsv", overwrite = TRUE, quiet = TRUE), extra)
+    expect_error(do.call(write_table_to_file, args))
+    expect_identical(readLines("other.txt"), "KEEP")
+    expect_identical(readLines("out.tsv"), "OLD")
+  }
+  expect_setequal(list.files(all.files = TRUE, no.. = TRUE), c("other.txt", "out.tsv"))
 })

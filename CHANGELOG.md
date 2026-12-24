@@ -82,8 +82,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the factor. It failed with an error of Arrow.
 - A table with import errors is refused by `write_table_to_file()` also after
   the column with the missing value was renamed.
-- The count in that refusal is no longer raised by blank cells counted before:
-  where it can only be a bound, the message says "At most".
+- The count in that refusal adds no more earlier values than were still
+  missing when the table was typed again, and says "At most" where it adds any.
 - `write_table_to_file()` of a lazily held table whose file is gone stops with
   a `dta_file_not_found` error naming the file, on every filesystem.
 - The table of failing rows of the HTML report writes a large round number as

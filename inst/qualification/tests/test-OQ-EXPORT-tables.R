@@ -426,25 +426,26 @@ test_that("OQ-EXPORT-035 | the written file re-read reaches the same validation 
   export(edited(bound), arrange_by = NULL)
   qa_step("bound under a clean table, the empty cell is written", c("ID,AGE", "A0,20", "A1,", "A2,40"), readLines(out))
 
-  # The count: "x" and "y" are unread beside two blank cells. Put back as text
-  # with "x" repaired, one value could not be read; typed once more while the
-  # blanks are already missing, the blanks cannot be told from the values lost
-  # before, and the count is a bound.
+  # The count: "x" and "y" are unread. Put back as text with "x" repaired, one
+  # value could not be read where no cell is blank; beside blank cells, those
+  # cannot be told from the values lost before, and the count is a bound.
   one <- DTAColumnSpecCollection(columns = list(A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = TRUE)))
   counted <- function(frame) DTADataSetTabular(id = "co", specs = one, tables = list(t1 = frame))
   message_of <- function(ds) {
     gsub("[[:space:]]+", " ", cli::ansi_strip(conditionMessage(tryCatch(export(ds), error = function(e) e))))
   }
-  cells <- as.data.frame(tables(counted(data.frame(A = c("x", "y", "", ""))))[[1]])
-  text <- cells
-  text$A <- c("1", "y", "", "")
+  typed <- function(values) as.data.frame(tables(counted(data.frame(A = values)))[[1]])
+  text <- typed(c("x", "y", "3"))
+  text$A <- c("1", "y", "3")
   qa_check("the unread value is counted alone", grepl("x 1 value could not be read", message_of(counted(text)), fixed = TRUE))
-  text <- cells
-  text$A <- c("bad", NA, NA, NA)
-  qa_check(
-    "where blanks cannot be told from it, the count says it is a bound",
-    grepl("At most 3 values could not be read", message_of(counted(text)), fixed = TRUE)
-  )
+  for (blank in c(NA, "", " ")) {
+    text <- typed(c("x", "y", "", ""))
+    text$A <- c("bad", blank, blank, blank)
+    qa_check(
+      sprintf("with blank cells written %s, the count says it is a bound", encodeString(blank, quote = "\"")),
+      grepl("At most 3 values could not be read", message_of(counted(text)), fixed = TRUE)
+    )
+  }
 
   # Typed again after an edit, a table keeps what the first typing found: "y"
   # is still missing after column A was given a new bad value and then repaired.

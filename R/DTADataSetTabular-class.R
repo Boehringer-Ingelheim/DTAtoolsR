@@ -677,8 +677,9 @@ write_table_to_file <- function(
       cli::cli_alert_info("Write table in gzip format to {filename}.")
     }
     dta_write_delimited(
-      utf8_data, temp_file,
-      sep = sep, na = na, row.names = row.names, quote = quote, ...
+      utf8_data,
+      sep = sep, na = na, row.names = row.names, quote = quote, ...,
+      dta_path = temp_file
     )
     if (!encoding$utf8) {
       dta_transcode_file(temp_file, encoding$name)
@@ -689,8 +690,9 @@ write_table_to_file <- function(
       cli::cli_alert_info("Write table to {filename}.")
     }
     dta_write_delimited(
-      utf8_data, temp_file,
-      sep = sep, na = na, row.names = row.names, quote = quote, ...
+      utf8_data,
+      sep = sep, na = na, row.names = row.names, quote = quote, ...,
+      dta_path = temp_file
     )
     if (!encoding$utf8) {
       dta_transcode_file(temp_file, encoding$name)
@@ -758,12 +760,15 @@ dta_refuse_append <- function(...) {
 # inside a value as "\r\n" on Windows. Rows end as they did there, and a quote
 # inside a value is doubled (RFC 4180), which the readers expect; write.table()'s
 # own backslash escape is a file they cannot read.
-dta_write_delimited <- function(data, path, ...,
+# `...` carries the caller's arguments for write.table(), so this function's own
+# come after it: there only the exact name matches, and no argument of the
+# caller's, `path` say, can stand in for the file written to.
+dta_write_delimited <- function(..., dta_path,
                                 eol = if (.Platform$OS.type == "windows") "\r\n" else "\n",
                                 qmethod = "double") {
-  con <- file(path, "wb")
+  con <- file(dta_path, "wb")
   on.exit(close(con))
-  utils::write.table(data, file = con, ..., eol = eol, qmethod = qmethod)
+  utils::write.table(..., file = con, eol = eol, qmethod = qmethod)
 }
 
 # An error of the read becomes a `dta_file_not_found` one when a file of the
@@ -804,13 +809,10 @@ dta_with_gone_file_refusal <- function(expr, sources) {
 # puts it.
 dta_refuse_lost_values <- function(table) {
   lost <- attr(table, "dta_import_lost", exact = TRUE)
-  has_missing <- function(x) {
-    any(is.na(x)) || ((is.character(x) || is.factor(x)) && any(trimws(x) %in% ""))
-  }
   holding <- lapply(seq_len(NROW(lost)), function(i) {
     column <- lost$column[[i]]
     candidates <- if (column %in% names(table)) column else setdiff(names(table), lost$known[[i]])
-    candidates[vapply(candidates, function(name) has_missing(table[[name]]), logical(1))]
+    candidates[vapply(candidates, function(name) any(dta_is_blank_cell(table[[name]])), logical(1))]
   })
   affected <- lengths(holding) > 0
   if (!any(affected)) {
@@ -832,6 +834,11 @@ dta_refuse_lost_values <- function(table) {
     "i" = "Or load a CSV or TSV delivery with {.code stream = \"always\"}, which keeps such a value as text."
   )
   cli::cli_abort(message, class = "dta_import_values_lost")
+}
+
+# NA, or text that holds only blanks.
+dta_is_blank_cell <- function(x) {
+  if (is.character(x) || is.factor(x)) is.na(x) | trimws(x) %in% "" else is.na(x)
 }
 
 # The rows in the order of `columns`. A factor sorts by its text, as the same

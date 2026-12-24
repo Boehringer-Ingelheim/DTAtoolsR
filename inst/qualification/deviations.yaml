@@ -749,9 +749,9 @@ deviations:
       The export was rightly refused; the number in the message was wrong.
     workaround: Count the values in the delivery.
     resolution: >
-      Closed by carrying over no more than the values already missing, and
-      saying "At most" where an earlier count is carried. OQ-EXPORT-035 asserts
-      both.
+      Closed by carrying over no more than the values already missing (NA or
+      blank text), and saying "At most" where an earlier count is carried.
+      OQ-EXPORT-035 asserts both.
     reference: >
       R/importConversion.R (dta_coerce_table_to_specs);
       R/DTADataSetTabular-class.R (dta_refuse_lost_values);
@@ -768,7 +768,8 @@ deviations:
       inspect() and the table of failing rows of the HTML report bind the rows
       of all findings together. Where the first finding had no value in a column
       and a later one did, a date there read as the number of days since 1970
-      (2026-01-02 as 20455) and a time of day as its seconds.
+      (2026-01-02 as 20455) and a time of day as its seconds. Where a column was
+      a date in one dataset and text in another, the call could fail.
     expected: >
       A date reads as a date and a time of day as a time of day, whichever
       finding comes first.
@@ -777,7 +778,8 @@ deviations:
     workaround: Read the row in the data.
     resolution: >
       Closed by filling a column a finding lacks with a missing value of the
-      type the column has elsewhere. OQ-REPORT-023 asserts it.
+      type the column has elsewhere, and by making a column text where a date, a
+      time or a factor meets another type. OQ-REPORT-023 asserts the first.
     reference: >
       R/validationReporting.R (dta_rbind_fill);
       inst/qualification/tests/test-OQ-REPORT-html.R (OQ-REPORT-023)
