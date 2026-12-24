@@ -1691,7 +1691,7 @@ larger than the memory available that is not merely slow — it is impossible,
 because the table has to exist as an R object before a single row can be
 validated.
 
-The answer is to scan the file in batches, holding one batch at a time. There
+The answer is to scan the file in batches and check one batch at a time. There
 are two ways to ask for that: through the object model, or standalone.
 
 ### Choosing at load time
@@ -1719,8 +1719,8 @@ c(
 )
 ```
 
-Both reach the same verdict — `check()` scans the lazy one and materialises
-nothing:
+Both reach the same verdict — `check()` scans the lazy one without building
+the table as one object:
 
 ```{r stream-load-file-check}
 eager_res <- results(check(eager_dta, quiet = TRUE, persist = FALSE))
@@ -1766,20 +1766,20 @@ table in memory has no such store: check it again with a larger cap and
 | Situation | Use | Why |
 |---|---|---|
 | The file fits in memory comfortably | `"never"`, or the default | Import errors are reported at load |
-| The file is larger than memory, or close to it | `"always"` | The table is never held in memory |
+| The file is larger than memory, or close to it | `"always"` | The table is never built as one object |
 | You will validate the same table many times | `"never"` | Every scan re-parses from disk; an in-memory table is parsed once |
 | A large compressed file (`.csv.gz`) | `"auto"` handles it | The size test multiplies a `.gz`'s on-disk bytes by an expansion estimate |
 | You just want a verdict, with no `DTA` object | `validate_file_stream()` | Same scan, without the object model |
 | You do not know, and sizes vary | `"auto"` (the default) | Small files stay fast; a file that would not fit switches by itself |
 
 The short version: stream when *holding* the file is the problem. What follows
-makes that concrete — what the scan bounds, and what it costs.
+makes that concrete — what the scan holds in memory.
 
 ### Scanning without a DTA object
 
 `validate_file_stream()` does the same scan given only the specs and a path,
 returning the details list directly. It opens the file as a lazy Arrow dataset
-and never holds more than one batch at a time.
+and checks one batch at a time.
 
 ```{r stream-basic}
 stream_specs <- DTAColumnSpecCollection(
@@ -1811,28 +1811,32 @@ flattens to one row per error:
 as.data.frame(details)[, c("source", "row", "column", "keyword")]
 ```
 
-### What is bounded, and what is not
+### What the scan holds in memory
 
-The scan never holds the whole table. What bounds each part of it:
+The scan never builds the table as one object, but its memory is not
+independent of the file:
 
-| what | bounded by |
-|------|------------|
-| column-spec checks | the batch size |
-| range and if/then rules | the batch size |
-| uniqueness rules (text keys) | Arrow's engine — the distinct keys never enter R |
-| uniqueness rules (other keys) | the number of distinct keys |
-| grouped rules | the number of distinct groups |
-| error detail held in RAM | `max_errors` (the rest spills to disk, nothing is lost) |
+| what | how much |
+|------|----------|
+| data Arrow has read ahead of the check | in Arrow's own memory; by its default Arrow pauses only once about 1 GiB is queued, so a smaller file can be held there whole |
+| the batch the column-spec, range and if/then checks work on | one batch |
+| uniqueness rules | every distinct key: in Arrow's memory where Arrow counts them, otherwise in R |
+| grouped rules | an entry in R for every distinct group |
+| error detail | at most `max_errors` rows of each kind in RAM (the rest spills to disk, nothing is lost) |
 
-Process memory still grows with the file, but more slowly than it does in
-memory. In `benchmarks/bench_streaming.R` (20 columns, 2 % bad rows, one
-uniqueness and one grouped rule, each run in a fresh R process), going from
-50,000 to 800,000 rows took peak resident memory from 415 to 662 MB for the
-streamed check and from 412 to 1084 MB for the in-memory one; a process that
-had only loaded the package stood at 283 MB. R's own heap peaked at 317 MB in
-the streamed check at both 200,000 and 800,000 rows. These figures are from
-one run on one machine; the in-memory peak in particular has differed by more
-than 100 MB between runs.
+Arrow counts the keys of text-typed columns in one pass before the scan.
+`?validate_file_stream` lists cases where R keeps them instead, `fail_fast =
+TRUE` among them.
+
+In `benchmarks/bench_streaming.R` (20 columns, 2 % bad rows, one uniqueness
+and one grouped rule, each run in a fresh R process) process memory grew with
+the file, more slowly for the streamed check than for the in-memory one: going
+from 50,000 to 800,000 rows took peak resident memory from 415 to 662 MB
+streamed and from 412 to 1084 MB in memory; a process that had only loaded the
+package stood at 283 MB. R's own heap peaked at 317 MB in the streamed check
+at both 200,000 and 800,000 rows. These figures are from one run on one
+machine; the in-memory peak in particular has differed by more than 100 MB
+between runs.
 
 Use it when *holding* the file is the problem.
 
@@ -2436,10 +2440,16 @@ results(ds_full)
 
 ## Exporting Data and Documentation
 
-### Write Validated Tables to File
+### Write Tables to File
 
 `write_table_to_file()` writes a named table from a `DTADataSetTabular` to disk.
 It optionally computes and writes an MD5 checksum sidecar file.
+
+The table does not have to pass validation. A value that could not be read as
+its declared type is missing in the typed table, though, and writing it would
+turn a bad value into an empty cell. While such a column still holds a missing
+value, the call stops with a `dta_import_values_lost` error and writes nothing;
+`?write_table_to_file` says how to proceed.
 
 ```{r write_table}
 # Validate the clinical dataset
@@ -3151,7 +3161,7 @@ datasets:
 | `colspec(x, id)`            | Single DTAColumnSpec by column ID                           |
 | `rules(x)`                  | List of DTARule objects from a collection or dataset         |
 | `metadata(x)`               | DTAMetaData from a DTA object                               |
-| `write_table_to_file(…)`    | Write a validated table to disk (TSV/CSV, gzip, MD5)        |
+| `write_table_to_file(…)`    | Write a table to disk (TSV/CSV, gzip, MD5)                  |
 | `write_columns_to_yaml(x, file)` | Serialise specs to YAML                               |
 | `write_columns_to_json(x, file)` | Serialise specs to JSON                               |
 | `write_dta(x, file, format)` | Write the whole DTA as a document (`docx`, `pdf`, `md`)     |

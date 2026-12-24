@@ -1632,7 +1632,7 @@ write_validation_report(dta, file = "validation_report.html", max_repeats = Inf)
     <p>Everything so far reads the data into memory before checking it. For a file
     larger than the memory available that is not merely slow — it is impossible,
     because the table has to exist as an R object before a single row can be validated.</p>
-    <p>The answer is to scan the file in batches, holding one batch at a time. The
+    <p>The answer is to scan the file in batches and check one batch at a time. The
     ordinary way to ask for that is the <code>stream</code> argument on
     <code>load_file()</code>, which decides how the table is <em>held</em> once loaded.</p>
 
@@ -1678,7 +1678,7 @@ dta &lt;- check(dta, batch_rows = 262144L, max_errors = 1000L)</code></pre>
           <tr>
             <td>The file is larger than memory, or close to it</td>
             <td><code>"always"</code></td>
-            <td>The table is never held in memory.</td>
+            <td>The table is never built as one object.</td>
           </tr>
           <tr>
             <td>You will validate the same table many times</td>
@@ -1735,19 +1735,20 @@ validate_file_stream(specs, "transfer.csv", fail_fast = TRUE)
 validate_file_stream(specs, "transfer.csv", on_missing_column = "stop")</code></pre>
     </div>
 
-    <p>The scan never holds the whole table. What bounds each part of it:</p>
+    <p>The scan never builds the table as one object, but its memory is not independent
+    of the file:</p>
 
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>What</th><th>Bounded by</th></tr>
+          <tr><th>What is held</th><th>How much</th></tr>
         </thead>
         <tbody>
-          <tr><td>Column-spec checks</td><td>the batch size</td></tr>
-          <tr><td>Range and if/then rules</td><td>the batch size</td></tr>
-          <tr><td><code>col_unique</code></td><td>the number of distinct keys</td></tr>
-          <tr><td><code>group_condition</code></td><td>the number of distinct groups</td></tr>
-          <tr><td>Retained error detail</td><td><code>max_errors</code></td></tr>
+          <tr><td>Data Arrow has read ahead of the check</td><td>in Arrow's own memory; by its default Arrow pauses only once about 1 GiB is queued, so a smaller file can be held there whole</td></tr>
+          <tr><td>The batch being checked (column specs, range and if/then rules)</td><td>one batch</td></tr>
+          <tr><td><code>col_unique</code></td><td>every distinct key</td></tr>
+          <tr><td><code>group_condition</code></td><td>an entry for every distinct group</td></tr>
+          <tr><td>Error detail</td><td>at most <code>max_errors</code> rows of each kind in RAM</td></tr>
         </tbody>
       </table>
     </div>
@@ -1755,7 +1756,7 @@ validate_file_stream(specs, "transfer.csv", on_missing_column = "stop")</code></
     <div class="callout callout-tip">
       <div class="callout-icon">💡</div>
       <div class="callout-body">
-        <strong>Process memory still grows, but more slowly.</strong>
+        <strong>In the benchmark, process memory grew more slowly.</strong>
         <p>In <code>benchmarks/bench_streaming.R</code> (20 columns, 2 % bad rows, one
         uniqueness and one grouped rule, each run in a fresh R process), going from 50,000
         to 800,000 rows took peak resident memory from 415 to 662 MB for the streamed check

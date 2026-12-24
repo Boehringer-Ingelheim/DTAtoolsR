@@ -928,14 +928,13 @@ method(open_file_execution, DTAFile) <- function(x, ...) {
 #' batches of about 10,485 rows for \code{batch_rows} of 131,072 and of
 #' 1,000,000 alike, while the 8 MiB default gave one batch of all 46,000 rows.
 #'
-#' Peak memory during a scan is therefore governed by the block size times
-#' Arrow's read-ahead, not by \code{batch_rows}. Change it with
-#' \code{options(DTAtools.stream_block_size = )}, in bytes. Read-ahead is about
-#' one block in flight per CPU thread, so the cost of moving it is roughly the
-#' difference times the core count -- 48 MB, measured, between a 1 MiB block and
-#' the 8 MiB default on eight threads. Lower it on a memory-starved machine;
-#' raise it for a file whose rows are much wider than about 420 bytes, where
-#' 8 MiB no longer yields a batch large enough for the Arrow numeric parse.
+#' Change the block size with \code{options(DTAtools.stream_block_size = )}, in
+#' bytes. It does not bound the scan's memory: Arrow reads ahead of the check,
+#' and by its default pauses only once about 1 GiB is queued. On a 204 MB file
+#' and eight threads Arrow's memory pool peaked 48 MB higher with the 8 MiB
+#' default than with 1 MiB blocks. Raise it for a file whose rows are much
+#' wider than about 420 bytes, where 8 MiB no longer yields a batch large
+#' enough for the Arrow numeric parse.
 #'
 #' A non-UTF-8 \code{encoding} declared on the handler is honoured here too,
 #' although Arrow's dataset scanner has no re-encoding step of its own: the

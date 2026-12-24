@@ -343,3 +343,77 @@ test_that("OQ-STREAM-039 | explain_messages() says the field of a matrix header 
     )
   }
 })
+
+test_that("OQ-STREAM-040 | after a streamed delivery is rewritten, inspect(), the export and the report do not give what the file holds now as what was validated | REQ-STREAM-024 REQ-REPORT-015 REQ-PERF-003", {
+  dir <- qa_tempdir()
+  specs <- DTAColumnSpecCollection(
+    columns = list(ID = ip2_chr("ID"), AGE = ip2_num("AGE")),
+    rules = list(DTARuleFactory("age_range", "col_range", columns = "AGE", min = 18, max = 65))
+  )
+  # Only 70, in row 2, is outside 18 to 65.
+  ds <- ip2_run(dir, specs, c("ID,AGE", "a,30", "b,70", "c,40"), "always")
+  path <- file.path(dir, "ip2.csv")
+  dta <- DTA(datasets = list(ip2 = ds), metadata = create_example_DTAMetaData())
+  inputs <- function(report) {
+    html <- paste(readLines(report, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+    section <- regmatches(html, regexpr("(?s)<section class=\"report-inputs\">.*?</section>", html, perl = TRUE))
+    list(all = html, inputs = section)
+  }
+  write_report <- function(name) {
+    out <- file.path(dir, name)
+    suppressWarnings(write_validation_report(dta, out, quiet = TRUE))
+    inputs(out)
+  }
+
+  qa_step("as delivered, inspect() lists row 2 as failing", 2L, ip2_failing_rows(ds))
+  before <- write_report("before.html")
+  qa_check(
+    "and the report gives the size of the delivered file",
+    grepl(sprintf(">%.0f<", file.size(path)), before$inputs, fixed = TRUE)
+  )
+
+  writeLines(c("ID,AGE", "REWRITTEN1,1", "REWRITTEN2,2", "REWRITTEN3,3", "REWRITTEN4,4"), path)
+  refused <- tryCatch(ip2_failing_rows(ds), dta_delivery_changed = function(e) "refused")
+  qa_step("once rewritten, inspect() refuses the rows", "refused", refused)
+  after <- write_report("after.html")
+  qa_check("the report shows no value of the new file", !grepl("REWRITTEN", after$all, fixed = TRUE))
+  qa_check(
+    "its inputs say the file changed since validation",
+    grepl("changed since validation", after$inputs, fixed = TRUE)
+  )
+  qa_check(
+    "and do not give the size of the new file",
+    !grepl(sprintf(">%.0f<", file.size(path)), after$inputs, fixed = TRUE)
+  )
+  export <- function(x) {
+    out <- tempfile(tmpdir = dir, fileext = ".tsv")
+    said <- tryCatch(
+      {
+        write_table_to_file(x, table = names(tables(x))[[1]], filename = out, quiet = TRUE, get_md5sum = FALSE)
+        "written"
+      },
+      dta_delivery_changed = function(e) "refused"
+    )
+    list(said = said, file = file.exists(out))
+  }
+  qa_step("nor is the new file exported", list(said = "refused", file = FALSE), export(ds))
+
+  # A query over a delivered file is the same delivery, read the same way.
+  behind <- file.path(dir, "query.csv")
+  writeLines(c("ID,AGE", "a,30", "b,70", "c,40"), behind)
+  query <- dplyr::select(arrow::open_dataset(behind, format = "csv"), ID, AGE)
+  ds <- check(DTADataSetTabular(id = "ip2", specs = specs, tables = list(q = query)), persist = FALSE, quiet = TRUE)
+  dta <- DTA(datasets = list(ip2 = ds), metadata = create_example_DTAMetaData())
+  qa_step("a query: as delivered, inspect() lists row 2 as failing", 2L, ip2_failing_rows(ds))
+  qa_step("and its export is written", list(said = "written", file = TRUE), export(ds))
+
+  writeLines(c("ID,AGE", "REWRITTEN1,1", "REWRITTEN2,2"), behind)
+  refused <- tryCatch(ip2_failing_rows(ds), dta_delivery_changed = function(e) "refused")
+  qa_step("once rewritten, inspect() refuses the query's rows", "refused", refused)
+  qa_step("and so does the export", list(said = "refused", file = FALSE), export(ds))
+  after <- write_report("query.html")
+  qa_check(
+    "and the report's inputs say the file changed since validation",
+    grepl("changed since validation", after$inputs, fixed = TRUE) && !grepl("REWRITTEN", after$all, fixed = TRUE)
+  )
+})

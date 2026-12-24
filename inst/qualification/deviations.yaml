@@ -1217,3 +1217,67 @@ limitations:
       With pattern = TRUE a declaration such as data[.]csv also accepts a file
       whose name merely contains it, such as metadata.csv. Write ^ and $ to
       require the whole name.
+
+  - id: LIM-042
+    title: Written-out row errors and converted copies stay until the R session ends
+    affects: [REQ-PERF-015]
+    reference: tests/test-PQ-PERF-repeatability.R (PQ-PERF-035)
+    consequence: >
+      A validation that finds more row errors than it holds in memory writes the
+      rest to a new directory under the temporary directory, and nothing removes
+      it before the session ends, so every further such validation adds another.
+      A delivery declared in another encoding leaves one UTF-8 copy of the whole
+      file there. A process that runs for long and checks many large or faulty
+      deliveries needs the disk space, or has to be restarted.
+
+  - id: LIM-043
+    title: A streamed check's process memory grows with the delivery while Arrow reads ahead
+    affects: [REQ-PERF-010]
+    reference: tests/test-PQ-PERF-scale.R (PQ-PERF-025)
+    consequence: >
+      Arrow's dataset scanner reads and parses ahead of the batch being checked,
+      in memory of its own, and by Arrow's default pauses only once about 1 GiB
+      is queued; neither batch_rows nor DTAtools.stream_block_size changes that,
+      and the R interface to Arrow offers no setting for it. A delivery smaller
+      than the limit can be held there whole: measured on Windows with 256 KiB
+      read blocks, 117 MB for an 81 MB file and 464 MB for a 325 MB file. The
+      behaviour past the limit is taken from Arrow's source, not measured. The
+      figure of a run is arrow_pool_peak_mb of its benchmark; the qualification
+      records it and does not judge it, and judges what Arrow still holds when
+      the last batch is checked.
+
+  - id: LIM-044
+    title: What a rule remembers grows with its distinct groups or keys
+    affects: [REQ-PERF-010]
+    reference: tests/test-PQ-PERF-scale.R (PQ-PERF-025)
+    consequence: >
+      A group rule keeps an entry in R for every distinct group. A uniqueness
+      rule keeps every distinct key: in Arrow's memory while Arrow counts them
+      over a dataset before the scan, and in R where it does not (with
+      fail_fast, for a query or a one-shot stream, for a logical key column or
+      one the source does not hold as text, when Arrow's count fails as it does
+      for a numeric key holding a value that is no number, for an integer key
+      holding a hexadecimal value or -2147483648, whose count by Arrow is
+      withdrawn, or with DTAtools.stream_arrow_unique = FALSE). The row-key rule of a matrix
+      dataset is a uniqueness rule with one key per row. A delivery with
+      millions of groups or keys needs that memory whatever the batch size. The
+      memory case measures a delivery whose one uniqueness rule Arrow counts,
+      and no group rule.
+
+  - id: LIM-045
+    title: A renamed column or a rebuilt data frame is exported with an empty cell where a value could not be read
+    affects: [REQ-EXPORT-026, REQ-FILE-029]
+    reference: >
+      R/DTADataSetTabular-class.R (write_table_to_file);
+      tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-035)
+    consequence: >
+      Typing records on the table, by column name, where a value could not be
+      read, and write_table_to_file() refuses the export while such a column
+      still has a missing value. A column renamed afterwards no longer matches
+      the record, and a data frame built anew from the typed one (subset(),
+      transform(), merge(), dplyr::group_by(), selecting columns of a data
+      frame with [, combining tables) loses the record or part of it. The
+      missing value is then written as an empty cell, and the file can validate
+      where the delivery did not. Correct the delivery and load it again instead
+      of renaming or rebuilding a table that has import errors, or look for
+      import errors before editing it.

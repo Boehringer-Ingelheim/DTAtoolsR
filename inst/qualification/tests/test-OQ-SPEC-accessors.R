@@ -22,26 +22,75 @@ sa_loaded <- function() {
   dta
 }
 
+# What clinical_dta.yaml declares, copied from the file by hand.
+sa_ids <- c(
+  "STUDYID", "VISIT", "AGE", "GENDER", "INCLUDE", "HEIGHT", "WEIGHT", "BMI",
+  "STATUS", "CONSENT", "CONSENT_DATE", "AE_TERM", "SAE_TERM", "SUBJECT_ID"
+)
+sa_labels <- stats::setNames(
+  c(
+    "Study Identifier", "Visit", "Age", "Gender", "Include in analysis",
+    "Height (cm)", "Weight (kg)", "Body Mass Index", "Visit Status",
+    "Consent Given", "Consent Date", "Adverse Event Term",
+    "Serious Adverse Event Term", "Subject Identifier"
+  ),
+  sa_ids
+)
+sa_rules <- c(
+  "rule_equal_example", "rule_unequal_example", "rule_range_example",
+  "rule_dependency_example", "rule_unique_example",
+  "check_col_condition_example", "group_condition_pass_example",
+  "group_condition_fail_example"
+)
+
+# Two tables that differ, stored in an order that is not alphabetical: with one
+# table, "the right table" and "a table" cannot be told apart.
+sa_two_tables <- function() {
+  DTADataSetFactory(
+    id = "two", type = "tabular",
+    columns = list(list(id = "K", type = "SAS Char")),
+    tables = list(zeta = data.frame(K = c("z1", "z2")), alpha = data.frame(K = "a1"))
+  )
+}
+
 test_that("OQ-SPEC-040 | a transfer object answers for each of its parts | REQ-SPEC-018", {
   dta <- sa_transfer()
   ds <- dta[["clinical_data"]]
 
   qa_step("its datasets are named", "clinical_data", names(datasets(dta)))
-  qa_check("its metadata is a metadata object", inherits(metadata(dta), "DTAtools::DTAMetaData"))
-  qa_check("a dataset reports its file handlers", length(files(ds)) >= 1)
-  qa_check(
-    "a dataset reports its column specification",
-    inherits(specs(ds), "DTAtools::DTAColumnSpecCollection")
+  qa_step(
+    "its metadata is the one the file declares",
+    list(title = "Clinical Data Specification", version = "0.1"),
+    list(title = metadata(dta)@title, version = metadata(dta)@version)
   )
-  qa_check("and its rules", length(rules(specs(ds))) > 0)
+  qa_step(
+    "a dataset reports the file handler the file declares",
+    "clinical_data.*.csv$",
+    unname(vapply(files(ds), function(h) h@filename, character(1)))
+  )
+  qa_step("its column specification", sa_ids, names(specs(ds)))
+  qa_step(
+    "and its rules",
+    sa_rules, unname(vapply(rules(specs(ds)), function(r) r@id, character(1)))
+  )
 
   # Tables are what a delivery puts into a dataset, so an unbound dataset has
   # none. Reporting an empty set rather than failing is what lets a caller ask
   # before knowing.
   qa_step("an unbound dataset holds no tables", 0L, length(tables(ds)))
+
+  # clinical_data.csv: a header of the 14 columns and 500 data lines, the first
+  # for SUBJ0001 and the last for SUBJ0500.
+  bound <- tables(sa_loaded()[["clinical_data"]])
+  qa_step("and holds one once a delivery is bound", 1L, length(bound))
+  table <- as.data.frame(bound[[1]])
   qa_step(
-    "and holds one once a delivery is bound",
-    1L, length(tables(sa_loaded()[["clinical_data"]]))
+    "which is the delivery",
+    list(rows = 500L, columns = sa_ids, first = "SUBJ0001", last = "SUBJ0500"),
+    list(
+      rows = nrow(table), columns = names(table),
+      first = table$SUBJECT_ID[[1]], last = table$SUBJECT_ID[[nrow(table)]]
+    )
   )
 })
 
@@ -50,33 +99,33 @@ test_that("OQ-SPEC-041 | the column accessors report a specification's columns |
   ds <- dta[["clinical_data"]]
   collection <- specs(ds)
 
-  from_dataset <- names(columns(ds))
-  qa_check("a dataset reports its column identifiers", length(from_dataset) > 0)
-
-  # The same question asked of the collection rather than of the dataset. The
-  # two must agree, or a caller reading a specification through one route would
-  # see a different agreement than one reading it through the other.
+  # The same question asked of the dataset and of the collection, each against
+  # the file: a caller reading a specification through either route has to see
+  # the agreement that was written.
+  qa_step("a dataset reports its column identifiers", sa_ids, names(columns(ds)))
+  qa_step("and so does the collection", sa_ids, names(collection))
   qa_step(
-    "the collection reports the same identifiers as the dataset",
-    from_dataset, names(collection)
+    "a column named in the collection carries the label the file gives it",
+    sa_labels,
+    vapply(sa_ids, function(id) colspec(collection, id)@label, character(1))
   )
   qa_step(
-    "and its labels cover the same columns",
-    length(from_dataset), length(labels(collection))
-  )
-
-  first <- from_dataset[[1]]
-  qa_step(
-    "a named column is retrievable from the collection",
-    first, colspec(collection, first)@id
-  )
-  qa_step(
-    "and from the dataset directly",
-    first, colspec(ds, first)@id
+    "and so does one retrieved from the dataset",
+    list(id = "AGE", label = "Age"),
+    list(id = colspec(ds, "AGE")@id, label = colspec(ds, "AGE")@label)
   )
   qa_step(
     "a column is retrievable by its position too",
-    first, colspec(collection, 1)@id
+    c("STUDYID", "AGE", "SUBJECT_ID"),
+    c(colspec(collection, 1)@id, colspec(ds, 3)@id, colspec(collection, 14)@id)
+  )
+
+  # labels() on a collection is base R's default, which answers with names();
+  # on a dataset it names the loaded tables.
+  qa_step("labels() of the collection reports the column identifiers", sa_ids, labels(collection))
+  qa_step(
+    "labels() of a dataset names its tables, in the order they are held",
+    c("zeta", "alpha"), labels(sa_two_tables())
   )
 
   # An absent column is a condition, never NULL: a NULL here was dereferenced
@@ -85,31 +134,35 @@ test_that("OQ-SPEC-041 | the column accessors report a specification's columns |
     inherits(tryCatch(colspec(collection, id), error = function(e) e), "dta_colspec_not_found")
   }
   qa_check("an identifier the specification does not contain raises a condition", not_found("NOT_A_COLUMN"))
-  qa_check("and so does a position out of range", not_found(length(from_dataset) + 1))
+  qa_check("and so does a position out of range", not_found(length(sa_ids) + 1))
   qa_check("and so does a fractional position", not_found(1.5))
 })
 
 test_that("OQ-SPEC-042 | a loaded table is retrievable by name and by position | REQ-SPEC-020", {
-  ds <- sa_loaded()[["clinical_data"]]
-  name <- names(tables(ds))[[1]]
+  ds <- sa_two_tables()
+  cells <- function(table) as.data.frame(table)$K
 
-  by_name <- get_table(ds, name)
-  by_position <- get_table(ds, 1)
-  qa_check("a table comes back by name", !is.null(by_name))
-  qa_step(
-    "and by position, giving the same table",
-    dim(as.data.frame(by_name)), dim(as.data.frame(by_position))
-  )
+  qa_step("a table comes back by name", "a1", cells(get_table(ds, "alpha")))
+  qa_step("and so does the other", c("z1", "z2"), cells(get_table(ds, "zeta")))
+  qa_step("by position, the first table is the first held", c("z1", "z2"), cells(get_table(ds, 1)))
+  qa_step("and the second is the second", "a1", cells(get_table(ds, 2)))
+  qa_step("with no argument the first table comes back", c("z1", "z2"), cells(get_table(ds)))
 
   # Asking for something that is not there must be an error. Returning an empty
   # table would let a caller validate nothing and report success.
+  refused <- function(expr, message) {
+    result <- tryCatch(expr, error = function(e) e)
+    inherits(result, "condition") && grepl(message, conditionMessage(result), fixed = TRUE)
+  }
   qa_check(
     "a name that does not exist raises a condition",
-    inherits(tryCatch(get_table(ds, "no_such_table"), error = function(e) e), "condition")
+    refused(get_table(ds, "no_such_table"), "No table named")
   )
+  qa_check("and so does a position past the end", refused(get_table(ds, 3), "out of bounds"))
+  qa_check("and so does position 0", refused(get_table(ds, 0), "out of bounds"))
   qa_check(
-    "and so does a position out of range",
-    inherits(tryCatch(get_table(ds, 99), error = function(e) e), "condition")
+    "and so does asking a dataset that holds no table",
+    refused(get_table(sa_transfer()[["clinical_data"]]), "No tables found")
   )
 })
 

@@ -49,8 +49,7 @@ once installed).
 - File-presence validation (`DTADataSetFile`) for non-tabular deliverables
 - Detailed, queryable validation results (`results()`, `messages()`,
   `inspect()`, `explain_messages()`)
-- Export validated tables to disk with optional compression and MD5
-  checksums
+- Export tables to disk with optional compression and MD5 checksums
 - Generate Word documentation tables directly from specifications, or the
   whole agreement as a document (`write_dta()`)
 - Generate a standalone, self-contained HTML validation report
@@ -577,7 +576,7 @@ streaming load the dataset's `@import_issues` is empty until `check()` has run.
 | Situation | Use | Why |
 |---|---|---|
 | The file fits in memory comfortably | `"never"`, or just the default | Import errors are reported immediately at load |
-| The file is larger than memory, or close to it | `"always"` | The table is never held in memory |
+| The file is larger than memory, or close to it | `"always"` | The table is never built as one object |
 | You will validate the same table many times | `"never"` | Every scan re-parses from disk; an in-memory table is parsed once |
 | A large compressed file (`.csv.gz`) | `"auto"` handles it | The size test multiplies a `.gz`'s on-disk bytes by an expansion estimate (4×), so a big compressed table streams by default |
 | You just want a verdict, with no `DTA` object | `validate_file_stream()` | Same scan and same result shape, without building the object model |
@@ -606,23 +605,25 @@ details$n_columnspec_errors   # per-axis counts, as check() reports them
 as.data.frame(details)    # one row per error: source, row, column, keyword, message
 ```
 
-The scan never holds the whole table. The column checks see one batch at a
-time, `max_errors` caps the per-cell detail held in RAM, and the scan reads
-only the columns the specs and rules actually consult. A uniqueness rule over
-text keys runs inside Arrow's engine — the distinct keys never enter R at all
-(`options(DTAtools.stream_arrow_unique = FALSE)` opts out). Grouped rules hold
-state per distinct group. There are no abort budgets: a scan runs to its
-verdict.
+The scan never builds the table as one object, but its memory is not
+independent of the file. The column checks see one batch at a time,
+`max_errors` caps the per-cell detail held in RAM, and the scan reads only
+the columns the specs and rules actually consult. What does grow: Arrow reads
+ahead of the check, with its defaults up to about 1 GiB; a grouped rule keeps
+state for every distinct group; and a uniqueness rule keeps every distinct key.
+Over text keys Arrow's engine counts them where it can, so they take Arrow's
+memory and never enter R (`options(DTAtools.stream_arrow_unique = FALSE)` opts
+out). There are no abort budgets: a scan runs to its verdict.
 
-Process memory still grows with the file, but more slowly than it does in
-memory. In `benchmarks/bench_streaming.R` (20 columns, 2 % bad rows, one
-uniqueness and one grouped rule, each run in a fresh R process), going from
-50,000 to 800,000 rows took peak resident memory from 415 to 662 MB for the
-streamed check and from 412 to 1084 MB for the in-memory one; a process that
-had only loaded the package stood at 283 MB. R's own heap peaked at 317 MB in
-the streamed check at both 200,000 and 800,000 rows. These figures are from
-one run on one machine; the in-memory peak in particular has differed by more
-than 100 MB between runs.
+In `benchmarks/bench_streaming.R` (20 columns, 2 % bad rows, one uniqueness
+and one grouped rule, each run in a fresh R process) process memory grew with
+the file, more slowly for the streamed check than for the in-memory one: going
+from 50,000 to 800,000 rows took peak resident memory from 415 to 662 MB
+streamed and from 412 to 1084 MB in memory; a process that had only loaded the
+package stood at 283 MB. R's own heap peaked at 317 MB in the streamed check
+at both 200,000 and 800,000 rows. These figures are from one run on one
+machine; the in-memory peak in particular has differed by more than 100 MB
+between runs.
 
 Two options are worth knowing:
 
@@ -848,11 +849,15 @@ datasets(dta_mixed, "clinical_data")
 dta_mixed[["delivery_manifest"]]
 ```
 
-### Write validated data to file
+### Write a table to file
 
 Use `write_table_to_file()` to export a table with optional sorting,
-compression, and an MD5 checksum sidecar file. It does not check whether the
-table passed validation: read `validation_status()` first.
+compression, and an MD5 checksum sidecar file. It does not require the table
+to have passed validation. It does refuse, with a `dta_import_values_lost`
+error, a table in which a column that held values unreadable as their declared
+type still has a missing value: writing such a value as an empty cell would
+change what the file says. A repaired column that holds another blank is
+refused too. See `?write_table_to_file`.
 
 ```r
 write_table_to_file(
@@ -1715,7 +1720,7 @@ directly in vectorised R.
 | `colspec(x, id)`               | Single DTAColumnSpec by column ID                            |
 | `rules(x)`                     | List of DTARule objects from a collection or dataset          |
 | `metadata(x)`                  | DTAMetaData from a DTA object                                |
-| `write_table_to_file(...)`     | Write a validated table to disk (TSV/CSV, gzip, MD5)         |
+| `write_table_to_file(...)`     | Write a table to disk (TSV/CSV, gzip, MD5)                   |
 | `write_columns_to_yaml(x, file)` | Serialise specs to YAML                                    |
 | `write_columns_to_json(x, file)` | Serialise specs to JSON                                    |
 | `write_dta(x, file, format)`   | Write the whole DTA as a document (docx, pdf, md)            |

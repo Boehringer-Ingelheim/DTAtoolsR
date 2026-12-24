@@ -1,15 +1,15 @@
 #!/usr/bin/env Rscript
 #
-# Does streaming actually bound memory?
+# How does peak memory grow with the input, streamed and in memory?
 #
-# The central claim of the streaming work is that memory is governed by the
-# batch size rather than by the size of the input. That is a claim about
-# memory, not speed, and it is the one that decides whether an 80 GB file is
-# checkable at all - so it is worth measuring rather than asserting.
+# The streamed check never builds the table as one object, but its memory is
+# not independent of the file: Arrow reads ahead of the check, and the rules
+# keep state per distinct key and group. How much that leaves decides whether
+# a very large file is checkable at all - so it is worth measuring rather than
+# asserting.
 #
-# The test is a scaling one. If the claim holds, the eager path's peak memory
-# grows with the file and the streaming path's grows far less. A single
-# measurement at one size would show nothing.
+# The test is a scaling one: both paths at several sizes. A single measurement
+# at one size would show nothing.
 #
 # This benchmark exercises the streaming path's actual error-accumulation
 # machinery: a dirty fraction of rows produce real validation violations, which

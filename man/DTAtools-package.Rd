@@ -89,8 +89,8 @@ starting the app. See \code{vignette("DTAtools")} for a walkthrough and
 session default for \code{load_file(stream =)}, and the size in bytes
 above which \code{"auto"} keeps a file lazy (512 MB by default).}
 \item{\code{DTAtools.stream_block_size}}{Bytes per Arrow read block on a
-delimited file, 8 MiB by default. This, times Arrow's read-ahead, is
-what governs peak memory during a scan.}
+delimited file, 8 MiB by default. It sets the size of a batch; it does
+not bound how far Arrow reads ahead of the check.}
 \item{\code{DTAtools.max_errors}}{How many per-cell error rows are held in
 memory, 10000 by default. Counts and the verdict are exact whatever it
 is set to; see \code{\link{collect_full_errors}()}.}

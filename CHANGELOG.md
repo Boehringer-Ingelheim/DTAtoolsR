@@ -67,6 +67,60 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- `inspect()` on a streamed table, or on a query over a dataset, whose file had
+  been rewritten after `check()` showed the new file's rows as those of the old
+  findings, and `write_table_to_file()` exported them. Both now stop with a
+  `dta_delivery_changed` error, and the export writes nothing. A delivery in
+  another encoding that is gone is no longer exported from its converted copy.
+  `explain_messages()` says the values and rows could not be read, still naming
+  what each column should have held, and the HTML report shows only the
+  messages and warns. The report's "Inputs" table says "changed since
+  validation" for such a file, where it gave the new file's size and time as
+  those of the validated one. Run `check()` again after a delivery changes.
+
+- `check()` of a query over a streamed file that had been removed, or whose
+  converted copy had been cleaned up, aborted with an Arrow error; the table now
+  fails and names the file, as a streamed table does. A query over, or a union
+  of, deliveries in another encoding of which one had changed was judged on the
+  converted copy of the old file; it now fails. Load that file again and build
+  the query or union from the new table.
+
+- `check()` failed a streamed table over a file system other than the local one
+  (an S3 bucket, a subtree) as "file not found". Such a table is now judged,
+  and judged again by every `check()`; the report's "Inputs" table says its
+  size is "not available", and a change to its files is not looked for, though a
+  file that is gone fails its table.
+
+- `inspect()` and `write_table_to_file()` raised an Arrow error for a streamed
+  table whose converted copy had been cleaned up; the copy is made again.
+
+- `explain_messages()` printed "Must be one of: .", "Must be of type: ." or
+  "Must be at most  character(s)." for a finding whose rows could not be read.
+  "Should be" now states what the check recorded, or else the finding's own
+  message.
+
+- `write_table_to_file()` refuses a table from which the import left values out.
+  A value that cannot be read as its declared type (text in a `SAS Num` column,
+  say) is missing in the loaded table, and it was written as an empty cell, so
+  the written file could validate clean where the delivery had failed. The call
+  now stops with class `dta_import_values_lost`, names the number of such values,
+  the first one and the columns, and writes nothing. It refuses only while such a
+  column is still in the table and still has a missing value, so a table repaired
+  in R (the value filled in, the row or the column dropped) is written. A column
+  that was repaired but holds another blank is refused too: fill or remove its
+  missing values, or correct the delivery and load it again. A CSV or TSV
+  delivery loaded with `stream = "always"` keeps the delivered text of such a
+  value, and that text is what is written. Renaming the column, or building a
+  new data frame from the table, loses the refusal (see
+  `?write_table_to_file`).
+- A template's `datasets:` reference with a directory part (`../x.yaml`,
+  `sub/x.yaml`, an absolute path) that did not resolve inside the template's
+  folder was answered with a bundled file of the same name, if there was one:
+  the document was built from a different dataset and nothing said so. Such a
+  reference now resolves to nothing and creation is refused; only a bare file
+  name still reaches a bundled file, and only when the template's folder holds
+  nothing of that name (a link there that leads outside it is refused too).
+
 - Documentation: the help pages of `check()`, `load_file()`, `read_file_execution()`,
   `open_file_execution()`, `colspec()`, `rules()` and `min_number_of_files()` /
   `max_number_of_files()` showed the arguments of one method only, because each
@@ -81,7 +135,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   process, and the statement that a streamed check is twice as slow is removed
   (the timings are in `benchmarks/streaming.csv`). A second copy of part of the 0.18.1 section of this
   file is removed. The README no longer says that `write_table_to_file()` writes
-  only tables that passed validation: it does not check the validation state.
+  only tables that passed validation. The help, the vignettes and the landing
+  page no longer say that a streamed check's memory is bounded by the batch
+  size or governed by the read block: Arrow reads ahead of the check, and
+  uniqueness and grouped rules keep state per distinct key and group.
   Stale comments, test titles and statements in the qualification suite's
   documents are corrected too.
 

@@ -1,4 +1,4 @@
-# Document export. REQ-EXPORT-001 .. REQ-EXPORT-019, REQ-EXPORT-032 and REQ-EXPORT-036 .. REQ-EXPORT-042.
+# Document export. REQ-EXPORT-001 .. REQ-EXPORT-019, REQ-EXPORT-032 and REQ-EXPORT-036 .. REQ-EXPORT-046.
 #
 # write_dta(), write_dataset_metadata()/write_file_specification(),
 # export_specs_table(), export_column_value_table(), export_with_template()
@@ -34,40 +34,9 @@ et_minimal_dta <- function() {
   )
 }
 
-# helper-parse.R's qa_docx_tables() groups officer::docx_summary() cells by
-# `doc_index`. officer documents doc_index as a running counter over every
-# content node in the document -- each paragraph AND each table cell
-# increments it -- rather than as a table identifier. Confirmed against
-# officer 0.7.6 / flextable 0.10.0 here: a plain 3-row x 2-col flextable
-# already produces 8 distinct doc_index values, one per cell, so grouping by
-# it shatters every table with more than one cell into a separate one-cell
-# "table" per cell. `table_index` is the column that is actually constant
-# across one visual table's cells. This local, corrected copy is used in this
-# file in its place; reported upstream (see the implementation report for the
-# EXPORT work package) rather than edited, since helper-parse.R belongs to
-# another work package.
-et_docx_tables <- function(path) {
-  summary <- qa_docx_summary(path)
-  cells <- summary[summary$content_type %in% "table cell", , drop = FALSE]
-  if (nrow(cells) == 0) {
-    return(list())
-  }
-  lapply(split(cells, cells$table_index), function(part) {
-    wide <- stats::reshape(
-      part[, c("row_id", "cell_id", "text")],
-      idvar = "row_id", timevar = "cell_id", direction = "wide"
-    )
-    wide <- wide[order(wide$row_id), , drop = FALSE]
-    out <- as.data.frame(wide[, setdiff(names(wide), "row_id"), drop = FALSE])
-    names(out) <- sub("^text[.]", "col", names(out))
-    rownames(out) <- NULL
-    out
-  })
-}
-
 # The one table (if any) whose header row's first cell is `header1`.
 et_docx_table <- function(path, header1) {
-  tabs <- et_docx_tables(path)
+  tabs <- qa_docx_tables(path)
   hit <- Filter(function(tbl) nrow(tbl) > 0 && identical(tbl$col1[[1]], header1), tabs)
   if (length(hit) == 0) NULL else hit[[1]]
 }
@@ -167,7 +136,10 @@ et_md_tables <- function(lines) {
     rows <- rows[!grepl("^\\|( :?-{3,}:? \\|)+$", rows)]
     out[[length(out) + 1L]] <- lapply(rows, function(r) {
       inner <- substr(r, 3L, nchar(r) - 2L)
-      et_md_unescape(strsplit(inner, " | ", fixed = TRUE)[[1]])
+      # A sentinel cell, dropped again: strsplit() discards a trailing empty
+      # string, so a row whose last cell is empty would lose it.
+      cells <- strsplit(paste0(inner, " | ."), " | ", fixed = TRUE)[[1]]
+      et_md_unescape(cells[-length(cells)])
     })
   }
   out
@@ -245,6 +217,10 @@ test_that("OQ-EXPORT-001 | export_column_value_table on a bad first argument rai
   # The same classed cli condition export_specs_table() raises for the
   # equivalent mistake (see OQ-EXPORT-017).
   qa_check("the condition is a classed cli (rlang) error", inherits(cond, "rlang_error"))
+  qa_check(
+    "and names the class it expects",
+    grepl("DTAColumnSpecCollection", conditionMessage(cond), fixed = TRUE)
+  )
   qa_check("no file was written for the failed call", !file.exists(out))
 })
 
@@ -255,21 +231,29 @@ test_that("OQ-EXPORT-002 | write_dta docx names the transfer title, version, sup
   out <- file.path(dir, "transfer.docx")
   write_dta(et_dta(), file = out, quiet = TRUE)
 
-  text <- qa_docx_text(out)
-  for (expected in c(
-    "Clinical Data Specification", # metadata@title
-    "Test Company 2", # metadata@supplier$affiliation$name
-    "Test Company" # metadata@receiver$affiliation$name
-  )) {
-    qa_step(
-      sprintf("the document text contains '%s'", expected),
-      TRUE, grepl(expected, text, fixed = TRUE)
-    )
-  }
+  content <- qa_docx_summary(out)
+  # docx_summary() lists paragraphs and table cells apart; doc_index is the
+  # order in the document.
+  content <- content[order(content$doc_index), ]
+  cells <- content$text
+  qa_check("a paragraph is the declared title", "Clinical Data Specification" %in% cells)
+
   # The version is a labelled cell of the cover and Document Information
   # tables, and is repeated in the running footer.
-  cells <- qa_docx_summary(out)$text
   qa_step("the Version label is followed by the declared version", "0.1", cells[match("Version", cells) + 1L])
+
+  # The organisation under each party's own heading: the first "Organization"
+  # cell after it, and the cell beside that one.
+  organisation <- function(party) {
+    heading <- which(content$style_name %in% "heading 2" & cells %in% party)
+    labels <- which(content$content_type %in% "table cell" & cells %in% "Organization")
+    cells[labels[labels > heading[1]][1] + 1L]
+  }
+  qa_step(
+    "the Parties chapter gives each party its own organisation",
+    list(Supplier = "Test Company 2", Receiver = "Test Company"),
+    list(Supplier = organisation("Supplier"), Receiver = organisation("Receiver"))
+  )
 })
 
 test_that("OQ-EXPORT-003 | write_dta docx names every dataset and its declared columns | REQ-EXPORT-002 REQ-EXPORT-003", {
@@ -277,21 +261,20 @@ test_that("OQ-EXPORT-003 | write_dta docx names every dataset and its declared c
   out <- file.path(dir, "transfer.docx")
   write_dta(et_dta(), file = out, quiet = TRUE)
 
-  text <- qa_docx_text(out)
-  qa_step("the dataset id appears", TRUE, grepl("clinical_data", text, fixed = TRUE))
+  content <- qa_docx_summary(out)
   qa_step(
-    "and the dataset's label appears with its id kept beside it",
-    TRUE, grepl("Clinical data table (clinical_data)", text, fixed = TRUE)
+    "a heading names the dataset by its label, with its id kept beside it",
+    "Clinical data table (clinical_data)",
+    content$text[content$style_name %in% "heading 2" & grepl("clinical_data", content$text, fixed = TRUE)]
   )
 
   declared_columns <- c(
     "STUDYID", "VISIT", "AGE", "GENDER", "INCLUDE", "HEIGHT", "WEIGHT",
     "BMI", "STATUS", "CONSENT", "CONSENT_DATE", "AE_TERM", "SAE_TERM", "SUBJECT_ID"
   )
-  present <- vapply(declared_columns, function(id) grepl(id, text, fixed = TRUE), logical(1))
   qa_step(
-    "every declared column id appears in the document",
-    rep(TRUE, length(declared_columns)), unname(present)
+    "the column table lists exactly the declared columns, in order",
+    declared_columns, et_docx_table(out, "Variable Name")$col1[-1]
   )
 })
 
@@ -401,7 +384,12 @@ test_that("OQ-EXPORT-008 | include_yaml embeds the given specification text | RE
     "the embedded-specification heading is present",
     TRUE, grepl("Embedded Specification (YAML)", text, fixed = TRUE)
   )
-  qa_step("the given yaml text is embedded", TRUE, grepl("marker-for-embed-test", text, fixed = TRUE))
+  # Indentation is written as non-breaking spaces, which Word does not collapse.
+  lines <- gsub("\u00a0", " ", qa_docx_summary(out)$text, fixed = TRUE)
+  qa_step(
+    "every line of the given text is embedded as written",
+    c(TRUE, TRUE), c("metadata:", "  title: marker-for-embed-test") %in% lines
+  )
 })
 
 test_that("OQ-EXPORT-009 | include_yaml with no yaml_text warns and embeds nothing | REQ-EXPORT-006", {
@@ -420,6 +408,21 @@ test_that("OQ-EXPORT-009 | include_yaml with no yaml_text warns and embeds nothi
   qa_step(
     "no embedded-specification heading was added",
     FALSE, grepl("Embedded Specification", qa_docx_text(out), fixed = TRUE)
+  )
+
+  empty <- file.path(dir, "empty_yaml.docx")
+  warnings <- character(0)
+  withCallingHandlers(
+    write_dta(et_dta(), file = empty, quiet = TRUE, include_yaml = TRUE, yaml_text = ""),
+    warning = function(w) {
+      warnings <<- c(warnings, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  qa_check("an empty text warns too", any(grepl("yaml_text", warnings, fixed = TRUE)))
+  qa_step(
+    "and embeds no section either",
+    FALSE, grepl("Embedded Specification", qa_docx_text(empty), fixed = TRUE)
   )
 })
 
@@ -512,6 +515,16 @@ test_that("OQ-EXPORT-010 | format = \"md\" writes a numbered GFM file with the W
     qa_check(paste0("the fact '", pair, "' is in a fact table"), pair %in% pairs)
   }
 
+  # GFM pads a short row and truncates a long one, so every row has to carry
+  # exactly the cells its header names, an empty one included.
+  qa_step(
+    "every table row has as many cells as its header",
+    character(0),
+    unlist(lapply(et_md_tables(lines), function(t) {
+      vapply(t[lengths(t) != length(t[[1]])], function(r) paste(r, collapse = " / "), character(1))
+    }))
+  )
+
   contacts <- rbind(
     et_md_table(lines, c("Name", "Role", "Department", "Contact", "Responsibilities"))
   )
@@ -523,6 +536,12 @@ test_that("OQ-EXPORT-010 | format = \"md\" writes a numbered GFM file with the W
     "both contact tables together list all six contacts",
     sort(c("Alice Smith", "Bob Johnson", "Carol Lee", "David Kim", "Emily Turner", "Michael Brown")),
     sort(all_contacts[, 1])
+  )
+  # The specification gives Michael Brown no signature, reviewer or backup
+  # flag, so that cell is empty.
+  qa_step(
+    "a contact without a responsibility has an empty cell, not another column's value",
+    "", unname(all_contacts[all_contacts[, 1] == "Michael Brown", 5])
   )
   emily <- all_contacts[all_contacts[, 1] == "Emily Turner", ]
   qa_step(
@@ -624,6 +643,12 @@ test_that("OQ-EXPORT-012 | write_dta refuses to overwrite an existing file and l
   cond <- tryCatch(write_dta(et_dta(), file = out, quiet = TRUE), error = function(e) e)
   qa_check("a condition was raised", inherits(cond, "condition"))
   qa_step("the original file content is unchanged", original, readLines(out))
+
+  write_dta(et_dta(), file = out, overwrite = TRUE, quiet = TRUE)
+  qa_check(
+    "overwrite = TRUE replaces it with the agreement",
+    "Clinical Data Specification" %in% officer::docx_summary(officer::read_docx(out))$text
+  )
 })
 
 test_that("OQ-EXPORT-013 | write_dataset_metadata refuses to overwrite an existing file and leaves it untouched | REQ-EXPORT-009", {
@@ -636,6 +661,13 @@ test_that("OQ-EXPORT-013 | write_dataset_metadata refuses to overwrite an existi
   cond <- tryCatch(write_dataset_metadata(ds, file = out, quiet = TRUE), error = function(e) e)
   qa_check("a condition was raised", inherits(cond, "condition"))
   qa_step("the original file content is unchanged", original, readLines(out))
+
+  write_dataset_metadata(ds, file = out, overwrite = TRUE, quiet = TRUE)
+  qa_check(
+    "overwrite = TRUE replaces it with the dataset specification",
+    "Dataset Specification: Clinical data table (clinical_data)" %in%
+      officer::docx_summary(officer::read_docx(out))$text
+  )
 })
 
 # ---- write_dataset_metadata() / write_file_specification() ------------------
@@ -662,7 +694,7 @@ test_that("OQ-EXPORT-014 | write_dataset_metadata names the dataset, its files a
   )
   # The title block's fact table has no header row: its first row is the
   # Dataset ID row.
-  facts <- et_docx_tables(out)[[1]]
+  facts <- qa_docx_tables(out)[[1]]
   qa_step(
     "the fact table lists Dataset ID, Name and Type, in that order",
     c("Dataset ID", "Name", "Type"), facts$col1
@@ -718,7 +750,7 @@ test_that("OQ-EXPORT-014 | write_dataset_metadata names the dataset, its files a
   qa_step("Markdown with a template: the head holds one fact table", 1L, length(tpl_tab))
   tpl_docx <- file.path(dir, "tpl.docx")
   write_dataset_metadata(tpl_ds, file = tpl_docx, quiet = TRUE)
-  word_facts <- et_docx_tables(tpl_docx)[[1]]
+  word_facts <- qa_docx_tables(tpl_docx)[[1]]
   word_rows <- Map(c, word_facts$col1, word_facts$col2)
   word_rows <- unname(Filter(function(r) !r[[1]] %in% c("Dataset ID", "Name"), word_rows))
   qa_step(
@@ -801,11 +833,16 @@ test_that("OQ-EXPORT-017 | export_specs_table rejects a non-collection argument 
     error = function(e) e
   )
   qa_check("a bad first argument raises a cli condition", inherits(cond1, "rlang_error"))
+  qa_check(
+    "naming the class it requires",
+    grepl("DTAColumnSpecCollection", conditionMessage(cond1), fixed = TRUE)
+  )
 
   empty <- DTAColumnSpecCollection(columns = list())
   out_empty <- file.path(dir, "empty.docx")
   cond2 <- tryCatch(export_specs_table(empty, file = out_empty, quiet = TRUE), error = function(e) e)
   qa_check("an empty collection raises a cli condition", inherits(cond2, "rlang_error"))
+  qa_check("saying there is no column", grepl("no columns", conditionMessage(cond2), fixed = TRUE))
   qa_check("no file was written for the empty collection", !file.exists(out_empty))
 })
 
@@ -835,12 +872,14 @@ test_that("OQ-EXPORT-019 | export_column_value_table aborts for an unknown colum
     error = function(e) e
   )
   qa_check("an unknown column id raises a cli condition", inherits(cond1, "rlang_error"))
+  qa_check("naming the column asked for", grepl("NOPE", conditionMessage(cond1), fixed = TRUE))
 
   cond2 <- tryCatch(
     export_column_value_table(coll, file = file.path(dir, "b.docx"), id = "AGE", quiet = TRUE),
     error = function(e) e
   )
   qa_check("a column with no permitted values raises a cli condition", inherits(cond2, "rlang_error"))
+  qa_check("naming that column", grepl("AGE", conditionMessage(cond2), fixed = TRUE))
 })
 
 # ---- export_with_template() -------------------------------------------------
@@ -932,9 +971,16 @@ test_that("OQ-EXPORT-024 | export_with_template falls back to the standard layou
     "dta_template_fallback" %in% classes_by_quiet[["FALSE"]]
   )
   qa_check("and also when quiet = TRUE", "dta_template_fallback" %in% classes_by_quiet[["TRUE"]])
+  standard <- file.path(dir, "standard.docx")
+  write_dta(et_dta(), file = standard, quiet = TRUE)
+  headings <- function(path) {
+    content <- qa_docx_summary(path)
+    content$text[grepl("^heading", content$style_name)]
+  }
+  qa_check("the standard layout has chapters to compare", "Parties" %in% headings(standard))
   qa_step(
     "the output falls back to the standard write_dta layout",
-    TRUE, grepl("Data Transfer Agreement", qa_docx_text(out), fixed = TRUE)
+    headings(standard), headings(out)
   )
 
   cond <- tryCatch(
@@ -1050,7 +1096,7 @@ test_that("OQ-EXPORT-026 | columns_specs_from_word reads back the table export_s
   # The common case first: no column declares an explicit format, exactly as
   # in the shipped clinical_dta.yaml fixture. That blank Format cell used to
   # abort the read (DEV-014, closed). Alongside it, a column with a format --
-  # which export_specs_table() writes without its "SAS " prefix -- and one
+  # which export_specs_table() writes with its "SAS " prefix -- and one
   # carrying permitted values and a pattern in its Description cell.
   coll <- DTAColumnSpecCollection(columns = list(
     STUDYID = DTAColumnSpec(id = "STUDYID", label = "Study Identifier", type = "SAS Char", length = 10, nullable = FALSE),
@@ -1133,39 +1179,139 @@ test_that("OQ-EXPORT-026 | columns_specs_from_word reads back the table export_s
 # ---- document exports write atomically ---------------------------------------
 
 test_that("OQ-EXPORT-044 | a document export that fails leaves an existing destination file byte-for-byte unchanged | REQ-EXPORT-032 | tags: white-box", {
-  dir <- qa_tempdir()
-  out <- file.path(dir, "existing.pdf")
-  original <- charToRaw("PRE-EXISTING PDF BYTES, NOT REGENERATED")
-  writeBin(original, out)
+  dta <- et_minimal_dta()
+  dataset <- dta[["demo"]]
+  template <- et_write_template("Title: {DTA_TITLE}", qa_tempdir())
+  original <- charToRaw("PRE-EXISTING BYTES, NOT REGENERATED")
 
-  # Only one backend is reported, and it produces bytes that do not start
-  # with the %PDF signature -- conversion reaches the staging file, fails
-  # .is_pdf_file()'s check, and write_dta() must abort without ever touching
-  # `out`.
+  # The bytes a mocked PDF backend writes. No PDF engine is involved.
+  converted <- "%PDF-1.4 converted"
   testthat::local_mocked_bindings(
     .pdf_backends_available = function() "pandoc",
     .pdf_conversion_available = function() TRUE,
     .pandoc_docx_to_pdf = function(docx_file, pdf_file) {
-      writeBin(charToRaw("not a pdf"), pdf_file)
+      writeBin(charToRaw(converted), pdf_file)
       invisible(pdf_file)
     }
   )
 
-  cond <- tryCatch(
-    write_dta(et_minimal_dta(), file = out, format = "pdf", overwrite = TRUE, quiet = TRUE),
-    error = function(e) e
+  # Every writer of the three functions, and how to know its finished document.
+  word <- function(f) any(grepl("Minimal PDF Fixture", officer::docx_summary(officer::read_docx(f))$text, fixed = TRUE))
+  markdown <- function(f) any(grepl("**Minimal PDF Fixture**", et_md_lines(f), fixed = TRUE))
+  word_ds <- function(f) any(grepl("Dataset Specification: demo", officer::docx_summary(officer::read_docx(f))$text, fixed = TRUE))
+  markdown_ds <- function(f) "**Dataset Specification: demo**" %in% et_md_lines(f)
+  pdf <- function(f) identical(readBin(f, "raw", 1e3), charToRaw(converted))
+  writers <- list(
+    "write_dta() as Word" = list(ext = "docx", done = word, run = function(f) {
+      write_dta(dta, file = f, overwrite = TRUE, quiet = TRUE)
+    }),
+    "write_dta() as Markdown" = list(ext = "md", done = markdown, run = function(f) {
+      write_dta(dta, file = f, overwrite = TRUE, quiet = TRUE)
+    }),
+    "write_dta() as PDF" = list(ext = "pdf", done = pdf, run = function(f) {
+      write_dta(dta, file = f, overwrite = TRUE, quiet = TRUE)
+    }),
+    "write_dta() from a template, as Word" = list(ext = "docx", done = word, run = function(f) {
+      write_dta(dta, file = f, template = template, overwrite = TRUE, quiet = TRUE)
+    }),
+    "write_dta() from a template, as PDF" = list(ext = "pdf", done = pdf, run = function(f) {
+      write_dta(dta, file = f, template = template, overwrite = TRUE, quiet = TRUE)
+    }),
+    "write_dataset_metadata() as Word" = list(ext = "docx", done = word_ds, run = function(f) {
+      write_dataset_metadata(dataset, file = f, overwrite = TRUE, quiet = TRUE)
+    }),
+    "write_dataset_metadata() as Markdown" = list(ext = "md", done = markdown_ds, run = function(f) {
+      write_dataset_metadata(dataset, file = f, overwrite = TRUE, quiet = TRUE)
+    }),
+    "write_dataset_metadata() as PDF" = list(ext = "pdf", done = pdf, run = function(f) {
+      write_dataset_metadata(dataset, file = f, overwrite = TRUE, quiet = TRUE)
+    }),
+    "export_with_template()" = list(ext = "docx", done = word, run = function(f) {
+      export_with_template(dta, template, f, overwrite = TRUE, fallback = FALSE, quiet = TRUE)
+    }),
+    "export_with_template() falling back" = list(ext = "docx", done = word, run = function(f) {
+      export_with_template(dta, template, f, overwrite = TRUE, quiet = TRUE)
+    })
   )
-  qa_check("the export raises rather than silently replacing the destination", inherits(cond, "condition"))
-  qa_step(
-    "the file already at the destination is byte-for-byte unchanged",
-    original,
-    readBin(out, what = "raw", n = file.info(out)$size)
+
+  # What is at the destination and beside it after one writer has run.
+  attempt <- function(writer, dir) {
+    dest <- file.path(dir, paste0("existing.", writer$ext))
+    writeBin(original, dest)
+    # The fallback to the built-in layout warns; that warning is the expected
+    # one and is asserted by OQ-EXPORT-024.
+    cond <- tryCatch(
+      withCallingHandlers(
+        {
+          writer$run(dest)
+          NULL
+        },
+        dta_template_fallback = function(w) invokeRestart("muffleWarning")
+      ),
+      error = function(e) e
+    )
+    list(
+      dest = dest,
+      message = if (is.null(cond)) "no error" else conditionMessage(cond),
+      unchanged = identical(readBin(dest, "raw", 1e6), original),
+      listing = list.files(dir, all.files = TRUE, no.. = TRUE)
+    )
+  }
+
+  # Without a failure every writer replaces the file. This is what makes the
+  # "unchanged" below mean something.
+  for (name in names(writers)) {
+    ran <- attempt(writers[[name]], qa_tempdir())
+    qa_step(
+      paste0(name, ": an undisturbed export replaces the file with the finished document"),
+      list(message = "no error", done = TRUE),
+      list(message = ran$message, done = writers[[name]]$done(ran$dest))
+    )
+  }
+
+  # A failure after the writer has produced its output and before that output
+  # is moved into place. The real staging helper runs; only what it is handed
+  # to write is made to fail afterwards. A writer that writes to the
+  # destination itself, past the helper or inside it, changes the bytes.
+  staged <- utils::getFromNamespace(".dta_write_staged", "DTAtools")
+  testthat::local_mocked_bindings(
+    .dta_write_staged = function(path, write, check = NULL) {
+      staged(path, function(stage) {
+        write(stage)
+        stop("qaInjectedFailure")
+      }, check)
+    }
   )
-  qa_step(
-    "no staging file is left behind next to the destination",
-    "existing.pdf",
-    basename(list.files(dir))
-  )
+  for (name in names(writers)) {
+    ran <- attempt(writers[[name]], qa_tempdir())
+    qa_check(
+      paste0(name, ": the failed export raises the injected failure"),
+      grepl("qaInjectedFailure", ran$message, fixed = TRUE),
+      detail = ran$message
+    )
+    qa_step(
+      paste0(name, ": the file already there is byte-for-byte unchanged, with nothing left beside it"),
+      list(unchanged = TRUE, listing = basename(ran$dest)),
+      ran[c("unchanged", "listing")]
+    )
+  }
+
+  # A conversion that runs but yields no PDF is refused the same way.
+  converted <- "not a pdf"
+  testthat::local_mocked_bindings(.dta_write_staged = staged)
+  for (name in grep("PDF", names(writers), value = TRUE)) {
+    ran <- attempt(writers[[name]], qa_tempdir())
+    qa_check(
+      paste0(name, ": a conversion that produces no PDF is refused"),
+      grepl("PDF conversion failed", ran$message, fixed = TRUE),
+      detail = ran$message
+    )
+    qa_step(
+      paste0(name, ": and leaves the file and its folder as they were"),
+      list(unchanged = TRUE, listing = basename(ran$dest)),
+      ran[c("unchanged", "listing")]
+    )
+  }
 })
 
 # ---- rules are described in plain English (REQ-EXPORT-036, REQ-EXPORT-039) ----
@@ -1337,7 +1483,7 @@ et_docx_body_xml <- function(path) {
 
 # Every table of a Word document whose header row starts with "Rule ID".
 et_docx_rule_tables <- function(path) {
-  Filter(function(tbl) nrow(tbl) > 0 && identical(tbl$col1[[1]], "Rule ID"), et_docx_tables(path))
+  Filter(function(tbl) nrow(tbl) > 0 && identical(tbl$col1[[1]], "Rule ID"), qa_docx_tables(path))
 }
 
 # One Word rules table against the expected wording of every rule.
@@ -2904,7 +3050,7 @@ test_that("OQ-EXPORT-077 | a column id with spaces, dots or a placeholder-like s
       invokeRestart("muffleWarning")
     }
   )
-  block <- Filter(function(t) nrow(t) > 0 && "Subject ID" %in% t$col1, et_docx_tables(filled))
+  block <- Filter(function(t) nrow(t) > 0 && "Subject ID" %in% t$col1, qa_docx_tables(filled))
   qa_check("the block holds the column table", length(block) == 1L)
   qa_step(
     "its first column holds each id exactly, {DTA_TITLE} included",

@@ -18,7 +18,9 @@ of a rule's notes depends on the declared types of its columns.}
 
 \item{unreadable}{The reason \code{inspect()} failed for the whole call, or \code{NULL}
 when it did not: a rule's offending rows and a column spec's or import's
-offending value are then reported as unreadable rather than as absent.}
+offending value are then reported as unreadable rather than as absent, and,
+where the record names no constraint, the finding's own message stands
+for it.}
 }
 \value{
 A one-row data.frame as described in \code{explain_messages()}.

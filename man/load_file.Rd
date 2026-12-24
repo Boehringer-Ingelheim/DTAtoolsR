@@ -268,7 +268,7 @@ validation_status(check(ds, quiet = TRUE))$ok
 arguments tune the scan of a streamed table. On a delimited file a batch is
 one Arrow read block of about
 \code{getOption("DTAtools.stream_block_size")} bytes (8 MiB by default);
-\code{batch_rows} only caps a batch that is already larger, so peak memory
-during a scan follows the block size times Arrow's read-ahead rather than
-\code{batch_rows}.
+\code{batch_rows} only caps a batch that is already larger. Neither bounds
+the scan's memory: Arrow reads ahead of the check, and by its default
+pauses only once about 1 GiB is queued.
 }

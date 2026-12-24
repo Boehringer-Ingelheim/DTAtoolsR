@@ -19,7 +19,7 @@
 # The app's dependencies. Callers still route through qa_requires() /
 # qa_skip_unless_app_installed() themselves so the skip is recorded against
 # the calling test, not swallowed here.
-qapp_required_packages <- function() c("shiny", "bslib", "DT")
+qapp_required_packages <- function() c("shiny", "bslib", "DT", "shinyjs")
 
 # Directory of the bundled Shiny app, or "" if this copy of the package was
 # built or installed without inst/ (a stripped build). Never aborts --

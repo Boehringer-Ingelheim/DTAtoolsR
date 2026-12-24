@@ -177,8 +177,8 @@ requirements:
       baseline/inst-files.sha256 manifest shall be present in the installed
       inst/ tree and shall match its recorded hash, so that a byte altered
       after release -- accidentally or otherwise -- is detected rather than
-      silently shipped. A manifest that is not installed, or whose header does
-      not name its hash algorithm, shall fail this check.
+      silently shipped. A manifest that is not installed, whose header does not
+      name its hash algorithm, or that lists no file shall fail this check.
     risk: high
     category: integrity
     covers: [run_qualification]

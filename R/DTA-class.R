@@ -510,9 +510,9 @@ method(`[`, DTA) <- function(x, i) {
 #'   arguments tune the scan of a streamed table. On a delimited file a batch is
 #'   one Arrow read block of about
 #'   \code{getOption("DTAtools.stream_block_size")} bytes (8 MiB by default);
-#'   \code{batch_rows} only caps a batch that is already larger, so peak memory
-#'   during a scan follows the block size times Arrow's read-ahead rather than
-#'   \code{batch_rows}.
+#'   \code{batch_rows} only caps a batch that is already larger. Neither bounds
+#'   the scan's memory: Arrow reads ahead of the check, and by its default
+#'   pauses only once about 1 GiB is queued.
 #' @name load_file
 #' @export
 load_file <- new_generic("load_file", "x")
@@ -914,13 +914,14 @@ dta_emit_summary_message <- function(summary_message) {
 #'
 #' \describe{
 #'   \item{\code{DTAtools.stream_block_size}}{Bytes per Arrow read block on a
-#'     delimited file, 8 MiB by default. This -- times Arrow's read-ahead --
-#'     is what governs peak memory during a scan; \code{batch_rows} only
-#'     \emph{caps} a batch that is already larger. The default is eight
-#'     times Arrow's own 1 MiB, which on eight threads cost 48 MB of measured
-#'     read-ahead and bought batches large enough for the Arrow numeric parse
-#'     below to engage. Rows per batch is about the block divided by the width
-#'     of a row, so a file much wider than 420 bytes a row wants more.}
+#'     delimited file, 8 MiB by default. It sets the size of a batch;
+#'     \code{batch_rows} only \emph{caps} a batch that is already larger.
+#'     It does not bound how far Arrow reads ahead of the check. The default is
+#'     eight times Arrow's own 1 MiB: on eight threads and a 204 MB file
+#'     Arrow's memory pool peaked 48 MB higher, and the batches became large
+#'     enough for the Arrow numeric parse below to engage. Rows per batch is
+#'     about the block divided by the width of a row, so a file much wider than
+#'     420 bytes a row wants more.}
 #'   \item{\code{DTAtools.stream_arrow_numeric}}{\code{TRUE} by default.
 #'     Whether a batch whose declared-numeric columns are entirely composed of
 #'     values Arrow and R are known to parse identically is converted inside
@@ -969,8 +970,8 @@ dta_emit_summary_message <- function(summary_message) {
 #'       file a batch is one Arrow read block of about
 #'       \code{getOption("DTAtools.stream_block_size")} bytes (8 MiB by
 #'       default), and \code{batch_rows} only caps a batch that is already
-#'       larger, so peak memory follows the block size times Arrow's read-ahead
-#'       rather than \code{batch_rows}. It does bind at the top end: past about
+#'       larger. Neither bounds how far Arrow reads ahead of the check.
+#'       \code{batch_rows} does bind at the top end: past about
 #'       16 MiB of block on a file of ordinary width, the row cap rather than
 #'       the block decides how large a batch gets.}
 #'     \item{max_errors}{Integer, \code{Inf}, or NULL to hold everything in
@@ -1000,8 +1001,7 @@ dta_emit_summary_message <- function(summary_message) {
 #'       reading nothing. Forwarded to every dataset, and unlike the two
 #'       arguments around it, it applies to tables held in memory as well.}
 #'     \item{use_threads}{Logical, default TRUE. Whether Arrow's Scanner uses
-#'       multiple threads while scanning. FALSE is the lever for resident
-#'       memory rather than speed. Ignored for tables held in memory.}
+#'       multiple threads while scanning. Ignored for tables held in memory.}
 #'     \item{benchmark}{Logical. If TRUE, measures runtime and memory for this
 #'       call and attaches the result as the \code{"benchmark"} attribute.
 #'       Defaults to \code{getOption("DTAtools.benchmark", FALSE)}. Opt-in

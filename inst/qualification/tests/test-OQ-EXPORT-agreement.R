@@ -204,12 +204,20 @@ test_that("OQ-EXPORT-050 | default Word documents carry a running header and foo
   dta@metadata@study <- list()
   bare <- file.path(dir, "furniture-bare.docx")
   write_dta(dta, file = bare, format = "docx")
+  # all() and !any() are TRUE of nothing: the parts have to be there first.
+  footers <- qagreement_furniture_texts(bare, "footer")
+  headers <- qagreement_furniture_texts(bare, "header")
+  qa_check("the bare document has a running header and footer", length(headers) > 0L && length(footers) > 0L)
   qa_check(
-    "without a template the footer names the built-in layout",
-    all(grepl("Built-in layout \u00b7 DTAtools", qagreement_furniture_texts(bare, "footer"), fixed = TRUE))
+    "without a template the footer names the built-in layout and the package version",
+    all(grepl(
+      paste("Built-in layout \u00b7 DTAtools", utils::packageVersion("DTAtools")),
+      footers,
+      fixed = TRUE
+    ))
   )
   qa_check(
     "without a study the header names none",
-    !any(grepl("Study", qagreement_furniture_texts(bare, "header"), fixed = TRUE))
+    !any(grepl("Study", headers, fixed = TRUE))
   )
 })

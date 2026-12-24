@@ -580,7 +580,7 @@ datasets:
 - `options` supplies values for the dataset template's options; these are static values for that dataset build, not additional creation-dialog
   controls.
 - `patch` modifies the dataset template's result.
-- `source` names a finished dataset YAML relative to the creation-template file. Keep such supporting files in `templates/`, beside the creation template that names them.
+- `source` names a finished dataset YAML relative to the creation-template file. Keep such supporting files in `templates/`, beside the creation template that names them. A bare file name of which `templates/` holds nothing is answered with the file of that name bundled with DTAtools, if there is one; a name with a directory part never is.
 
 An entry with `template:` takes `template`, `as`, `options`, `patch` and `remove`; one with `source:` takes `source`, `as` and `remove`. Any other
 key, a misspelt one included, is an error, and so is an `options:` name the dataset template does not have.

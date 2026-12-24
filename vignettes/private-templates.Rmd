@@ -300,7 +300,10 @@ too (without a `dta-app.yaml`).
 A dataset entry's `source:` is relative to the creation-template file's
 folder and cannot escape it, so a data file that a dataset template names must
 sit in `templates/`, beside the template that uses it, preserving its
-relative path.
+relative path. One exception: a bare file name of which `templates/` holds
+nothing is answered with the file of that name bundled with the package
+(`system.file("extdata", package = "DTAtools")`), if there is one. A name with
+a directory part (`sub/x.yaml`, `./x.yaml`) never is.
 
 Misplaced files are reported rather than silently ignored. At runtime the app
 writes a warning to the log and shows a note in the template picker (for

@@ -261,8 +261,8 @@ dta_backend_types <- function(backend) {
 #' `batch_rows = 10,000` did cut them down to 9. An 8 MiB block gave one batch
 #' of all 46,000 rows.
 #'
-#' Peak memory during a scan is therefore governed by this block size times
-#' Arrow's read-ahead, not by `batch_rows`.
+#' Neither the block size nor `batch_rows` bounds how far Arrow reads ahead of
+#' the check: by its default it pauses only once about 1 GiB is queued.
 #'
 #' @section Why 8 MiB rather than Arrow's 1 MiB:
 #' Read-ahead is what a larger block costs, and it is much smaller than the
@@ -270,15 +270,12 @@ dta_backend_types <- function(backend) {
 #' `benchmarks/bench_block_size.R`, whose every replicate is kept in
 #' `benchmarks/block_size.csv` so that the figures below can be checked: on a
 #' 204 MB, 1e6 x 20 CSV (214 bytes a row) across eight CPU threads, Arrow's
-#' pool peaked at 230 MB with a 1 MiB block and 277 MB with an 8 MiB one -- 48
-#' MB, against a floor of 230 MB that is the error and grouping accumulators
-#' rather than read-ahead.
+#' pool peaked at 230 MB with a 1 MiB block and 277 MB with an 8 MiB one.
 #'
 #' That figure is reproducible in a way the timings are not: across three
 #' replicates the pool peak varied by at most 4.4 MB, and at five of the seven
-#' block sizes not at all. The marginal cost is flat only where read-ahead
-#' actually dominates -- 2.9 to 5.0 MB per MiB between 1 and 4 MiB, where the
-#' accumulator floor still swamps it, then 9.2, 8.6, 8.9 and 8.6 MB per MiB
+#' block sizes not at all. The marginal cost was 2.9 to 5.0 MB per MiB between
+#' 1 and 4 MiB, then 9.2, 8.6, 8.9 and 8.6 MB per MiB
 #' over the steps from 4 to 64 MiB. That upper figure is close enough to one
 #' block in flight per CPU thread to be worth assuming on a machine with more
 #' of them.

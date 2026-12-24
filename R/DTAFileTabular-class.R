@@ -712,6 +712,9 @@ dta_transcode_to_utf8 <- function(path, encoding) {
   dta_refuse_wide_encoding(encoding, path)
 
   source <- normalizePath(path, winslash = "/", mustWork = FALSE)
+  # Taken before the read, so a file rewritten while it is converted counts as
+  # changed.
+  fingerprint <- dta_source_fingerprint(path)
 
   key <- dta_hash_object(list(
     path = source,
@@ -836,7 +839,7 @@ dta_transcode_to_utf8 <- function(path, encoding) {
   dta_transcode_cache_evict(source)
   assign(
     key,
-    list(source = source, copy = destination),
+    list(source = source, copy = destination, fingerprint = fingerprint),
     envir = `__DTAtools_transcode_cache__`
   )
   destination
@@ -1103,7 +1106,8 @@ dta_transcode_cache_prune <- function() {
 #' one is then unreachable but still on disk -- a second full-size copy under
 #' `tempdir()` for the rest of the session, once per re-delivery. This deletes
 #' it and drops its entry, so a session holds at most one copy per delivered
-#' path.
+#' path. A copy that cannot be deleted (on Windows, one an open reader holds)
+#' keeps its entry, which is what still traces it to its delivery.
 #'
 #' A lazily held Dataset scanning a copy that is evicted this way is not left
 #' broken: `dta_refresh_transcoded_dataset()` re-opens a dataset whose copy has
@@ -1121,7 +1125,9 @@ dta_transcode_cache_evict <- function(source) {
       next
     }
     unlink(entry$copy)
-    rm(list = key, envir = cache)
+    if (!file.exists(entry$copy)) {
+      rm(list = key, envir = cache)
+    }
   }
 
   invisible(NULL)

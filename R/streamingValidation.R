@@ -842,10 +842,10 @@ dta_replace_unspecified_columns <- function(df) {
 #' time, and returns the same `details` structure, so every existing consumer
 #' (`results()`, `messages()`, `inspect()`, the Shiny app) works unchanged.
 #'
-#' Nothing here scales with the number of rows. Peak memory is bounded by the
-#' batch size for the column spec axis, by the number of distinct keys for uniqueness
-#' rules, by the number of distinct groups for grouped rules, and by the
-#' retained-error cap.
+#' The table is never built as one object, but memory is not independent of the
+#' file: Arrow reads ahead of the batch being checked, a uniqueness rule keeps
+#' every distinct key and a grouped rule an entry for every distinct group. The
+#' retained-error cap bounds the error detail held.
 #'
 #' Row numbers are positions in the input, not in the batch a value happened to
 #' fall in.
@@ -2293,6 +2293,12 @@ dta_table_change_signal <- function(x) {
   }
 
   if (inherits(x, "Dataset")) {
+    # Another file system's paths mean nothing to file.info(): its sizes and
+    # times would read as missing, the same before and after a change, and a
+    # changed table would be skipped. No signal, so it is checked every time.
+    if (!inherits(x$filesystem, "LocalFileSystem")) {
+      return(NULL)
+    }
     # The delivered file's own identity, even when the scan reads a transcoded
     # UTF-8 copy of it: the copy's mtime is when the conversion ran, which
     # would otherwise make every session revalidate an unchanged delivery.
@@ -2312,6 +2318,177 @@ dta_table_change_signal <- function(x) {
   # A reader is consumable: reading it to identify it would spend the very
   # thing the caller needs. It has no stable identity, so it always revalidates.
   NULL
+}
+
+#' @title The Datasets a Lazily Held Table Reads
+#' @description
+#' A dataset itself, and for a query the data under it, of the other side of a
+#' join and of what a union adds. An in-memory table, a record-batch reader and
+#' anything else gives none.
+#' @param x A table representation.
+#' @return A list of `arrow::Dataset` objects, or `NULL`.
+#' @keywords internal
+dta_lazy_sources <- function(x) {
+  if (inherits(x, "arrow_dplyr_query")) {
+    # arrow offers no accessor; unclass() keeps `$` from being read as a column.
+    query <- unclass(x)
+    parts <- list(query$.data, query$join$right_data, query$union_all$right_data)
+  } else if (inherits(x, "UnionDataset")) {
+    parts <- x$children
+  } else if (inherits(x, "Dataset")) {
+    return(list(x))
+  } else {
+    parts <- list()
+  }
+  unlist(lapply(parts, dta_lazy_sources), recursive = FALSE)
+}
+
+#' @title How a Dataset's Converted Copy Was Made
+#' @description
+#' The plan the dataset is stamped with, or, for a dataset without one, what the
+#' transcode cache knows of the file it scans:
+#' `arrow::open_dataset(list(a, b))` builds its datasets anew, without the
+#' stamps.
+#' @param source An `arrow::Dataset`.
+#' @return A list with the delivered file's `path` and `fingerprint`, or `NULL`
+#'   for a dataset that reads no converted copy.
+#' @keywords internal
+dta_source_plan <- function(source) {
+  plan <- attr(source, dta_dataset_transcode_key, exact = TRUE)
+  if (!is.null(plan)) {
+    return(plan)
+  }
+  scanned <- tryCatch(source$files, error = function(e) character(0))
+  if (length(scanned) != 1) {
+    return(NULL)
+  }
+  same <- function(path) normalizePath(path, winslash = "/", mustWork = FALSE)
+  for (entry in mget(ls(`__DTAtools_transcode_cache__`, all.names = TRUE), envir = `__DTAtools_transcode_cache__`)) {
+    if (identical(same(entry$copy), same(scanned))) {
+      return(list(path = entry$source, fingerprint = entry$fingerprint))
+    }
+  }
+  NULL
+}
+
+#' @title The Delivered Files Behind a Dataset
+#' @inheritParams dta_source_plan
+#' @return A character vector of paths, possibly empty.
+#' @keywords internal
+dta_delivered_files <- function(source) {
+  plan <- dta_source_plan(source)
+  if (is.null(plan)) dta_dataset_source_files(source) else plan$path
+}
+
+#' @title The Files a Lazily Held Table Reads
+#' @param x A table representation.
+#' @return A character vector of paths, possibly empty.
+#' @keywords internal
+dta_lazy_source_files <- function(x) {
+  as.character(unlist(lapply(dta_lazy_sources(x), dta_delivered_files)))
+}
+
+#' @title The Files of a Lazily Held Table That Can Be Asked About
+#' @description
+#' Those on the local file system. The paths of any other one (a subtree of it,
+#' an S3 bucket) mean something only to that file system. For a query or a union
+#' a converted copy that is gone is one of them: only a dataset is re-made.
+#' @param x A table representation.
+#' @return A character vector of paths, possibly empty.
+#' @keywords internal
+dta_local_source_files <- function(x) {
+  local <- Filter(function(source) inherits(source$filesystem, "LocalFileSystem"), dta_lazy_sources(x))
+  files <- as.character(unlist(lapply(local, dta_delivered_files)))
+  if (!inherits(x, "Dataset") || inherits(x, "UnionDataset")) {
+    scanned <- as.character(unlist(lapply(local, function(source) source$files)))
+    files <- union(files, scanned[!file.exists(scanned)])
+  }
+  files
+}
+
+#' @title The Files a Table Reads Through an Outdated Converted Copy
+#' @description
+#' A delivery in another encoding is scanned as a UTF-8 copy. `check()` re-opens
+#' a dataset whose delivery has changed since the copy was made; a query over
+#' such a dataset stays on the old copy.
+#' @param x A table representation.
+#' @return The paths of the delivered files whose copy no longer follows them.
+#' @keywords internal
+dta_outdated_copy_files <- function(x) {
+  plans <- lapply(dta_lazy_sources(x), dta_source_plan)
+  outdated <- Filter(function(plan) {
+    !is.null(plan) && file.exists(plan$path) &&
+      !identical(dta_source_fingerprint(plan$path), plan$fingerprint)
+  }, plans)
+  as.character(unlist(lapply(outdated, `[[`, "path")))
+}
+
+#' @title The Identity of What a Lazily Held Table Reads
+#' @description
+#' Size and modification time of each of [dta_local_source_files()]. `check()`
+#' records it beside the verdict, and everything that reads the rows again
+#' compares: it says whether the delivery is still the one the verdict is about.
+#' It is not the change signal `check()` skips by, which a query does not have:
+#' another filter over the same files is another table.
+#' @param x A table representation.
+#' @return A character vector named by path, or `NULL` for a table that reads no
+#'   file.
+#' @keywords internal
+dta_table_source_signal <- function(x) {
+  files <- unique(dta_local_source_files(x))
+  if (length(files) == 0) {
+    return(NULL)
+  }
+  info <- file.info(files)
+  stats::setNames(sprintf("%.17g %.17g", info$size, as.numeric(info$mtime)), files)
+}
+
+#' @title The Files of a Checked Table That Are No Longer What Was Checked
+#' @param x A table representation.
+#' @param validated The source signal `check()` recorded, or `NULL` when the
+#'   table was not checked or reads no file.
+#' @return Their paths, those no longer there among them. None for a table that
+#'   was not checked, or that reads no local file now (its rows were collected
+#'   into memory, say).
+#' @keywords internal
+dta_changed_files <- function(x, validated) {
+  now <- dta_table_source_signal(x)
+  if (is.null(validated) || is.null(now)) {
+    return(character(0))
+  }
+  before <- validated[names(now)]
+  # A file that is not there is changed even when check() did not find it
+  # either: a converted copy of it would otherwise still be read.
+  unique(c(names(now)[is.na(before) | before != now | !file.exists(names(now))], dta_outdated_copy_files(x)))
+}
+
+#' @title Make a Dataset's Cleaned-Up Converted Copy Again
+#' @param x A table representation.
+#' @return `x`, or for a dataset whose converted copy is gone the dataset opened
+#'   on a new one, as `check()` would open it.
+#' @keywords internal
+dta_restore_copy <- function(x) {
+  if (inherits(x, "Dataset") && !is.null(attr(x, dta_dataset_transcode_key, exact = TRUE)) &&
+    !all(file.exists(x$files))) {
+    return(dta_refresh_transcoded_dataset(x))
+  }
+  x
+}
+
+#' @title Refuse to Read the Rows of a Changed Delivery
+#' @inheritParams dta_changed_files
+#' @return `NULL`, invisibly; aborts with a `dta_delivery_changed` error when
+#'   [dta_changed_files()] names any.
+#' @keywords internal
+dta_refuse_changed_delivery <- function(x, validated) {
+  delivered <- basename(dta_changed_files(x, validated))
+  if (length(delivered) == 0) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(
+    "The delivered file{?s} {.file {delivered}} {?was/were} changed or removed after {?it was/they were} validated; run {.fn check} again.",
+    class = "dta_delivery_changed"
+  )
 }
 
 #' @title Is This Table Lazy?
@@ -2387,10 +2564,8 @@ dta_table_column_names <- function(table) {
 #'   reason they are here: only retention is capped.
 #' @param use_threads Logical. Whether Arrow's Scanner should use multiple
 #'   threads for I/O and decompression. Arrow buffers batches ahead of R in its
-#'   own C++ pool, outside the R heap, so single-threaded scanning is the lever
-#'   when RSS rather than speed is the constraint. It does not apply to the
-#'   extra pass over the key columns that a `col_unique` rule may make before
-#'   the scan.
+#'   own C++ pool, outside the R heap. It does not apply to the extra pass over
+#'   the key columns that a `col_unique` rule may make before the scan.
 #' @param fail_fast Logical. Stop at the first batch that shows any problem
 #'   instead of scanning to the end. The report is then explicitly incomplete
 #'   and carries a `partial_scan` attribute. Ignored for a table already held in
@@ -2913,23 +3088,25 @@ cache_as_parquet <- function(specs,
 #' @title Validate a Delimited File Without Loading It
 #' @description
 #' Validates a delimited file against a set of column specs by scanning it in
-#' batches, so peak memory is governed by the batch size rather than by the size
-#' of the file. This is what makes a file larger than memory checkable at all:
-#' the eager path has to hold the whole table as an R data frame before it can
-#' validate a single row.
+#' batches, so the table is never built as one R object. The in-memory path has
+#' to hold the whole table as an R data frame before it can validate a single
+#' row.
 #'
 #' The result is the same `details` structure the in-memory path returns, so
 #' `results()`, `messages()` and `inspect()` accept it unchanged.
 #'
-#' The whole table is never held. Memory is bounded by the batch size for the
-#' column-spec checks, by the number of distinct keys for uniqueness rules, by
-#' the number of distinct groups for grouped rules, and by `max_errors` for the
-#' retained error detail.
+#' Memory is nevertheless not independent of the file. Arrow reads and parses
+#' ahead of the batch being checked, in memory of its own, and by its default
+#' pauses only once about 1 GiB is queued, so a smaller file can be held there
+#' whole; neither `batch_rows` nor `options(DTAtools.stream_block_size = )`
+#' changes that. A `col_unique` rule keeps every distinct key and a
+#' `group_condition` rule an entry for every distinct group. `max_errors` caps
+#' the error detail held in memory.
 #'
 #' @section Choosing between this and the in-memory path:
 #' Use this when the file is large enough that holding it is the problem.
-#' Process memory still grows with the file, though more slowly than in memory:
-#' `benchmarks/bench_streaming.R` in the source repository measures it.
+#' `benchmarks/bench_streaming.R` in the source repository measures how process
+#' memory grows with the file, beside the in-memory path.
 #' @param specs A `DTAColumnSpecCollection`.
 #' @param path Character. Path to the delimited file, or to a Parquet dataset
 #'   written by [cache_as_parquet()]. The format is chosen from the path.
@@ -2964,9 +3141,8 @@ cache_as_parquet <- function(specs,
 #'   answer and hours spent restating it per row.
 #' @param use_threads Logical. Whether Arrow's Scanner should use multiple
 #'   threads for I/O and decompression. Arrow buffers batches ahead of R in its
-#'   own C++ pool, outside the R heap. Single-threaded scanning is the lever when
-#'   RSS rather than speed is the constraint. It does not apply to the extra pass
-#'   over the key columns that a `col_unique` rule may make before the scan.
+#'   own C++ pool, outside the R heap. It does not apply to the extra pass over
+#'   the key columns that a `col_unique` rule may make before the scan.
 #' @param verbose Logical. Print progress.
 #' @param benchmark Logical. If TRUE, measures runtime and memory for this call
 #'   and attaches the result as the `"benchmark"` attribute on the returned
@@ -2977,7 +3153,7 @@ cache_as_parquet <- function(specs,
 #' Nothing in the scan aborts on a resource budget any more (the old
 #' `DTAtools.max_unique_keys` / `DTAtools.max_groups` options are gone: they
 #' discarded multi-hour scans at exactly the per-row-unique-key scale streaming
-#' exists for). What bounds memory instead:
+#' exists for). What keeps memory down instead:
 #'
 #' * `col_unique` rules are answered by Arrow's own grouped aggregation over
 #'   the dataset, in one extra streaming pass over just the key columns -- the
@@ -2987,11 +3163,13 @@ cache_as_parquet <- function(specs,
 #'   per-batch accumulator.
 #' * A uniqueness rule that cannot take that path falls back to an R-side key
 #'   set whose memory grows with the number of distinct keys (roughly 100 bytes
-#'   per key). That happens when the source is not a text-typed dataset (for
-#'   example a Parquet dataset that stores non-text types), when the source is a
-#'   consumable reader rather than a re-scannable dataset, or when Arrow
-#'   refuses the cast of a declared-numeric key. Grouped rules likewise hold
-#'   state per distinct group.
+#'   per key). That happens with `fail_fast = TRUE`, when the source is not a
+#'   text-typed dataset (for example a Parquet dataset that stores non-text
+#'   types, a query or a consumable reader), when a key column is declared
+#'   logical, when Arrow refuses the cast of a declared-numeric key, when an
+#'   integer key holds a hexadecimal value or -2147483648, or with the option
+#'   above set to `FALSE`. Grouped rules likewise hold state per distinct
+#'   group.
 #' * Columns nothing reads are projected out of the scan entirely. A delimited
 #'   file is scanned with every column as text, so a malformed value can never
 #'   abort the scan mid-file; each batch is then typed by the specs, in Arrow

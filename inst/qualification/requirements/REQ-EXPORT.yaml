@@ -145,11 +145,16 @@ requirements:
     text: >
       write_dta() and write_dataset_metadata() shall refuse to overwrite an
       existing file unless overwrite = TRUE, raising a condition and leaving
-      the existing file's content unchanged.
+      the existing file's content unchanged; overwrite = TRUE shall replace
+      that file with the new document.
     risk: high
     category: integrity
     covers: [write_dta, write_dataset_metadata]
     source: R/exportDocuments.R
+    notes: >
+      The replacing half is what the argument's documentation says ("whether
+      to overwrite existing files"), and REQ-EXPORT-045 states the same for
+      export_with_template().
 
   # ---- write_dataset_metadata() / write_file_specification() ----------------
 
@@ -427,7 +432,8 @@ requirements:
     text: >
       write_table_to_file() shall refuse to overwrite an existing file unless
       overwrite = TRUE, raising a condition and leaving the existing file's
-      content unchanged.
+      content unchanged; overwrite = TRUE shall replace that file with the
+      table, with compression = "none" and compression = "gzip" alike.
     risk: high
     category: integrity
     covers: [write_table_to_file]
@@ -473,11 +479,28 @@ requirements:
     text: >
       A table written by write_table_to_file() and loaded back into a fresh
       dataset against the same column specification shall reach the same
-      validation verdict as the table it was written from.
-    risk: medium
-    category: functional
+      validation verdict as the table it was written from, save for import
+      errors check() still records for values since replaced or removed, and
+      save for a table whose record of what typing left unread no longer
+      matches it, a column renamed since or a data frame built anew from the
+      typed one (LIM-045). A column that the record names, because typing a
+      table left values in it unread (they could not be read as their declared
+      type), and that still holds a missing value (NA or blank text) may hold
+      such a value: write_table_to_file() shall then abort with class
+      dta_import_values_lost, write no file and leave a file it was to replace
+      unchanged. A column no longer in the table, or holding no missing value,
+      shall not stop the export. Typing the table again shall not discard what
+      an earlier typing left unread. A delimited delivery loaded with
+      stream = "always" keeps the delivered text of such a value, and
+      write_table_to_file() shall write that text.
+    risk: high
+    category: integrity
     covers: [write_table_to_file]
     source: R/DTADataSetTabular-class.R
+    notes: >
+      The refusing half closes a defect this requirement's case could not see
+      while its fixture held no violation: an unparseable value was written as
+      an empty cell, and the file read back validated clean.
 
   # ---- write_columns_to_yaml() / write_columns_to_json() --------------------
 
