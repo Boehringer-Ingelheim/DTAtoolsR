@@ -80,8 +80,8 @@ requirements:
       The installation status of every package named in DESCRIPTION's
       Suggests field shall be recorded, without the run failing when one is
       absent, because a Suggests dependency enables optional evidence --
-      application tests, browser tests, alternate report formats -- rather
-      than the package's core behaviour.
+      application tests, alternate report formats -- rather than the
+      package's core behaviour.
     risk: low
     category: installation
     covers: [run_qualification]
@@ -266,10 +266,9 @@ requirements:
 
   - id: REQ-ENV-023
     text: >
-      The availability of pandoc and of a headless browser suitable for the
-      application's browser tests shall be recorded, without either being
-      required, because their absence changes which parts of the suite can
-      execute rather than whether the package itself is fit for use.
+      The availability of pandoc and of a headless browser shall be recorded,
+      without either being required, because neither says whether the package
+      itself is fit for use.
     risk: low
     category: installation
     covers: [run_qualification]

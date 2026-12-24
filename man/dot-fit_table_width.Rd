@@ -7,7 +7,8 @@
 .fit_table_width(ft, width = TEXT_WIDTH$portrait)
 }
 \description{
-\code{width = NULL} leaves the table as built: user templates passed to
-\code{export_with_template()} have page geometry the package cannot assume.
+\code{width = NULL} leaves the table as built. \code{export_with_template()} builds its
+block tables that way, and \code{.tv_block_fit()} then rescales them to the text
+width of the template section they land in.
 }
 \keyword{internal}

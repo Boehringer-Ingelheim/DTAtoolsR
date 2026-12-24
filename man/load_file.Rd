@@ -23,21 +23,10 @@ load_file(x, ...)
 }
 \arguments{
 \item{x}{A \code{DTA}, \code{DTADataSetTabular} or \code{DTADataSetFile}
-object -- this page documents every \code{load_file()} method.}
+object.}
 
-\item{...}{Additional named arguments:
-\describe{
-\item{file}{Path to the delivered file.}
-\item{handler_index}{Single character or numeric index selecting the
-file handler within the dataset. Defaults to \code{1}.}
-\item{name}{Optional name under which the file is recorded. Must equal
-\code{basename(file)} -- with the extension, unlike the tabular
-method, because that is the key every report for this class uses. A
-file dataset is keyed by the delivered file's own name, so \code{name}
-cannot rename it; passing anything else aborts. Defaults to
-\code{basename(file)}.}
-\item{stream}{Accepted and ignored; a file dataset reads nothing.}
-}}
+\item{...}{Arguments of the individual methods; see the "Arguments for"
+sections below.}
 }
 \value{
 The updated object.
@@ -101,7 +90,10 @@ file far larger than memory can be validated.}
 \code{"never"}. The session-wide default is
 \code{getOption("DTAtools.stream")}.
 
-Both paths find the same errors and produce the same verdict. They differ in
+Both paths find the same errors and produce the same verdict, apart from a
+known defect: a streamed check can, at random, stop early without an error
+and pass a file with a malformed row, which reading into memory refuses. The
+paths also differ in
 \emph{when}: the in-memory path computes import errors during
 \code{load_file()}, while the streaming path finds them per batch during
 \code{\link{check}()}. So after a streaming load, the dataset's
@@ -127,8 +119,13 @@ use \code{\link{load_delivery}()}.
 \item{\code{DTAtools.stream_threshold}}{The size, in bytes, above which
 \code{stream = "auto"} keeps a file lazy. 512 MB by default.}
 \item{\code{DTAtools.stream_block_size}}{Bytes per Arrow read block on a
-delimited file, 8 MiB by default. Read during \code{\link{check}()}
-rather than here, and what governs a scan's peak memory.}
+delimited file, 8 MiB by default. It is read when the file is opened, so
+set it before \code{load_file()}: changing it afterwards has no effect on
+a table already loaded. (One exception: a lazy table over a UTF-8 copy
+of a file in another encoding may be opened again, with the value then
+set, after the delivery changed or the copy was removed.) It sets the
+size of a batch; it does not bound a scan's memory, since Arrow reads
+ahead of the check.}
 \item{\code{DTAtools.transcode_block_bytes}}{Bytes per pass when a file
 whose declared \code{encoding} is not UTF-8 is converted, at load time,
 to the UTF-8 copy the scan will read (see
@@ -183,6 +180,73 @@ message. A row of the wrong width further down a file is refused without a
 class of its own.
 }
 
+\section{Arguments for a DTA}{
+
+\describe{
+\item{dataset}{Single character dataset name or numeric dataset index.}
+\item{file}{Path to the input file to be read.}
+\item{handler_index}{Single character or numeric index selecting the file
+handler within the dataset. Defaults to \code{1}.}
+\item{name}{Optional name under which the loaded item is stored. When
+omitted, each dataset type applies its own default: a tabular dataset
+names the table after the file with any compression suffix and then
+its extension stripped (so \code{x.csv} and \code{x.csv.gz} name the
+same table), a file dataset keeps the full file name, which is the key
+it reports under.}
+\item{stream}{One of \code{"auto"} (the default), \code{"always"} or
+\code{"never"}, or a single logical. Decides whether the table is read
+into memory or kept lazy and scanned in batches -- see the generic's
+documentation above.}
+}
+}
+
+\section{Arguments for the DTADataSet base class}{
+
+\describe{
+\item{handler_index}{Single character or numeric index selecting the
+file handler within the dataset. Defaults to \code{1}.}
+\item{file}{Path to the input file to be read.}
+\item{name}{Optional name under which the loaded table should be stored.
+Defaults to \code{tools::file_path_sans_ext(basename(file))}.}
+}
+}
+
+\section{Arguments for a tabular dataset}{
+
+\describe{
+\item{file}{file to be loaded}
+\item{handler_index}{Single character or numeric index selecting the file
+handler within the dataset. Defaults to \code{1}.}
+\item{name}{Name the table is stored under. Defaults to the file's base
+name with any compression suffix and then the extension removed, so
+\code{x.csv} and \code{x.csv.gz} name the same table and a compressed
+redelivery replaces the earlier one instead of adding a second.
+Loading under a name that is already bound drops that table's
+validation state, so no report shows the replaced table's verdict.}
+\item{stream}{whether to keep the file lazy rather than reading it into
+memory. See \code{\link{load_file}}. A SAS dataset or transport file
+(\code{\link{DTAFileSAS7BDAT}}, \code{\link{DTAFileXPT}}) cannot be
+streamed: \code{"auto"} reads it into memory with a message, and
+\code{"always"} is refused.}
+}
+}
+
+\section{Arguments for a file dataset}{
+
+\describe{
+\item{file}{Path to the delivered file.}
+\item{handler_index}{Single character or numeric index selecting the
+file handler within the dataset. Defaults to \code{1}.}
+\item{name}{Optional name under which the file is recorded. Must equal
+\code{basename(file)} -- with the extension, unlike the tabular
+method, because that is the key every report for this class uses. A
+file dataset is keyed by the delivered file's own name, so \code{name}
+cannot rename it; passing anything else aborts. Defaults to
+\code{basename(file)}.}
+\item{stream}{Accepted and ignored; a file dataset reads nothing.}
+}
+}
+
 \examples{
 file_handler <- DTAFileCSV(filename = "clinical_data.csv")
 ds <- DTADataSetTabular(
@@ -211,8 +275,9 @@ validation_status(check(ds, quiet = TRUE))$ok
 \code{\link{check}()}, whose \code{batch_rows} and \code{max_errors}
 arguments tune the scan of a streamed table. On a delimited file a batch is
 one Arrow read block of about
-\code{getOption("DTAtools.stream_block_size")} bytes (8 MiB by default);
-\code{batch_rows} only caps a batch that is already larger, so peak memory
-during a scan follows the block size times Arrow's read-ahead rather than
-\code{batch_rows}.
+\code{getOption("DTAtools.stream_block_size")} bytes (8 MiB by default),
+as the option stood when the file was opened;
+\code{batch_rows} only caps a batch that is already larger. Neither bounds
+the scan's memory: Arrow reads ahead of the check, and by its default
+pauses only once about 1 GiB is queued.
 }

@@ -33,7 +33,9 @@ document, and a warning says so.}
 
 \item{organisation, organisation_unit}{Name of the organisation (and unit)
 shown on the cover and in the page header. \code{NULL} (default) uses the one
-set in the library's \code{dta-app.yaml}, if any; \code{""} shows none.}
+set in the library's \code{dta-app.yaml}, if any; \code{""} shows none. When
+\code{organisation} is given, a \code{NULL} unit shows none rather than the
+library's.}
 
 \item{overwrite}{Replace guides that already exist? Default \code{FALSE}.}
 
@@ -56,9 +58,6 @@ header and footer with the template name, its version and "Page X of Y".
 
 Building blocks (abstract templates) get no document of their own: what they
 contribute is part of the guide of every template based on them.
-}
-\details{
-Write a readable guide for each template of a library
 }
 \examples{
 out_dir <- file.path(tempdir(), "template-guides")

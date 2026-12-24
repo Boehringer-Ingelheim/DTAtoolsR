@@ -11,7 +11,7 @@ rules(x, ...)
 rules(x, ...)
 }
 \arguments{
-\item{x}{An object of class DTADataSetTabular}
+\item{x}{A \code{DTAColumnSpecCollection} or \code{DTADataSetTabular} object.}
 
 \item{...}{Not used by current methods; reserved for future extensions.}
 }

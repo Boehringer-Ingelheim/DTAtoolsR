@@ -1,7 +1,7 @@
 # Shared access to the Shiny app's helper code.
 #
-# The app lives in inst/shiny/dta_app/. Its helper files (R/utils_dta.R,
-# R/utils_export.R, R/template_core.R, R/theme.R) are auto-sourced by Shiny at
+# The app lives in inst/shiny/dta_app/. Its helper files (every .R file in its
+# R/ folder) are auto-sourced by Shiny at
 # launch, which means they are NOT part of the package namespace and are
 # invisible to the test suite. These helpers source them into a private
 # environment so their functions can be unit tested directly, without starting
@@ -10,8 +10,8 @@
 # This is the ONLY harness for the app's test files (test-shinyapp-*.R). It
 # used to coexist with a second, independently grown harness
 # (helper-shiny-app.R, dta_app_*() names) that solved the same problem; the two
-# were merged here, keeping app_env()'s wider file coverage (all four helper
-# files, not just utils_dta.R and theme.R) and dta_app_dir()'s more defensive
+# were merged here, keeping app_env()'s wider file coverage (every helper
+# file, not just utils_dta.R and theme.R) and dta_app_dir()'s more defensive
 # handling of the app-directory lookup trap described below.
 #
 # testthat sources helper-*.R before any test file, so these are available
@@ -61,8 +61,8 @@
   files
 }
 
-# Cache, so the ~2,900 lines of helper code are parsed once per test run rather
-# than once per test_that() block.
+# Cache, so the helper code is parsed once per test run rather than once per
+# test_that() block.
 .shiny_env_cache <- new.env(parent = emptyenv())
 
 # Source the app's helper files into a fresh environment and return it.

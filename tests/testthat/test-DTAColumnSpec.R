@@ -152,10 +152,7 @@ test_that("validator messages survive a column id containing braces", {
 
 test_that("print() survives a column id containing braces", {
   # The id line is already interpolated directly (`{.field {x@id}}`), so this
-  # pins the already-correct behaviour against a future regression. Note the
-  # id/label lines both render only when `label` is set (see the guard on the
-  # "id" alert in method(print, DTAColumnSpec)), so a label is provided here
-  # purely to exercise the line -- unrelated to this test's purpose.
+  # pins the already-correct behaviour against a future regression.
   spec <- DTAColumnSpec(id = "A{B}", label = "L{a}", type = "SAS Char")
   out <- capture.output(print(spec), type = "message")
   expect_true(any(grepl("A{B}", out, fixed = TRUE)))

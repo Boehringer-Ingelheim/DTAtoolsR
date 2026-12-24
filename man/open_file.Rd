@@ -35,7 +35,9 @@ an Arrow \code{Dataset} that is scanned in batches when it is used --
 which is what lets a file larger than memory be validated at all.
 
 Both apply the same name checks and the same column-type pinning, so the two
-differ in when the data is read, not in what it is read as.
+differ in when the data is read, not in what it is read as. A known defect
+is the exception: a scan of an opened file can, at random, stop early without
+an error, and so never reach a malformed row that \code{read_file()} refuses.
 
 Only the delimited handlers can be opened lazily. A SAS dataset
 (\code{\link{DTAFileSAS7BDAT}}) or SAS transport file
@@ -54,24 +56,25 @@ a target: measured on a 4.4 MB, 46,000-row CSV, a 1 MiB block gave 5
 batches of about 10,485 rows for \code{batch_rows} of 131,072 and of
 1,000,000 alike, while the 8 MiB default gave one batch of all 46,000 rows.
 
-Peak memory during a scan is therefore governed by the block size times
-Arrow's read-ahead, not by \code{batch_rows}. Change it with
-\code{options(DTAtools.stream_block_size = )}, in bytes. Read-ahead is about
-one block in flight per CPU thread, so the cost of moving it is roughly the
-difference times the core count -- 48 MB, measured, between a 1 MiB block and
-the 8 MiB default on eight threads. Lower it on a memory-starved machine;
-raise it for a file whose rows are much wider than about 420 bytes, where
-8 MiB no longer yields a batch large enough for the Arrow numeric parse.
+Change the block size with \code{options(DTAtools.stream_block_size = )}, in
+bytes, before loading the file: it is read when the file is opened. It does
+not bound the scan's memory: Arrow reads ahead of the check,
+and by its default pauses only once about 1 GiB is queued. On a 204 MB file
+and eight threads Arrow's memory pool peaked 48 MB higher with the 8 MiB
+default than with 1 MiB blocks. Raise it for a file whose rows are much
+wider than about 420 bytes, where 8 MiB no longer yields a batch large
+enough for the Arrow numeric parse.
 
 A non-UTF-8 \code{encoding} declared on the handler is honoured here too,
 although Arrow's dataset scanner has no re-encoding step of its own: the
 file is converted once, streaming and in bounded memory, to a UTF-8 copy
-under \code{\link[base]{tempdir}()} which the scan then reads. The copy is
+in \code{tempdir()}, or in the directory the option \code{DTAtools.temp_dir}
+names, which the scan then reads. The copy is
 cached for the session and costs disk rather than memory; see
 \code{\link{DTAFileTabular}}. The wide encodings (UTF-16, UTF-32, UCS-2,
 UCS-4) are the exception -- a newline byte is not a character boundary
-there, so such a file is refused and must be read with
-\code{stream = "never"}.
+there, so such a file is refused, by the in-memory reader as well: convert
+it to UTF-8 first.
 }
 
 \examples{

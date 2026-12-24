@@ -7,13 +7,13 @@
 invalidate_by_spec_change(x, tables = NULL)
 }
 \arguments{
-\item{x}{A \'DTADataSetTabular\' object.}
+\item{x}{A \code{DTADataSetTabular} object.}
 
 \item{tables}{NULL (default) to invalidate all tables, or character/numeric
 table identifiers.}
 }
 \value{
-Invisibly returns \'x\'.
+Invisibly returns \code{x}.
 }
 \description{
 Marks validation as outdated for specified tables when specs are changed.

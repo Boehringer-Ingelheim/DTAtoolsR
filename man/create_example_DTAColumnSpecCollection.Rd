@@ -7,13 +7,13 @@
 create_example_DTAColumnSpecCollection(index = 1)
 }
 \arguments{
-\item{index}{Integer. Index of the example to create.}
+\item{index}{Integer. Which example to return, 1 or 2.}
 }
 \value{
 An example DTAColumnSpecCollection object.
 }
 \description{
-S7 method to create and return an example DTAColumnSpecCollection object.
+Creates and returns an example DTAColumnSpecCollection object.
 }
 \examples{
 create_example_DTAColumnSpecCollection()

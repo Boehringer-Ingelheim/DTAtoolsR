@@ -89,7 +89,7 @@ ct_quiet <- function(code) {
   withCallingHandlers(code, dta_lint_warning = function(w) invokeRestart("muffleWarning"))
 }
 
-# A delivery directory's staged copies: not the extraction itself.
+# Sets one input whose id is computed (e.g. amb_<nonce>_1).
 ct_set_input <- function(session, id, value) do.call(session$setInputs, stats::setNames(list(value), id))
 
 # ---- the Delivery block's gate and static wiring ----------------------------------

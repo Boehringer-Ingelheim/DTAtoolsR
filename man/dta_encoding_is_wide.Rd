@@ -10,8 +10,9 @@ dta_encoding_is_wide(encoding)
 \item{encoding}{A single encoding name.}
 }
 \value{
-\code{TRUE} for the UTF-16/32 and UCS-2/4 families, in the spellings
-\code{iconv} accepts for them.
+\code{TRUE} when the name starts with \code{utf} or \code{ucs} followed by \code{16},
+\code{32}, \code{2} or \code{4}, with \code{-}, \verb{_} or nothing between. Other aliases, such as
+\code{UNICODE}, are not recognised.
 }
 \description{
 \code{\link[=dta_transcode_to_utf8]{dta_transcode_to_utf8()}} converts a file in blocks cut at their last \code{0x0A}

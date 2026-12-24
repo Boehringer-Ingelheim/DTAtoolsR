@@ -26,8 +26,8 @@ or the nesting guard declined this call).
 
 \code{proc.time()} is read \emph{first}, before anything else, so that none of the
 bookkeeping below -- including the closing \code{gc()} -- is charged to the
-measured region. The active flag is reset via \code{on.exit(add = TRUE)} so a
-measurement that errors still leaves the nesting guard usable for the next
-call.
+measured region. The \code{on.exit()} reset of the active flag only covers an
+error inside this function: a measured body that errors never gets here, so
+each caller registers its own reset.
 }
 \keyword{internal}

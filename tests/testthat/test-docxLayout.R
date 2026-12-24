@@ -85,7 +85,7 @@ test_that("the template line omits parts the provenance does not record", {
   expect_identical(.template_provenance_text(list(id = "t1")), "Template: t1")
 })
 
-test_that("export_with_template keeps its tables at their built widths", {
+test_that("a table built with width = NULL keeps its own column widths", {
   specs <- create_example_DTAColumnSpecCollection(2)
   natural <- sum(.build_column_specs_table(specs, width = NULL)$body$colwidths)
   expect_equal(sum(.build_column_specs_table(specs)$body$colwidths), TEXT_WIDTH$landscape)

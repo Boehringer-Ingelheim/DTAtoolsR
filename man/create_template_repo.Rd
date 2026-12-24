@@ -36,7 +36,8 @@ vector naming one or more of \code{"github"}, \code{"bitbucket"}, \code{"jenkins
 (duplicates are silently dropped). \code{TRUE} is shorthand for \code{"github"}
 only, matching this argument's original, still-default behaviour;
 \code{FALSE} writes no CI file at all, and no \code{.github} directory. Each
-provider writes one ready-to-run file that lints the repository with
+provider writes one file, whose DTAtools install step is a placeholder that
+fails until you replace it, and which then lints the repository with
 \code{lint_template_repo(".")}: \code{"github"} writes
 \code{.github/workflows/validate-templates.yml} (GitHub Actions, triggered on
 push and pull request); \code{"bitbucket"} writes \code{bitbucket-pipelines.yml}

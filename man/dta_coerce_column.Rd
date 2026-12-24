@@ -33,7 +33,7 @@ inventing errors on a clean file. The same holds for a logical target and a
 column that is already logical, numeric, \code{Date} or \code{POSIXt}: the column spec
 check reports a value of the wrong class, import has nothing to parse.
 
-An \code{Int} target is always stored as R \code{integer}: the declaration decides the
+An \code{Int} target converted from text is stored as R \code{integer}: the declaration decides the
 storage, never the values in hand, so the same column types identically
 whether it is converted whole or batch by batch. A value that cannot be
 stored as declared -- fractional, non-finite, or outside the int32 range --
