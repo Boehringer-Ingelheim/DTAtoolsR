@@ -620,21 +620,38 @@ import_specs_from_json <- function(file) {
 }
 
 # Whether the text of a Nullable cell starts with one of `words` (lower case) as
-# a word of its own: the cell ends there, or white space, a bracket, a comma, a
-# semicolon, a colon or an exclamation mark follows, or a full stop that ends the
-# cell or is followed by white space, or a hyphen / en dash / em dash followed by
-# white space. "N-A", "N.A.", "y-axis" and "No-go" are not "n" or "y" or "no".
-# A cell that goes on, after the word and white space, with a slash, a bar or the
-# word "or" / "oder" lists both choices ("Y / N", "Yes or No", "N / A"): an
-# unfilled placeholder, not an answer, so it is not the word either.
-dta_word_nullable_word <- function(text, words) {
+# a word of its own, and says nothing else that could make it the other answer.
+# The word ends the cell, or white space, a bracket, a comma, a semicolon, a
+# colon or an exclamation mark follows, or a full stop that ends the cell or is
+# followed by white space, or a hyphen / en dash / em dash followed by white
+# space. "N-A", "N.A.", "y-axis" and "No-go" are not "n" or "y" or "no". The cell
+# is no answer when
+# * after the word it goes on with a slash or bar (look-alikes included), "or" or
+#   "oder": it lists both choices ("Y / N", "Yes or No", "N / A");
+# * it holds a word of `others` that no other word follows directly: a choice
+#   ("Y, N", "Yes No", "Yes and No", "Yes (Y) / No (N)"), unlike the "no" of
+#   "Yes (no date if ongoing)";
+# * it holds a question mark, TBD or TBC, or "to be confirmed": not decided.
+dta_word_nullable_word <- function(text, words, others) {
   space <- "[\\s\\p{Z}]"
+  # Written as R escapes: a pattern with \x{...} above 255 needs a UTF-8 subject.
+  bars <- "[/|\\\\\u00a6\u2044\u2215\u29f8\uff0f\uff3c\uff5c]"
+  end <- "(?![\\p{L}\\p{N}_])"
   pattern <- paste0(
     "^(?:", paste(words, collapse = "|"), ")",
-    "(?!", space, "*(?:[/|]|(?:or|oder)(?![\\p{L}\\p{N}_])))",
+    "(?!", space, "*(?:", bars, "|(?:or|oder)", end, "))",
     "(?:\\z|", space, "|[(\\[,;:!)\\]]|\\.(?:\\z|", space, ")|[-\u2013\u2014]", space, ")"
   )
-  grepl(pattern, text, ignore.case = TRUE, perl = TRUE)
+  other <- paste0(
+    "(?<![\\p{L}\\p{N}_'\u2019])(?:", paste(others, collapse = "|"), ")", end,
+    "(?!", space, "*[\\p{L}\\p{N}_])"
+  )
+  undecided <- paste0(
+    "[?\uff1f]|(?<![\\p{L}\\p{N}_])(?:tbd|tbc|to be (?:confirmed|decided|determined))", end
+  )
+  grepl(pattern, text, ignore.case = TRUE, perl = TRUE) &&
+    !grepl(other, text, ignore.case = TRUE, perl = TRUE) &&
+    !grepl(undecided, text, ignore.case = TRUE, perl = TRUE)
 }
 
 #' @title Create DTAColumnSpecCollection from DTA Word Document
@@ -680,8 +697,12 @@ dta_word_nullable_word <- function(text, words) {
 #' by white space, or by a hyphen, en dash or em dash that is followed by white
 #' space; whatever comes after is a qualifier and is ignored, as in `Yes (if
 #' consented)`, `Yes!` or `No. Not applicable`. A cell that, after the word and
-#' white space, goes on with a slash, a bar or the word `or` or `oder` lists
-#' both choices and is no answer (`Y / N`, `Yes or No`, `N / A`). An empty cell
+#' white space, goes on with a slash, a bar (their look-alikes included) or the
+#' word `or` or `oder` lists both choices and is no answer (`Y / N`, `Yes or No`,
+#' `N / A`). So is a cell that holds the other answer as a word no other word
+#' follows directly (`Y, N`, `Yes No`, `Yes and No`, `Yes (Y) / No (N)`, but not
+#' `Yes (no date if ongoing)`), and one that holds a question mark, `TBD`, `TBC`
+#' or `to be confirmed` (`decided`, `determined`). An empty cell
 #' leaves it unset; any other text aborts with a `dta_word_import_error` naming
 #' the column. That includes those placeholders, `N/A`, `Y/N`, `1`, and the
 #' words that merely begin with a yes or a no word and run on: `N-A`, `N.A.`,
@@ -895,12 +916,14 @@ columns_specs_from_word <- function(
     nullable_cell <- cell(row, "nullable")
     # A fixed list of yes words and of no words, each possibly followed by a
     # qualifier ("Yes (if consented)"); any other text is not guessed at,
-    # "N/A", "N-A" and "Y/N" included.
+    # "N/A", "Y/N" and "Y, N" included.
+    yes <- c("yes", "y", "true")
+    no <- c("no", "n", "false")
     nullable <- if (is.null(nullable_cell)) {
       NULL
-    } else if (isTRUE(dta_word_nullable_word(nullable_cell, c("yes", "y", "true")))) {
+    } else if (dta_word_nullable_word(nullable_cell, yes, no)) {
       TRUE
-    } else if (isTRUE(dta_word_nullable_word(nullable_cell, c("no", "n", "false")))) {
+    } else if (dta_word_nullable_word(nullable_cell, no, yes)) {
       FALSE
     } else {
       cli::cli_abort(

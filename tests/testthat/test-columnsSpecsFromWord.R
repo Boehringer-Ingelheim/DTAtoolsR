@@ -465,6 +465,8 @@ test_that("a qualifier after the nullable word may follow a bracket, a punctuati
     "Yes!", "Yes. If consented", "Yes.", "Yes[optional]", "Yes)", "Y, if consented", "True; always",
     "Yes: see note", "YES- confirmed", "Yes \u2013 confirmed", "Yes\u2014 confirmed", "Yes\u00a0(default)", "y\u2003x",
     "Yes (see note)",
+    # a "no" another word follows is part of the qualification
+    "Yes (no date if ongoing)", "Yes (empty if no reason given)",
     # no
     "No!", "No. Not applicable", "No[none]", "N: none", "False, never", "No\u00a0(default)", "N - A", "no \u2014 never",
     "No.", "No order"
@@ -477,7 +479,7 @@ test_that("a qualifier after the nullable word may follow a bracket, a punctuati
   back <- columns_specs_from_word(path)
   expect_identical(
     unname(vapply(back@columns, function(s) s@nullable, NA)),
-    c(rep(TRUE, 14L), rep(FALSE, 10L)),
+    c(rep(TRUE, 16L), rep(FALSE, 10L)),
     info = paste(cells, collapse = " | ")
   )
 })
@@ -488,7 +490,11 @@ test_that("a nullable cell that is neither a yes word nor a no word aborts namin
     "N-A", "y-axis", "No-go", "Yes-", "Yes\u2013no", "Y.N", "T/F", "Yes?", "No|Yes",
     # an unfilled template cell that lists both choices is no answer
     "Y / N", "Yes / No", "Y or N", "N / A", "Ja / Nein", "Ja oder Nein", "Yes | No", "True or False",
-    "Y /N", "YES OR NO", "No or"
+    "Y /N", "YES OR NO", "No or",
+    # so does one that names both answers without a slash, or is not decided
+    "Y, N", "Yes No", "Yes and No", "Yes (Y) / No (N)", "Yes - No", "Yes [No]", "Yes; no", "Yes vs no",
+    "True False", "Yes & No", "Y \uff0f N", "N \uff0f A", "Y \u2215 N", "No, Yes",
+    "Yes \u2610 No \u2610", "Yes (TBD)", "Yes TBC", "Yes (?)", "Yes (to be confirmed)"
   )) {
     path <- wd_docx(wd_fixture(id = "CONSENT", nullable = word))
     err <- tryCatch(columns_specs_from_word(path), error = function(e) e)
@@ -496,6 +502,11 @@ test_that("a nullable cell that is neither a yes word nor a no word aborts namin
     expect_match(conditionMessage(err), "CONSENT", fixed = TRUE, info = word)
     expect_match(conditionMessage(err), word, fixed = TRUE, info = word)
   }
+})
+
+test_that("a placeholder with a backslash between the choices aborts", {
+  path <- wd_docx(wd_fixture(id = "CONSENT", nullable = "Y \\ N"))
+  expect_error(columns_specs_from_word(path), class = "dta_word_import_error")
 })
 
 test_that("a placeholder that lists both choices aborts also when no-break spaces set the slash off", {

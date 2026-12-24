@@ -300,8 +300,12 @@ requirements:
       ignored ("No (default)", "Yes!" and "Yes. If consented" read as the word
       says). A cell that, after the word and white space, goes on with a slash,
       a bar or the word or / oder lists both choices and is no answer ("Y / N",
-      "Yes or No", "N / A"). A nullable cell that is empty leaves nullable
-      unset. Any other
+      "Yes or No", "N / A"), slash and bar look-alikes included. Nor is it an
+      answer when it holds a word of the other list that no other word follows
+      directly ("Y, N", "Yes No", "Yes and No", "Yes (Y) / No (N)", but not
+      "Yes (no date if ongoing)"), or a question mark, TBD, TBC or "to be
+      confirmed", "decided" or "determined". A nullable cell that is empty
+      leaves nullable unset. Any other
       cell shall abort with class dta_word_import_error naming the column and
       the cell: those placeholders, "N/A", "Y/N", "1", and every word that
       merely begins with a yes or no word and runs on ("N-A", "N.A.", "y-axis",

@@ -3099,7 +3099,7 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
   qualified <- c(
     "Yes!", "Yes. If consented", "Yes.", "Yes[optional]", "Yes)", "Y, if consented", "True; always",
     "Yes: see note", "Yes- confirmed", "Yes \u2013 confirmed", "Yes\u2014 confirmed", "Yes\u00a0(default)",
-    "Yes (see note)",
+    "Yes (see note)", "Yes (no date if ongoing)",
     "No!", "No. Not applicable", "No[none]", "N: none", "False, never", "No\u00a0(default)", "no \u2014 never",
     "No."
   )
@@ -3109,7 +3109,7 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
   )
   qa_step(
     "a qualified yes reads as nullable and a qualified no as not nullable",
-    c(rep(TRUE, 13L), rep(FALSE, 8L)),
+    c(rep(TRUE, 14L), rep(FALSE, 8L)),
     unname(vapply(back_q@columns, function(col) col@nullable, logical(1)))
   )
 
@@ -3117,7 +3117,9 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
   # a cell that lists both choices, as a template does that was never filled in.
   for (bad in c(
     "maybe", "Ja", "1", "Yesterday", "N/A", "N-A", "N.A.", "y-axis", "No-go", "Y/N", "Nothing",
-    "Y / N", "Yes / No", "Y or N", "N / A", "Yes | No", "No OR Yes"
+    "Y / N", "Yes / No", "Y or N", "N / A", "Yes | No", "No OR Yes",
+    "Y, N", "Yes No", "Yes and No", "Yes (Y) / No (N)", "Yes - No", "Yes (TBD)", "Yes (?)",
+    "Yes (to be confirmed)", "Yes TBC", "No, Yes", "Y \uff0f N"
   )) {
     path <- et_word_table(et_word_frame("X1", bad), file.path(dir, paste0("bad_", gsub("[^A-Za-z0-9]", "_", bad), ".docx")))
     cond <- tryCatch(columns_specs_from_word(path, colnames = cols), error = function(e) e)
