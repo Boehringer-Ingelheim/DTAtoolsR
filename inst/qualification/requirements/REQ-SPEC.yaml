@@ -76,7 +76,7 @@ requirements:
       does not begin with a zero followed by a further digit, and that is at
       most 2147483647 in magnitude where it has no fraction, shall be read as
       that number and raise no warning. What YAML makes of other unquoted
-      spellings is a limitation (LIM-044).
+      spellings is a limitation (LIM-046).
     risk: high
     category: integrity
     covers: [import_specs_from_yaml, DTAColumnSpec]

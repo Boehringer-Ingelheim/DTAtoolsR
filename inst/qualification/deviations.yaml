@@ -1218,7 +1218,7 @@ limitations:
       whose name merely contains it, such as metadata.csv. Write ^ and $ to
       require the whole name.
 
-  - id: LIM-044
+  - id: LIM-046
     title: YAML reads an unquoted number before the package does, and can change its value
     affects: [REQ-SPEC-006, REQ-RULE-002, REQ-RULE-003, REQ-RULE-004, REQ-RULE-005,
       REQ-RULE-006, REQ-RULE-010, REQ-RULE-014, REQ-MATRIX-040]

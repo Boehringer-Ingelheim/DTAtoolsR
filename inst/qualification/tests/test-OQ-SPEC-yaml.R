@@ -265,7 +265,7 @@ test_that("OQ-SPEC-006 | a code written with leading zeros stays text | REQ-SPEC
     list(warnings = 1L, column = TRUE),
     list(warnings = length(mixed), column = any(grepl("CODE", mixed, fixed = TRUE)))
   )
-  # KNOWN DEFECT, pinned rather than endorsed (LIM-044): YAML 1.1 reads 007 as
+  # KNOWN DEFECT, pinned rather than endorsed (LIM-046): YAML 1.1 reads 007 as
   # the number seven, so its zeros are gone.
   qa_step(
     "the spelling of that number is not recovered",
@@ -283,7 +283,7 @@ test_that("OQ-SPEC-006 | a code written with leading zeros stays text | REQ-SPEC
     as.numeric(colspec(import_specs_from_yaml(file.path(dir, "numeric.yaml")), "CODE")@values)
   )
 
-  # KNOWN DEFECT, pinned rather than endorsed (LIM-044): a whole number with a
+  # KNOWN DEFECT, pinned rather than endorsed (LIM-046): a whole number with a
   # leading zero is octal to YAML 1.1, on a numeric column too, so 010 is eight
   # and 011 is nine. When it is fixed, the expected values are 10 and 11.
   warnings_of("octal.yaml", "SAS Num", c("      - 010", "      - 011"))
