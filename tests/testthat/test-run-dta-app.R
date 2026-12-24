@@ -14,7 +14,7 @@ test_that("run_dta_app() keeps its documented signature", {
 })
 
 test_that("run_dta_app() resolves the app directory that is actually shipped", {
-  # Same resolution run_dta_app() performs at R/run_dta_app.R:41.
+  # Same resolution run_dta_app() performs.
   app_dir <- system.file("shiny", "dta_app", package = "DTAtools")
 
   expect_true(nzchar(app_dir))
@@ -25,9 +25,9 @@ test_that("run_dta_app() resolves the app directory that is actually shipped", {
 })
 
 test_that("the packages run_dta_app() hard-requires are declared in DESCRIPTION", {
-  # run_dta_app() aborts with an "install these" message naming exactly these
-  # three (R/run_dta_app.R:28). If one were dropped from DESCRIPTION, the app
-  # would promise a dependency the package never declares.
+  # run_dta_app() aborts with an "install these" message naming the packages it
+  # requires. If one were dropped from DESCRIPTION, the app would promise a
+  # dependency the package never declares.
   required <- c("shiny", "bslib", "DT")
 
   desc <- read.dcf(system.file("DESCRIPTION", package = "DTAtools"))

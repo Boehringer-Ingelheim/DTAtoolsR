@@ -107,7 +107,8 @@
 #' @section Held in memory:
 #' A SAS dataset is always read into memory; there is no lazy reader.
 #' \code{\link{load_file}()} with \code{stream = "auto"} reads it whatever its
-#' size, and says so with a message of class \code{dta_sas7bdat_in_memory};
+#' size, and when the size alone would have streamed it, says so with a message
+#' of class \code{dta_sas7bdat_in_memory};
 #' \code{stream = "always"} and \code{\link{open_file}()} are refused. Expect a
 #' peak of about three times the size of the data, and more for a file SAS wrote
 #' compressed, which can be far larger in memory than on disk. A file near the
@@ -197,10 +198,6 @@ DTAFileSAS7BDAT <- S7::new_class(
 #' @description
 #' Reads a SAS dataset with \pkg{haven} and returns it as an Arrow Table, after
 #' normalising it as described in \code{\link{DTAFileSAS7BDAT}}.
-#' @param x A \code{DTAFileSAS7BDAT} object.
-#' @param ... A `file` argument giving the path to the file to be read, and an
-#'   optional `specs` argument: a `DTAColumnSpecCollection`. When supplied, it
-#'   decides how a SAS date, datetime or time column is rendered.
 #' @return An Arrow Table with the dataset's contents.
 #' @usage read_file_execution(x, ...)
 method(read_file_execution, DTAFileSAS7BDAT) <- function(x, ...) {

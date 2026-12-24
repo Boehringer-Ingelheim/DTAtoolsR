@@ -203,8 +203,10 @@ DTA                              ← top-level agreement container
     |   |   └── rules (list of DTARule)
     │   │       ├── DTARuleColCondition × N  ← if/then cross-column logic
     │   │       ├── DTARuleColRange × N      ← numeric range constraint
-    │   │       └── DTARuleColUnique × N     ← uniqueness (single or
-    |   |                                              composite key)
+    │   │       ├── DTARuleColUnique × N     ← uniqueness (single or
+    |   |       |                                      composite key)
+    │   │       └── DTARuleGroupCondition × N ← conditions across the rows
+    |   |                                              of a group
     |   |
     │   └── tables (named list)  ← actual data as Arrow Tables
     │       └── <table_name>     ← populated via load_file() or constructor
@@ -309,9 +311,10 @@ dta <- load_file(dta, 1, file = "clinical_data.csv.gz")   # accepted
 dta <- check(dta, quiet = TRUE)
 ```
 
-The results are identical to validating the uncompressed file, including row
-numbers, and `validate_file_stream()` still reads a compressed file in batches
-rather than expanding it into memory. An anchored filename pattern such as
+Apart from the known streaming defect described below, the results are identical
+to validating the uncompressed file, including row numbers.
+`validate_file_stream()` still reads a compressed file in batches,
+without building it as one table. An anchored filename pattern such as
 `^clinical_data\.csv$` matches the gzipped form too.
 
 ### SAS datasets (.sas7bdat)
@@ -538,7 +541,7 @@ that dataset's files.
 
 The workflow above reads the file into memory first. For a file larger than
 the memory available, that is not slow but impossible — so the file can be
-scanned in batches instead, never holding more than one batch.
+scanned in batches instead, checking one batch at a time.
 
 Streaming applies to delimited text only. A `.sas7bdat` or `.xpt` file is always
 read into memory (see [SAS datasets](#sas-datasets-sas7bdat)).
@@ -556,7 +559,7 @@ dta <- load_file(dta, 1, file = "transfer.csv", stream = "always")
 # Default: "never" below 512 MB on disk, "always" above it.
 dta <- load_file(dta, 1, file = "transfer.csv")
 
-dta <- check(dta, quiet = TRUE)   # same verdict either way
+dta <- check(dta, quiet = TRUE)   # same verdict either way (one exception below)
 ```
 
 Set the threshold, or the default itself, once per session:
@@ -566,8 +569,10 @@ options(DTAtools.stream = "always")             # or "never" / "auto"
 options(DTAtools.stream_threshold = 2 * 1024^3) # bytes; default 512 MB
 ```
 
-Both paths find the same errors and reach the same verdict. They differ in
-*when* import errors are found: reading into memory reports them during
+Both paths find the same errors and reach the same verdict, apart from a known
+defect: a streamed check can, at random, stop early without an error and pass a
+file with a malformed row, which reading into memory refuses. The paths also
+differ in *when* import errors are found: reading into memory reports them during
 `load_file()`, while streaming finds them during `check()` — so after a
 streaming load the dataset's `@import_issues` is empty until `check()` has run.
 
@@ -575,22 +580,21 @@ streaming load the dataset's `@import_issues` is empty until `check()` has run.
 
 | Situation | Use | Why |
 |---|---|---|
-| The file fits in memory comfortably | `"never"`, or just the default | About twice as fast, and import errors are reported immediately at load |
-| The file is larger than memory, or close to it | `"always"` | The only option that works at all; the table is never built as one object |
+| The file fits in memory comfortably | `"never"`, or just the default | Import errors are reported immediately at load |
+| The file is larger than memory, or close to it | `"always"` | The table is never built as one object |
 | You will validate the same table many times | `"never"` | Every scan re-parses from disk; an in-memory table is parsed once |
 | A large compressed file (`.csv.gz`) | `"auto"` handles it | The size test multiplies a `.gz`'s on-disk bytes by an expansion estimate (4×), so a big compressed table streams by default |
 | You just want a verdict, with no `DTA` object | `validate_file_stream()` | Same scan and same result shape, without building the object model |
 | You do not know, and sizes vary | `"auto"` (the default) | Small files stay fast; a file that would not fit switches by itself |
 
-The short version: **stream when *holding* the file is the problem.** It buys
-feasibility, not speed — scanning runs roughly twice as slow as validating a
-table already in memory, because every batch pays its own overhead.
+The short version: **stream when *holding* the file is the problem.**
 
 When tuning matters, `check()` takes the scan knobs:
 
 ```r
-# Rows per batch (default getOption("DTAtools.stream_batch_rows", 131072L)),
-# and a cap on how much per-cell failure detail is held in RAM. Neither
+# The most rows in a batch (default getOption("DTAtools.stream_batch_rows",
+# 131072L); on a delimited file the read block usually sets the size) and a cap
+# on how much per-cell failure detail is held in RAM. Neither
 # changes the counts or the verdict — and detail past the cap spills to a
 # session-temporary store that collect_full_errors() reassembles.
 dta <- check(dta, batch_rows = 262144L, max_errors = 1000L)
@@ -617,10 +621,15 @@ Over text keys Arrow's engine counts them where it can, so they take Arrow's
 memory and never enter R (`options(DTAtools.stream_arrow_unique = FALSE)` opts
 out). There are no abort budgets: a scan runs to its verdict.
 
-**This buys feasibility, not speed.** Scanning runs about twice as slow as
-validating a table already in memory, because every batch pays its own
-overhead. Use it when *holding* the file is the problem; otherwise `check()`
-is the faster choice.
+In `benchmarks/bench_streaming.R` (20 columns, 2 % bad rows, one uniqueness
+and one grouped rule, each run in a fresh R process) process memory grew with
+the file, more slowly for the streamed check than for the in-memory one: going
+from 50,000 to 800,000 rows took peak resident memory from 415 to 662 MB
+streamed and from 412 to 1084 MB in memory; a process that had only loaded the
+package stood at 283 MB. R's own heap peaked at 317 MB in the streamed check
+at both 200,000 and 800,000 rows. These figures are from one run on one
+machine; the in-memory peak in particular has differed by more than 100 MB
+between runs.
 
 Two options are worth knowing:
 
@@ -1085,8 +1094,9 @@ DTATOOLS_TEMPLATE_SOURCES = "acme=git:https://bitbucket.example.com/scm/proj/dta
 `create_template_repo()` scaffolds a new private template repository to point
 that variable at — a small, cross-referencing worked example of the four
 template kinds, each in its own folder, a comprehensive authoring `README.md`
-at the root, and a ready-to-run validation CI workflow, not a blank directory
-to fill in from nothing:
+at the root, and a validation CI workflow to copy and complete (its DTAtools
+install step is a placeholder that fails until you replace it), not a blank
+directory to fill in from nothing:
 
 ```text
 my-templates/
@@ -1109,6 +1119,10 @@ my-templates/
   .github/workflows/validate-templates.yml
   .claude/skills/dta-template-authoring/
 ```
+
+`ci` chooses the CI files: `"github"` (the default), `"bitbucket"`
+(`bitbucket-pipelines.yml`), `"jenkins"` (`Jenkinsfile`), or a vector of
+these.
 
 The two JSON Schemas and `.vscode/settings.json` make the Red Hat YAML
 extension in VS Code mark a wrong `kind`, an unquoted `version` or a misspelt
@@ -1162,7 +1176,9 @@ Column specifications can contain:
 - `length`: (optional) maximum character length
 - `nullable`: (mandatory) whether the column may be empty (`true`/`false` or
   `Yes`/`No`)
-- `pattern`: (optional) a regex the values must match
+- `pattern`: (optional) a regex the values must match; it may contain a date
+  mask such as `<<yyyy-MM-dd>>` (see "Date masks in patterns" in
+  [`DTA_YAML_GUIDE.md`](DTA_YAML_GUIDE.md))
 - `values`: (optional) a closed list of allowed values
 - `examples`: (optional) example values; each must match `pattern`, and they
   cannot be combined with `values`
@@ -1651,8 +1667,9 @@ run. `qualification_requirements()` lists the requirements being verified.
 
 ## Technical
 
-`DTAtools` is built on the S7 object system and uses JSON Schema for fast,
-row-level validation.
+`DTAtools` is built on the S7 object system. Column constraints are expressed as
+JSON Schema keywords, which `as_json_schema()` writes out, and are evaluated
+directly in vectorised R.
 
 ### Core Classes
 
@@ -1691,7 +1708,7 @@ row-level validation.
 | `read_file(handler, file)`     | Read a file using a file handler (`DTAFileCSV`, etc.)       |
 | `open_file(handler, file)`     | Open a file lazily as an Arrow `Dataset` (the counterpart of `read_file()`) |
 | `check(x, force, persist, quiet, batch_rows, max_errors, …)` | Validate all datasets/tables; returns the updated object |
-| `validate_file_stream(specs, path, …)` | Validate a delimited file by scanning it, without loading it into memory |
+| `validate_file_stream(specs, path, …)` | Validate a delimited file by scanning it, without loading it |
 | `cache_as_parquet(specs, path, …)` | Rewrite a delimited file as Parquet for repeated validation (measure first) |
 | `results(x)`                   | Summary table: status and per-axis error counts per table   |
 | `messages(x)`                  | Detailed error table: id, source, row, column, rule, message |
@@ -1715,7 +1732,7 @@ row-level validation.
 | `write_dta(x, file, format)`   | Write the whole DTA as a document (docx, pdf, md)            |
 | `write_validation_report(x, file, max_repeats, …)` | Write a standalone, self-contained HTML validation report |
 | `dta_pdf_backend()`            | Report the DOCX-to-PDF backend this machine will use, or NULL |
-| `export_with_template(x, template, file)` | Fill a user-authored Word template from a DTA     |
+| `export_with_template(dta, template, output)` | Fill a user-authored Word template from a DTA |
 | `dta_template_placeholders(x)` | List the `{PLACEHOLDER}` tokens a Word template can use, or resolve them for a DTA |
 | `export_specs_table(x, file)`  | Export spec table to Word                                    |
 | `export_column_value_table(x, file, id)` | Export a column's allowed values to Word           |

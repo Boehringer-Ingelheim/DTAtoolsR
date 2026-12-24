@@ -14,6 +14,6 @@ qual_log(
   paste0("wd=", getwd())
 )
 
-# The seed is fixed per run so that a randomised case which fails can be
-# reproduced from the report alone.
+# The seed is fixed per run, and recorded in results/run.json, so that a
+# randomised case which fails can be reproduced.
 set.seed(qa_seed())

@@ -7,7 +7,7 @@
 create_example_DTARuleColUnique(index = 1)
 }
 \arguments{
-\item{index}{rule selector}
+\item{index}{Which example to return, 1 or 2.}
 }
 \value{
 An example \code{DTARuleColUnique} object.

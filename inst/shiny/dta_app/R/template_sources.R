@@ -390,14 +390,9 @@ dta_template_git_env <- function(token,
 # system2()'s own `env=` argument would be the obvious tool and is NOT supported
 # on Windows, which is why this exists at all.
 #
-# LIMITATION, deliberate: Sys.setenv() mutates the environment of the WHOLE R
-# process, and a Shiny app on Posit Connect serves many sessions from one
-# process. Two sessions refreshing a git source at the same instant can
-# therefore stomp each other's variables and fail one of the two fetches. That
-# is a failed refresh which the caller reports and the cache absorbs, never a
-# leak or a wrong result -- and the refresh TTL makes a genuine collision rare.
-# A process-wide lock would remove even that, and is not worth the deadlock
-# surface here.
+# Sys.setenv() mutates the environment of the whole R process, which in a
+# Shiny app serves many sessions. The variables are restored on exit, and
+# system2() blocks R while git runs, so no lock is taken.
 .dta_template_with_env <- function(vars, expr) {
   old <- Sys.getenv(names(vars), unset = NA, names = TRUE)
   do.call(Sys.setenv, as.list(vars))

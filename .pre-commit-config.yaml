@@ -16,13 +16,8 @@
 # same file the r-style workflow runs, and it also covers inst/, which
 # style_pkg() never descends into.
 #
-# renv/staging_excluded/ is a vendored renv package-library snapshot that ended
-# up tracked in git (renv/.gitignore only lists `staging/`, not the distinct
-# `staging_excluded/` directory renv actually creates). It is not source code;
-# every hook here would otherwise try to style/parse/roxygenize files inside
-# other packages' vendored sources, which is both wrong and breaks on
-# malformed vendored fixtures. Exclude it repo-wide until that tracked cruft
-# is cleaned up separately.
+# renv's package libraries and staging folders are not source code, so every
+# hook leaves them alone.
 exclude: '^renv/(library|staging|staging_excluded)/'
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks

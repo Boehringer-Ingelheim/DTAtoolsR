@@ -379,10 +379,7 @@ test_that("a capped import frame still reports the exact error count", {
 })
 
 
-test_that("Row numbers stay correct for errors past the first 5000-row chunk", {
-  # validate_table_detailed() validates in chunks of 5000 rows and offsets the
-  # reported row by chunk_size * (chunk_index - 1). Only a violation in a later
-  # chunk exercises that arithmetic.
+test_that("Row numbers stay correct for errors far down a table", {
   specs <- DTAColumnSpecCollection(
     columns = list(
       ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 3, nullable = FALSE)

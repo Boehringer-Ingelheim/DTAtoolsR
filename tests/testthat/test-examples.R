@@ -84,8 +84,8 @@ test_that("the GF fixture still carries the value coverage it was reduced to kee
   # delivery: 490 rows chosen so that every distinct value of every column with
   # at most 100 distinct values survives, plus a 1-in-50 systematic sample for
   # a realistic spread of the high-cardinality columns. Nothing in the suite
-  # needed the full row count (the 5000-row validation chunk boundary has its
-  # own synthetic tests), but a naive head -n truncation would silently drop
+  # needed the full row count (large row numbers have their own synthetic
+  # tests), but a naive head -n truncation would silently drop
   # the single "record not done" row, and with it the only non-empty values of
   # GFSTAT and GFREASND. Pin what the reduction was chosen to preserve, so a
   # future re-trim cannot quietly throw it away.

@@ -47,7 +47,7 @@ requirements:
     covers: [validate_file_stream]
     source: R/DTAFileTabular-class.R dta_delim_header_names()
 
-  # ---- batch_rows: memory scheduling, not a second answer -------------------
+  # ---- batch_rows: a maximum per batch, not a second answer -----------------
 
   - id: REQ-STREAM-004
     text: >
@@ -61,8 +61,8 @@ requirements:
     notes: >
       This is the property that makes a batch a scheduling detail rather than
       a second implementation of the checks: getting it wrong would mean a
-      delivery's verdict depended on a memory-tuning knob nobody validating
-      data thinks of as part of the specification.
+      delivery's verdict depended on the most rows a batch may hold, a setting
+      nobody validating data thinks of as part of the specification.
 
   # ---- max_errors: a cap on retained detail, never on a count ---------------
 

@@ -1,8 +1,7 @@
-# Package-local flag guarding against nested benchmark measurement. `check()`
-# on a `DTA` calls `check()` on each `DTADataSet`, which calls `check()` on
-# each `DTADataSetTabular` -- if every level reset the R heap peak counter via
-# `gc(reset = TRUE)`, the outermost call's figure would be silently corrupted
-# by whatever the innermost call last reset it to. Kept in its own environment
+# Package-local flag guarding against nested benchmark measurement. Only
+# `check()` on a `DTA` and `validate_file_stream()` open a measurement. A second
+# one opened while the first is in flight would reset the R heap peak counter
+# via `gc(reset = TRUE)` and corrupt the first figure. Kept in its own environment
 # (parent = emptyenv()) rather than an option, because it is process state
 # tracking whether a measurement is already in flight, not user-facing
 # configuration.
@@ -87,9 +86,9 @@ dta_benchmark_begin <- function(enabled) {
 #'
 #' `proc.time()` is read *first*, before anything else, so that none of the
 #' bookkeeping below -- including the closing `gc()` -- is charged to the
-#' measured region. The active flag is reset via `on.exit(add = TRUE)` so a
-#' measurement that errors still leaves the nesting guard usable for the next
-#' call.
+#' measured region. The `on.exit()` reset of the active flag only covers an
+#' error inside this function: a measured body that errors never gets here, so
+#' each caller registers its own reset.
 #' @param state The state list returned by [dta_benchmark_begin()], or `NULL`.
 #' @param rows Numeric. Row count to attach to the metrics (for
 #'   `rows_per_sec`), or `NA_real_` when no trustworthy count is available at
@@ -226,7 +225,7 @@ dta_benchmark_report <- function(metrics) {
 
 #' @title Retrieve Benchmark Metrics from a Validation Result
 #' @description
-#' Returns the one-row metrics `data.frame` attached by `check()` or
+#' Returns the one-row metrics `data.frame` attached by `check()` on a `DTA` or by
 #' `validate_file_stream()` when called with `benchmark = TRUE`, or `NULL`
 #' when the result was not benchmarked.
 #' @param x The return value of `check()` or `validate_file_stream()`.
