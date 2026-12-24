@@ -361,7 +361,7 @@ ps_memory <- function(path, stream, hold = "nothing") {
         options(DTAtools.stream_block_size = 262144L)
         delivery <- Sys.getenv("QA_DELIVERY")
         specs <- qa_specs()
-        for (ns in c("arrow", "dplyr", "vroom")) loadNamespace(ns)
+        for (ns in c("arrow", "dplyr")) loadNamespace(ns)
         used <- function() sum(gc(full = TRUE)[, 2])
         pooled <- function() arrow::default_memory_pool()$bytes_allocated / 1024^2
         heap <- numeric(0)
