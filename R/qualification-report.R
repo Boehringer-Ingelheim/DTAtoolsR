@@ -43,7 +43,7 @@ qual_md_kv <- function(pairs) {
     if (length(x) == 0) {
       return(MISSING_VALUE_DISPLAY)
     }
-    paste(ifelse(is.na(x), MISSING_VALUE_DISPLAY, format(x)), collapse = ", ")
+    paste(ifelse(is.na(x), MISSING_VALUE_DISPLAY, trimws(format(x))), collapse = ", ")
   }
   qual_md_table(data.frame(
     Item = names(pairs),
