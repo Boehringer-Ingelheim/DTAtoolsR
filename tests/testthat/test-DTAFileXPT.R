@@ -657,4 +657,7 @@ test_that("the stored format decides what a transport number is", {
   )
   expect_identical(read1("MONYY", 7, "5DA0", DTAColumnSpec(id = "D", type = "SAS Num")), 23968)
   expect_identical(read1("BEST", 12, "5DA0"), 23968)
+  # haven 2.6.0 takes the first for a datetime, earlier versions the second for a date.
+  expect_identical(read1("DTYPE", 5, "5DA0"), 23968)
+  expect_identical(read1("DATEFLAG", 8, "5DA0"), 23968)
 })

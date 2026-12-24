@@ -457,6 +457,20 @@ test_that("the stored format, not haven's class, decides what a number is", {
   }
 })
 
+test_that("the stored format is found where any version of haven keeps it", {
+  # haven 2.6.0 and later: an S7 object with a property `format`.
+  meta <- S7::new_class("meta_var_sas", properties = list(format = NULL | S7::class_character), package = NULL)
+  held <- function(format) {
+    x <- data.frame(X = structure(23968, class = c("hms", "difftime"), units = "secs"))
+    attr(x$X, "haven_meta") <- meta(format = format)
+    dta_sas7bdat_normalise(x)$X
+  }
+  expect_identical(held("YEAR4."), "2025-08-15")
+  expect_identical(held("DTYPE."), 23968)
+  # No format: the class counts. 23968 seconds are 6 h 39 min 28 s.
+  expect_identical(held(NULL), "06:39:28")
+})
+
 test_that("TOD holds datetimes when a value lies beyond one day", {
   # SAS shows only the time of day of either under TOD.
   expect_identical(
@@ -482,7 +496,7 @@ test_that("a column only the format table knows is rendered under an R declarati
   expect_identical(shown(23968, "MONYY7.", "R numeric"), 23968)
 })
 
-test_that("a SAS7BDAT file with DATEAMPM and YEAR formats reads as datetimes and dates", {
+test_that("a SAS7BDAT file with TOD, YEAR and user-defined formats is read by those formats", {
   # delivery.sas7bdat with two format names replaced by others of the same length.
   b <- readBin(sas_fx("delivery.sas7bdat"), "raw", 1e7)
   swap <- function(from, to) {
@@ -490,13 +504,15 @@ test_that("a SAS7BDAT file with DATEAMPM and YEAR formats reads as datetimes and
     expect_length(at, 1L)
     b[at + seq_len(nchar(from)) - 1L] <<- charToRaw(to)
   }
-  swap("DATETIME20", "DATEAMPM20")
+  swap("DATETIME20", "TOD8      ")
   swap("DATE9", "YEAR4")
+  swap("TIME8", "DTYPE")
   p <- file.path(withr::local_tempdir(), "patched.sas7bdat")
   writeBin(b, p)
   t <- as.data.frame(read_file(DTAFileSAS7BDAT("patched.sas7bdat"), p))
   expect_identical(t$VISDTM[2:4], c("2025-08-15T14:30:00", NA, "1959-12-31T23:59:59"))
   expect_identical(t$VISDT[2:4], c("2025-08-15", NA, "1959-12-31"))
+  expect_identical(t$VISTM[2:4], c(52200, NA, 86399))
 })
 
 # ---- the same columns declared in the R vocabulary -------------------------------

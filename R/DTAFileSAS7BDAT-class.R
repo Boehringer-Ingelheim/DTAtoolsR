@@ -373,6 +373,14 @@ dta_sas_refuse_invalid_utf8 <- function(df, path, heading, hint, class) {
   Time = "^(TIME|TIMEAMPM|TOD|HHMM|HOUR|MMSS|(B|E|IS)8601(TM|TX|TZ|LZ)|NLTIM[A-Z0-9]*)$"
 )
 
+# The SAS format stored for a column, from the attributes haven gives it, or NULL.
+# Before 2.6.0 it is the attribute `format.sas`; since then it is the property
+# `format` of the S7 object in the attribute `haven_meta` (haven::meta()).
+dta_sas_stored_format <- function(attrs) {
+  meta <- attrs[["haven_meta"]]
+  if (is.null(meta)) attrs[["format.sas"]] else S7::prop(meta, "format")
+}
+
 # What a numeric column holds, "Date", "DateTime" or "Time", or NULL for a plain
 # number. The stored format decides, not the class haven gives: versions before
 # 2.6.0 take DATEAMPM for a date format and miss most others, and 2.6.0 takes
@@ -400,8 +408,8 @@ dta_sas_temporal_kind <- function(format, class_kind, n) {
 #' * every attribute except `class`, `tzone`, `units` and `levels` is dropped
 #'   (labels, SAS formats, display widths);
 #' * an empty character value becomes `NA`;
-#' * a column whose stored format (`format.sas`) is a SAS date, datetime or
-#'   time format (listed in [DTAFileSAS7BDAT]) -- or, when it carries none, that
+#' * a column whose stored format (kept by haven as an attribute) is a SAS date,
+#'   datetime or time format (listed in [DTAFileSAS7BDAT]) -- or, when it carries none, that
 #'   haven delivers as `Date`, `POSIXct` or `hms` -- is taken back to its SAS
 #'   number and then, by what `specs` declares for the column, rendered as the declared format's display text, kept as the SAS number, or rendered
 #'   as ISO 8601 text -- see [DTAFileSAS7BDAT]. A column declared with an `R`
@@ -422,7 +430,7 @@ dta_sas7bdat_normalise <- function(df, specs = NULL) {
     x <- df[[column]]
 
     attrs <- attributes(x)
-    stored_format <- attrs[["format.sas"]]
+    stored_format <- dta_sas_stored_format(attrs)
     attributes(x) <- attrs[intersect(names(attrs), keep)]
 
     class_kind <- if (inherits(x, "POSIXct")) {
