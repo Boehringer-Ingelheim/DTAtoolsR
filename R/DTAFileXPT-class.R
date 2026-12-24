@@ -26,6 +26,17 @@
 #' rows are shorter than 80 bytes does not say how many it holds, and its
 #' trailing blank rows are lost.
 #'
+#' SAS fills text and the end of the last record with blanks. A file with a zero
+#' byte in a character variable, or with anything but blanks after its last
+#' row, is therefore damaged and is refused with class
+#' \code{dta_xpt_read_error}. Damage the reader cannot see: zero bytes that
+#' fall on numeric variables only (they are the number 0, and in a V5 file
+#' appended ones read as further rows), and a file cut where a row and an
+#' 80-byte record both end. The latter goes unreported also when a V8 header
+#' announces more rows than the file holds: the count is then ignored, because
+#' the \code{\%LOC2XPT} macro of SAS counts observations marked for deletion,
+#' which it does not write.
+#'
 #' @param filename Character vector of file names or regular expression patterns
 #'   to match files.
 #' @param pattern Logical; if \code{TRUE}, \code{filename} is treated as a regex

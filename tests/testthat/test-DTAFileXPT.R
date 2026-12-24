@@ -366,8 +366,8 @@ test_that("a V8 row count the file's bytes cannot hold is not believed", {
     p <- xpt_write(data.frame(A = c("x", "y", "z"), stringsAsFactors = FALSE), version = 8)
     b <- readBin(p, "raw", file.size(p))
     at <- grepRaw("OBSV8   HEADER RECORD!!!!!!!", b, fixed = TRUE)
-    # Bytes 49-64 of the OBSV8 record (`at` is its byte 21) hold the count.
-    b[(at + 28L):(at + 43L)] <- charToRaw(formatC(cnt, width = 16))
+    # Bytes 49-63 of the OBSV8 record (`at` is its byte 21) hold the count.
+    b[(at + 28L):(at + 42L)] <- charToRaw(formatC(cnt, width = 15))
     writeBin(b, p)
     t <- as.data.frame(read_file(DTAFileXPT("t.xpt"), p))
     expect_identical(t$A, c("x", "y", "z"), info = cnt)
@@ -469,4 +469,192 @@ test_that("a header that disagrees with the rows haven read is refused", {
   )
   e <- expect_error(read_file(DTAFileXPT("t.xpt"), p), class = "dta_xpt_read_error")
   expect_match(xpt_flat(e), "3", fixed = TRUE)
+})
+
+# ---- transport files built byte by byte ------------------------------------------
+#
+# From "Record Layout of a SAS Version 5 or 6 Data Set in SAS Transport (XPORT)
+# Format" (SAS TS-140) and its version 8 counterpart; no writer is involved.
+# Every record is 80 bytes. An IBM number is a byte 0x40 + the count of hex
+# digits before the point, then the digits: 1 is 41 10 00.., 24000 = 0x5DC0 is
+# 44 5D C0 00..
+
+# A whole number given by its hex digits, as the 8 bytes of an IBM double.
+xb_ibm <- function(hex) {
+  digits <- substr(paste0(hex, strrep("0", 14)), 1, 14)
+  if (!nzchar(hex)) {
+    return(raw(8)) # zero is eight zero bytes
+  }
+  at <- seq(1, 13, by = 2)
+  as.raw(c(0x40 + nchar(hex), strtoi(substring(digits, at, at + 1), 16L)))
+}
+
+xb_text <- function(x, width) charToRaw(formatC(x, width = -width))
+
+# `vars`: a list of list(name, type (1 number, 2 text), length, format, width).
+# `obs`: the raw observation bytes, padded here with blanks to 80. `count`: the
+# V8 count field with what follows it, 32 characters.
+xb_build <- function(path, vars, obs, version = 5, count = strrep("0", 30), pad = TRUE) {
+  v8 <- version == 8
+  u2 <- function(n) as.raw(c(n %/% 256, n %% 256))
+  header <- function(v5, v8_name, tail) {
+    xb_text(sprintf("HEADER RECORD*******%-8sHEADER RECORD!!!!!!!%s", if (v8) v8_name else v5, tail), 80)
+  }
+  stamp <- "01JAN26:00:00:00"
+  zeros <- strrep("0", 30)
+  namestr <- function(v) {
+    out <- c(
+      u2(v$type), u2(0), u2(v$length), u2(1),
+      xb_text(v$name, 8), xb_text("", 40), xb_text(v$format, 8), u2(v$width), u2(0),
+      raw(4), xb_text("", 8), raw(8),
+      if (v8) c(xb_text(v$name, 32), raw(20)) else raw(52)
+    )
+    stopifnot(length(out) == 140)
+    out
+  }
+  blanks <- function(n) rep(as.raw(0x20), -n %% 80)
+  names <- unlist(lapply(vars, namestr))
+  bytes <- c(
+    header("LIBRARY", "LIBV8", zeros),
+    xb_text(paste0("SAS     SAS     SASLIB  9.4     X64_10HO", strrep(" ", 24), stamp), 80),
+    xb_text(stamp, 80),
+    header("MEMBER", "MEMBV8", "000000000000000001600000000140"),
+    header("DSCRPTR", "DSCPTV8", zeros),
+    if (v8) {
+      xb_text(paste0("SAS     ", formatC("X", width = -32), "SASDATA 9.4     X64_10HO", stamp), 80)
+    } else {
+      xb_text(paste0("SAS     X       SASDATA 9.4     X64_10HO", strrep(" ", 24), stamp), 80)
+    },
+    xb_text(stamp, 80),
+    header("NAMESTR", "NAMSTV8", sprintf("000000%04d%s", length(vars), strrep("0", 20))),
+    names, blanks(length(names)),
+    header("OBS", "OBSV8", count),
+    obs, if (pad) blanks(length(obs))
+  )
+  writeBin(bytes, path)
+  path
+}
+
+xb_vars <- function(id_length = 4) {
+  list(
+    list(name = "ID", type = 2, length = id_length, format = "", width = 0),
+    list(name = "N", type = 1, length = 8, format = "", width = 0)
+  )
+}
+xb_number <- list(list(name = "N", type = 1, length = 8, format = "", width = 0))
+# Twelve bytes per row: ID (4) and N (8).
+xb_row <- function(id, hex, id_length = 4) c(xb_text(id, id_length), xb_ibm(hex))
+xb_file <- function(..., env = parent.frame()) {
+  xb_build(file.path(withr::local_tempdir(.local_envir = env), "t.xpt"), ...)
+}
+xb_read <- function(p) as.data.frame(read_file(DTAFileXPT("t.xpt"), p))
+xb_refusal <- function(p) {
+  xpt_flat(expect_error(read_file(DTAFileXPT("t.xpt"), p), class = "dta_xpt_read_error"))
+}
+# The V8 count field as the SAS layout has it: 15 characters, then 17 blanks.
+xb_count <- function(n) paste0(formatC(n, width = 15), strrep(" ", 17))
+
+test_that("a transport file built byte by byte reads as its values, numeric zeros included", {
+  obs <- c(xb_row("S1", "1"), xb_row("", ""), xb_row("S3", "5DC0"))
+  want <- data.frame(ID = c("S1", NA, "S3"), N = c(1, 0, 24000))
+  expect_identical(xb_read(xb_file(xb_vars(), obs)), want)
+  expect_identical(xb_read(xb_file(xb_vars(), obs, version = 8, count = xb_count("3"))), want)
+  # A count of zeros means unknown; blank records after the end are padding.
+  expect_identical(xb_read(xb_file(xb_vars(), obs, version = 8)), want)
+  expect_identical(xb_read(xb_file(xb_vars(), c(obs, rep(as.raw(0x20), 800)))), want)
+})
+
+test_that("zero bytes where text or padding belongs are refused, not read as rows", {
+  # 20 rows of 12 bytes are 240 bytes, three whole records.
+  ids <- sprintf("S%03d", 1:20)
+  obs <- unlist(lapply(ids, xb_row, hex = "1"))
+  for (v in list(list(5, strrep("0", 30)), list(8, xb_count("20")))) {
+    expect_identical(xb_read(xb_file(xb_vars(), obs, v[[1]], v[[2]]))$ID, ids)
+    # Appended: byte 241 is the first of row 21.
+    expect_match(xb_refusal(xb_file(xb_vars(), c(obs, raw(800)), v[[1]], v[[2]])), "zero byte in row 21", fixed = TRUE)
+    # Overwritten from the first byte of row 11.
+    hole <- replace(obs, 121:240, as.raw(0))
+    expect_match(xb_refusal(xb_file(xb_vars(), hole, v[[1]], v[[2]])), "zero byte in row 11", fixed = TRUE)
+    # One byte inside a value: haven would read "S002" as "S".
+    one <- replace(obs, 14, as.raw(0))
+    expect_match(xb_refusal(xb_file(xb_vars(), one, v[[1]], v[[2]])), "Variable number 1, a character variable, holds a zero byte in row 2", fixed = TRUE)
+  }
+})
+
+test_that("a hole is found in any chunk of a file read in several", {
+  local_mocked_bindings(`__DTAtools_container_chunk__` = 400)
+  # 200 rows of 12 bytes; a chunk of 33 whole rows is 396 bytes.
+  obs <- unlist(lapply(sprintf("S%03d", 1:200), xb_row, hex = "1"))
+  expect_identical(nrow(xb_read(xb_file(xb_vars(), obs))), 200L)
+  hole <- replace(obs, 12 * 149 + 2, as.raw(0))
+  expect_match(xb_refusal(xb_file(xb_vars(), hole)), "in row 150", fixed = TRUE)
+})
+
+test_that("zero bytes after the rows a V8 header announces are refused in a numeric file", {
+  # Ten numbers are 80 bytes; the zero bytes would read as further rows of 0.
+  obs <- rep(xb_ibm("1"), 10)
+  expect_identical(xb_read(xb_file(xb_number, obs, 8, xb_count("10")))$N, rep(1, 10))
+  expect_match(
+    xb_refusal(xb_file(xb_number, c(obs, raw(160)), 8, xb_count("10"))),
+    "announces 10 rows, and zero bytes follow the last one",
+    fixed = TRUE
+  )
+  # Nine rows and one zero-filled place in the last record.
+  expect_match(
+    xb_refusal(xb_file(xb_number, c(obs[1:72], raw(8)), 8, xb_count("9"))),
+    "announces 9 rows, but more data follow the last one",
+    fixed = TRUE
+  )
+  # LIM-090: a V5 file states no count, and eight zero bytes are the number 0.
+  expect_identical(xb_read(xb_file(xb_number, c(obs, raw(80))))$N, rep(c(1, 0), each = 10))
+})
+
+test_that("a file cut inside a row is refused", {
+  # Rows of 108 bytes; three records (240 bytes) hold two rows and 24 bytes of the third.
+  obs <- unlist(lapply(c("A", "B", "C", "D"), xb_row, hex = "1", id_length = 100))
+  expect_identical(nrow(xb_read(xb_file(xb_vars(100), obs))), 4L)
+  cut <- "ends inside a row: 24 bytes that are not all blank follow row 2"
+  expect_match(xb_refusal(xb_file(xb_vars(100), obs[1:240])), cut, fixed = TRUE)
+  expect_match(xb_refusal(xb_file(xb_vars(100), obs[1:240], 8, xb_count("4"))), cut, fixed = TRUE)
+  # One zero byte in the padding is no blank either.
+  p <- xb_file(xb_vars(100), c(obs[1:216], rep(as.raw(0x20), 23), as.raw(0)))
+  expect_match(xb_refusal(p), "24 bytes that are not all blank follow row 2", fixed = TRUE)
+})
+
+test_that("a V8 count is read from its own 15 characters", {
+  # Two rows, the second blank: without the count the blank row is lost. The
+  # count is followed by zeros in files of some SAS macros.
+  text <- list(list(name = "ID", type = 2, length = 4, format = "", width = 0))
+  obs <- c(xb_text("S1", 4), xb_text("", 4))
+  for (count in c(paste0(formatC("2", width = -15), strrep("0", 15)), xb_count("2"))) {
+    expect_identical(xb_read(xb_file(text, obs, 8, count))$ID, c("S1", NA), info = count)
+  }
+})
+
+test_that("a V8 count above the rows held is not refused (LIM-013)", {
+  # %LOC2XPT counts observations marked for deletion and does not write them.
+  obs <- rep(xb_ibm("1"), 10)
+  expect_identical(nrow(xb_read(xb_file(xb_number, obs, 8, xb_count("12")))), 10L)
+})
+
+test_that("the stored format decides what a transport number is", {
+  # 2025-08-15T14:30:00 is 23968 * 86400 + 52200 = 2070887400 = 0x7B6F3BE8 seconds.
+  read1 <- function(format, width, hex, spec = NULL) {
+    p <- xb_file(list(list(name = "D", type = 1, length = 8, format = format, width = width)), xb_ibm(hex))
+    specs <- if (!is.null(spec)) DTAColumnSpecCollection(columns = list(D = spec))
+    as.data.frame(read_file(DTAFileXPT("t.xpt"), p, specs = specs))$D
+  }
+  expect_identical(read1("DATEAMPM", 22, "7B6F3BE8"), "2025-08-15T14:30:00")
+  expect_identical(
+    read1("DATEAMPM", 22, "7B6F3BE8", DTAColumnSpec(id = "D", type = "SAS DateTime", format = "SAS DATETIME20.")),
+    "15AUG2025:14:30:00"
+  )
+  # 23968 = 0x5DA0 days.
+  expect_identical(read1("MONYY", 7, "5DA0"), "2025-08-15")
+  expect_identical(
+    read1("MONYY", 7, "5DA0", DTAColumnSpec(id = "D", type = "SAS Date", format = "SAS DATE9.")),
+    "15AUG2025"
+  )
+  expect_identical(read1("MONYY", 7, "5DA0", DTAColumnSpec(id = "D", type = "SAS Num")), 23968)
+  expect_identical(read1("BEST", 12, "5DA0"), 23968)
 })

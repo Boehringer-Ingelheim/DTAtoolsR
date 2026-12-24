@@ -712,9 +712,16 @@ dta_xpt_split <- function(path, members, dest, chunk = `__DTAtools_container_chu
 # record (SAS XPORT, V5 and V8: member header, descriptor header, two descriptor
 # records, NAMESTR header whose bytes 55-58 count the variables, 140-byte NAMESTR
 # records padded to 80, optional label records, OBS header, observations).
-# V8 writes the count into the OBS header record (bytes 49-64, right-justified);
+# V8 writes the count into the OBS header record (bytes 49-63; what follows is
+# not part of it: some writers fill it with zeros);
 # V5 has none, so the count is the observation bytes over the row length, which
 # is exact only when the padding (under 80 bytes) cannot hold a whole row.
+#
+# On the way the observation bytes are checked, and the file is refused (class
+# dta_xpt_read_error) when they show that part of it is missing: SAS fills text
+# and the end of the last record with blanks, so a zero byte in a text variable,
+# or anything but blanks after the last row, is a hole or a cut. A numeric zero
+# is eight zero bytes, so a hole among numeric values alone cannot be seen.
 dta_xpt_expected_rows <- function(path, start, end, version) {
   # A damaged header may hold NUL bytes, which rawToChar() refuses.
   txt <- function(b) if (any(b == as.raw(0))) "" else rawToChar(b)
@@ -749,11 +756,10 @@ dta_xpt_expected_rows <- function(path, start, end, version) {
   if (length(records) < namestr_bytes) {
     return(NA_real_)
   }
-  row_length <- 0
-  for (i in seq_len(nvar)) {
-    at <- (i - 1) * 140
-    row_length <- row_length + as.numeric(records[at + 5]) * 256 + as.numeric(records[at + 6])
-  }
+  at <- (seq_len(nvar) - 1) * 140
+  widths <- as.numeric(records[at + 5]) * 256 + as.numeric(records[at + 6])
+  is_text <- as.integer(records[at + 2]) == 2L # ntype: 1 numeric, 2 character
+  row_length <- sum(widths)
   # Past the NAMESTR records to the next 80-byte boundary, then record by
   # record to the OBS header (label records may come first).
   pos <- start + 400 + namestr_bytes
@@ -775,17 +781,83 @@ dta_xpt_expected_rows <- function(path, start, end, version) {
     if (identical(rec[1:48], obs)) break
   }
   obs_bytes <- end - pos
+  if (row_length == 0) {
+    return(NA_real_)
+  }
+  stated <- NA_real_
+  if (version == 8L) {
+    count <- trimws(txt(rec[49:63]))
+    if (grepl("^[0-9]+$", count)) stated <- as.numeric(count)
+  }
   # A count is believed only when that many rows fit the bytes that follow:
   # they take at most all of them, and what is left is less than one 80-byte
   # record of padding. A header cannot invent rows (or ask for a vector of
   # three billion) that the file does not hold, and a writer's placeholder
-  # count falls back to the layout.
-  fits <- function(n) row_length > 0 && n * row_length <= obs_bytes && obs_bytes - n * row_length < 80
-  if (version == 8L) {
-    count <- trimws(txt(rec[49:64]))
-    if (grepl("^[0-9]+$", count) && fits(as.numeric(count))) {
-      return(as.numeric(count))
-    }
+  # count falls back to the layout. A count above the rows held is not refused:
+  # SAS's own %LOC2XPT macro counts observations marked for deletion, which it
+  # does not write (LIM-013).
+  spare <- obs_bytes - stated * row_length
+  believed <- !is.na(stated) && spare >= 0 && spare < 80
+  dta_xpt_check_observations(con, path, obs_bytes, widths, is_text, stated, believed)
+  if (believed) {
+    return(stated)
   }
   if (row_length >= 80) floor(obs_bytes / row_length) else NA_real_
+}
+
+# Reads the `obs_bytes` observation bytes from `con`, a chunk of whole rows at a
+# time, and refuses the file when they hold a hole or end inside a row (see
+# dta_xpt_expected_rows()). `stated` is the V8 row count or NA, `believed` whether
+# it is the number of rows.
+dta_xpt_check_observations <- function(con, path, obs_bytes, widths, is_text, stated, believed) {
+  shown <- basename(path)
+  refuse <- function(why) {
+    cli::cli_abort(
+      c(
+        "Cannot read {.file {shown}} as a SAS transport file.",
+        "x" = why,
+        "i" = "SAS fills text and the end of the file with blanks, so part of the file is missing or was overwritten; ask for it to be sent again."
+      ),
+      class = "dta_xpt_read_error", path = path, .envir = parent.frame()
+    )
+  }
+  blank <- as.raw(0x20)
+  zero <- as.raw(0x00)
+  row_length <- sum(widths)
+  variable <- rep(seq_along(widths), widths) # of each byte of a row
+  rows <- if (believed) stated else obs_bytes %/% row_length
+  # Where the stated rows end; what a count too small leaves over is judged as a
+  # whole below: zero bytes there are not rows.
+  stated_end <- if (is.na(stated) || stated == 0) Inf else stated * row_length
+  surplus_zero <- surplus_data <- FALSE
+  step <- row_length * max(1, `__DTAtools_container_chunk__` %/% row_length)
+  done <- 0
+  while (done < obs_bytes) {
+    n <- min(step, obs_bytes - done)
+    b <- dta_read_stream(con, n)
+    if (length(b) < n) refuse("The file ends inside its observations.")
+    if (stated_end < done + n) {
+      surplus <- b[(max(stated_end - done, 0) + 1):n]
+      surplus_zero <- surplus_zero || any(surplus == zero)
+      surplus_data <- surplus_data || any(surplus != zero & surplus != blank)
+    }
+    whole <- min(n, max(rows * row_length - done, 0))
+    holes <- which(b[seq_len(whole)] == zero)
+    holes <- holes[is_text[variable[(holes - 1) %% row_length + 1]]]
+    if (length(holes)) {
+      row <- (done + holes[[1]] - 1) %/% row_length + 1
+      number <- variable[(holes[[1]] - 1) %% row_length + 1]
+      refuse("Variable number {number}, a character variable, holds a zero byte in row {row}.")
+    }
+    if (whole < n && any(b[(whole + 1):n] != blank)) {
+      if (believed) {
+        refuse("The file header announces {stated} row{?s}, but more data follow the last one.")
+      }
+      refuse("The file ends inside a row: {n - whole} byte{?s} that {?is/are} not all blank follow row {rows}.")
+    }
+    done <- done + n
+  }
+  if (surplus_zero && !surplus_data) {
+    refuse("The file header announces {stated} row{?s}, and zero bytes follow the last one.")
+  }
 }

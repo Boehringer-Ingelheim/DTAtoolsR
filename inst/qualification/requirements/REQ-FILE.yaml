@@ -507,7 +507,12 @@ requirements:
       are truncated, not rounded, when the format shows fewer digits; a
       negative time is shown as -h:MM:SS and is rejected by the format check.
       A date stored with no SAS date format arrives as a plain number and stays
-      one, so declaring it SAS Date fails with a type violation.
+      one, so declaring it SAS Date fails with a type violation. Which formats
+      are date, datetime and time formats, and which kind of value each expects,
+      is taken from SAS, "Formats by Category" (Date and Time), and the SAS
+      National Language Support reference; the help page of DTAFileSAS7BDAT
+      lists them. The kind does not depend on the version of haven, whose own
+      list differs between versions.
 
   - id: REQ-FILE-038
     text: >

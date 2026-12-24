@@ -387,8 +387,10 @@ requirements:
       take, with less than one 80-byte record left over; otherwise, and for
       version 5, the observation bytes divided by the row length when a row is
       80 bytes or longer), so that a column declared nullable false reports the
-      blank rows as missing values; a version 8 count the bytes cannot hold
-      shall be ignored rather than create rows; a file whose stated number of
+      blank rows as missing values; the version 8 count is what the first 15
+      characters after the OBSV8 header text hold, whatever follows them; a
+      version 8 count the bytes cannot hold shall be ignored rather than create
+      rows; a file whose stated number of
       rows differs in any other way from the rows read shall be refused with
       the same class.
     risk: high
@@ -399,7 +401,30 @@ requirements:
       A version 5 file whose rows are shorter than 80 bytes does not state how
       many rows it holds, and a transport file records no encoding (LIM-017,
       LIM-018). Expected values are the data frames the test files are written
-      from.
+      from. A count above the rows held is ignored and not refused, although it
+      may mean that the file was cut (LIM-013): the LOC2XPT macro SAS publishes
+      (Usage Note 46944) takes the count from the NOBS= option of the SET
+      statement, which includes observations marked for deletion, and does not
+      write those observations.
+
+  - id: REQ-CONT-036
+    text: >
+      A SAS transport file whose observations show that part of it is missing
+      or was overwritten shall be refused with a condition of class
+      dta_xpt_read_error and never read as rows: a zero byte in the value of a
+      character variable (the message names the variable's position and the
+      row), a byte other than a blank after the last whole row, and, in a
+      version 8 file, zero bytes after the number of rows its header announces.
+      A numeric zero, which is stored as zero bytes, and blank padding of any
+      length shall be read as before.
+    risk: high
+    category: integrity
+    covers: [DTAFileXPT, read_file, load_delivery]
+    source: R/containerFiles.R (dta_xpt_check_observations); SAS TS-140 and "Record Layout of a SAS Version 8 or 9 Data Set in SAS Transport Format" (text and the last record are filled with blanks)
+    notes: >
+      Zero bytes that fall on numeric values only cannot be told from zeros
+      (LIM-090). The files are built byte by byte in the test from the published
+      record layout.
 
   # ---- the container manager (document-level containers, packaging verdict) ----
 
