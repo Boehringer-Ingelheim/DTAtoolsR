@@ -86,7 +86,7 @@ unique; by default the first row label.
 describes a row (a gene id, a sample id). Declared under `row_labels`, matched
 to the file's leading columns by position.
 
-**Requirement**. One testable statement about the software, with a risk rating,
+**Requirement**. A statement about the software that test cases verify, with a risk rating,
 a category and the exported symbols it constrains. Identified as
 `REQ-<AREA>-<nnn>`.
 

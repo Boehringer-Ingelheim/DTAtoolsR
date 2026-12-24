@@ -19,14 +19,13 @@ the file type does not take or one written twice is an error of class
 \code{dta_file_unknown_key} or \code{dta_duplicate_key}.}
 }
 \value{
-An object derived from class \code{DTAFile}, depending on the backend specified.
+An object derived from class \code{DTAFile}, depending on the file type.
 }
 \description{
-Constructs a DTAFile object for a specified backend (e.g., SAS or R),
-based on the provided type and file path.
+Constructs the DTAFile handler of one file type.
 
-\code{type} may name any format in either supported list: the readable formats a
-tabular dataset needs (\code{csv}, \code{tsv}, \code{sas7bdat}, \code{xpt}) or \code{any}, the reader-less
+\code{type} names a file type: one of the readable formats a tabular dataset needs
+(\code{csv}, \code{tsv}, \code{sas7bdat}, \code{xpt}) or \code{any}, the reader-less
 handler a \code{\link{DTADataSetFile}} uses for a deliverable that is never
 parsed. Which of those a given dataset will accept is enforced by the dataset
 itself -- \code{\link{DTADataSetTabular}} requires every handler to be

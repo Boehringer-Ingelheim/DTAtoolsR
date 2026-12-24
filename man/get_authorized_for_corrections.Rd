@@ -10,7 +10,8 @@ get_authorized_for_corrections(x)
 \item{x}{A DTAMetaData object}
 }
 \value{
-A character vector of names or list of contacts authorized for corrections
+A character vector of names or list of contacts authorized for
+corrections; NULL when none is set.
 }
 \description{
 Retrieve list of contacts authorized to request corrections from receiver

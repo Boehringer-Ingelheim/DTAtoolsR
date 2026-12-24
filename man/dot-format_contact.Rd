@@ -6,6 +6,12 @@
 \usage{
 .format_contact(contact)
 }
+\arguments{
+\item{contact}{A contact, as a list, or a value that is returned as text.}
+}
+\value{
+A character string.
+}
 \description{
 Helper to format contact list as readable string
 }

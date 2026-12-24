@@ -826,15 +826,14 @@
 #' @keywords internal
 #' @title Human-Readable "Should Be" Text for a Column Spec Violation
 #' @description
-#' Every columnspec keyword this package's validator emits (`required`,
-#' `additionalProperties`, `type`, `maxLength`, `enum`, `const`, `pattern` --
-#' see `dta_columnspec_error_rows()` call sites in `R/columnSpecChecks.R`) puts
-#' the constraint's own value in the flattened `columnspec_columnspec`
-#' column (e.g. the allowed values for `enum`, the limit for `maxLength`).
-#' `additionalProperties` is the exception: there is no spec to quote, which is
-#' the entire finding, so its sentence is fixed.
-#' This turns that plus the keyword into one plain-language sentence instead
-#' of surfacing the validator's generic message.
+#' The flattened `columnspec_columnspec` column holds what the finding was
+#' judged against: the constraint's value for `type`, `maxLength`, `enum`,
+#' `const`, `pattern`, `format`, `minimum`, `maximum`, `rowLabelHeader` and
+#' the matrix size keywords, and the column's name for `required`. Keywords
+#' such as `required`, `additionalProperties`, `finite`, `propertyNames` and
+#' `uniqueNames` have a fixed sentence, and an unlisted keyword falls back.
+#' This turns the keyword and that value into one plain-language sentence
+#' instead of surfacing the validator's generic message.
 #' @param row1 A one-row data.frame: the first row of one message's
 #'   `inspect()` output.
 #' @param html If `FALSE`, return plain text instead of HTML-escaped text.

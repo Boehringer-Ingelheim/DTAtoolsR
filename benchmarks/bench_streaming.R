@@ -1,14 +1,14 @@
 #!/usr/bin/env Rscript
 #
-# Does streaming actually bound memory?
+# How does peak memory grow with the input, streamed and in memory?
 #
-# The central claim of the streaming work is that peak memory is governed by
-# the batch size rather than by the size of the input. That is a claim about
-# memory, not speed, and it is the one that decides whether an 80 GB file is
-# checkable at all - so it is worth measuring rather than asserting.
+# The streamed check never builds the table as one object, but its memory is
+# not independent of the file: Arrow reads ahead of the check, and the rules
+# keep state per distinct key and group. How much that leaves decides whether
+# a very large file is checkable at all - so it is worth measuring rather than
+# asserting.
 #
-# The test is a scaling one. If the claim holds, the eager path's peak memory
-# grows with the file and the streaming path's does not. A single measurement
+# The test is a scaling one: both paths at several sizes. A single measurement
 # at one size would show nothing.
 #
 # This benchmark exercises the streaming path's actual error-accumulation
@@ -21,11 +21,16 @@
 # which silently bypassed the accumulators. Three real, measured memory bugs
 # went undetected as a result.
 #
+# EACH MEASUREMENT RUNS IN A FRESH R PROCESS. The operating system's peak
+# working set is a per-process high-water mark, and whatever one path leaves
+# behind (a whole table, Arrow's buffer pool) would otherwise be charged to the
+# next. This is why the script re-invokes itself rather than looping. A third
+# child per size only loads the package and builds the specs, so the figure for
+# doing nothing is on record beside the two that do the work.
+#
 # Usage:
 #   Rscript benchmarks/bench_streaming.R
 #   Rscript benchmarks/bench_streaming.R --rows 100000,400000,1600000 --cols 20
-
-suppressMessages(pkgload::load_all(quiet = TRUE))
 
 args <- commandArgs(trailingOnly = TRUE)
 arg_value <- function(flag, default) {
@@ -125,90 +130,37 @@ make_specs <- function(path) {
   )
 }
 
-# Get the process's resident set size in MB, cross-platform. Returns NA_real_ if
-# it cannot be determined. Windows uses PowerShell; Linux reads /proc/self/status;
-# macOS uses ps. This measures actual memory in use by the process, including the
-# C++ heap that gc() does not report.
-get_rss_mb <- function() {
-  pid <- Sys.getpid()
-  tryCatch({
-    if (.Platform$OS.type == "windows") {
-      # Windows: use PowerShell to get WorkingSet64 (RSS in bytes)
-      output <- system2(
-        "powershell",
-        c("-NoProfile", "-Command", sprintf("(Get-Process -Id %d).WorkingSet64", pid)),
-        stdout = TRUE,
-        stderr = FALSE
-      )
-      if (length(output) > 0 && !is.na(as.numeric(output[1]))) {
-        as.numeric(output[1]) / 1024^2
-      } else {
-        NA_real_
-      }
-    } else if (file.exists("/proc/self/status")) {
-      # Linux: VmRSS, the CURRENT resident size -- deliberately not VmHWM.
-      # VmHWM is a high-water mark that never decreases for the life of the
-      # process, so reading it would make the after-gc figure below incapable
-      # of ever falling back toward baseline: the run would report the same
-      # apparent leak whether or not memory was actually reclaimed, which is
-      # precisely the distinction this benchmark exists to draw. Windows'
-      # WorkingSet64 and macOS' `ps -o rss=` are both current, so this keeps
-      # all three platforms measuring the same quantity.
-      content <- readLines("/proc/self/status", warn = FALSE)
-      vmrss_line <- grep("^VmRSS:", content, value = TRUE)
-      if (length(vmrss_line) > 0) {
-        # VmRSS is in kB; convert to MB
-        kb <- as.numeric(sub("^VmRSS:\\s+([0-9]+).*", "\\1", vmrss_line))
-        kb / 1024
-      } else {
-        NA_real_
-      }
-    } else {
-      # macOS: use ps to get RSS
-      output <- system2(
-        "ps",
-        c("-o", "rss=", "-p", pid),
-        stdout = TRUE,
-        stderr = FALSE
-      )
-      if (length(output) > 0 && !is.na(as.numeric(output[1]))) {
-        # ps reports RSS in kB; convert to MB
-        as.numeric(output[1]) / 1024
-      } else {
-        NA_real_
-      }
-    }
-  }, error = function(e) NA_real_)
+# Peak resident memory of this process, in MB: the OS high-water mark, so it
+# includes Arrow's C++ pool, which gc() does not report. NA where neither
+# source is available.
+process_peak_mb <- function() {
+  if (file.exists("/proc/self/status")) {
+    line <- grep("^VmHWM:", readLines("/proc/self/status", warn = FALSE), value = TRUE)
+    return(as.numeric(gsub("[^0-9]", "", line)) / 1024)
+  }
+  info <- tryCatch(ps::ps_memory_info(), error = function(e) NULL)
+  if (is.null(info) || !"peak_wset" %in% names(info)) {
+    return(NA_real_)
+  }
+  as.numeric(info[["peak_wset"]]) / 1024^2
 }
 
-# Peak R heap during a call. gc(reset = TRUE) sets the recorded maximum back to
-# current; the gc() afterwards therefore reports the peak reached during it.
-# Column 6 is "max used (Mb)", summed over the Ncells and Vcells rows.
-peak_during <- function(expr) {
-  invisible(gc(reset = TRUE, full = TRUE))
-  t0 <- proc.time()[["elapsed"]]
-  force(expr)
-  elapsed <- proc.time()[["elapsed"]] - t0
-  list(peak_mb = sum(gc(full = TRUE)[, 6]), seconds = elapsed, rss_mb = get_rss_mb())
-}
+# ---- one measurement, in this process ----------------------------------------
+# Reached only via the self-invocation below, never from the sweep driver.
 
-# ---- run ---------------------------------------------------------------------
-
-message("Does streaming bound memory?")
-message(sprintf("arrow %s | batch_rows = %s", utils::packageVersion("arrow"), format(batch_rows, big.mark = ",")))
-message("")
-
-results <- do.call(rbind, lapply(row_counts, function(n) {
-  n <- as.integer(n)
-  path <- make_file(n, n_cols, dirty = dirty_fraction)
+if ("--one" %in% args) {
+  suppressMessages(pkgload::load_all(quiet = TRUE))
+  mode <- arg_value("--one", NA)
+  path <- arg_value("--file", NA)
   specs <- make_specs(path)
-  mb <- file.info(path)$size / 1024^2
+  invisible(gc(reset = TRUE, full = TRUE))
+  started <- proc.time()[["elapsed"]]
 
   # Both paths must do the SAME work or the comparison is meaningless. The
   # streaming driver types each batch against the specs, so the eager path
   # types the table too - otherwise streaming is charged for work its rival
   # never does.
-  eager <- peak_during({
+  if (mode == "eager") {
     tbl <- dta_read_delim_normalized(
       path,
       delim = ",",
@@ -217,51 +169,70 @@ results <- do.call(rbind, lapply(row_counts, function(n) {
       specs = specs
     )
     typed <- dta_coerce_table_to_specs(as.data.frame(tbl), specs)
-    validate_table_detailed(specs, typed$table, verbose = FALSE)
-  })
+    invisible(validate_table_detailed(specs, typed$table, verbose = FALSE))
+  } else if (mode == "stream") {
+    invisible(validate_file_stream(specs, path, batch_rows = batch_rows, verbose = FALSE))
+  }
 
-  streamed <- peak_during(
-    validate_file_stream(specs, path, batch_rows = batch_rows, verbose = FALSE)
+  elapsed <- proc.time()[["elapsed"]] - started
+  # Column 6 of gc() is "max used (Mb)", summed over the Ncells and Vcells rows.
+  heap_mb <- sum(gc()[, 6])
+  cat(sprintf("RESULT,%.1f,%.1f,%.2f\n", process_peak_mb(), heap_mb, elapsed))
+  quit(save = "no", status = 0)
+}
+
+# ---- the sweep ---------------------------------------------------------------
+
+rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+# As in bench_block_size.R: under renv the child needs .Rprofile to find its
+# packages; outside it, --vanilla keeps a stale one out of the measurement.
+child_flags <- if (nzchar(Sys.getenv("RENV_PROJECT"))) c("--no-save", "--no-restore") else "--vanilla"
+
+run_one <- function(mode, path) {
+  out <- system2(
+    rscript,
+    c(
+      child_flags,
+      shQuote(normalizePath(file.path("benchmarks", "bench_streaming.R"))),
+      "--one", mode, "--file", shQuote(path), "--batch", batch_rows
+    ),
+    stdout = TRUE,
+    stderr = TRUE
   )
+  tagged <- grep("^RESULT,", out, value = TRUE)
+  if (length(tagged) != 1) {
+    stop("the ", mode, " child gave no result:\n", paste(utils::tail(out, 8), collapse = "\n"))
+  }
+  as.numeric(strsplit(tagged, ",", fixed = TRUE)[[1]][-1])
+}
 
-  # After the streamed run, force a full garbage collection twice and measure
-  # RSS again. A memory leak shows up as RSS that does not return to baseline -
-  # specifically, the symbol-table leak will not be reclaimed, as gc() does not
-  # report it as freed.
-  invisible(gc(full = TRUE))
-  invisible(gc(full = TRUE))
-  stream_rss_after_gc_mb <- get_rss_mb()
+suppressMessages(pkgload::load_all(quiet = TRUE))
+message("How does peak memory grow, streamed and in memory?")
+message(sprintf("arrow %s | batch_rows = %s", utils::packageVersion("arrow"), format(batch_rows, big.mark = ",")))
+message("")
 
-  # What each path has to HOLD, which is the thing actually at stake. Peak heap
-  # at these sizes is dominated by transient allocation and by the ~200 MB the
-  # loaded package already occupies; retention is what decides whether a file
-  # larger than memory can be checked at all.
-  tbl <- dta_read_delim_normalized(
-    path,
-    delim = ",",
-    quote = "\"",
-    has_header = TRUE,
-    specs = specs
-  )
-  eager_hold_mb <- as.numeric(utils::object.size(as.data.frame(tbl))) / 1024^2
-  one_batch <- as.data.frame(tbl$Slice(0, min(batch_rows, tbl$num_rows)))
-  stream_hold_mb <- as.numeric(utils::object.size(one_batch)) / 1024^2
-  rm(tbl, one_batch)
+results <- do.call(rbind, lapply(row_counts, function(n) {
+  n <- as.integer(n)
+  path <- make_file(n, n_cols, dirty = dirty_fraction)
+  mb <- file.info(path)$size / 1024^2
 
+  load_only <- run_one("load", path)
+  eager <- run_one("eager", path)
+  streamed <- run_one("stream", path)
   unlink(path)
 
+  message(sprintf("  %s rows: eager %.1f s, stream %.1f s", format(n, big.mark = ","), eager[[3]], streamed[[3]]))
   out <- data.frame(
     n_rows = n,
     mb_on_disk = round(mb, 1),
-    eager_hold_mb = round(eager_hold_mb, 1),
-    stream_hold_mb = round(stream_hold_mb, 1),
-    eager_peak_mb = round(eager$peak_mb, 1),
-    eager_rss_mb = round(eager$rss_mb, 1),
-    stream_peak_mb = round(streamed$peak_mb, 1),
-    stream_rss_mb = round(streamed$rss_mb, 1),
-    stream_rss_after_gc_mb = round(stream_rss_after_gc_mb, 1),
-    eager_s = round(eager$seconds, 2),
-    stream_s = round(streamed$seconds, 2),
+    load_peak_rss_mb = load_only[[1]],
+    eager_peak_rss_mb = eager[[1]],
+    stream_peak_rss_mb = streamed[[1]],
+    load_peak_heap_mb = load_only[[2]],
+    eager_peak_heap_mb = eager[[2]],
+    stream_peak_heap_mb = streamed[[2]],
+    eager_s = eager[[3]],
+    stream_s = streamed[[3]],
     stringsAsFactors = FALSE
   )
   print(out, row.names = FALSE)
@@ -269,51 +240,9 @@ results <- do.call(rbind, lapply(row_counts, function(n) {
 }))
 
 message("")
-message(strrep("-", 66))
-
-first <- results[1, ]
-last <- results[nrow(results), ]
-growth <- function(a, b) if (a <= 0) NA_real_ else round(b / a, 2)
-
-message(sprintf(
-  "input grew %.1fx (%s -> %s rows)",
-  last$n_rows / first$n_rows,
-  format(first$n_rows, big.mark = ","),
-  format(last$n_rows, big.mark = ",")
-))
-message("")
-message("  what each path must HOLD:")
-message(sprintf("    eager  grew %sx  (%s -> %s MB)", growth(first$eager_hold_mb, last$eager_hold_mb), first$eager_hold_mb, last$eager_hold_mb))
-message(sprintf("    stream grew %sx  (%s -> %s MB)", growth(first$stream_hold_mb, last$stream_hold_mb), first$stream_hold_mb, last$stream_hold_mb))
-message("")
-message("  peak R heap during the run:")
-message(sprintf("    eager  grew %sx", growth(first$eager_peak_mb, last$eager_peak_mb)))
-message(sprintf("    stream grew %sx", growth(first$stream_peak_mb, last$stream_peak_mb)))
-message("")
-message("  resident set size (RSS, including C++ heap):")
-message(sprintf("    eager  RSS: %s -> %s MB", first$eager_rss_mb, last$eager_rss_mb))
-message(sprintf("    stream RSS: %s -> %s MB", first$stream_rss_mb, last$stream_rss_mb))
-message(sprintf("    stream RSS after gc(): %s -> %s MB", first$stream_rss_after_gc_mb, last$stream_rss_after_gc_mb))
-message("")
-message("Retention is the figure that decides feasibility: it is what the process")
-message("must fit in memory at once. Peak heap at these sizes is dominated by")
-message("transient allocation and by the ~200 MB the loaded package already")
-message("occupies, so it discriminates poorly until the input is large enough for")
-message("retention to dominate - which is exactly the regime this work is for.")
-message("")
-message("R heap (peak_mb) measures the garbage-collected heap. RSS (rss_mb)")
-message("measures actual resident memory, including Arrow's C++ buffer pool and any")
-message("interned symbols. If stream_rss_mb grows while stream_peak_mb is flat, the")
-message("C++ pool is growing. If stream_rss_after_gc_mb does NOT return to baseline")
-message("after full gc, that is the signature of symbol-table interning - a permanent")
-message("leak through R's symbol lookup cache.")
-message("")
-message("The RSS columns are what this benchmark previously lacked. Reporting only")
-message("the R heap is what let a permanent symbol-table leak and Arrow's C++ pool")
-message("both go unmeasured for three releases. At small input sizes RSS is still")
-message("dominated by the loaded package and by allocator high-water marks, so run")
-message("this at a size where retention dominates before reading much into it.")
+message("peak_rss is what the process had to find in memory, Arrow's pool included;")
+message("peak_heap is R's own garbage-collected heap. load_* is the same process")
+message("doing nothing but loading the package and building the specs.")
 
 utils::write.csv(results, file.path("benchmarks", "streaming.csv"), row.names = FALSE)
-message("")
 message("wrote benchmarks/streaming.csv")

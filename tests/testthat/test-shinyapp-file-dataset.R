@@ -41,10 +41,6 @@ test_that("dta_load_file() into a Files dataset returns ok and increments the co
   before <- count_fn(DTAtools::datasets(dta_obj, "reports"))
   expect_equal(before, 0L)
 
-  # A Files dataset's load_file() keys every record by the delivered file's OWN
-  # name (basename WITH extension) -- name defaults to file_path_sans_ext()
-  # inside dta_load_file(), which is right for a tabular dataset's table name
-  # but wrong here, so it has to be given explicitly.
   res <- load_fn(
     dta_obj,
     dataset = "reports", file = target, handler_index = 1, name = basename(target)
@@ -86,10 +82,6 @@ test_that("dta_bound_item_name('file') agrees with dta_dataset_table_names()", {
   on.exit(unlink(target), add = TRUE)
 
   dta_obj <- make_file_dta()
-  # A Files dataset's load_file() keys every record by the delivered file's OWN
-  # name (basename WITH extension) -- name defaults to file_path_sans_ext()
-  # inside dta_load_file(), which is right for a tabular dataset's table name
-  # but wrong here, so it has to be given explicitly.
   res <- load_fn(
     dta_obj,
     dataset = "reports", file = target, handler_index = 1, name = basename(target)
@@ -117,10 +109,6 @@ test_that("dta_clear_validation() on a Files dataset succeeds", {
   on.exit(unlink(target), add = TRUE)
 
   dta_obj <- make_file_dta()
-  # A Files dataset's load_file() keys every record by the delivered file's OWN
-  # name (basename WITH extension) -- name defaults to file_path_sans_ext()
-  # inside dta_load_file(), which is right for a tabular dataset's table name
-  # but wrong here, so it has to be given explicitly.
   res <- load_fn(
     dta_obj,
     dataset = "reports", file = target, handler_index = 1, name = basename(target)
@@ -153,10 +141,6 @@ test_that("dta_table_status_map() yields 'pass' after a successful dta_check()",
   on.exit(unlink(target), add = TRUE)
 
   dta_obj <- make_file_dta()
-  # A Files dataset's load_file() keys every record by the delivered file's OWN
-  # name (basename WITH extension) -- name defaults to file_path_sans_ext()
-  # inside dta_load_file(), which is right for a tabular dataset's table name
-  # but wrong here, so it has to be given explicitly.
   res <- load_fn(
     dta_obj,
     dataset = "reports", file = target, handler_index = 1, name = basename(target)
@@ -289,10 +273,6 @@ test_that("a file bound but not yet checked reports 'pending', not a subscript e
   tbl <- name_fn(DTAtools::datasets(dta_obj, "reports")@type, target)
   expect_equal(tbl, "report.pdf")
 
-  # A Files dataset's load_file() keys every record by the delivered file's OWN
-  # name (basename WITH extension) -- name defaults to file_path_sans_ext()
-  # inside dta_load_file(), which is right for a tabular dataset's table name
-  # but wrong here, so it has to be given explicitly.
   res <- load_fn(
     dta_obj,
     dataset = "reports", file = target, handler_index = 1, name = basename(target)
@@ -322,10 +302,6 @@ test_that("the per-file tick still turns to 'pass' once the dataset is checked",
 
   dta_obj <- make_file_dta()
   tbl <- name_fn(DTAtools::datasets(dta_obj, "reports")@type, target)
-  # A Files dataset's load_file() keys every record by the delivered file's OWN
-  # name (basename WITH extension) -- name defaults to file_path_sans_ext()
-  # inside dta_load_file(), which is right for a tabular dataset's table name
-  # but wrong here, so it has to be given explicitly.
   res <- load_fn(
     dta_obj,
     dataset = "reports", file = target, handler_index = 1, name = basename(target)

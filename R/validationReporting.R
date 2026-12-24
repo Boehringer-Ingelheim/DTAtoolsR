@@ -179,6 +179,11 @@ S7::method(results, DTA) <- function(x, datasets = NULL) {
 #' The output combines column spec, rule and import failures into a single
 #' flat table.
 #'
+#' The per-cell column spec and import findings kept are capped (option
+#' `DTAtools.max_errors`). Beyond the cap this table lists only the rows that
+#' were kept and does not say that there are more: [results()] counts all of
+#' them, and [collect_full_errors()] returns them for a streamed table.
+#'
 #' Methods are available for `DTA`, `DTADataSet`, and `DTADataSetTabular`.
 #' @param x A `DTA`, `DTADataSet`, or `DTADataSetTabular` object.
 #' @param ... Method arguments:

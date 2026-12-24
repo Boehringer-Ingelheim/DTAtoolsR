@@ -20,28 +20,23 @@ for \code{batch_rows} of 131,072 and of 1,000,000 alike, while
 \verb{batch_rows = 10,000} did cut them down to 9. An 8 MiB block gave one batch
 of all 46,000 rows.
 
-Peak memory during a scan is therefore governed by this block size times
-Arrow's read-ahead, not by \code{batch_rows}.
+Neither the block size nor \code{batch_rows} bounds how far Arrow reads ahead of
+the check: by its default it pauses only once about 1 GiB is queued.
 }
 \section{Why 8 MiB rather than Arrow's 1 MiB}{
 
-Read-ahead is what a larger block costs, and it is much smaller than the
-phrase "proportional cost in resident memory" suggests. Measured by
+What a larger block added to Arrow's memory pool was measured by
 \code{benchmarks/bench_block_size.R}, whose every replicate is kept in
 \code{benchmarks/block_size.csv} so that the figures below can be checked: on a
-204 MB, 1e6 x 20 CSV (214 bytes a row) across eight CPU threads, Arrow's
-pool peaked at 230 MB with a 1 MiB block and 277 MB with an 8 MiB one -- 48
-MB, against a floor of 230 MB that is the error and grouping accumulators
-rather than read-ahead.
+204 MB, 1e6 x 20 CSV (214 bytes a row) across eight CPU threads, the pool
+peaked at 230 MB with a 1 MiB block and 277 MB with an 8 MiB one, 48 MB
+more.
 
 That figure is reproducible in a way the timings are not: across three
 replicates the pool peak varied by at most 4.4 MB, and at five of the seven
-block sizes not at all. The marginal cost is flat only where read-ahead
-actually dominates -- 2.9 to 5.0 MB per MiB between 1 and 4 MiB, where the
-accumulator floor still swamps it, then 9.2, 8.6, 8.9 and 8.6 MB per MiB
-over the steps from 4 to 64 MiB. That upper figure is close enough to one
-block in flight per CPU thread to be worth assuming on a machine with more
-of them.
+block sizes not at all. The marginal cost was 2.9 to 5.0 MB per MiB between
+1 and 4 MiB, then 9.2, 8.6, 8.9 and 8.6 MB per MiB over the steps from 4 to
+64 MiB.
 
 What the 48 MB buys is two things. Batches grow, 4,897 rows at 1 MiB against
 39,185 at 8 MiB, so there are far fewer R-level round trips per row; and
@@ -56,19 +51,19 @@ first block over it.
 Time is the weaker half of the case and is reported as such. Median over
 three replicates: 19.5 s at 1 MiB, 14.7 s at 8 MiB, 12.9 s at 16 MiB, with
 ranges (12.7-15.6 s and 10.7-13.2 s for the latter two) that overlap. 16 MiB
-is the faster setting and a fair override where there is memory to spare; it
-is not the default because its extra 69 MB of read-ahead scales with core
-count, so the same setting costs several times as much on a large host as on
-the small one a default has to be safe on. Past 16 MiB there is nothing left
-to buy: 32 MiB yields the same thirteen batches as 16 MiB, the \code{batch_rows}
-cap of 131,072 having begun to bind, and 64 MiB costs 487 MB more than 8 MiB
-without beating 16 MiB on time.
+had the lower median and is a fair override where there is memory to spare; it
+is not the default because its pool peak on that file was 69 MB above that
+of 8 MiB, and how that difference changes with the machine was not measured.
+Past 16 MiB the timings show no further gain: 32 MiB yields as many batches as
+16 MiB (thirteen), the \code{batch_rows} cap of 131,072 having begun to bind, and
+64 MiB costs 487 MB more than 8 MiB, and its median time, 12.8 s, is within
+noise of the 12.9 s at 16 MiB.
 
 One caveat, since the block is in bytes and the numeric gate is in rows:
 rows per batch is about the block size divided by the width of a row, so
 8 MiB clears 20,000 rows only for files up to roughly 420 bytes a row. A
-much wider file gets smaller batches and less of the benefit, at the same
-cost. Raise the option for those.
+much wider file gets smaller batches and less of the benefit. Raise the
+option for those.
 }
 
 \keyword{internal}

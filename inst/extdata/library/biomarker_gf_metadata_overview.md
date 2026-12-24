@@ -33,7 +33,7 @@ Goal:
 | metadata.supplier.affiliation.name | string | External Genomics Supplier |
 | metadata.supplier.contacts[] | array<object> | [{name: "Jane Doe", role: "Primary Contact", phone: "+49...", email: "jane@supplier.com"}] |
 | metadata.receiver.affiliation.name | string | Our Company |
-| metadata.receiver.contacts[] | array<object> | [{name: "Max Mustermann", role: "TDM", phone: "+49...", email: "max@example.com", backup: "..."}] |
+| metadata.receiver.contacts[] | array<object> | [{name: "Max Mustermann", role: "TDM", phone: "+49...", email: "max@example.com", backup: true}] |
 
 Contact records support `name`, `role`, `email`, `phone`, `department`,
 `address`, `signature`, `reviewer`, and `backup` (see `inst/extdata/clinical_dta.yaml`).

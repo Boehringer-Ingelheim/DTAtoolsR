@@ -79,9 +79,10 @@ vc_corpus <- function() {
       data.frame(ID = c("A001", "TOO-LONG"), stringsAsFactors = FALSE)
     ),
 
-    # Pins the "maxLength counts characters, not bytes" decision. "aeiou" with
-    # combining marks is 5 characters but more than 5 bytes in UTF-8, so a
-    # byte-counting implementation would wrongly flag row 2.
+    # Pins the "maxLength counts characters, not bytes" decision. Row 2 is five
+    # precomposed umlaut, sharp-s and accented letters: 5 characters but more
+    # than 5 bytes in UTF-8, so a byte-counting implementation would wrongly
+    # flag it.
     columnspec_maxlength_unicode = vc_case(
       "multi-byte characters counted as characters, not bytes",
       "columnspec",
