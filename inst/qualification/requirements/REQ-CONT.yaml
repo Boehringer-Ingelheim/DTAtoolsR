@@ -405,7 +405,9 @@ requirements:
       may mean that the file was cut (LIM-013): the LOC2XPT macro SAS publishes
       (Usage Note 46944) takes the count from the NOBS= option of the SET
       statement, which includes observations marked for deletion, and does not
-      write those observations.
+      write those observations. The macro then does not pad the last record
+      either, so outside z/OS such a file is only read when its rows fill whole
+      80-byte records; otherwise it is refused as cut inside a record.
 
   - id: REQ-CONT-036
     text: >
@@ -415,8 +417,9 @@ requirements:
       character variable (the message names the variable's position and the
       row), a byte other than a blank after the last whole row, and, in a
       version 8 file, zero bytes after the number of rows its header announces.
-      A numeric zero, which is stored as zero bytes, and blank padding of any
-      length shall be read as before.
+      A numeric zero, which is stored as zero bytes, shall be read as 0. The
+      blanks that fill the last 80-byte record, and further records of blanks
+      in a file whose rows are shorter than 80 bytes, shall not be read as rows.
     risk: high
     category: integrity
     covers: [DTAFileXPT, read_file, load_delivery]

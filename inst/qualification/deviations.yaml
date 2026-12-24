@@ -824,7 +824,8 @@ limitations:
       so too, without a message, although its header announces more rows than it
       holds: the count is ignored, because the LOC2XPT macro SAS publishes
       counts observations marked for deletion, which it does not write, so a
-      sound file can announce too many. Every other cut is refused, and no
+      sound file whose rows fill whole 80-byte records can announce too many.
+      Every other cut is refused, and no
       cut gives a member more rows than it has. Compare the number of rows read
       with the number the sender states.
 
