@@ -1330,10 +1330,14 @@ test_that("a column that is a date in one dataset and text in another is shown a
     datasets = list(
       n = without,
       a = dataset("a", "SAS Date", as.Date("2026-01-02")),
-      b = dataset("b", "SAS Char", "unknown")
+      b = dataset("b", "SAS Char", "unknown"),
+      c = dataset("c", "SAS Num", 100000)
     ),
     metadata = DTAMetaData(title = "T")
   )
   found <- inspect(dta)
-  expect_identical(found$failing_D[!is.na(found$failing_D)], c("2026-01-02", "2026-01-02", "unknown", "unknown"))
+  expect_identical(
+    found$failing_D[!is.na(found$failing_D)],
+    c("2026-01-02", "2026-01-02", "unknown", "unknown", "100000", "100000")
+  )
 })

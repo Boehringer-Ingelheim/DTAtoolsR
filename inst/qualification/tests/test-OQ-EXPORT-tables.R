@@ -592,6 +592,24 @@ test_that("OQ-EXPORT-092 | write_table_to_file of a lazily held table whose file
   qa_step("and nothing is added", c("local", "out.tsv", "subtree"), sort(list.files(dir), method = "radix"))
 })
 
+test_that("OQ-EXPORT-093 | write_table_to_file refuses a column that holds a list in a cell, and writes no file | REQ-EXPORT-054", {
+  specs <- DTAColumnSpecCollection(columns = list(ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = FALSE)))
+  frame <- data.frame(ID = c("a", "b"))
+  frame$PARTS <- list(1:2, 3L)
+  ds <- DTADataSetTabular(id = "li", specs = specs, tables = list(t1 = arrow::as_arrow_table(frame)))
+  dir <- qa_tempdir()
+  out <- file.path(dir, "list.tsv")
+  for (arrange_by in list("all", "ID", NULL)) {
+    condition <- tryCatch(
+      write_table_to_file(ds, table = "t1", filename = out, arrange_by = arrange_by, quiet = TRUE),
+      error = function(e) e
+    )
+    label <- if (is.null(arrange_by)) "no column" else arrange_by
+    qa_check(paste("refused, arranged by", label), inherits(condition, "dta_list_column_unwritable"))
+  }
+  qa_step("no file is written", character(0), list.files(dir, all.files = TRUE, no.. = TRUE))
+})
+
 # ---- write_columns_to_yaml() ------------------------------------------------
 
 test_that("OQ-EXPORT-036 | write_columns_to_yaml round trips ids, types, lengths, nullability, values and patterns | REQ-EXPORT-027", {

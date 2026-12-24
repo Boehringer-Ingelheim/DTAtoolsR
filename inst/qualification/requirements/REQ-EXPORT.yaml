@@ -418,7 +418,8 @@ requirements:
       exactly the named columns, and arrange_by = NULL shall leave the table's
       own row order untouched. A factor column shall be sorted by its text, as
       the same column held as text is, and text by its bytes whatever the
-      session's locale.
+      session's locale. An arrange_by that names a column the table does not
+      have shall abort with class dta_arrange_column_unknown and write no file.
     risk: medium
     category: functional
     covers: [write_table_to_file]
@@ -504,7 +505,7 @@ requirements:
       value, shall not stop the export. The refusal shall give the number of
       values typing could not read in the columns concerned, and shall say
       "At most" where a later typing of a column cannot tell them from other
-      missing values of it. Typing the table again shall not discard what an
+      missing values of it, or where two records may count the same values. Typing the table again shall not discard what an
       earlier typing left unread. A delimited delivery loaded with
       stream = "always" keeps the delivered text of such a value, and
       write_table_to_file() shall write that text.
@@ -527,6 +528,17 @@ requirements:
       dta_delivery_changed.
     risk: medium
     category: interface
+    covers: [write_table_to_file]
+    source: R/DTADataSetTabular-class.R
+
+  - id: REQ-EXPORT-054
+    text: >
+      write_table_to_file() of a table with a column that holds a list in a
+      cell, an Arrow list or binary column, shall abort with class
+      dta_list_column_unwritable, write no file and leave a file it was to
+      replace unchanged.
+    risk: medium
+    category: integrity
     covers: [write_table_to_file]
     source: R/DTADataSetTabular-class.R
 

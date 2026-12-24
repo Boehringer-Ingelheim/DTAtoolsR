@@ -1088,3 +1088,93 @@ test_that("an argument write.table() does not have is refused and names no other
   }
   expect_setequal(list.files(all.files = TRUE, no.. = TRUE), c("other.txt", "out.tsv"))
 })
+
+# ---- what cannot be arranged or written --------------------------------------
+
+test_that("write_table_to_file() refuses to arrange by a name that is not a column", {
+  dir <- withr::local_tempdir()
+  out <- file.path(dir, "out.tsv")
+  writeLines("OLD", out)
+  ds <- create_example_DTADataSetTabular(2)
+  table <- names(tables(ds))[[1]]
+  # "table", "T" and "pi" are variables R would otherwise find.
+  for (name in list("nowhere", "table", "T", "pi", c("STUDYID", "nowhere"))) {
+    for (desc in c(FALSE, TRUE)) {
+      expect_error(
+        write_table_to_file(ds, table, out, arrange_by = name, arrange_desc = desc, overwrite = TRUE, quiet = TRUE),
+        class = "dta_arrange_column_unknown"
+      )
+    }
+  }
+  expect_identical(readLines(out), "OLD")
+})
+
+test_that("write_table_to_file() refuses a column of lists and writes nothing", {
+  dir <- withr::local_tempdir()
+  out <- file.path(dir, "out.tsv")
+  writeLines("OLD", out)
+  frame <- data.frame(a = c(3, 1, 2))
+  frame$l <- list(1:2, 3L, integer())
+  nested <- data.frame(a = 1)
+  nested$s <- data.frame(n = 1)
+  nested$s$inner <- list(1:2)
+  specs <- DTAColumnSpecCollection(columns = list(a = DTAColumnSpec(id = "a", type = "SAS Num")))
+  for (given in list(frame, nested)) {
+    ds <- DTADataSetTabular(id = "d", specs = specs, tables = list(t1 = arrow::as_arrow_table(given)))
+    for (arrange_by in list("all", "a", NULL)) {
+      expect_error(
+        write_table_to_file(ds, "t1", out, arrange_by = arrange_by, overwrite = TRUE, quiet = TRUE),
+        class = "dta_list_column_unwritable"
+      )
+    }
+  }
+  expect_identical(readLines(out), "OLD")
+})
+
+test_that("write_table_to_file() takes no other table from its further arguments", {
+  dir <- withr::local_tempdir()
+  out <- file.path(dir, "out.tsv")
+  writeLines("OLD", out)
+  ds <- create_example_DTADataSetTabular(2)
+  table <- names(tables(ds))[[1]]
+  expect_error(write_table_to_file(ds, table, out, overwrite = TRUE, quiet = TRUE, x = data.frame(EVIL = 1), col.names = FALSE))
+  expect_identical(readLines(out), "OLD")
+})
+
+test_that("write_table_to_file() does not count a renamed and retyped value twice as exact", {
+  specs <- DTAColumnSpecCollection(columns = list(
+    A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = TRUE),
+    Y = DTAColumnSpec(id = "Y", type = "SAS Num", nullable = TRUE)
+  ))
+  make <- function(frame) DTADataSetTabular(id = "d", specs = specs, tables = list(t1 = frame))
+  frame <- as.data.frame(tables(make(data.frame(A = c("x", "2"))))[["t1"]])
+  names(frame) <- "Y"
+  frame$Y <- c("x", "2")
+  # One value is unread; the records of A and of Y may both count it.
+  expect_match(wt_refusal(make(frame)), "At most 2 values could not be read", fixed = TRUE)
+})
+
+test_that("write_table_to_file() names the delivery whose converted copy is gone", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "delivery.csv")
+  writeBin(c(charToRaw("A,B\n1,"), as.raw(0xe4), charToRaw("\n")), path)
+  specs <- DTAColumnSpecCollection(columns = list(
+    A = DTAColumnSpec(id = "A", type = "SAS Num"), B = DTAColumnSpec(id = "B", type = "SAS Char")
+  ))
+  ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = "delivery.csv", encoding = "latin1")))
+  ds <- load_file(ds, file = path, handler_index = 1, stream = "always")
+  held <- tables(ds)[[1]]
+  copy <- held$files
+  ds@tables <- list(q = dplyr::filter(held, B != "zz"))
+  invisible(gc())
+  unlink(copy)
+  expect_false(file.exists(copy))
+  condition <- expect_error(
+    write_table_to_file(ds, "q", file.path(dir, "out.tsv"), quiet = TRUE),
+    class = "dta_file_not_found"
+  )
+  message <- cli::ansi_strip(conditionMessage(condition))
+  expect_match(message, "delivery.csv", fixed = TRUE)
+  # Arrow's own error, kept beneath, is the one place that names the copy.
+  expect_no_match(cli::ansi_strip(condition$message), basename(copy), fixed = TRUE)
+})

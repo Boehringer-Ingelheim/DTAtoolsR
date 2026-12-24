@@ -786,6 +786,29 @@ deviations:
     opened: 2026-12-24
     closed: 2026-12-24
 
+  - id: DEV-038
+    title: A column of lists was written as placeholder text
+    status: closed
+    severity: major
+    affects: [REQ-EXPORT-054]
+    observed: >
+      write_table_to_file() wrote each cell of an Arrow list column as <int> and
+      the like, with arrange_by = NULL or an arrange_by that left the column
+      out. With the default arranging the call failed with an error of Arrow.
+    expected: >
+      REQ-EXPORT-054: the table is refused and no file is written.
+    impact: >
+      The file held none of the data of the column, with no error.
+    workaround: Turn the column into text before writing.
+    resolution: >
+      Closed by refusing a column that holds a list in a cell. OQ-EXPORT-093
+      asserts it.
+    reference: >
+      R/DTADataSetTabular-class.R (dta_refuse_list_columns);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-093)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
 limitations:
   - id: LIM-001
     title: A row whose every field is empty is dropped by the CSV reader
@@ -1476,15 +1499,17 @@ limitations:
       still has a missing value, or, where the column is gone, while a column
       the table did not have when it was typed has one, which covers a renamed
       column. rbind() keeps the record of its first table only, so a table
-      bound under another one loses it. A data frame built anew from the typed
-      one (subset(), transform(), merge(), dplyr::group_by(), selecting columns
-      of a data frame with [) loses it too, as does names<- on an Arrow Table,
-      and a column renamed to the name of another column that was there before
-      is not seen. The missing value is then written as an empty cell, and the
-      file can validate where the delivery did not. The refusal also names a
-      column that was dropped and replaced by an unrelated one with blanks.
-      Correct the delivery and load it again instead of rebuilding a table that
-      has import errors, or look for import errors before editing it.
+      bound under another one loses it. A table built anew from the typed one
+      (subset(), transform(), merge(), cbind(), dplyr::group_by(), distinct()
+      or summarise(), selecting columns of a data frame with [) loses it too, as
+      does names<- on an Arrow Table. A renamed column is not noticed when its
+      new name is that of another column the table had, or when its old name is
+      given to another column. The missing value is then written as an empty
+      cell, and the file can validate where the delivery did not. The export is
+      also refused where a column was dropped, or renamed and repaired, and an
+      unrelated new column holds blanks. Correct the delivery and load it again
+      instead of rebuilding a table that has import errors, or look for import
+      errors before editing it.
 
   - id: LIM-046
     title: YAML reads an unquoted number before the package does, and can change its value

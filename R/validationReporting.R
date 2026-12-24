@@ -1048,8 +1048,12 @@ dta_rbind_fill <- function(dfs) {
     for (nm in all_names) {
       if (!nm %in% names(df)) {
         df[[nm]] <- fill[[nm]][rep(1L, nrow(df))]
-      } else if (is.character(fill[[nm]])) {
-        df[[nm]] <- as.character(df[[nm]])
+      } else if (is.character(fill[[nm]]) && !is.character(df[[nm]])) {
+        # A number reads here as it does in a column of numbers.
+        values <- df[[nm]]
+        df[[nm]] <- vapply(seq_along(values), function(i) {
+          if (is.na(values[i])) NA_character_ else .report_cell_text(values[i])
+        }, character(1))
       }
     }
     df <- df[, all_names, drop = FALSE]

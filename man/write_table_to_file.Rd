@@ -33,7 +33,8 @@ write_table_to_file(
 \item{arrange_by}{Character vector. Columns to arrange the table by.
 \code{"all"} (default) arranges by all columns, \code{NULL} keeps the order
 of the rows. A factor column is sorted by its text, and text by its bytes,
-whatever the locale.}
+whatever the locale. A name that is not a column of the table is refused
+with a \code{dta_arrange_column_unknown} error.}
 
 \item{arrange_desc}{Logical. Whether to arrange the table in descending order. Default is FALSE.}
 
@@ -83,7 +84,7 @@ start of the file.}
 \item{...}{Additional arguments passed to write.table. Rows end with a
 carriage return and a line feed on Windows and with a line feed elsewhere;
 \code{eol} sets another end. \code{qmethod} is \code{"double"} unless
-given. \code{append = TRUE} is refused with a
+given. Name both in full. \code{append = TRUE} is refused with a
 \code{dta_append_unsupported} error: the call writes a whole file.}
 }
 \value{
@@ -106,6 +107,9 @@ file system, the call stops with a \code{dta_file_not_found} error that names
 it.
 }
 \details{
+A column that holds a list in a cell (an Arrow list or binary column) cannot
+be written and is refused with a \code{dta_list_column_unwritable} error.
+
 A typed table is refused with a \code{dta_import_values_lost} error when a
 column in which typing it left values unread (they could not be read as
 their declared type) is still in the table and still holds a missing value
@@ -115,8 +119,8 @@ the call was to replace is left unchanged. The record does not say which
 missing value is which once a table has been edited, so a column that was
 repaired but holds another blank is refused too: remove its missing values,
 or correct the delivery and load it again. The message says how many values
-were not read; where a table was typed more than once and blank cells cannot
-be told from values lost before, it says "At most". A CSV or TSV delivery
+were not read; where a table was typed more than once and it cannot tell
+whether values were counted before, it says "At most". A CSV or TSV delivery
 loaded with \code{stream = "always"} keeps the delivered text of such a
 value, and that text is what is written.
 
@@ -126,13 +130,15 @@ loading the delivery again starts a new one. Until then
 \code{\link{check}()} can go on reporting repaired values as import errors.
 A column that is no longer in the table counts as renamed: the export is
 refused while a column the table did not have when it was typed holds a
-missing value. Building a new data frame from the table loses the record or
-part of it, and the refusal with it: for example \code{subset()},
-\code{transform()}, \code{merge()}, \code{dplyr::group_by()}, selecting
-columns of a data frame with \code{[}, building one anew from its columns, or
-\code{names<-} on an Arrow Table. \code{rbind()} keeps the record of its
-first table only, and a column renamed to the name of another column the
-table had is not noticed.
+missing value. Building a new table from this one loses the record or part
+of it, and the refusal with it: for example \code{subset()},
+\code{transform()}, \code{merge()}, \code{cbind()},
+\code{dplyr::group_by()}, \code{dplyr::distinct()},
+\code{dplyr::summarise()}, selecting columns of a data frame with \code{[},
+building one anew from its columns, or \code{names<-} on an Arrow Table.
+\code{rbind()} keeps the record of its first table only. A renamed column is
+not noticed when its new name is that of another column the table had, or
+when its old name is given to another column.
 }
 \examples{
 ds <- create_example_DTADataSetTabular(2)

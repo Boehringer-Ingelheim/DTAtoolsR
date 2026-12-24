@@ -81,7 +81,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - `write_table_to_file()` arranges a table with a factor column, by the text of
   the factor. It failed with an error of Arrow.
 - A table with import errors is refused by `write_table_to_file()` also after
-  the column with the missing value was renamed.
+  the column with the missing value was renamed to a new name.
+- `write_table_to_file()` refuses a column that holds a list in a cell
+  (`dta_list_column_unwritable`); it wrote `<int>` for it. An `arrange_by` that
+  names no column is refused with `dta_arrange_column_unknown`.
 - The count in that refusal adds no more earlier values than were still
   missing when the table was typed again, and says "At most" where it adds any.
 - `write_table_to_file()` of a lazily held table whose file is gone stops with
