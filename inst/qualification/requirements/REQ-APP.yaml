@@ -1331,3 +1331,50 @@ requirements:
     notes: >
       The engine reads such a bound as an ISO date and does not evaluate a rule
       whose bound is anything else, so the editor saved a rule that never ran.
+
+  - id: REQ-APP-079
+    text: >
+      A change to the name or type of a column, to how a file entry reads its
+      file or to the layout of a matrix, made in an editor or by applying Raw
+      YAML, shall read every loaded table it affects again from its uploaded
+      file before it is checked. A table that cannot be read again shall be
+      unloaded, and the application shall say so.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (reread_stale); R/utils_dta.R (dta_read_signature, dta_reread)
+    notes: >
+      Values are converted as a file is read, so a check of a table read under
+      the previous specification judged neither the file nor the specification.
+
+  - id: REQ-APP-080
+    text: >
+      A check that fails as a whole shall leave no dataset it was to check with
+      a verdict: each shall be pending and hold no validation result.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (run_check)
+
+  - id: REQ-APP-081
+    text: >
+      The autosave shall not hold the rows of a table streamed from its file.
+      After a restore that table shall not be loaded, its uploaded file shall
+      not be listed as loaded, and its dataset shall be pending.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/utils_dta.R (dta_dump_session, dta_bound_uploads)
+    notes: >
+      Such a table was saved with every column as text and came back under the
+      verdict of the typed one. See LIM-070.
+
+  - id: REQ-APP-082
+    text: >
+      After a restore, a file of a file dataset that no longer exists shall be
+      unloaded and its dataset pending, and a file dataset with a verdict shall
+      be checked again against its files as they are.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (restore_session)

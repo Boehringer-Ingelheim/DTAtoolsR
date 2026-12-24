@@ -186,7 +186,7 @@ test_that("restore does not bring back a streamed table or its verdict", {
     session$setInputs(restore_session = 1)
 
     expect_length(rv$dta@datasets[["clinical_data"]]@tables, 0)
-    expect_equal(unname(rv$status[["clinical_data"]]), "nodata")
+    expect_equal(unname(rv$status[["clinical_data"]]), "pending")
     expect_length(rv$uploads[["clinical_data||1"]], 0)
   })
 })
@@ -210,7 +210,7 @@ test_that("restore unloads a file dataset's file that is gone", {
     session$setInputs(restore_session = 1)
 
     expect_length(rv$dta@datasets[["raw_export"]]@file_paths, 0)
-    expect_equal(unname(rv$status[["raw_export"]]), "nodata")
+    expect_equal(unname(rv$status[["raw_export"]]), "pending")
     expect_length(rv$uploads[["raw_export||1"]], 0)
   })
 })

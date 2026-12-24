@@ -67,6 +67,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- The application no longer shows a verdict that does not belong to the data and
+  the specification on screen:
+  - A change to a column's name or type, to how a file entry reads its file or
+    to a matrix's layout (in an editor or by applying Raw YAML) reads the loaded
+    file again. Before, the values converted under the old specification were
+    checked against the new one. A table that cannot be read again is unloaded,
+    with a message.
+  - A check that fails as a whole leaves its datasets pending; earlier results
+    are dropped.
+  - "Restore previous session" no longer brings back a table streamed from its
+    file. It came back with every column as text, under the old verdict. Its
+    dataset is pending; load the file again.
+  - "Restore previous session" checks a file dataset again, and unloads a file
+    that is no longer there.
 - A specification that lists an unquoted number beside text for a text column,
   such as `values: [007, "A"]`, warns like one that lists only numbers. The
   number was turned into text (`"7"`) without a word.

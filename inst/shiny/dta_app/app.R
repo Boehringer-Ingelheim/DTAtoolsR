@@ -11516,10 +11516,7 @@ server <- function(input, output, session) {
     )
     # A table that could not be read back takes its verdict with it.
     lost <- unique(c(dta_restore_lost(saved$dump, restored), gone))
-    for (nm in lost) {
-      empty <- dta_dataset_content_count(dta_get_dataset(restored, nm)) == 0
-      rv$status[[nm]] <- if (empty) "nodata" else "pending"
-    }
+    rv$status[lost] <- "pending"
     # character(0)[1] is not zero-length -- it is a length-one
     # NA_character_ -- and this app's %||% only substitutes for NULL or a
     # genuinely zero-length value, so for a document with no datasets that

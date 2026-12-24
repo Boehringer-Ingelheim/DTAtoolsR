@@ -1760,3 +1760,142 @@ test_that("OQ-APP-097 | a date bound of a rule must be an ISO date, with an opti
   qa_check("and the message names the bound", grepl("yesterday", conditionMessage(read("yesterday")), fixed = TRUE))
   qa_step("a time column takes a time as its bound", "08:30:00", parse("greater_equal", "08:30:00", "time"))
 })
+
+# A specification of one CSV dataset with a text key and a numeric column.
+qs_read_spec <- function(dir) {
+  path <- file.path(dir, "read.yaml")
+  writeLines(c(
+    "metadata:", "  title: Read again", '  version: "1.0"', "datasets:",
+    "  - id: dm", "    type: tabular",
+    '    files: {filename: "dm.csv", type: csv}',
+    "    columns:", "      - {id: ID, type: SAS Char}", "      - {id: V, type: SAS Num}"
+  ), path)
+  path
+}
+
+test_that("OQ-APP-100 | a loaded file is read again when its column types change, and unloaded when it cannot be | REQ-APP-079", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  dir <- qa_tempdir()
+  data <- file.path(dir, "dm.csv")
+  # Two values that are not the same as text and as numbers.
+  writeLines(c("ID,V", "A,007", "B,010"), data)
+  values <- function(dta) {
+    as.data.frame(dta@datasets[["dm"]]@tables[["dm"]])$V
+  }
+  save_type <- function(session, type) {
+    session$setInputs(edit_cols = 1)
+    session$setInputs(col_edit_click = 2)
+    session$setInputs(
+      col_id = "V", col_label = "", col_backend = "SAS", col_type = type,
+      col_format = "", col_length = "", col_nullable = TRUE, col_values = "",
+      col_pattern = "", col_desc = ""
+    )
+    session$setInputs(col_save = if (type == "Char") 1 else 2)
+  }
+
+  shiny::testServer(app, {
+    session$setInputs(dta_file = qapp_upload_value(qs_read_spec(dir), "read.yaml"))
+    session$setInputs(up_1_1 = qapp_upload_value(data, "dm.csv"))
+    session$setInputs(check_all = 1)
+    qa_step("as numbers the values are 7 and 10", c(7, 10), values(rv$dta))
+
+    qapp_unlock_editing(session)
+    save_type(session, "Char")
+    qa_step("as text they are what the file holds", c("007", "010"), values(rv$dta))
+    qa_step("and the dataset was checked again", "pass", as_status(rv$status, "dm"))
+
+    unlink(rv$uploads[["dm||1"]][[1]]$path)
+    save_type(session, "Num")
+    qa_step("a file that is gone leaves nothing loaded", 0L, length(rv$dta@datasets[["dm"]]@tables))
+    qa_step("no verdict", "nodata", as_status(rv$status, "dm"))
+    qa_step("and is named under the load errors", "dm", rv$load_errors$table)
+  })
+  qapp_clean_session_files()
+})
+
+test_that("OQ-APP-101 | a check that fails as a whole leaves no verdict | REQ-APP-080", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ..., id = NULL) invisible(id),
+    .package = "shiny"
+  )
+  dir <- qa_tempdir()
+  data <- file.path(dir, "dm.csv")
+  writeLines(c("ID,V", "A,1", "B,2"), data)
+  # Streamed from disk, so a check reads the file as it is now.
+  withr::local_options(DTAtools.stream_threshold = 0)
+
+  shiny::testServer(app, {
+    session$setInputs(dta_file = qapp_upload_value(qs_read_spec(dir), "read.yaml"))
+    session$setInputs(up_1_1 = qapp_upload_value(data, "dm.csv"))
+    session$setInputs(check_all = 1)
+    qa_step("the delivery passes", "pass", as_status(rv$status, "dm"))
+
+    # A row of three fields under a header of two: the file cannot be parsed.
+    cat("C,3,4\n", file = rv$uploads[["dm||1"]][[1]]$path, append = TRUE)
+    session$setInputs(check_all = 2)
+    qa_step("the dataset is pending", "pending", as_status(rv$status, "dm"))
+    qa_step("and keeps no result", 0L, length(rv$dta@datasets[["dm"]]@validation_index))
+  })
+  qapp_clean_session_files()
+})
+
+test_that("OQ-APP-102 | a table streamed from its file is not restored, and its dataset is pending | REQ-APP-081", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ..., id = NULL) invisible(id),
+    .package = "shiny"
+  )
+  withr::local_options(DTAtools.stream_threshold = 0)
+
+  shiny::testServer(app, {
+    session$setInputs(dta_client_id = strrep("8", 32))
+    session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
+    session$setInputs(up_1_1 = qapp_file_input("clinical_data.csv"))
+    session$setInputs(check_all = 1)
+    qa_step("the delivery passes", "pass", as_status(rv$status, "clinical_data"))
+
+    session$setInputs(restore_session = 1)
+    qa_step("no table is loaded", 0L, length(rv$dta@datasets[["clinical_data"]]@tables))
+    qa_step("the dataset is pending", "pending", as_status(rv$status, "clinical_data"))
+    qa_step("and no file is listed as loaded", 0L, length(rv$uploads[["clinical_data||1"]]))
+  })
+  qapp_clean_session_files()
+})
+
+test_that("OQ-APP-103 | a restored file dataset is judged by its files as they are | REQ-APP-082", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ..., id = NULL) invisible(id),
+    .package = "shiny"
+  )
+  loaded <- function(session) {
+    session$setInputs(dta_client_id = strrep("7", 32))
+    session$setInputs(dta_file = qapp_file_input("clinical_dta_with_file_dataset.yaml"))
+    session$setInputs(up_2_1 = qapp_file_input("clinical_data2.csv.gz"))
+    session$setInputs(check_all = 1)
+  }
+
+  shiny::testServer(app, {
+    loaded(session)
+    qa_step("the file passes", "pass", as_status(rv$status, "raw_export"))
+    # An empty file fails a file dataset.
+    file.create(rv$uploads[["raw_export||1"]][[1]]$path)
+    session$setInputs(restore_session = 1)
+    qa_step("emptied, it fails after the restore", "fail", as_status(rv$status, "raw_export"))
+  })
+  qapp_clean_session_files()
+
+  shiny::testServer(app, {
+    loaded(session)
+    unlink(rv$uploads[["raw_export||1"]][[1]]$path)
+    session$setInputs(restore_session = 1)
+    qa_step("a file that is gone is not loaded", 0L, length(rv$dta@datasets[["raw_export"]]@file_paths))
+    qa_step("and the dataset is pending", "pending", as_status(rv$status, "raw_export"))
+  })
+  qapp_clean_session_files()
+})
