@@ -1284,3 +1284,27 @@ test_that("the table of failing rows writes large round numbers and durations in
   cells <- lapply(technical, function(tr) xml2::xml_text(xml2::xml_find_all(tr, ".//td")))
   expect_identical(Filter(function(x) x[[1]] == "failing_wait", cells), list(c("failing_wait", "100000")))
 })
+
+test_that("a date or a time of day stays one in inspect() when an earlier finding has no such column", {
+  # The first finding is on A alone, so it has no value in D or CLOCK.
+  specs <- DTAColumnSpecCollection(
+    columns = list(
+      A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = TRUE),
+      D = DTAColumnSpec(id = "D", type = "SAS Date", nullable = TRUE),
+      CLOCK = DTAColumnSpec(id = "CLOCK", type = "SAS Time", nullable = TRUE)
+    ),
+    rules = list(
+      DTARuleFactory("r_a", "col_range", columns = "A", min = 1, max = 10),
+      DTARuleFactory("r_d", "col_unique", columns = "D"),
+      DTARuleFactory("r_clock", "col_unique", columns = "CLOCK")
+    )
+  )
+  frame <- data.frame(
+    A = c(99, 5), D = as.Date(c("2026-01-02", "2026-01-02")), CLOCK = hms::as_hms(c(100000, 100000))
+  )
+  ds <- DTADataSetTabular(id = "d", specs = specs, tables = list(t1 = frame))
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  found <- inspect(ds)
+  expect_identical(format(found$failing_D[!is.na(found$failing_D)]), c("2026-01-02", "2026-01-02"))
+  expect_identical(format(found$failing_CLOCK[!is.na(found$failing_CLOCK)]), c("27:46:40", "27:46:40"))
+})

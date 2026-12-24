@@ -789,8 +789,7 @@ test_that("write_table_to_file() takes blank text for a missing value", {
     for (as_column in list(identity, factor)) {
       frame <- lost$frame
       frame$AGE <- as_column(c("30", blank, "50"))
-      # Arrow cannot sort a factor, so no arranging here.
-      wt_refusal(wt_assign(lost$ds, arrow::as_arrow_table(frame)), arrange_by = NULL)
+      wt_refusal(wt_assign(lost$ds, arrow::as_arrow_table(frame)))
     }
   }
 })

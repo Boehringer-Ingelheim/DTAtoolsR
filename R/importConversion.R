@@ -585,7 +585,9 @@ dta_coerce_column <- function(values, target) {
 #'   carrying the exact error count in its `"n_import_errors"` attribute).
 #'   A table with issues also carries a `"dta_import_lost"` attribute for
 #'   [write_table_to_file()]: one row per column that this or an earlier typing
-#'   of it could not read, with the number of such values and one of them.
+#'   of it could not read, with the number of such values and one of them,
+#'   whether that number is only an upper `bound`, and the column names the
+#'   table had when it was `known` to hold them.
 #' @keywords internal
 dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_per_column = dta_import_max_rows_per_column) {
   was_arrow <- inherits(table, "Table") || inherits(table, "ArrowTabular")

@@ -50,10 +50,10 @@ areas:
     min_tests: 191
   - area: EXPORT
     title: Document and data export
-    min_tests: 88
+    min_tests: 92
   - area: REPORT
     title: The standalone HTML validation report
-    min_tests: 22
+    min_tests: 23
   - area: APP
     title: The interactive application
     min_tests: 93

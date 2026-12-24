@@ -67,6 +67,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- `write_table_to_file()` writes a line break inside a value as it is. On
+  Windows every line feed, inside a value too, was written with a carriage
+  return before it, so the file did not read back as the data. Rows still end
+  with a carriage return and a line feed on Windows. The message downloads of
+  the app are fixed the same way.
+- `write_table_to_file(quote = TRUE)` writes a double quote inside a value
+  twice. It was escaped with a backslash, which the readers of the package do
+  not know.
+- `write_table_to_file(append = TRUE)` is refused with a
+  `dta_append_unsupported` error. With `overwrite = TRUE` it replaced the file
+  by the appended rows alone.
+- `write_table_to_file()` arranges a table with a factor column, by the text of
+  the factor. It failed with an error of Arrow.
+- A table with import errors is refused by `write_table_to_file()` also after
+  the column with the missing value was renamed.
+- The count in that refusal is no longer raised by blank cells counted before:
+  where it can only be a bound, the message says "At most".
+- `write_table_to_file()` of a lazily held table whose file is gone stops with
+  a `dta_file_not_found` error naming the file, on every filesystem.
+- The table of failing rows of the HTML report writes a large round number as
+  `100000`, not `1e+05`.
+- `inspect()` and that table keep a date a date and a time of day a time of
+  day. Where the first finding had no such column, they showed the number of
+  days since 1970 or of seconds.
 - A specification that lists an unquoted number beside text for a text column,
   such as `values: [007, "A"]`, warns like one that lists only numbers. The
   number was turned into text (`"7"`) without a word.

@@ -1033,7 +1033,11 @@ dta_rbind_fill <- function(dfs) {
   filled <- lapply(dfs, function(df) {
     missing <- setdiff(all_names, names(df))
     for (nm in missing) {
-      df[[nm]] <- NA
+      # An NA of the type the column has elsewhere: rbind() takes a column's
+      # class from the first frame, and a logical NA there turns a later date
+      # or time of day into a number.
+      donor <- Find(function(other) nm %in% names(other), dfs)[[nm]]
+      df[[nm]] <- donor[rep(NA_integer_, nrow(df))]
     }
     df <- df[, all_names, drop = FALSE]
     rownames(df) <- NULL

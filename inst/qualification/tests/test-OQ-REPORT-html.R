@@ -1022,3 +1022,44 @@ test_that("OQ-REPORT-022 | a row number or a count past 99999 in the technical d
     sort(spec_cells, method = "radix")
   )
 })
+
+test_that("OQ-REPORT-023 | the table of failing rows writes a number past 99999 in plain digits, and a time of day and a date as such where an earlier finding has no such column | REQ-REPORT-020", {
+  specs <- DTAColumnSpecCollection(
+    columns = list(
+      X = DTAColumnSpec(id = "X", type = "SAS Num", nullable = TRUE),
+      CLOCK = DTAColumnSpec(id = "CLOCK", type = "SAS Time", nullable = TRUE),
+      DAY = DTAColumnSpec(id = "DAY", type = "SAS Date", nullable = TRUE)
+    ),
+    # The first finding is on X alone.
+    rules = list(
+      DTARuleFactory("r_x", "col_range", columns = "X", min = 1, max = 10),
+      DTARuleFactory("r_clock", "col_unique", columns = "CLOCK"),
+      DTARuleFactory("r_day", "col_unique", columns = "DAY")
+    )
+  )
+  # 100000 seconds are 27 hours, 46 minutes and 40 seconds.
+  frame <- data.frame(
+    X = c(100000, 5),
+    CLOCK = hms::as_hms(c(100000, 100000)),
+    DAY = as.Date(c("2026-01-02", "2026-01-02"))
+  )
+  ds <- DTADataSetTabular(id = "rows", specs = specs, tables = list(t1 = frame))
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  out <- file.path(qa_tempdir(), "rows.html")
+  write_validation_report(
+    DTA(datasets = list(rows = ds), metadata = DTAMetaData(title = "Rows")), out,
+    quiet = TRUE
+  )
+  doc <- xml2::read_html(out)
+  tables <- xml2::xml_find_all(doc, "//table[contains(@class,'inspect-rows-table')][thead/tr/th[1]='Row']")
+  written <- function(column) {
+    unlist(lapply(tables, function(t) {
+      header <- xml2::xml_text(xml2::xml_find_all(t, "thead/tr/th"))
+      cells <- xml2::xml_text(xml2::xml_find_all(t, sprintf("tbody/tr/td[%d]", match(column, header))))
+      cells[nzchar(cells)]
+    }))
+  }
+  qa_step("the number", "100000", written("X"))
+  qa_step("the times of day, in both rows of the duplicate", c("27:46:40", "27:46:40"), written("CLOCK"))
+  qa_step("the dates", c("2026-01-02", "2026-01-02"), written("DAY"))
+})

@@ -412,11 +412,39 @@ test_that("OQ-EXPORT-035 | the written file re-read reaches the same validation 
   cells$AGE <- c(" ", "40")
   spaces@tables[[1]] <- arrow::as_arrow_table(cells)
   qa_check("with blank text in place of the value, it is refused", refused(spaces))
-  # LIM-045: the record names the column, so a rename loses the refusal.
+  # Renamed, the value is missing under a name the table did not have.
   renamed <- unreadable
   renamed@tables[[1]] <- dplyr::compute(dplyr::rename(unreadable@tables[[1]], YEARS = "AGE"))
-  export(renamed, arrange_by = NULL)
-  qa_step("with the column renamed, the empty cell is written", c("ID,YEARS", "A1,", "A2,40"), readLines(out))
+  qa_check("with the column renamed, it is refused", refused(renamed))
+  years <- as.data.frame(tables(unreadable)[[1]])
+  names(years)[names(years) == "AGE"] <- "YEARS"
+  years$YEARS[years$ID == "A1"] <- 30
+  export(edited(years), arrange_by = NULL)
+  qa_step("renamed and repaired, it is written", c("ID,YEARS", "A1,30", "A2,40"), readLines(out))
+  # LIM-045: rbind() keeps the record of its first table only.
+  bound <- rbind(data.frame(ID = "A0", AGE = 20), frame)
+  export(edited(bound), arrange_by = NULL)
+  qa_step("bound under a clean table, the empty cell is written", c("ID,AGE", "A0,20", "A1,", "A2,40"), readLines(out))
+
+  # The count: "x" and "y" are unread beside two blank cells. Put back as text
+  # with "x" repaired, one value could not be read; typed once more while the
+  # blanks are already missing, the blanks cannot be told from the values lost
+  # before, and the count is a bound.
+  one <- DTAColumnSpecCollection(columns = list(A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = TRUE)))
+  counted <- function(frame) DTADataSetTabular(id = "co", specs = one, tables = list(t1 = frame))
+  message_of <- function(ds) {
+    gsub("[[:space:]]+", " ", cli::ansi_strip(conditionMessage(tryCatch(export(ds), error = function(e) e))))
+  }
+  cells <- as.data.frame(tables(counted(data.frame(A = c("x", "y", "", ""))))[[1]])
+  text <- cells
+  text$A <- c("1", "y", "", "")
+  qa_check("the unread value is counted alone", grepl("x 1 value could not be read", message_of(counted(text)), fixed = TRUE))
+  text <- cells
+  text$A <- c("bad", NA, NA, NA)
+  qa_check(
+    "where blanks cannot be told from it, the count says it is a bound",
+    grepl("At most 3 values could not be read", message_of(counted(text)), fixed = TRUE)
+  )
 
   # Typed again after an edit, a table keeps what the first typing found: "y"
   # is still missing after column A was given a new bad value and then repaired.
@@ -442,6 +470,125 @@ test_that("OQ-EXPORT-035 | the written file re-read reaches the same validation 
     sep = ",", quiet = TRUE, arrange_by = NULL, overwrite = TRUE
   )
   qa_step("streamed, the unreadable value is written as delivered", c("ID,AGE", "A1,x"), readLines(out))
+})
+
+# ---- write_table_to_file(): line breaks, factors, append, a gone file -------
+
+test_that("OQ-EXPORT-089 | write_table_to_file writes a line break inside a value as it is and doubles a quote, so the values read back as written | REQ-EXPORT-020", {
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = FALSE),
+    NOTE = DTAColumnSpec(id = "NOTE", type = "SAS Char", nullable = TRUE)
+  ))
+  values <- c("two\nlines", "dos\r\nlines", "one\rreturn", "say \"hi\", twice", "\"quoted\"")
+  ds <- DTADataSetTabular(id = "et", specs = specs, tables = list(t1 = data.frame(ID = as.character(1:5), NOTE = values)))
+  dir <- qa_tempdir()
+  eol <- if (.Platform$OS.type == "windows") "\r\n" else "\n"
+  expected <- paste0(c(
+    "\"ID\",\"NOTE\"", "\"1\",\"two\nlines\"", "\"2\",\"dos\r\nlines\"", "\"3\",\"one\rreturn\"",
+    "\"4\",\"say \"\"hi\"\", twice\"", "\"5\",\"\"\"quoted\"\"\""
+  ), eol, collapse = "")
+  for (compression in c("none", "gzip")) {
+    out <- file.path(dir, if (compression == "gzip") "breaks.csv.gz" else "breaks.csv")
+    write_table_to_file(
+      ds,
+      table = "t1", filename = out, sep = ",", quote = TRUE, compression = compression,
+      arrange_by = NULL, quiet = TRUE
+    )
+    con <- if (compression == "gzip") gzfile(out, "rb") else file(out, "rb")
+    bytes <- rawToChar(readBin(con, "raw", 1e4))
+    close(con)
+    qa_step(paste("the bytes of the file, compression", compression), expected, bytes)
+  }
+  loaded <- load_file(
+    DTADataSetTabular(id = "et", specs = specs, files = list(DTAFileCSV(filename = "breaks.csv"))),
+    file = file.path(dir, "breaks.csv"), handler_index = 1, stream = "never"
+  )
+  qa_step("loaded back, the values are the ones written", values, as.data.frame(tables(loaded)[[1]])$NOTE)
+})
+
+test_that("OQ-EXPORT-090 | arrange_by sorts a factor column by its text, by all columns and by that one, ascending and descending | REQ-EXPORT-021", {
+  # The levels run "low", "high": the order of the levels and of the text differ.
+  frame <- data.frame(
+    GRADE = factor(c("low", "high", "high"), levels = c("low", "high")),
+    ID = c("c", "a", "b")
+  )
+  specs <- DTAColumnSpecCollection(columns = list(ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = FALSE)))
+  ds <- DTADataSetTabular(id = "fa", specs = specs, tables = list(t1 = frame))
+  out <- file.path(qa_tempdir(), "factor.csv")
+  written <- function(...) {
+    write_table_to_file(ds, table = "t1", filename = out, sep = ",", overwrite = TRUE, quiet = TRUE, ...)
+    readLines(out)
+  }
+  qa_step("by all columns", c("GRADE,ID", "high,a", "high,b", "low,c"), written())
+  qa_step("by all columns, descending", c("GRADE,ID", "low,c", "high,b", "high,a"), written(arrange_desc = TRUE))
+  # Rows of one grade keep their order.
+  qa_step("by the factor", c("GRADE,ID", "high,a", "high,b", "low,c"), written(arrange_by = "GRADE"))
+  qa_step(
+    "by the factor, descending",
+    c("GRADE,ID", "low,c", "high,a", "high,b"), written(arrange_by = "GRADE", arrange_desc = TRUE)
+  )
+  # Text by its bytes: a capital letter sorts before a small one.
+  mixed <- DTADataSetTabular(id = "by", specs = specs, tables = list(t1 = data.frame(ID = c("b", "a", "B"))))
+  write_table_to_file(mixed, table = "t1", filename = out, sep = ",", overwrite = TRUE, quiet = TRUE)
+  qa_step("text is sorted by its bytes", c("ID", "B", "a", "b"), readLines(out))
+})
+
+test_that("OQ-EXPORT-091 | write_table_to_file refuses append = TRUE and leaves the file it names as it was | REQ-EXPORT-023", {
+  dir <- qa_tempdir()
+  out <- file.path(dir, "append.tsv")
+  writeBin(charToRaw("EARLIER\n"), out)
+  for (compression in c("none", "gzip")) {
+    for (overwrite in c(TRUE, FALSE)) {
+      condition <- tryCatch(
+        write_table_to_file(
+          et_dataset(),
+          table = "t1", filename = out, compression = compression, overwrite = overwrite,
+          append = TRUE, quiet = TRUE
+        ),
+        error = function(e) e
+      )
+      qa_check(
+        sprintf("refused (compression %s, overwrite %s)", compression, overwrite),
+        inherits(condition, "dta_append_unsupported")
+      )
+    }
+  }
+  qa_step("the file is unchanged", charToRaw("EARLIER\n"), readBin(out, "raw", 100))
+  qa_step("and nothing is added beside it", "append.tsv", list.files(dir, all.files = TRUE, no.. = TRUE))
+  write_table_to_file(et_dataset(), table = "t1", filename = out, append = FALSE, overwrite = TRUE, quiet = TRUE)
+  qa_step("append = FALSE writes the table", c("ID\tAGE", "A01\t", "B02\t30", "C03\t25"), readLines(out))
+})
+
+test_that("OQ-EXPORT-092 | write_table_to_file of a lazily held table whose file is gone names the file in a typed error and writes nothing | REQ-EXPORT-053", {
+  dir <- qa_tempdir()
+  specs <- DTAColumnSpecCollection(columns = list(A = DTAColumnSpec(id = "A", type = "SAS Char", nullable = FALSE)))
+  held <- function(dataset) DTADataSetTabular(id = "gone", specs = specs, tables = list(t1 = dataset))
+  folders <- file.path(dir, c("local", "subtree"))
+  for (folder in folders) {
+    dir.create(folder)
+    writeLines(c("A", "x"), file.path(folder, "data.csv"))
+  }
+  subtree <- arrow::SubTreeFileSystem$create(folders[[2]], arrow::LocalFileSystem$create())
+  sets <- list(
+    "on the local file system" = held(arrow::open_dataset(file.path(folders[[1]], "data.csv"), format = "csv")),
+    "on a subtree of it" = held(arrow::open_dataset(subtree$path(""), format = "csv"))
+  )
+  # Arrow holds a file it has read for a while, which Windows will not delete.
+  invisible(gc())
+  unlink(file.path(folders, "data.csv"))
+  qa_step("the files are gone", c(FALSE, FALSE), file.exists(file.path(folders, "data.csv")))
+  out <- file.path(dir, "out.tsv")
+  writeLines("OLD", out)
+  for (where in names(sets)) {
+    condition <- tryCatch(
+      write_table_to_file(sets[[where]], table = "t1", filename = out, overwrite = TRUE, quiet = TRUE),
+      error = function(e) e
+    )
+    qa_check(paste(where, "- a dta_file_not_found error"), inherits(condition, "dta_file_not_found"))
+    qa_check(paste(where, "- that names the file"), grepl("data.csv", conditionMessage(condition), fixed = TRUE))
+  }
+  qa_step("the file it was to replace is unchanged", "OLD", readLines(out))
+  qa_step("and nothing is added", c("local", "out.tsv", "subtree"), sort(list.files(dir), method = "radix"))
 })
 
 # ---- write_columns_to_yaml() ------------------------------------------------
