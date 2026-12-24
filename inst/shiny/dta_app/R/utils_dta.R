@@ -5297,6 +5297,51 @@ dta_specs_signature <- function(ds) {
   )
 }
 
+# What reading a file converts its values by: the reading options of the file
+# entry that takes it and, per column, its name and type. A table read under
+# another signature is not what its file holds under this specification.
+# NA when the dataset has no entry `hi`.
+dta_read_signature <- function(ds, hi) {
+  handlers <- dta_handlers(ds)
+  if (is.na(hi) || hi < 1 || hi > length(handlers)) {
+    return(NA_character_)
+  }
+  entry <- dta_handler_to_list(handlers[[hi]])
+  # These say which files an entry takes, not how they are read.
+  entry[c(
+    "filename", "pattern", "pattern_description", "number_of_files",
+    "min_number_of_files", "max_number_of_files", "info", "container"
+  )] <- NULL
+  columns <- lapply(tryCatch(ds@specs@columns, error = function(e) list()), function(col) {
+    x <- dta_column_to_list(col)
+    x[intersect(names(x), c("id", "header", "type", "format"))]
+  })
+  yaml::as.yaml(list(
+    entry = entry, columns = unname(columns),
+    matrix = if (dta_is_matrix_ds(ds)) as.list(ds@matrix)
+  ))
+}
+
+# Read a bound table again from the file its upload record names, keeping how
+# it arrived (dta_set_provenance()'s record). Returns a dta_try() result.
+dta_reread <- function(dta, dataset, record, hi) {
+  if (!file.exists(record$path %||% "")) {
+    return(list(ok = FALSE, value = NULL, error = "the uploaded file is no longer kept"))
+  }
+  arrived <- dta_get_dataset(dta, dataset)@provenance[[record$table]]
+  res <- dta_load_file(dta,
+    dataset = dataset, file = record$path, handler_index = hi,
+    name = record$table, display_name = record$file
+  )
+  if (res$ok && !is.null(arrived)) {
+    if (!is.null(arrived$handler)) arrived$handler <- hi
+    ds <- res$value@datasets[[dataset]]
+    ds@provenance[[record$table]] <- arrived
+    res$value@datasets[[dataset]] <- ds
+  }
+  res
+}
+
 # Copy bound data (tables / file paths) from an old dataset onto the freshly
 # parsed dataset of the same name in `dta`. keep_validation carries the
 # validation index/store too (only when the specs are unchanged).
@@ -5369,6 +5414,13 @@ dta_dump_session <- function(dta, table_ref = NULL) {
     if (length(tb) > 0) {
       tables[[nm]] <- lapply(stats::setNames(names(tb), names(tb)), function(tn) {
         t <- tb[[tn]]
+        # A table streamed from its file is not copied into the autosave:
+        # collected, it would hold every column as text (check() converts it
+        # batch by batch), and it may not fit in memory. Restore reports it
+        # as not restored.
+        if (!inherits(t, "Table")) {
+          return(NULL)
+        }
         # A table_ref that cannot write fails the dump: an autosave that
         # quietly left a table out would replace one that still has it.
         if (is.function(table_ref)) {
@@ -6030,6 +6082,15 @@ dta_app_reason <- function(text, budget_limited = FALSE) {
   # The routing's own reason for a member over the cap.
   text <- gsub("than DTAtools\\.container_[a-z_]+ \\(([^)]*)\\)", "than this application accepts (\\1 bytes)", text)
   trimws(text)
+}
+
+# `uploads` without the records whose table or file `dta` does not have bound.
+dta_bound_uploads <- function(dta, uploads) {
+  for (key in names(uploads)) {
+    bound <- dta_dataset_table_names(dta_get_dataset(dta, sub("\\|\\|.*$", "", key)))
+    uploads[[key]] <- Filter(function(r) isTRUE(r$table %in% bound), uploads[[key]])
+  }
+  uploads
 }
 
 # The elements of `uploads` whose key's dataset is a file dataset of `dta`. Only
