@@ -11594,11 +11594,19 @@ server <- function(input, output, session) {
     # A restored RDS object skips every constructor, so it is checked here
     # rather than trusted; the findings stay listed in the Spec check panel.
     notify_spec_check(restored, "Restored session")
+    # A saved verdict may have been reached on other data than what is here now:
+    # a file dataset's files are not part of the autosave, and a streamed table
+    # is a new one over the saved copy of its rows. Both are checked again
+    # (check() skips a file that did not change).
     judged <- Filter(function(nm) {
-      identical(dta_get_dataset(restored, nm)@type, "file") &&
-        isTRUE(rv$status[[nm]] %in% c("pass", "fail"))
+      ds <- dta_get_dataset(restored, nm)
+      length(ds@validation_index) > 0 &&
+        (identical(ds@type, "file") || length(saved$dump$streamed[[nm]]) > 0)
     }, restored_names)
-    if (length(judged) > 0) run_check(judged, quiet = TRUE)
+    if (length(judged) > 0) {
+      run_check(judged, quiet = TRUE)
+      rv$status[lost] <- "pending" # run_check() recomputed every status
+    }
   })
 }
 

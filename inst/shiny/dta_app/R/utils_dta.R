@@ -5299,7 +5299,9 @@ dta_specs_signature <- function(ds) {
   }
   sig <- list(columns = unname(cols), rules = unname(rules))
   if (!is.null(mx)) sig$matrix <- mx
-  tryCatch(yaml::as.yaml(sig),
+  # Every digit: as.yaml() writes 7 by default, under which a bound changed
+  # from 0.12345672 to 0.12345671 compares equal and keeps its verdict.
+  tryCatch(yaml::as.yaml(sig, precision = 17),
     error = function(e) ""
   )
 }
@@ -5413,19 +5415,21 @@ dta_dump_session <- function(dta, table_ref = NULL) {
   tables <- list()
   vindex <- list()
   vstore <- list()
+  streamed <- list() # which saved tables were streamed from their files
   ns <- tryCatch(dta_dataset_names(dta), error = function(e) character(0))
   for (nm in ns) {
     ds <- tryCatch(dta@datasets[[nm]], error = function(e) NULL)
     if (is.null(ds)) next
     tb <- tryCatch(ds@tables, error = function(e) NULL)
     if (length(tb) > 0) {
+      lazy <- names(tb)[!vapply(tb, inherits, logical(1), "Table")]
+      streamed[[nm]] <- lazy
       tables[[nm]] <- lapply(stats::setNames(names(tb), names(tb)), function(tn) {
         t <- tb[[tn]]
-        # A table streamed from its file is not copied into the autosave:
-        # collected, it would hold every column as text (check() converts it
-        # batch by batch), and it may not fit in memory. Restore reports it
-        # as not restored.
-        if (!inherits(t, "Table")) {
+        # check() reads a streamed matrix's header line from its file, which
+        # is gone after a restore: restore reports such a table as not
+        # restored.
+        if (tn %in% lazy && dta_is_matrix_ds(ds)) {
           return(NULL)
         }
         # A table_ref that cannot write fails the dump: an autosave that
@@ -5446,11 +5450,13 @@ dta_dump_session <- function(dta, table_ref = NULL) {
       dta@datasets[[nm]] <- ds
     }
   }
-  list(dta = dta, tables = tables, vindex = vindex, vstore = vstore)
+  list(dta = dta, tables = tables, vindex = vindex, vstore = vstore, streamed = streamed)
 }
 
 # Rebuild a live DTA from dta_dump_session() output: re-materialize each saved
-# data.frame as an arrow table and restore its validation index/store.
+# data.frame as an arrow table and restore its validation index/store. A table
+# that was streamed is streamed again, from its saved copy: that holds the
+# columns as text, which check() converts only for a streamed table.
 #
 # `table_dir` is the only directory a table path in the dump may point into:
 # the dump comes out of a file on disk, and a copied or planted one must not
@@ -5466,26 +5472,31 @@ dta_restore_session <- function(dump, table_dir = NULL) {
   for (nm in names(tables)) {
     ds <- tryCatch(dta@datasets[[nm]], error = function(e) NULL)
     if (is.null(ds)) next
-    arrow_tbls <- lapply(tables[[nm]], function(df) {
+    lazy <- dump$streamed[[nm]]
+    arrow_tbls <- Map(function(tn, df) {
       if (is.null(df)) {
         return(NULL)
       }
       tryCatch(
-        # A path written by dta_table_store(); a data.frame from an older
-        # session file or a dump taken without a table_ref.
+        # A path written by dta_table_store(); a data.frame from a dump taken
+        # without a table_ref.
         if (is.character(df)) {
           if (is.null(table_dir) || !.dta_path_under(df, table_dir)) {
             return(NULL)
           }
-          # mmap = FALSE: the table must not pin the file, which the store
-          # deletes as soon as the table is replaced.
-          arrow::read_ipc_file(df, as_data_frame = FALSE, mmap = FALSE)
-        } else {
+          if (tn %in% lazy) {
+            arrow::open_dataset(df, format = "arrow")
+          } else {
+            # mmap = FALSE: the table must not pin the file, which the store
+            # deletes as soon as the table is replaced.
+            arrow::read_ipc_file(df, as_data_frame = FALSE, mmap = FALSE)
+          }
+        } else if (!tn %in% lazy) {
           arrow::as_arrow_table(df)
         },
         error = function(e) NULL
       )
-    })
+    }, names(tables[[nm]]), tables[[nm]])
     arrow_tbls <- arrow_tbls[!vapply(arrow_tbls, is.null, logical(1))]
     ds@tables <- arrow_tbls
     vi <- vindex[[nm]] %||% list()

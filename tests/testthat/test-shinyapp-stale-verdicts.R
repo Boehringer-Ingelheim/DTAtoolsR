@@ -171,23 +171,81 @@ test_that("a check that fails leaves no verdict from an earlier check", {
   })
 })
 
-test_that("restore does not bring back a streamed table or its verdict", {
+clinical_counts <- function(dta) {
+  s <- DTAtools::validation_status(dta@datasets[["clinical_data"]])
+  c(columnspec = s$n_columnspec_errors, import = s$n_import_errors)
+}
+
+test_that("a restored streamed table keeps its types and is checked again", {
   stale_clean_session()
   on.exit(stale_clean_session(), add = TRUE)
   # Every file is streamed from disk at this threshold.
   withr::local_options(DTAtools.stream_threshold = 0)
+  # One AGE that is no number: one import error, and one column error for the
+  # required value that is then missing.
+  lines <- readLines(app_fixture_path("clinical_data.csv"))
+  lines[2] <- sub(",55,", ",abc,", lines[2], fixed = TRUE)
+  path <- withr::local_tempfile(fileext = ".csv")
+  writeLines(lines, path)
 
   shiny::testServer(app_server_dir(), {
-    eval(stale_loaded)
-    expect_true(inherits(
-      rv$dta@datasets[["clinical_data"]]@tables[["clinical_data"]], "Dataset"
-    ))
+    session$setInputs(dta_client_id = strrep("7", 32))
+    session$setInputs(dta_file = app_file_input("clinical_dta.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(path, "clinical_data.csv"))
+    session$setInputs(check_all = 1)
+    expect_equal(clinical_counts(rv$dta), c(columnspec = 1L, import = 1L))
 
     session$setInputs(restore_session = 1)
 
-    expect_length(rv$dta@datasets[["clinical_data"]]@tables, 0)
-    expect_equal(unname(rv$status[["clinical_data"]]), "pending")
-    expect_length(rv$uploads[["clinical_data||1"]], 0)
+    expect_true(inherits(
+      rv$dta@datasets[["clinical_data"]]@tables[["clinical_data"]], "Dataset"
+    ))
+    expect_equal(unname(rv$status[["clinical_data"]]), "fail")
+    expect_equal(clinical_counts(rv$dta), c(columnspec = 1L, import = 1L))
+  })
+})
+
+test_that("a restored streamed table has the verdict of the rows it shows", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+  withr::local_options(DTAtools.stream_threshold = 0)
+
+  shiny::testServer(app_server_dir(), {
+    eval(stale_loaded)
+    # The file is rewritten after the autosave copied its rows, and checked:
+    # the verdict is now that of rows the copy does not hold.
+    path <- rv$uploads[["clinical_data||1"]][[1]]$path
+    lines <- readLines(path)
+    lines[2] <- sub(",55,", ",abc,", lines[2], fixed = TRUE)
+    writeLines(lines, path)
+    session$setInputs(check_all = 2)
+    expect_equal(unname(rv$status[["clinical_data"]]), "fail")
+
+    session$setInputs(restore_session = 1)
+
+    rows <- as.data.frame(rv$dta@datasets[["clinical_data"]]@tables[["clinical_data"]])
+    expect_equal(rows$AGE[[1]], "55")
+    expect_equal(unname(rv$status[["clinical_data"]]), "pass")
+  })
+})
+
+test_that("restore does not bring back a streamed matrix table", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+  withr::local_options(DTAtools.stream_threshold = 0)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_client_id = strrep("7", 32))
+    session$setInputs(dta_file = app_file_input("matrix_dta.yaml"))
+    session$setInputs(up_1_1 = app_file_input("matrix_gene_counts.tsv"))
+    session$setInputs(check_all = 1)
+    expect_equal(unname(rv$status[["gene_counts"]]), "pass")
+
+    session$setInputs(restore_session = 1)
+
+    expect_length(rv$dta@datasets[["gene_counts"]]@tables, 0)
+    expect_equal(unname(rv$status[["gene_counts"]]), "pending")
+    expect_length(rv$uploads[["gene_counts||1"]], 0)
   })
 })
 
@@ -227,5 +285,39 @@ test_that("restore checks a file dataset's file again if it changed", {
     session$setInputs(restore_session = 1)
 
     expect_equal(unname(rv$status[["raw_export"]]), "fail")
+  })
+})
+
+test_that("a bound changed in its eighth digit through raw YAML drops the verdict", {
+  stale_clean_session()
+  dir <- withr::local_tempdir()
+  spec <- function(max) {
+    c(
+      "metadata:", "  title: Bound", '  version: "1.0"', "datasets:",
+      "  - id: dm", "    type: tabular",
+      '    files: {filename: "dm.csv", type: csv}',
+      "    columns:", "      - {id: V, type: SAS Num}",
+      "    rules:",
+      sprintf("      - {id: v_range, type: col_range, columns: V, min: 0, max: %s}", max)
+    )
+  }
+  yaml_path <- file.path(dir, "spec.yaml")
+  writeLines(spec("0.12345672"), yaml_path)
+  data <- file.path(dir, "dm.csv")
+  # The value is the old upper bound, so it is above the new one.
+  writeLines(c("V", "0.12345672"), data)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(yaml_path, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(data, "dm.csv"))
+    session$setInputs(check_all = 1)
+    testthat::expect_equal(unname(rv$status[["dm"]]), "pass")
+    unlock_editing(session)
+
+    session$setInputs(raw_yaml_editor = paste(spec("0.12345671"), collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+
+    expect_true(rv$yaml_msg$ok)
+    expect_equal(unname(rv$status[["dm"]]), "fail")
   })
 })

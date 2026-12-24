@@ -1305,12 +1305,12 @@ limitations:
       quote every permitted value that is text.
 
   - id: LIM-070
-    title: A table streamed from its file is not restored by "Restore previous session"
+    title: A streamed matrix table is not restored by "Restore previous session"
     affects: [REQ-APP-081]
     reference: inst/shiny/dta_app/R/utils_dta.R (dta_dump_session); tests/test-OQ-APP-server.R (OQ-APP-102)
     consequence: >
-      The autosave copies the rows of tables held in memory. A table above the
-      DTAtools.stream_threshold option (512 MB by default) is streamed from its
-      file: its rows are not copied, and the uploaded file is deleted when the
-      session ends. A restored session has the dataset pending and names it in a
-      warning; load the file again and check it.
+      A matrix table above the DTAtools.stream_threshold option (512 MB by
+      default) is streamed from its file, and check() reads its header line
+      from that file. The uploaded file is deleted when the session ends, so a
+      restored session has the dataset pending and names it in a warning; load
+      the file again and check it.

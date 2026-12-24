@@ -76,11 +76,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     with a message.
   - A check that fails as a whole leaves its datasets pending; earlier results
     are dropped.
-  - "Restore previous session" no longer brings back a table streamed from its
-    file. It came back with every column as text, under the old verdict. Its
-    dataset is pending; load the file again.
+  - "Restore previous session" brought a table streamed from its file back as an
+    ordinary one with every column as text, under the old verdict. It is now
+    streamed from the saved copy and checked again. A streamed matrix table is
+    not restored; its dataset is pending and the file is loaded again.
   - "Restore previous session" checks a file dataset again, and unloads a file
     that is no longer there.
+  - Applying Raw YAML that changes a number only after its seventh digit no
+    longer keeps the verdict reached under the old number.
 - A specification that lists an unquoted number beside text for a text column,
   such as `values: [007, "A"]`, warns like one that lists only numbers. The
   number was turned into text (`"7"`) without a word.

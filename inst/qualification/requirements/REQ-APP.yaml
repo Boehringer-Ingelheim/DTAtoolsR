@@ -1358,16 +1358,17 @@ requirements:
 
   - id: REQ-APP-081
     text: >
-      The autosave shall not hold the rows of a table streamed from its file.
-      After a restore that table shall not be loaded, its uploaded file shall
-      not be listed as loaded, and its dataset shall be pending.
+      A table streamed from its file shall be restored as a table streamed from
+      the saved copy of its rows, and its dataset checked again if it had a
+      result. A streamed matrix table shall not be restored: its uploaded file
+      shall not be listed as loaded and its dataset shall be pending.
     risk: high
     category: integrity
     covers: [run_dta_app]
-    source: inst/shiny/dta_app/R/utils_dta.R (dta_dump_session, dta_bound_uploads)
+    source: inst/shiny/dta_app/R/utils_dta.R (dta_dump_session, dta_restore_session); app.R (restore_session)
     notes: >
-      Such a table was saved with every column as text and came back under the
-      verdict of the typed one. See LIM-070.
+      A streamed table came back as an in-memory one with every column as text,
+      under the verdict of the typed one. See LIM-070.
 
   - id: REQ-APP-082
     text: >
@@ -1378,3 +1379,15 @@ requirements:
     category: integrity
     covers: [run_dta_app]
     source: inst/shiny/dta_app/app.R (restore_session)
+
+  - id: REQ-APP-083
+    text: >
+      Applying edited Raw YAML shall keep a dataset's verdict only when its
+      columns, rules, matrix block and file entries are unchanged. A change of a
+      rule bound in any of its digits is a change.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/utils_dta.R (dta_specs_signature)
+    notes: >
+      The signature compared wrote numbers to seven significant digits.
