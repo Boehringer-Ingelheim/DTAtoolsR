@@ -155,7 +155,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   only tables that passed validation. The help, the vignettes and the landing
   page no longer say that a streamed check's memory is bounded by the batch
   size or governed by the read block: Arrow reads ahead of the check, and
-  uniqueness and grouped rules keep state per distinct key and group.
+  uniqueness and grouped rules keep state per distinct key and group. The
+  help of `load_file()` also said that `DTAtools.stream_block_size` is read
+  during `check()`; it is read when the file is opened.
   Stale comments, test titles and statements in the qualification suite's
   documents are corrected too.
 

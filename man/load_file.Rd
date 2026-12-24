@@ -116,9 +116,13 @@ use \code{\link{load_delivery}()}.
 \item{\code{DTAtools.stream_threshold}}{The size, in bytes, above which
 \code{stream = "auto"} keeps a file lazy. 512 MB by default.}
 \item{\code{DTAtools.stream_block_size}}{Bytes per Arrow read block on a
-delimited file, 8 MiB by default. Read during \code{\link{check}()}
-rather than here. It sets the size of a batch; it does not bound a
-scan's memory, since Arrow reads ahead of the check.}
+delimited file, 8 MiB by default. It is read when the file is opened, so
+set it before \code{load_file()}: changing it afterwards has no effect on
+a table already loaded. (One exception: a lazy table over a UTF-8 copy
+of a file in another encoding may be opened again, with the value then
+set, after the delivery changed or the copy was removed.) It sets the
+size of a batch; it does not bound a scan's memory, since Arrow reads
+ahead of the check.}
 \item{\code{DTAtools.transcode_block_bytes}}{Bytes per pass when a file
 whose declared \code{encoding} is not UTF-8 is converted, at load time,
 to the UTF-8 copy the scan will read (see
@@ -268,7 +272,8 @@ validation_status(check(ds, quiet = TRUE))$ok
 \code{\link{check}()}, whose \code{batch_rows} and \code{max_errors}
 arguments tune the scan of a streamed table. On a delimited file a batch is
 one Arrow read block of about
-\code{getOption("DTAtools.stream_block_size")} bytes (8 MiB by default);
+\code{getOption("DTAtools.stream_block_size")} bytes (8 MiB by default),
+as the option stood when the file was opened;
 \code{batch_rows} only caps a batch that is already larger. Neither bounds
 the scan's memory: Arrow reads ahead of the check, and by its default
 pauses only once about 1 GiB is queued.

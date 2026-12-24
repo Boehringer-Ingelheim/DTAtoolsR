@@ -165,12 +165,19 @@ so no table of that call is given a verdict.
 \section{Options that tune a scan}{
 
 Four options change how a streamed table is read. None of them changes
-what is reported: a table gets the same verdict, the same counts and the
-same error detail whatever they are set to.
+what is reported: a table that can be read gets the same verdict, the same
+counts and the same error detail whatever they are set to. (Whether it can
+be read does depend on the block size: a row longer than the block can stop
+the read, and so can a quoted field holding a line break where the handler
+leaves \code{newlines_in_values = FALSE}; see
+\code{\link{DTAFileTabular}()}.)
 
 \describe{
 \item{\code{DTAtools.stream_block_size}}{Bytes per Arrow read block on a
-delimited file, 8 MiB by default. It sets the size of a batch;
+delimited file, 8 MiB by default. It is read when the file is opened:
+set it before \code{\link{load_file}()}, since changing it afterwards
+has no effect on a table already loaded (see there for the one
+exception). It sets the size of a batch;
 \code{batch_rows} only \emph{caps} a batch that is already larger.
 It does not bound how far Arrow reads ahead of the check. The default is
 eight times Arrow's own 1 MiB: on eight threads and a 204 MB file
@@ -227,11 +234,12 @@ Ignored for tables held in memory. Defaults to
 \code{getOption("DTAtools.stream_batch_rows", 131072L)}. On a delimited
 file a batch is one Arrow read block of about
 \code{getOption("DTAtools.stream_block_size")} bytes (8 MiB by
-default), and \code{batch_rows} only caps a batch that is already
-larger. Neither bounds how far Arrow reads ahead of the check.
-\code{batch_rows} does bind at the top end: past about
-16 MiB of block on a file of ordinary width, the row cap rather than
-the block decides how large a batch gets.}
+default, as set when the file was loaded), and \code{batch_rows} only
+caps a batch that is already larger. Neither bounds how far Arrow
+reads ahead of the check. \code{batch_rows} does bind at the top end:
+with a large enough block (32 MiB on the file of
+\code{benchmarks/bench_block_size.R} in the source repository, about
+214 bytes a row) the largest batches are cut at the row cap.}
 \item{max_errors}{Integer, \code{Inf}, or NULL to hold everything in
 memory. Cap on the number of per-cell errors whose detail is held in
 RAM while scanning. Defaults to
@@ -299,9 +307,10 @@ memory. Defaults to
 \code{getOption("DTAtools.stream_batch_rows", 131072L)}. On a delimited
 file a batch is one Arrow read block of about
 \code{getOption("DTAtools.stream_block_size")} bytes (8 MiB by
-default), and \code{batch_rows} only \emph{caps} a batch that is
-already larger. Neither bounds the scan's memory: Arrow reads ahead of
-the check, and by its default pauses only once about 1 GiB is queued.}
+default, as set when the file was loaded), and \code{batch_rows} only
+\emph{caps} a batch that is already larger. Neither bounds the scan's
+memory: Arrow reads ahead of the check, and by its default pauses only
+once about 1 GiB is queued.}
 \item{max_errors}{Integer, \code{Inf}, or NULL to hold everything in
 memory. Cap on the number of per-cell errors whose detail is held in
 RAM while scanning. Defaults to

@@ -1722,9 +1722,10 @@ invalidate_by_spec_change <- function(x, tables = NULL) {
 #'       \code{getOption("DTAtools.stream_batch_rows", 131072L)}. On a delimited
 #'       file a batch is one Arrow read block of about
 #'       \code{getOption("DTAtools.stream_block_size")} bytes (8 MiB by
-#'       default), and \code{batch_rows} only \emph{caps} a batch that is
-#'       already larger. Neither bounds the scan's memory: Arrow reads ahead of
-#'       the check, and by its default pauses only once about 1 GiB is queued.}
+#'       default, as set when the file was loaded), and \code{batch_rows} only
+#'       \emph{caps} a batch that is already larger. Neither bounds the scan's
+#'       memory: Arrow reads ahead of the check, and by its default pauses only
+#'       once about 1 GiB is queued.}
 #'     \item{max_errors}{Integer, \code{Inf}, or NULL to hold everything in
 #'       memory. Cap on the number of per-cell errors whose detail is held in
 #'       RAM while scanning. Defaults to

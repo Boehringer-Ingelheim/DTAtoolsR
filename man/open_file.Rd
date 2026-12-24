@@ -55,7 +55,8 @@ batches of about 10,485 rows for \code{batch_rows} of 131,072 and of
 1,000,000 alike, while the 8 MiB default gave one batch of all 46,000 rows.
 
 Change the block size with \code{options(DTAtools.stream_block_size = )}, in
-bytes. It does not bound the scan's memory: Arrow reads ahead of the check,
+bytes, before loading the file: it is read when the file is opened. It does
+not bound the scan's memory: Arrow reads ahead of the check,
 and by its default pauses only once about 1 GiB is queued. On a 204 MB file
 and eight threads Arrow's memory pool peaked 48 MB higher with the 8 MiB
 default than with 1 MiB blocks. Raise it for a file whose rows are much

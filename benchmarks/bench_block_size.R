@@ -406,7 +406,7 @@ if (nrow(engaged) > 0) {
 capped <- by_block[by_block$max_rows >= batch_rows, , drop = FALSE]
 if (nrow(capped) > 0) {
   message(sprintf(
-    "batch_rows (%s) becomes binding at %.0f MiB: past there a larger block adds no rows",
+    "batch_rows (%s) becomes binding at %.0f MiB: past there the largest batch cannot grow",
     format(batch_rows, big.mark = ","),
     min(capped$block_mib)
   ))

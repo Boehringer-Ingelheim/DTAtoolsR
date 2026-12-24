@@ -42,8 +42,8 @@
 #'   The setting exists because a quoted line break is only a problem when it
 #'   straddles one of the fixed-size blocks the file is read in (see
 #'   \code{DTAtools.stream_block_size}): a small file with quoted newlines reads
-#'   correctly either way, and the same data past the first block fails with
-#'   "CSV parse error: straddling object straddles two block boundaries". Turning
+#'   correctly either way, and the same data past the first block can fail with
+#'   an Arrow CSV parse error. Turning
 #'   this on makes the reader hold a block open until the quoted value ends, at
 #'   some cost in parse speed -- which is why it is not the default.
 #' @param encoding Character; the character encoding of the file, as accepted by
