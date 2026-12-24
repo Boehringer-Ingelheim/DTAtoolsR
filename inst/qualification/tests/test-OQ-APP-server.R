@@ -15,6 +15,22 @@ as_status <- function(status, name) {
   if (is.null(value)) NA_character_ else as.character(value)
 }
 
+# A specification with one minimal tabular dataset per id, in this order.
+qs_spec <- function(dir, ids) {
+  path <- file.path(dir, paste0(paste(ids, collapse = "-"), ".yaml"))
+  writeLines(c(
+    "metadata:", "  title: Status", '  version: "1.0"', "datasets:",
+    unlist(lapply(ids, function(id) {
+      c(
+        paste0("  - id: ", id), "    type: tabular",
+        paste0('    files: {filename: "', id, '.csv", type: csv}'),
+        "    columns:", "      - {id: A, type: SAS Char}"
+      )
+    }))
+  ), path)
+  path
+}
+
 test_that("OQ-APP-001 | the launcher takes the arguments its documentation names | REQ-APP-001", {
   formals_seen <- names(formals(run_dta_app))
 
@@ -29,41 +45,75 @@ test_that("OQ-APP-001 | the launcher takes the arguments its documentation names
   )
 })
 
-test_that("OQ-APP-002 | the launcher resolves the application bundled with the package | REQ-APP-002", {
+test_that("OQ-APP-002 | the launcher resolves the application bundled with the package and hands it to shiny::runApp() | REQ-APP-002 REQ-APP-001", {
   dir <- qapp_skip_unless_app_installed()
 
-  qa_check("the application directory is found", nzchar(dir))
+  # shiny::runApp() is replaced by a recorder: nothing is served, and what the
+  # launcher would have started is read off its arguments.
+  calls <- list()
+  testthat::local_mocked_bindings(
+    runApp = function(...) {
+      calls[[length(calls) + 1L]] <<- list(...)
+      invisible(NULL)
+    },
+    .package = "shiny"
+  )
+  by_name <- function(x) x[sort(names(x), method = "radix")]
+
+  run_dta_app(launch.browser = FALSE, port = 4321L, quiet = TRUE)
+  run_dta_app()
+
+  qa_step("each launch calls shiny::runApp() once", 2L, length(calls))
   qa_step(
-    "and it holds the application's entry point",
-    TRUE, file.exists(file.path(dir, "app.R"))
+    "with the bundled directory, the caller's browser flag and port, and the further argument",
+    list(appDir = dir, launch.browser = FALSE, port = 4321L, quiet = TRUE),
+    by_name(calls[[1]])
   )
-  qa_check(
-    "together with the helper files the application sources",
-    length(qapp_helper_files(dir)) > 0
+  qa_step(
+    "by default the browser opens and no port is passed",
+    list(appDir = dir, launch.browser = TRUE),
+    by_name(calls[[2]])
   )
+  qa_check("and the directory holds the application's entry point", file.exists(file.path(dir, "app.R")))
 })
 
 test_that("OQ-APP-003 | a missing dependency is reported once, naming every one | REQ-APP-003", {
   qapp_skip_unless_app_installed()
 
-  # The application needs three packages. Reporting them one at a time would
-  # make a user install, retry, and be told about the next one; naming all of
-  # them at once is the difference between one round trip and three.
+  launched <- 0L
+  testthat::local_mocked_bindings(
+    runApp = function(...) launched <<- launched + 1L,
+    .package = "shiny"
+  )
+
+  # Reporting missing packages one at a time would make a user install, retry,
+  # and be told about the next one.
   condition <- qapp_with_packages_unavailable(
-    c("bslib", "DT"),
+    c("bslib", "DT", "shinyjs"),
     tryCatch(run_dta_app(launch.browser = FALSE), error = function(e) e)
   )
   qa_check("a missing dependency raises a condition", inherits(condition, "condition"))
 
-  text <- paste(conditionMessage(condition), collapse = " ")
+  # Whole words: the product's own name holds "DT", and "shinyjs" holds "shiny".
+  text <- cli::ansi_strip(paste(conditionMessage(condition), collapse = " "))
+  named <- function(pkg) grepl(paste0("\\b", pkg, "\\b"), text)
   qa_step(
-    "and the condition names every package that is missing",
-    c(bslib = TRUE, DT = TRUE),
-    c(
-      bslib = grepl("bslib", text, fixed = TRUE),
-      DT = grepl("DT", text, fixed = TRUE)
-    )
+    "the condition names every package that is missing, and not the one that is there",
+    c(shiny = FALSE, bslib = TRUE, DT = TRUE, shinyjs = TRUE),
+    vapply(c(shiny = "shiny", bslib = "bslib", DT = "DT", shinyjs = "shinyjs"), named, logical(1))
   )
+  # With all four missing, so that shiny itself has to be named as well.
+  condition <- qapp_with_packages_unavailable(
+    c("shiny", "bslib", "DT", "shinyjs"),
+    tryCatch(run_dta_app(launch.browser = FALSE), error = function(e) e)
+  )
+  text <- cli::ansi_strip(paste(conditionMessage(condition), collapse = " "))
+  qa_step(
+    "with every required package missing, every one is named",
+    c(shiny = TRUE, bslib = TRUE, DT = TRUE, shinyjs = TRUE),
+    vapply(c(shiny = "shiny", bslib = "bslib", DT = "DT", shinyjs = "shinyjs"), named, logical(1))
+  )
+  qa_step("and nothing is handed to shiny::runApp()", 0L, launched)
 })
 
 test_that("OQ-APP-004 | the workspace starts empty | REQ-APP-004", {
@@ -87,21 +137,23 @@ test_that("OQ-APP-004 | the workspace starts empty | REQ-APP-004", {
 test_that("OQ-APP-005 | loading a specification populates the workspace | REQ-APP-005", {
   app <- qapp_skip_unless_app_installed()
   qapp_clean_session_files()
+  dir <- qa_tempdir()
 
   shiny::testServer(app, {
     session$setInputs(dta_client_id = strrep("a", 32))
-    session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
+    session$setInputs(dta_file = qapp_upload_value(qs_spec(dir, c("second_name", "first_name")), "two.yaml"))
 
     qa_check("a document is held", !is.null(rv$dta))
     qa_step(
-      "its declared dataset is the active one",
-      "clinical_data", as.character(rv$active)
+      "the dataset it declares first is the active one",
+      "second_name", as.character(rv$active)
     )
     # Pending, not passing: nothing has been checked, and a status that read as
     # a pass before any data was bound would be a verdict on nothing.
     qa_step(
       "and every declared dataset is reported as awaiting a check",
-      "pending", as_status(rv$status, "clinical_data")
+      c("pending", "pending"),
+      c(as_status(rv$status, "second_name"), as_status(rv$status, "first_name"))
     )
   })
 })
@@ -109,29 +161,30 @@ test_that("OQ-APP-005 | loading a specification populates the workspace | REQ-AP
 test_that("OQ-APP-006 | loading a second specification replaces the first entirely | REQ-APP-006", {
   app <- qapp_skip_unless_app_installed()
   qapp_clean_session_files()
+  dir <- qa_tempdir()
+  data <- file.path(dir, "clinical_data.csv")
+  writeLines(c("A", "x"), data)
 
   shiny::testServer(app, {
     session$setInputs(dta_client_id = strrep("b", 32))
-    session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
-    session$setInputs(up_1_1 = qapp_file_input("clinical_data.csv"))
+    first <- qs_spec(dir, c("clinical_data", "old_only"))
+    session$setInputs(dta_file = qapp_upload_value(first, "first.yaml"))
+    session$setInputs(up_1_1 = qapp_upload_value(data, "clinical_data.csv"))
     session$setInputs(check_all = 1)
+    qa_step("a dataset of the first document passed its check", "pass", as_status(rv$status, "clinical_data"))
 
-    first_status <- names(rv$status)
-    qa_check("the first document was loaded and checked", length(first_status) > 0)
-
+    # A revision of the same study keeps one dataset's id and drops the other.
     # A carried-over upload or status would let a verdict reached against one
-    # specification be read against another, and nothing on screen would say so.
-    session$setInputs(dta_file = qapp_file_input("gf_dataset.yaml"))
+    # specification be read against the other, and nothing on screen would say so.
+    revised <- qs_spec(dir, c("new_first", "clinical_data"))
+    session$setInputs(dta_file = qapp_upload_value(revised, "revised.yaml"))
 
+    qa_step("no upload survives the replacement", 0L, length(rv$uploads))
     qa_step(
-      "no upload survives the replacement",
-      0L, length(rv$uploads)
+      "the status map holds the new document's datasets only, each awaiting a check",
+      c(new_first = "pending", clinical_data = "pending"), unlist(rv$status)
     )
-    qa_step(
-      "and no status from the previous document does either",
-      character(0), intersect(first_status, names(rv$status))
-    )
-    qa_check("while the new document is held", !is.null(rv$dta))
+    qa_step("and the new document's first dataset is the active one", "new_first", as.character(rv$active))
   })
 })
 
@@ -143,6 +196,7 @@ test_that("OQ-APP-007 | a dataset can only be added while editing | REQ-APP-007"
     session$setInputs(dta_client_id = strrep("c", 32))
     session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
     before <- names(rv$status)
+    declared <- names(DTAtools::datasets(rv$dta))
 
     # A document arrives read-only. Adding a dataset without unlocking it would
     # change a specification the user had not chosen to edit.
@@ -152,6 +206,7 @@ test_that("OQ-APP-007 | a dataset can only be added while editing | REQ-APP-007"
       "an add attempted outside edit mode changes nothing",
       before, names(rv$status)
     )
+    qa_step("in the document either", declared, names(DTAtools::datasets(rv$dta)))
 
     qapp_enter_edit_mode(session)
     session$setInputs(add_ds_id = "second_ds", add_ds_type = "tabular")
@@ -159,8 +214,9 @@ test_that("OQ-APP-007 | a dataset can only be added while editing | REQ-APP-007"
 
     qa_step(
       "while in edit mode the dataset joins the document",
-      TRUE, "second_ds" %in% names(rv$status)
+      c("clinical_data", "second_ds"), names(DTAtools::datasets(rv$dta))
     )
+    qa_step("and the status map", TRUE, "second_ds" %in% names(rv$status))
     # Nodata, not pending: the dataset exists but no delivery has been offered,
     # which is a different thing from one awaiting a check.
     qa_step(
@@ -183,7 +239,15 @@ test_that("OQ-APP-008 | removing a dataset drops it from the document and the st
     qa_check("the dataset to remove exists", "to_remove" %in% names(rv$status))
 
     session$setInputs(remove_dataset = 1)
+    qa_step(
+      "asking to remove it removes nothing yet",
+      c("clinical_data", "to_remove"), names(DTAtools::datasets(rv$dta))
+    )
     session$setInputs(remove_dataset_confirm = 1)
+    qa_step(
+      "after confirmation the dataset is gone from the document",
+      "clinical_data", names(DTAtools::datasets(rv$dta))
+    )
 
     # A status left behind would keep reporting a verdict for a dataset the
     # specification no longer contains.
@@ -206,7 +270,7 @@ test_that("OQ-APP-009 | binding a delivery registers it without validating it | 
     qa_step("the delivery is registered", 1L, length(rv$uploads))
     qa_step(
       "keyed by the dataset it belongs to and the handler it arrived through",
-      TRUE, grepl("clinical_data", names(rv$uploads)[[1]], fixed = TRUE)
+      c("clinical_data", "1"), strsplit(names(rv$uploads), "||", fixed = TRUE)[[1]]
     )
     # Binding is not checking. A status that turned green on upload would be
     # reporting a verdict nobody had asked for.
@@ -220,8 +284,17 @@ test_that("OQ-APP-009 | binding a delivery registers it without validating it | 
 test_that("OQ-APP-010 | replacing a bound delivery requires confirmation | REQ-APP-009", {
   app <- qapp_skip_unless_app_installed()
   qapp_clean_session_files()
+  first <- system.file("extdata", "clinical_data.csv", package = "DTAtools")
+  other <- system.file("extdata", "clinical_data_error_rules.csv", package = "DTAtools")
+  # The ages as each file holds them, to tell the two tables apart.
+  ages <- function(path) as.numeric(utils::read.csv(path)$AGE)
+  qa_check("control: the two deliveries differ", !identical(ages(first), ages(other)))
 
   shiny::testServer(app, {
+    held <- function() {
+      table <- DTAtools::get_table(DTAtools::datasets(rv$dta, "clinical_data"), "clinical_data")
+      as.numeric(as.data.frame(table)$AGE)
+    }
     session$setInputs(dta_client_id = strrep("f", 32))
     session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
     session$setInputs(up_1_1 = qapp_file_input("clinical_data.csv"))
@@ -231,11 +304,12 @@ test_that("OQ-APP-010 | replacing a bound delivery requires confirmation | REQ-A
     # tables already bound, and a table is named after its file. Delivering the
     # same name again is therefore the case that would silently replace bound
     # data, and it is the one the gate exists for.
-    session$setInputs(up_1_1 = qapp_file_input("clinical_data.csv"))
+    session$setInputs(up_1_1 = qapp_upload_value(other, "clinical_data.csv"))
     qa_check(
       "a delivery that would replace a bound table is held for confirmation",
       !is.null(rv$pending_upload)
     )
+    qa_step("and the bound table is still the first delivery", ages(first), held())
     qa_step(
       "and it names the dataset and handler it was aimed at",
       c(dataset = 1L, handler = 1L),
@@ -245,8 +319,17 @@ test_that("OQ-APP-010 | replacing a bound delivery requires confirmation | REQ-A
       )
     )
 
+    session$setInputs(cancel_overwrite = 1)
+    qa_step(
+      "cancelling drops the pending delivery and keeps the bound table",
+      list(pending = FALSE, ages = ages(first)),
+      list(pending = !is.null(rv$pending_upload), ages = held())
+    )
+
+    session$setInputs(up_1_1 = qapp_upload_value(other, "clinical_data.csv"))
     session$setInputs(confirm_overwrite = 1)
     qa_step("confirming clears the pending delivery", TRUE, is.null(rv$pending_upload))
+    qa_step("the second delivery replaces the first", ages(other), held())
     qa_step(
       "and the dataset still holds exactly one bound delivery",
       1L, length(rv$uploads)
@@ -368,24 +451,53 @@ test_that("OQ-APP-014 | an unparseable value fails the dataset through the impor
   app <- qapp_skip_unless_app_installed()
   qapp_clean_session_files()
 
+  # AGE may be empty, so a value that is no number breaks nothing but the
+  # import: no column specification and no rule is violated.
+  dir <- qa_tempdir()
+  spec <- file.path(dir, "readings.yaml")
+  writeLines(c(
+    "metadata:", "  title: Import axis only", '  version: "1.0"',
+    "datasets:", "  - id: readings", "    type: tabular",
+    "    files:", '      filename: "readings.*[.]csv$"', "      pattern: Yes",
+    "      number_of_files: 1", '      type: "csv"',
+    "    columns:",
+    "      - id: ID", "        type: SAS Char", "        nullable: false",
+    "      - id: AGE", "        type: SAS Num", "        nullable: true"
+  ), spec)
+  clean <- file.path(dir, "clean.csv")
+  writeLines(c("ID,AGE", "A,41", "B,42"), clean)
+  broken <- file.path(dir, "broken.csv")
+  writeLines(c("ID,AGE", "A,41", "B,forty"), broken)
+
   shiny::testServer(app, {
     session$setInputs(dta_client_id = strrep("j", 32))
-    session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
-    session$setInputs(up_1_1 = qapp_file_input("clinical_data_error_import.csv"))
+    session$setInputs(dta_file = qapp_upload_value(spec, "readings.yaml"))
+    session$setInputs(up_1_1 = qapp_upload_value(clean, "readings.csv"))
+    session$setInputs(check_all = 1)
+    qa_step("control: the same delivery with a number passes", "pass", as_status(rv$status, "readings"))
+  })
+
+  qapp_clean_session_files()
+  shiny::testServer(app, {
+    session$setInputs(dta_client_id = strrep("j", 32))
+    session$setInputs(dta_file = qapp_upload_value(spec, "readings.yaml"))
+    session$setInputs(up_1_1 = qapp_upload_value(broken, "readings.csv"))
     session$setInputs(check_all = 1)
 
     qa_step(
-      "a delivery whose only fault is unparseable values is reported as failing",
-      "fail", as_status(rv$status, "clinical_data")
+      "a delivery whose only fault is an unparseable value is reported as failing",
+      "fail", as_status(rv$status, "readings")
     )
-
-    # And the engine agrees about why, read from the document the app holds
-    # rather than from a separate call: the import axis is a first-class
-    # failure here, not a warning the app quietly tolerates.
+    qa_step(
+      "and the loaded file is marked failed, not only the dataset",
+      c(readings = "fail"),
+      qapp_fn("dta_table_status_map")(rv$dta, "readings")
+    )
     msgs <- as.data.frame(messages(rv$dta))
     qa_step(
-      "the import axis is what reported it",
-      TRUE, "import" %in% as.character(msgs$source)
+      "and the import axis alone reported it, on that column",
+      list(source = "import", column = "AGE"),
+      list(source = unique(as.character(msgs$source)), column = unique(as.character(msgs$column)))
     )
   })
 })
@@ -469,67 +581,85 @@ test_that("OQ-APP-026 | renaming a column onto an id another column already hold
   set_column <- qapp_fn("dta_set_column")
 
   dta <- DTAtools::read_dta_from_yaml(system.file("extdata", "clinical_dta.yaml", package = "DTAtools"))
-  cols_before <- DTAtools::datasets(dta, "clinical_data")@specs@columns
-  visit_before <- cols_before[["VISIT"]]
-  studyid_before <- cols_before[["STUDYID"]]
 
   # Renaming VISIT onto STUDYID would otherwise fall straight through to
   # cols[[id]] <- spec and silently destroy the STUDYID column it collides with.
   res <- set_column(dta, "clinical_data", id = "STUDYID", old_id = "VISIT")
 
   qa_check("the rename is refused rather than silently applied", isFALSE(res$ok))
-  qa_step(
+  qa_check(
     "naming the id that already exists",
-    TRUE, grepl("already exists", res$error, fixed = TRUE)
+    grepl("already exists", res$error, fixed = TRUE) && grepl("STUDYID", res$error, fixed = TRUE),
+    detail = res$error
   )
-
-  cols_after <- DTAtools::datasets(dta, "clinical_data")@specs@columns
-  qa_step(
-    "both columns remain, unchanged, under their original ids",
-    list(visit = visit_before@label, studyid = studyid_before@label),
-    list(visit = cols_after[["VISIT"]]@label, studyid = cols_after[["STUDYID"]]@label)
-  )
+  # The caller's document is an R value the helper cannot touch; what it could
+  # damage is a document it hands back.
+  qa_check("and no changed document is handed back", is.null(res$value))
 
   # Control case: renaming onto an id nothing else holds proceeds normally.
   ok <- set_column(dta, "clinical_data", id = "VISIT_CODE", old_id = "VISIT")
   qa_check("renaming onto a free id succeeds", isTRUE(ok$ok))
+  qa_step(
+    "the column then has its new id and every other column its old one",
+    sort(c(
+      "STUDYID", "VISIT_CODE", "AGE", "GENDER", "INCLUDE", "HEIGHT", "WEIGHT", "BMI", "STATUS",
+      "CONSENT", "CONSENT_DATE", "AE_TERM", "SAE_TERM", "SUBJECT_ID"
+    ), method = "radix"),
+    sort(names(DTAtools::datasets(ok$value, "clinical_data")@specs@columns), method = "radix")
+  )
 })
 
-test_that("OQ-APP-027 | saving a column keeps its examples and colclass, which the editor form has no field for | REQ-APP-020", {
-  qapp_skip_unless_app_installed()
-  set_column <- qapp_fn("dta_set_column")
+test_that("OQ-APP-027 | saving a column writes the examples its field holds and carries the colclass the form has no field for | REQ-APP-020", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  dir <- qa_tempdir()
+  spec <- file.path(dir, "extras.yaml")
+  writeLines(c(
+    "metadata:", "  title: Extras", '  version: "1.0"', "datasets:",
+    "  - id: d", "    type: tabular",
+    '    files: {filename: "d.csv", type: csv}',
+    "    columns:",
+    "      - {id: AGE, type: SAS Num, label: Age, nullable: false,",
+    '         examples: ["34", "45"], colclass: measurement}'
+  ), spec)
 
-  dta <- DTAtools::read_dta_from_yaml(system.file("extdata", "clinical_dta.yaml", package = "DTAtools"))
-  age_before <- DTAtools::datasets(dta, "clinical_data")@specs@columns[["AGE"]]
-  # AGE carries no values, so examples may legally be set alongside it. Set
-  # directly on the specification, since the editor form itself has no field
-  # for either property -- exactly the point under test.
-  age_with_extras <- DTAtools::DTAColumnSpec(
-    id = age_before@id, label = age_before@label,
-    type = paste(age_before@structure@backend, age_before@structure@type),
-    nullable = age_before@nullable, description = age_before@description,
-    examples = c(34, 45), colclass = "measurement"
-  )
-  dta@datasets[["clinical_data"]]@specs@columns[["AGE"]] <- age_with_extras
+  shiny::testServer(app, {
+    column <- function() DTAtools::datasets(rv$dta, "d")@specs@columns[["AGE"]]
+    # The column form's inputs; only the label and the Examples field vary.
+    save_age <- function(k, label, examples) {
+      session$setInputs(
+        col_id = "AGE", col_label = label, col_backend = "SAS", col_type = "Num",
+        col_format = "", col_length = "", col_nullable = FALSE, col_values = "",
+        col_pattern = "", col_desc = "", col_examples = examples
+      )
+      session$setInputs(col_save = k)
+    }
+    session$setInputs(dta_client_id = strrep("x", 32))
+    session$setInputs(dta_file = qapp_upload_value(spec, "extras.yaml"))
+    qapp_enter_edit_mode(session)
+    session$setInputs(edit_cols = 1)
+    session$setInputs(col_edit_click = 1)
 
-  res <- set_column(
-    dta, "clinical_data",
-    id = "AGE", label = "Age (years)", backend = "SAS", type = "Num",
-    nullable = FALSE, description = "reworded through the editor form"
-  )
+    form <- xml2::read_html(qapp_ui_text(output$col_modal_body))
+    qa_step(
+      "the form shows the examples in its Examples field, one per line",
+      "34\n45", trimws(xml2::xml_text(xml2::xml_find_first(form, "//textarea[@id='col_examples']")))
+    )
 
-  qa_check("the save succeeds", isTRUE(res$ok))
-  col <- DTAtools::datasets(res$value, "clinical_data")@specs@columns[["AGE"]]
-  qa_step(
-    "the fields the form controls are updated as saved",
-    list(label = "Age (years)", description = "reworded through the editor form"),
-    list(label = col@label, description = col@description)
-  )
-  qa_step(
-    "and examples/colclass, invisible to the form, survive the save unchanged",
-    list(examples = c(34, 45), colclass = "measurement"),
-    list(examples = col@examples, colclass = col@colclass)
-  )
+    save_age(1L, "Age (years)", "34\n45")
+    qa_step("the label is saved", "Age (years)", column()@label)
+    qa_step("the examples the field still holds are kept", c("34", "45"), as.character(column()@examples))
+    qa_step("and the colclass, which has no field, is carried", "measurement", column()@colclass)
+
+    session$setInputs(col_edit_click = 1)
+    save_age(2L, "Age (years)", "50")
+    qa_step("an edited field replaces the examples", "50", as.character(column()@examples))
+
+    session$setInputs(col_edit_click = 1)
+    save_age(3L, "Age (years)", "")
+    qa_step("a cleared field removes them", 0L, length(column()@examples))
+    qa_step("and the colclass is still carried", "measurement", column()@colclass)
+  })
 })
 
 test_that("OQ-APP-028 | a group-condition row removed with the rule editor's own control stays out of the saved rule | REQ-APP-021", {
@@ -645,6 +775,62 @@ test_that("OQ-APP-033 | saving a column re-validates the loaded data without pre
         columns = sort(unique(as.character(found$column)))
       )
     )
+  })
+})
+
+# The column ids of the bundled clinical dataset as the document holds them.
+qapp_clinical_columns <- function(rv) {
+  names(DTAtools::datasets(rv$dta, "clinical_data")@specs@columns)
+}
+
+test_that("OQ-APP-098 | removing a column re-validates the loaded data, moving one does not | REQ-APP-026", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+
+  shiny::testServer(app, {
+    session$setInputs(dta_client_id = strrep("y", 32))
+    session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
+    session$setInputs(up_1_1 = qapp_file_input("clinical_data.csv"))
+    session$setInputs(check_all = 1)
+    qa_step("the delivery passes before any edit", "pass", as_status(rv$status, "clinical_data"))
+
+    qapp_enter_edit_mode(session)
+    session$setInputs(edit_cols = 1)
+    session$setInputs(col_down_click = 1)
+    qa_step(
+      "the first column is moved below the second",
+      c("VISIT", "STUDYID"), qapp_clinical_columns(rv)[1:2]
+    )
+    qa_step(
+      "and the moved order is not checked until asked",
+      "pending", as_status(rv$status, "clinical_data")
+    )
+    session$setInputs(check_all = 2)
+    qa_step("checked again, the delivery still passes", "pass", as_status(rv$status, "clinical_data"))
+
+    session$setInputs(col_up_click = 2)
+    qa_step(
+      "moved back up, the order is the specification's again",
+      c("STUDYID", "VISIT"), qapp_clinical_columns(rv)[1:2]
+    )
+    qa_step(
+      "and that move is not checked until asked either",
+      "pending", as_status(rv$status, "clinical_data")
+    )
+
+    # No rule uses BMI, so it may be removed; the delivery still carries it, and
+    # a column the specification does not declare is a finding (REQ-VAL-004).
+    session$setInputs(col_del_click = match("BMI", qapp_clinical_columns(rv)))
+    qa_step(
+      "removing a column fails the delivery without pressing check",
+      "fail", as_status(rv$status, "clinical_data")
+    )
+    found <- DTAtools::messages(DTAtools::datasets(rv$dta, "clinical_data"), as_tibble = FALSE)
+    qa_step(
+      "with the one finding for the column no longer declared",
+      "additionalProperties", as.character(found$keyword)
+    )
+    qa_check("which names it", grepl("BMI", paste(found$column, found$message), fixed = TRUE))
   })
 })
 
@@ -770,10 +956,6 @@ test_that("OQ-APP-036 | an IF or THEN row removed with the rule editor's own con
 # The bundled clinical specification declares AGE, used by a range rule and a
 # conditional rule, and SUBJECT_ID, used by a uniqueness rule; BMI is used by
 # no rule.
-qapp_clinical_columns <- function(rv) {
-  names(DTAtools::datasets(rv$dta, "clinical_data")@specs@columns)
-}
-
 test_that("OQ-APP-037 | a column a rule uses cannot be removed, one no rule uses can | REQ-APP-028", {
   app <- qapp_skip_unless_app_installed()
   qapp_clean_session_files()
@@ -992,6 +1174,17 @@ test_that("OQ-APP-060 | a file-input value that is not an upload from Shiny's ow
   spec_path <- system.file("extdata", "clinical_dta.yaml", package = "DTAtools")
   qa_check("the specification fixture exists", nzchar(spec_path))
 
+  misplaced <- list(
+    "a file name that is not a number" = c(strrep("a1", 12), "name.yaml"),
+    "an upload folder name that is not hexadecimal" = c(strrep("g", 24), "0.yaml"),
+    "an upload folder name with upper-case letters" = c(strrep("CD", 12), "0.yaml"),
+    "an upload folder name of 23 characters" = c(strrep("e", 23), "0.yaml"),
+    "an upload folder name of 25 characters" = c(strrep("f", 25), "0.yaml"),
+    "a file extension that is not letters and digits" = c(strrep("a3", 12), "0.y_ml"),
+    "its upload folder one level further down" = c("qa-deeper", strrep("b2", 12), "0.yaml")
+  )
+  withr::defer(unlink(file.path(tempdir(), vapply(misplaced, `[[`, "", 1L)), recursive = TRUE))
+
   # (i) Not a data frame, although it names a real file in an upload folder.
   # (ii) A data frame naming a real file that is outside any upload folder.
   shiny::testServer(app, {
@@ -1008,6 +1201,25 @@ test_that("OQ-APP-060 | a file-input value that is not an upload from Shiny's ow
     session$setInputs(dta_file = outside)
     qa_check("a real file outside an upload folder loads no document", is.null(rv$dta))
     qa_check("and shows no load failure", is.null(rv$load_failure))
+
+    # (ii b) A real copy of the specification inside the temporary directory,
+    # with exactly one part of <tempdir>/<24 lowercase hex>/<digits>[.ext] wrong.
+    for (fault in names(misplaced)) {
+      path <- do.call(file.path, as.list(c(tempdir(), misplaced[[fault]])))
+      dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+      stopifnot(file.copy(spec_path, path, overwrite = TRUE))
+      # Each fault is judged on its own, also when an earlier one got through.
+      rv$dta <- NULL
+      rv$load_failure <- NULL
+      session$setInputs(dta_file = data.frame(
+        name = "clinical_dta.yaml", size = file.size(path), type = "",
+        datapath = path, stringsAsFactors = FALSE
+      ))
+      qa_check(
+        sprintf("a real file with %s loads no document and shows no load failure", fault),
+        is.null(rv$dta) && is.null(rv$load_failure)
+      )
+    }
 
     # (iii) Positive control: the same specification, staged as Shiny would.
     session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))

@@ -29,7 +29,10 @@ dataset's files, over an Arrow Table held in memory it has no source file;
 either way it carries no hash stamp), \verb{one-shot stream} (a record batch
 reader: nothing to name, nothing to hash) or \verb{in memory}. Sizes and
 modification times are read from the file
-system; nothing is hashed here, because a delivery can be tens of gigabytes
+system. A streamed table whose file was changed since \code{check()} saw it says
+so instead: what is on disk now is not what the verdict rests on. A file on a
+file system other than the local one is named, and said to be \verb{not available}. Nothing is
+hashed here, because a delivery can be tens of gigabytes
 and the report must not re-read it.
 }
 \keyword{internal}

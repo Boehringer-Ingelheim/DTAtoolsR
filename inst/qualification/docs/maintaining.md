@@ -256,8 +256,9 @@ The evidence helpers are in `tests/helper-00-qa.R`:
 
 `qa_step` `qa_check` `qa_known_deviation` `qa_requires`
 `qa_skip_unless_scale` `qa_skip_unless_memory_gb` `qa_skip_unless_browser`
+`qa_skip_unless_linked`
 `qa_tempdir` `qa_artifact_dir` `qa_perf` `qa_perf_recorded` `qa_subprocess`
-`qa_messages_norm` `qa_counts` `qa_tier_rows` `qa_parity_seeds`
+`qa_child_env` `qa_messages_norm` `qa_counts` `qa_tier_rows` `qa_parity_seeds`
 
 Fixtures and the closed-form oracle are in `tests/helper-generators.R`:
 `qa_specs` `qa_frame` `qa_oracle` `qa_oracle_counts` `qa_oracle_locations`
@@ -273,7 +274,9 @@ app harness in `tests/helper-app.R` (`qapp_*`).
   directory to the test folder inside it. One sanctioned exception: a file-input
   value for the app must be staged by `qapp_upload_value()` in an upload folder
   directly under R's `tempdir()`, because that is the only place the app accepts
-  an upload from (REQ-APP-050); that folder dies with the R session.
+  an upload from (REQ-APP-050); that folder dies with the R session. OQ-APP-060
+  also writes there itself: the layouts it expects the app to refuse have to sit
+  inside `tempdir()` to reach the rule they break, and the case removes them.
 - **No `expect_snapshot*`** (M8, parse-based, so a mention in a string is fine
   but a call is not).
 - **No existence-only assertions.** Reading a file back beats

@@ -2425,10 +2425,16 @@ results(ds_full)
 
 ## Exporting Data and Documentation
 
-### Write Validated Tables to File
+### Write Tables to File
 
 `write_table_to_file()` writes a named table from a `DTADataSetTabular` to disk.
 It optionally computes and writes an MD5 checksum sidecar file.
+
+The table does not have to pass validation. A value that could not be read as
+its declared type is missing in the typed table, though, and writing it would
+turn a bad value into an empty cell. While such a column still holds a missing
+value, the call stops with a `dta_import_values_lost` error and writes nothing;
+`?write_table_to_file` says how to proceed.
 
 ```{r write_table}
 # Validate the clinical dataset
@@ -2744,7 +2750,7 @@ validation axes, import errors included.
 run_dta_app()
 ```
 
-The app needs the suggested packages **shiny**, **bslib** and **DT**; if any is
+The app needs the suggested packages **shiny**, **bslib**, **DT** and **shinyjs**; if any is
 missing, `run_dta_app()` says which to install.
 
 ---
@@ -3140,7 +3146,7 @@ datasets:
 | `colspec(x, id)`            | Single DTAColumnSpec by column ID                           |
 | `rules(x)`                  | List of DTARule objects from a collection or dataset         |
 | `metadata(x)`               | DTAMetaData from a DTA object                               |
-| `write_table_to_file(…)`    | Write a validated table to disk (TSV/CSV, gzip, MD5)        |
+| `write_table_to_file(…)`    | Write a table to disk (TSV/CSV, gzip, MD5)                  |
 | `write_columns_to_yaml(x, file)` | Serialise specs to YAML                               |
 | `write_columns_to_json(x, file)` | Serialise specs to JSON                               |
 | `write_dta(x, file, format)` | Write the whole DTA as a document (`docx`, `pdf`, `md`)     |

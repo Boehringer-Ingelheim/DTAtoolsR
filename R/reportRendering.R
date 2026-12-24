@@ -419,7 +419,11 @@
 #' either way it carries no hash stamp), `one-shot stream` (a record batch
 #' reader: nothing to name, nothing to hash) or `in memory`. Sizes and
 #' modification times are read from the file
-#' system; nothing is hashed here, because a delivery can be tens of gigabytes
+#' system. A streamed table whose file was changed since `check()` saw it says
+#' so instead: what is on disk now is not what the verdict rests on. A file on a
+#' file system other than the local one is named, and said to be `not
+#' available`. Nothing is
+#' hashed here, because a delivery can be tens of gigabytes
 #' and the report must not re-read it.
 #' @param x A DTA object.
 #' @return A data frame with columns `Dataset`, `Table`, `Kind`, `Source file`,
@@ -431,16 +435,20 @@
 #'   attached.
 .report_inputs_df <- function(x) {
   input_row <- function(dataset, table, kind, path = NA_character_, hash = NA_character_,
-                        container = "") {
+                        container = "", changed = FALSE, local = TRUE) {
     size <- NA_character_
     modified <- NA_character_
-    if (!is.na(path)) {
+    if (!is.na(path) && !local) {
+      size <- "not available"
+    } else if (!is.na(path)) {
       info <- suppressWarnings(file.info(path))
-      if (!is.na(info$size)) {
+      if (is.na(info$size)) {
+        size <- "file not found"
+      } else if (changed) {
+        size <- "changed since validation"
+      } else {
         size <- format(info$size, scientific = FALSE, big.mark = "")
         modified <- format(info$mtime, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
-      } else {
-        size <- "file not found"
       }
     }
     data.frame(
@@ -488,12 +496,13 @@
       # Every input is listed, named or not.
       nm <- if (nzchar(table_names[[k]])) table_names[[k]] else paste0("table ", k)
       if (inherits(tbl, "Dataset") || inherits(tbl, "arrow_dplyr_query")) {
-        # A query is a lazy view of a dataset: its files are the dataset's.
-        files <- dta_dataset_source_files(if (inherits(tbl, "Dataset")) tbl else tbl$.data)
+        files <- unique(dta_lazy_source_files(tbl))
         if (length(files) == 0) files <- NA_character_
         kind <- if (inherits(tbl, "Dataset")) "streamed" else "lazy query"
+        changed <- dta_changed_files(tbl, ds@validation_index[[nm]]$source_signal)
+        local <- dta_local_source_files(tbl)
         for (path in files) {
-          rows[[length(rows) + 1L]] <- input_row(id, nm, kind, path, container = chain_of(nm))
+          rows[[length(rows) + 1L]] <- input_row(id, nm, kind, path, container = chain_of(nm), changed = path %in% changed, local = path %in% local)
         }
       } else if (inherits(tbl, "RecordBatchReader")) {
         # Read once and spent: no file to name and nothing to hash.

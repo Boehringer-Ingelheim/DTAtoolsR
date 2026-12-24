@@ -182,6 +182,13 @@ qa_requires <- function(...) {
   invisible(TRUE)
 }
 
+qa_skip_unless_linked <- function(made) {
+  if (!isTRUE(made)) {
+    testthat::skip("no link can be created in the temporary folder")
+  }
+  invisible(TRUE)
+}
+
 qa_skip_unless_scale <- function(tier) {
   order <- c(quick = 1L, standard = 2L, full = 3L)
   if (order[[qa_scale()]] < order[[tier]]) {
@@ -348,6 +355,19 @@ qa_subprocess <- function(code, envvars = character(), timeout_sec = 1800) {
     stop(paste(c("The subprocess produced no result:", status), collapse = "\n"))
   }
   readRDS(result_file)
+}
+
+# What a child R needs to load the package under test: the sources when the
+# suite runs against a checkout, the installed copy otherwise. Named values
+# for qa_subprocess() to run under; the child evaluates QA_LOAD first.
+qa_child_env <- function(...) {
+  pkg <- getNamespaceInfo("DTAtools", "path")
+  load <- if (length(list.files(file.path(pkg, "R"), pattern = "[.]R$")) > 0) {
+    sprintf("suppressMessages(pkgload::load_all(%s, quiet = TRUE))", encodeString(pkg, quote = '"'))
+  } else {
+    sprintf("library(DTAtools, lib.loc = %s)", encodeString(dirname(pkg), quote = '"'))
+  }
+  c(QA_LOAD = load, R_LIBS = paste(.libPaths(), collapse = .Platform$path.sep), ...)
 }
 
 # ---- comparing validation outcomes ------------------------------------------

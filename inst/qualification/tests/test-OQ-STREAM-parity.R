@@ -29,6 +29,7 @@ test_that("OQ-STREAM-021 | the file-based campaign exercises every validation ax
   # they never triggered anything to disagree about, and would prove nothing.
   results <- qp_file_results(qa_parity_seeds())
   seen <- c(columnspec = FALSE, rule = FALSE, import = FALSE)
+  cell_checks <- character(0)
 
   for (entry in results) {
     errors <- entry$eager$errors
@@ -36,9 +37,17 @@ test_that("OQ-STREAM-021 | the file-based campaign exercises every validation ax
       sources <- as.character(errors$source)
       seen[["columnspec"]] <- seen[["columnspec"]] || any(sources == "columnspec")
       seen[["rule"]] <- seen[["rule"]] || any(sources == "rule")
+      cell_checks <- union(cell_checks, errors$keyword[sources == "columnspec"])
     }
     seen[["import"]] <- seen[["import"]] || entry$eager$n_import_errors > 0
   }
+
+  # A column no specification declares is a finding of its own, in every case
+  # that carries one: it says nothing about any cell having been checked.
+  qa_step(
+    "cells were found wrong by their codelist, their length and their type",
+    c("enum", "maxLength", "type"), sort(intersect(cell_checks, c("enum", "maxLength", "type")), method = "radix")
+  )
 
   qa_step(
     "every axis the campaign claims to exercise appeared at least once",
@@ -126,6 +135,7 @@ test_that("OQ-STREAM-025 | the R-typed campaign carries the R types and axes it 
   type_names <- c("double", "integer", "character", "factor", "logical", "Date", "POSIXct")
   found <- stats::setNames(rep(FALSE, length(type_names)), type_names)
   axes <- c(columnspec = FALSE, rule = FALSE)
+  cell_checks <- character(0)
 
   for (entry in results) {
     for (column in entry$case$frame) {
@@ -138,6 +148,7 @@ test_that("OQ-STREAM-025 | the R-typed campaign carries the R types and axes it 
       sources <- as.character(errors$source)
       axes[["columnspec"]] <- axes[["columnspec"]] || any(sources == "columnspec")
       axes[["rule"]] <- axes[["rule"]] || any(sources == "rule")
+      cell_checks <- union(cell_checks, errors$keyword[sources == "columnspec"])
     }
   }
 
@@ -146,6 +157,10 @@ test_that("OQ-STREAM-025 | the R-typed campaign carries the R types and axes it 
     stats::setNames(rep(TRUE, length(type_names)), type_names), found
   )
   qa_check("the columnspec axis was exercised", axes[["columnspec"]])
+  qa_step(
+    "cells were found wrong by their codelist, their length and their type",
+    c("enum", "maxLength", "type"), sort(intersect(cell_checks, c("enum", "maxLength", "type")), method = "radix")
+  )
   qa_check("the rule axis was exercised", axes[["rule"]])
 
   if (requireNamespace("bit64", quietly = TRUE)) {
@@ -433,12 +448,11 @@ test_that("OQ-STREAM-031 | inspect() reports the same row context for a streamed
     )
   }
 
-  # A held table whose file is gone cannot be read again. The reader of an
-  # earlier read keeps the file open until it is collected, and Windows does not
-  # delete an open file.
+  # A held table whose file is gone cannot be read again. Windows refuses to
+  # delete a file Arrow still holds open, so its readers are collected first.
   invisible(gc())
   unlink(path)
-  qa_check("the delivered file is deleted", !file.exists(path))
+  qa_check("the delivered file is gone", !file.exists(path))
   gone <- tryCatch(inspect(lazy, id = lazy_msgs$id[[1]], as_tibble = FALSE), error = function(e) e)
   # Any crash is an error too, so the message has to be about the file.
   qa_check(

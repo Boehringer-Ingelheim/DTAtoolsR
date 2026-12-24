@@ -2291,6 +2291,12 @@ dta_table_change_signal <- function(x) {
   }
 
   if (inherits(x, "Dataset")) {
+    # Another file system's paths mean nothing to file.info(): its sizes and
+    # times would read as missing, the same before and after a change, and a
+    # changed table would be skipped. No signal, so it is checked every time.
+    if (!inherits(x$filesystem, "LocalFileSystem")) {
+      return(NULL)
+    }
     # The delivered file's own identity, even when the scan reads a transcoded
     # UTF-8 copy of it: the copy's mtime is when the conversion ran, which
     # would otherwise make every session revalidate an unchanged delivery.
@@ -2310,6 +2316,177 @@ dta_table_change_signal <- function(x) {
   # A reader is consumable: reading it to identify it would spend the very
   # thing the caller needs. It has no stable identity, so it always revalidates.
   NULL
+}
+
+#' @title The Datasets a Lazily Held Table Reads
+#' @description
+#' A dataset itself, and for a query the data under it, of the other side of a
+#' join and of what a union adds. An in-memory table, a record-batch reader and
+#' anything else gives none.
+#' @param x A table representation.
+#' @return A list of `arrow::Dataset` objects, or `NULL`.
+#' @keywords internal
+dta_lazy_sources <- function(x) {
+  if (inherits(x, "arrow_dplyr_query")) {
+    # arrow offers no accessor; unclass() keeps `$` from being read as a column.
+    query <- unclass(x)
+    parts <- list(query$.data, query$join$right_data, query$union_all$right_data)
+  } else if (inherits(x, "UnionDataset")) {
+    parts <- x$children
+  } else if (inherits(x, "Dataset")) {
+    return(list(x))
+  } else {
+    parts <- list()
+  }
+  unlist(lapply(parts, dta_lazy_sources), recursive = FALSE)
+}
+
+#' @title How a Dataset's Converted Copy Was Made
+#' @description
+#' The plan the dataset is stamped with, or, for a dataset without one, what the
+#' transcode cache knows of the file it scans:
+#' `arrow::open_dataset(list(a, b))` builds its datasets anew, without the
+#' stamps.
+#' @param source An `arrow::Dataset`.
+#' @return A list with the delivered file's `path` and `fingerprint`, or `NULL`
+#'   for a dataset that reads no converted copy.
+#' @keywords internal
+dta_source_plan <- function(source) {
+  plan <- attr(source, dta_dataset_transcode_key, exact = TRUE)
+  if (!is.null(plan)) {
+    return(plan)
+  }
+  scanned <- tryCatch(source$files, error = function(e) character(0))
+  if (length(scanned) != 1) {
+    return(NULL)
+  }
+  same <- function(path) normalizePath(path, winslash = "/", mustWork = FALSE)
+  for (entry in mget(ls(`__DTAtools_transcode_cache__`, all.names = TRUE), envir = `__DTAtools_transcode_cache__`)) {
+    if (identical(same(entry$copy), same(scanned))) {
+      return(list(path = entry$source, fingerprint = entry$fingerprint))
+    }
+  }
+  NULL
+}
+
+#' @title The Delivered Files Behind a Dataset
+#' @inheritParams dta_source_plan
+#' @return A character vector of paths, possibly empty.
+#' @keywords internal
+dta_delivered_files <- function(source) {
+  plan <- dta_source_plan(source)
+  if (is.null(plan)) dta_dataset_source_files(source) else plan$path
+}
+
+#' @title The Files a Lazily Held Table Reads
+#' @param x A table representation.
+#' @return A character vector of paths, possibly empty.
+#' @keywords internal
+dta_lazy_source_files <- function(x) {
+  as.character(unlist(lapply(dta_lazy_sources(x), dta_delivered_files)))
+}
+
+#' @title The Files of a Lazily Held Table That Can Be Asked About
+#' @description
+#' Those on the local file system. The paths of any other one (a subtree of it,
+#' an S3 bucket) mean something only to that file system. For a query or a union
+#' a converted copy that is gone is one of them: only a dataset is re-made.
+#' @param x A table representation.
+#' @return A character vector of paths, possibly empty.
+#' @keywords internal
+dta_local_source_files <- function(x) {
+  local <- Filter(function(source) inherits(source$filesystem, "LocalFileSystem"), dta_lazy_sources(x))
+  files <- as.character(unlist(lapply(local, dta_delivered_files)))
+  if (!inherits(x, "Dataset") || inherits(x, "UnionDataset")) {
+    scanned <- as.character(unlist(lapply(local, function(source) source$files)))
+    files <- union(files, scanned[!file.exists(scanned)])
+  }
+  files
+}
+
+#' @title The Files a Table Reads Through an Outdated Converted Copy
+#' @description
+#' A delivery in another encoding is scanned as a UTF-8 copy. `check()` re-opens
+#' a dataset whose delivery has changed since the copy was made; a query over
+#' such a dataset stays on the old copy.
+#' @param x A table representation.
+#' @return The paths of the delivered files whose copy no longer follows them.
+#' @keywords internal
+dta_outdated_copy_files <- function(x) {
+  plans <- lapply(dta_lazy_sources(x), dta_source_plan)
+  outdated <- Filter(function(plan) {
+    !is.null(plan) && file.exists(plan$path) &&
+      !identical(dta_source_fingerprint(plan$path), plan$fingerprint)
+  }, plans)
+  as.character(unlist(lapply(outdated, `[[`, "path")))
+}
+
+#' @title The Identity of What a Lazily Held Table Reads
+#' @description
+#' Size and modification time of each of [dta_local_source_files()]. `check()`
+#' records it beside the verdict, and everything that reads the rows again
+#' compares: it says whether the delivery is still the one the verdict is about.
+#' It is not the change signal `check()` skips by, which a query does not have:
+#' another filter over the same files is another table.
+#' @param x A table representation.
+#' @return A character vector named by path, or `NULL` for a table that reads no
+#'   file.
+#' @keywords internal
+dta_table_source_signal <- function(x) {
+  files <- unique(dta_local_source_files(x))
+  if (length(files) == 0) {
+    return(NULL)
+  }
+  info <- file.info(files)
+  stats::setNames(sprintf("%.17g %.17g", info$size, as.numeric(info$mtime)), files)
+}
+
+#' @title The Files of a Checked Table That Are No Longer What Was Checked
+#' @param x A table representation.
+#' @param validated The source signal `check()` recorded, or `NULL` when the
+#'   table was not checked or reads no file.
+#' @return Their paths, those no longer there among them. None for a table that
+#'   was not checked, or that reads no local file now (its rows were collected
+#'   into memory, say).
+#' @keywords internal
+dta_changed_files <- function(x, validated) {
+  now <- dta_table_source_signal(x)
+  if (is.null(validated) || is.null(now)) {
+    return(character(0))
+  }
+  before <- validated[names(now)]
+  # A file that is not there is changed even when check() did not find it
+  # either: a converted copy of it would otherwise still be read.
+  unique(c(names(now)[is.na(before) | before != now | !file.exists(names(now))], dta_outdated_copy_files(x)))
+}
+
+#' @title Make a Dataset's Cleaned-Up Converted Copy Again
+#' @param x A table representation.
+#' @return `x`, or for a dataset whose converted copy is gone the dataset opened
+#'   on a new one, as `check()` would open it.
+#' @keywords internal
+dta_restore_copy <- function(x) {
+  if (inherits(x, "Dataset") && !is.null(attr(x, dta_dataset_transcode_key, exact = TRUE)) &&
+    !all(file.exists(x$files))) {
+    return(dta_refresh_transcoded_dataset(x))
+  }
+  x
+}
+
+#' @title Refuse to Read the Rows of a Changed Delivery
+#' @inheritParams dta_changed_files
+#' @return `NULL`, invisibly; aborts with a `dta_delivery_changed` error when
+#'   [dta_changed_files()] names any.
+#' @keywords internal
+dta_refuse_changed_delivery <- function(x, validated) {
+  delivered <- basename(dta_changed_files(x, validated))
+  if (length(delivered) == 0) {
+    return(invisible(NULL))
+  }
+  cli::cli_abort(
+    "The delivered file{?s} {.file {delivered}} {?was/were} changed or removed after {?it was/they were} validated; run {.fn check} again.",
+    class = "dta_delivery_changed"
+  )
 }
 
 #' @title Is This Table Lazy?

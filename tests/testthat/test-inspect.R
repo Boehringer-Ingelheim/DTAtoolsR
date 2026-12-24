@@ -455,6 +455,8 @@ test_that("explain_messages() does not call a value missing when the detail of a
   expect_true(all(
     cols$actual[shows_value] == "The offending value could not be read: simulated failure {not interpolated}"
   ))
+  # without the constraint, the finding's own message stands for it
+  expect_identical(cols$should_be[shows_value], cols$problem[shows_value])
 })
 
 test_that("explain_messages() does not call the value of an import finding missing when it could not be read", {

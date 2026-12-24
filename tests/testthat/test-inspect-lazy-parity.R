@@ -355,3 +355,322 @@ test_that("the shared read shows each message its own columns, whatever order th
     expect_identical(unname(unlist(lapply(shown, as.character))), c("2", "a2", "b2", "c2", "d2", "e2", "f2"), info = stream)
   }
 })
+
+test_that("inspect() refuses the rows of a streamed table once its file is rewritten or removed", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "pl.csv")
+  delivered <- c("ID,AGE,SEX", "a,30,M", "b,70,M", "c,40,X")
+  writeLines(delivered, path)
+  specs <- DTAColumnSpecCollection(
+    columns = list(
+      ID = DTAColumnSpec(id = "ID", type = "SAS Char"),
+      AGE = DTAColumnSpec(id = "AGE", type = "SAS Num"),
+      SEX = DTAColumnSpec(id = "SEX", type = "SAS Char", values = c("M", "F"))
+    ),
+    rules = list(DTARuleFactory("age_range", "col_range", columns = "AGE", min = 18, max = 65))
+  )
+  ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = "pl.csv")))
+  ds <- load_file(ds, file = path, handler_index = 1, stream = "always")
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  msgs <- messages(ds, as_tibble = FALSE)
+  cell <- msgs$id[msgs$source == "columnspec"]
+  rule <- msgs$id[msgs$source == "rule"]
+
+  # Row 3 holds SEX "X"; row 2 holds AGE 70.
+  expect_identical(inspect(ds, id = cell, as_tibble = FALSE)$context_SEX, "X")
+  expect_identical(inspect(ds, id = rule, as_tibble = FALSE)$failing_AGE, 70)
+  explained <- suppressMessages(explain_messages(ds))
+  expect_identical(explained$should_be[explained$source == "columnspec"], "Must be one of: M, F.")
+
+  changes <- list(
+    rewritten = function() writeLines(c(delivered[[1]], "z,1,F", "y,2,F", "x,3,F", "w,4,F"), path),
+    removed = function() unlink(path)
+  )
+  for (change in changes) {
+    change()
+    expect_error(inspect(ds, id = cell), "pl.csv", fixed = TRUE, class = "dta_delivery_changed")
+    expect_error(inspect(ds, id = rule), class = "dta_delivery_changed")
+    # All messages at once take the shared read.
+    expect_error(inspect(ds), class = "dta_delivery_changed")
+    # What was to be there is still told; what is there now is not.
+    now <- suppressMessages(explain_messages(ds))
+    expect_identical(now$should_be, explained$should_be)
+    expect_match(
+      now$actual[now$source == "columnspec"],
+      "^The offending value could not be read: .*pl[.]csv"
+    )
+    expect_match(
+      now$actual[now$source == "rule"],
+      "^The offending rows could not be read: .*pl[.]csv"
+    )
+  }
+
+  # Checking again makes the findings and the rows one again.
+  writeLines(c(delivered[[1]], "a,30,M", "d,80,M"), path)
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  again <- messages(ds, as_tibble = FALSE)
+  expect_identical(inspect(ds, id = again$id, as_tibble = FALSE)$failing_AGE, 80)
+})
+
+age_specs <- function() {
+  DTAColumnSpecCollection(
+    columns = list(
+      ID = DTAColumnSpec(id = "ID", type = "SAS Char"),
+      AGE = DTAColumnSpec(id = "AGE", type = "SAS Num")
+    ),
+    rules = list(DTARuleFactory("age_range", "col_range", columns = "AGE", min = 18, max = 65))
+  )
+}
+
+test_that("a query over a streamed file is refused once the file changes, as the file itself is", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "pl.csv")
+  writeLines(c("ID,AGE", "a,30", "b,70"), path)
+  specs <- age_specs()
+  query <- dplyr::select(arrow::open_dataset(path, format = "csv"), ID, AGE)
+  ds <- DTADataSetTabular(id = "d", specs = specs, tables = list(t = query))
+  export <- file.path(dir, "out.tsv")
+  write <- function(x) write_table_to_file(x, table = "t", filename = export, quiet = TRUE, get_md5sum = FALSE)
+
+  # Not yet checked: there is no verdict a new file could belie.
+  write(ds)
+  expect_identical(readLines(export), c("ID\tAGE", "a\t30", "b\t70"))
+  unlink(export)
+
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  rule <- messages(ds, as_tibble = FALSE)$id
+  expect_identical(as.numeric(inspect(ds, id = rule, as_tibble = FALSE)$failing_AGE), 70)
+
+  writeLines(c("ID,AGE", "y,19", "z,99", "w,20"), path)
+  expect_error(inspect(ds, id = rule), "pl.csv", fixed = TRUE, class = "dta_delivery_changed")
+  expect_error(write(ds), "pl.csv", fixed = TRUE, class = "dta_delivery_changed")
+  expect_false(file.exists(export))
+  inputs <- DTAtools:::.report_inputs_df(DTA(datasets = list(d = ds), metadata = create_example_DTAMetaData()))
+  expect_identical(inputs$`Size (bytes)`, "changed since validation")
+
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  write(ds)
+  expect_identical(readLines(export), c("ID\tAGE", "w\t20", "y\t19", "z\t99"))
+})
+
+test_that("rows already held or loaded again are exported, whatever became of the file", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "pl.csv")
+  writeLines(c("ID", "a"), path)
+  specs <- DTAColumnSpecCollection(columns = list(ID = DTAColumnSpec(id = "ID", type = "SAS Char")))
+  ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = "pl.csv")))
+  ds <- check(load_file(ds, file = path, handler_index = 1, stream = "always"), persist = FALSE, quiet = TRUE)
+  collected <- ds
+  collected@tables[[1]] <- dplyr::compute(collected@tables[[1]])
+
+  writeLines(c("ID", "b", "c"), path)
+  export <- file.path(dir, "out.tsv")
+  write <- function(x) {
+    write_table_to_file(x, table = names(tables(x))[[1]], filename = export, quiet = TRUE, get_md5sum = FALSE)
+  }
+  expect_error(write(ds), class = "dta_delivery_changed")
+  write(collected)
+  expect_identical(readLines(export), c("ID", "a"))
+  unlink(export)
+  write(load_file(ds, file = path, handler_index = 1, stream = "always"))
+  expect_identical(readLines(export), c("ID", "b", "c"))
+})
+
+test_that("of a joined query's files the changed one is named, and a removed one fails the check", {
+  dir <- withr::local_tempdir()
+  writeLines(c("ID,AGE", "a,30", "b,70"), file.path(dir, "a.csv"))
+  writeLines(c("ID,ARM", "a,x", "b,y"), file.path(dir, "b.csv"))
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char"),
+    AGE = DTAColumnSpec(id = "AGE", type = "SAS Num"),
+    ARM = DTAColumnSpec(id = "ARM", type = "SAS Char")
+  ))
+  open <- function(name) arrow::open_dataset(file.path(dir, name), format = "csv")
+  joined <- dplyr::left_join(open("a.csv"), open("b.csv"), by = "ID")
+  ds <- check(DTADataSetTabular(id = "d", specs = specs, tables = list(t = joined)), persist = FALSE, quiet = TRUE)
+
+  writeLines(c("ID,ARM", "a,z", "b,z", "c,z"), file.path(dir, "b.csv"))
+  export <- file.path(dir, "out.tsv")
+  refused <- expect_error(
+    write_table_to_file(ds, table = "t", filename = export, quiet = TRUE, get_md5sum = FALSE),
+    class = "dta_delivery_changed"
+  )
+  expect_match(conditionMessage(refused), "b.csv", fixed = TRUE)
+  expect_no_match(conditionMessage(refused), "a.csv", fixed = TRUE)
+  inputs <- DTAtools:::.report_inputs_df(DTA(datasets = list(d = ds), metadata = create_example_DTAMetaData()))
+  expect_identical(inputs$`Size (bytes)` == "changed since validation", c(FALSE, TRUE))
+
+  invisible(gc())
+  unlink(file.path(dir, "b.csv"))
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_match(paste(unlist(messages(ds, as_tibble = FALSE)), collapse = " "), "b[.]csv' not found")
+})
+
+test_that("a query over a converted delivery is not judged on the copy of an old file", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "latin.csv")
+  writeLines(c("ID,AGE", "a,30", "b,70"), path)
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char"),
+    AGE = DTAColumnSpec(id = "AGE", type = "SAS Num")
+  ))
+  ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = "latin.csv", encoding = "latin1")))
+  ds <- load_file(ds, file = path, handler_index = 1, stream = "always")
+  ds@tables[[1]] <- dplyr::select(ds@tables[[1]], ID, AGE)
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_length(messages(ds, as_tibble = FALSE)$id, 0)
+
+  writeLines(c("ID,AGE", "z,99", "y,98", "w,97"), path)
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_match(paste(unlist(messages(ds, as_tibble = FALSE)), collapse = " "), "changed after it was loaded")
+  expect_error(
+    write_table_to_file(ds, table = names(tables(ds))[[1]], filename = file.path(dir, "out.tsv"), quiet = TRUE),
+    class = "dta_delivery_changed"
+  )
+})
+
+test_that("a table on a file system that is not the local one is judged, not taken for missing", {
+  dir <- withr::local_tempdir()
+  dir.create(file.path(dir, "sub"))
+  writeLines(c("ID,AGE", "a,30", "b,70"), file.path(dir, "sub", "a.csv"))
+  specs <- age_specs()
+  data <- arrow::open_dataset(arrow::SubTreeFileSystem$create(dir)$path("sub"), format = "csv")
+  for (table in list(data, dplyr::select(data, ID, AGE))) {
+    ds <- check(DTADataSetTabular(id = "d", specs = specs, tables = list(t = table)), persist = FALSE, quiet = TRUE)
+    found <- messages(ds, as_tibble = FALSE)
+    expect_identical(found$rule_id, "age_range")
+    expect_identical(as.numeric(inspect(ds, id = found$id, as_tibble = FALSE)$failing_AGE), 70)
+    inputs <- DTAtools:::.report_inputs_df(DTA(datasets = list(d = ds), metadata = create_example_DTAMetaData()))
+    expect_identical(inputs$`Size (bytes)`, "not available")
+  }
+
+  # Nothing there can be dated, so a table is judged anew every time.
+  ds <- check(DTADataSetTabular(id = "d", specs = specs, tables = list(t = data)), persist = FALSE, quiet = TRUE)
+  invisible(gc())
+  writeLines(c("ID,AGE", "a,30", "b,40"), file.path(dir, "sub", "a.csv"))
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_identical(NROW(messages(ds, as_tibble = FALSE)), 0L)
+})
+
+# A Latin-1 delivery loaded in a stream, which scans a UTF-8 copy.
+converted_delivery <- function(path, lines = c("ID,AGE", "a,30", "b,70")) {
+  writeLines(lines, path)
+  specs <- age_specs()
+  ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = basename(path), encoding = "latin1")))
+  load_file(ds, file = path, handler_index = 1, stream = "always")
+}
+export_of <- function(ds) {
+  out <- withr::local_tempfile()
+  write_table_to_file(ds, table = names(tables(ds))[[1]], filename = out, quiet = TRUE, get_md5sum = FALSE)
+  readLines(out)
+}
+said_by <- function(ds) paste(unlist(messages(ds, as_tibble = FALSE)), collapse = " ")
+
+test_that("a union of converted deliveries is not judged on the copy of an old file", {
+  dir <- withr::local_tempdir()
+  a <- converted_delivery(file.path(dir, "a.csv"))
+  b <- converted_delivery(file.path(dir, "b.csv"))
+  union <- arrow::open_dataset(list(tables(a)[[1]], tables(b)[[1]]))
+  ds <- check(DTADataSetTabular(id = "d", specs = a@specs, tables = list(t = union)), persist = FALSE, quiet = TRUE)
+  inputs <- function(x) DTAtools:::.report_inputs_df(DTA(datasets = list(d = x), metadata = create_example_DTAMetaData()))
+  expect_identical(basename(inputs(ds)$`Source file`), c("a.csv", "b.csv"))
+
+  writeLines(c("ID,AGE", "z,99", "y,20", "w,41"), file.path(dir, "b.csv"))
+  expect_error(export_of(ds), "b.csv", fixed = TRUE, class = "dta_delivery_changed")
+  expect_identical(inputs(ds)$`Size (bytes)` == "changed since validation", c(FALSE, TRUE))
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_match(said_by(ds), "b[.]csv' changed after it was loaded")
+  expect_error(export_of(ds), class = "dta_delivery_changed")
+})
+
+test_that("the copy of a delivery that is gone is not written out, though it was checked as gone", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "a.csv")
+  ds <- check(converted_delivery(path), persist = FALSE, quiet = TRUE)
+
+  invisible(gc())
+  unlink(path)
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_match(said_by(ds), "a[.]csv' not found")
+  expect_error(export_of(ds), "a.csv", fixed = TRUE, class = "dta_delivery_changed")
+})
+
+test_that("a converted copy that was cleaned up is made again", {
+  dir <- withr::local_tempdir()
+  ds <- check(converted_delivery(file.path(dir, "a.csv")), persist = FALSE, quiet = TRUE)
+
+  invisible(gc())
+  copy <- tables(ds)[[1]]$files
+  unlink(copy)
+  expect_false(file.exists(copy))
+  rule <- messages(ds, as_tibble = FALSE)$id
+  expect_identical(as.numeric(inspect(ds, id = rule, as_tibble = FALSE)$failing_AGE), 70)
+  expect_identical(export_of(ds), c("ID\tAGE", "a\t30", "b\t70"))
+})
+
+test_that("a union is traced to a delivery loaded again, whether or not its old copy could be deleted", {
+  dir <- withr::local_tempdir()
+  a <- converted_delivery(file.path(dir, "a.csv"))
+  b <- converted_delivery(file.path(dir, "b.csv"))
+  union <- arrow::open_dataset(list(tables(a)[[1]], tables(b)[[1]]))
+  ds <- check(DTADataSetTabular(id = "d", specs = a@specs, tables = list(t = union)), persist = FALSE, quiet = TRUE)
+  # An open reader: Windows then refuses to delete the copy.
+  held <- file(tables(b)[[1]]$files, "r")
+  withr::defer(close(held))
+
+  converted_delivery(file.path(dir, "b.csv"), c("ID,AGE", "z,99", "y,20"))
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_match(said_by(ds), "cannot be read")
+  expect_error(export_of(ds), class = "dta_delivery_changed")
+})
+
+test_that("a union or a query whose converted copy was cleaned up fails its own table", {
+  dir <- withr::local_tempdir()
+  a <- converted_delivery(file.path(dir, "a.csv"))
+  b <- converted_delivery(file.path(dir, "b.csv"))
+  held <- list(
+    union = arrow::open_dataset(list(tables(a)[[1]], tables(b)[[1]])),
+    query = dplyr::select(tables(b)[[1]], ID, AGE),
+    there = tables(a)[[1]]
+  )
+  ds <- check(DTADataSetTabular(id = "d", specs = a@specs, tables = held), persist = FALSE, quiet = TRUE)
+  invisible(gc())
+  unlink(tables(b)[[1]]$files)
+
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  found <- messages(ds, as_tibble = FALSE)
+  expect_identical(sum(grepl("dta_transcode_.*' not found", found$message)), 2L)
+  expect_identical(sum(found$rule_id == "age_range"), 1L)
+  expect_error(export_of(ds), class = "dta_delivery_changed")
+})
+
+test_that("a file gone from another file system fails its own table only", {
+  dir <- withr::local_tempdir()
+  for (name in c("a", "b")) {
+    dir.create(file.path(dir, name))
+    writeLines(c("ID,AGE", "a,70"), file.path(dir, name, "x.csv"))
+  }
+  open <- function(name) arrow::open_dataset(arrow::SubTreeFileSystem$create(dir)$path(name), format = "csv")
+  held <- list(gone = open("a"), there = open("b"))
+  invisible(gc())
+  unlink(file.path(dir, "a", "x.csv"))
+
+  ds <- check(DTADataSetTabular(id = "d", specs = age_specs(), tables = held), persist = FALSE, quiet = TRUE)
+  expect_match(said_by(ds), "a/x[.]csv' not found")
+  expect_identical(sum(messages(ds, as_tibble = FALSE)$rule_id == "age_range"), 1L)
+})
+
+test_that("the files behind a query are found through joins, unions and nesting", {
+  dir <- withr::local_tempdir()
+  for (name in c("a.csv", "b.csv")) writeLines(c("ID,AGE", "x,1"), file.path(dir, name))
+  a <- arrow::open_dataset(file.path(dir, "a.csv"), format = "csv")
+  b <- arrow::open_dataset(file.path(dir, "b.csv"), format = "csv")
+  behind <- function(x) basename(DTAtools:::dta_lazy_source_files(x))
+
+  grouped <- dplyr::summarise(dplyr::group_by(a, ID), n = dplyr::n())
+  expect_identical(behind(dplyr::filter(grouped, n > 0)), "a.csv")
+  expect_identical(behind(dplyr::left_join(a, b, by = "ID")), c("a.csv", "b.csv"))
+  expect_identical(behind(dplyr::union_all(a, b)), c("a.csv", "b.csv"))
+  expect_identical(behind(arrow::open_dataset(list(a, b))), c("a.csv", "b.csv"))
+  expect_identical(behind(dplyr::select(arrow::arrow_table(x = 1), x)), character(0))
+})

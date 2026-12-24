@@ -36,8 +36,11 @@ requirements:
   - id: REQ-PERF-003
     text: >
       A validated delivery shall carry through the whole reporting chain: the
-      standalone HTML report, the Word document and the exported data file
-      shall each be produced from the same verdict and shall agree with it.
+      standalone HTML report shall state its verdict and list its findings, the
+      Word document shall describe the declared columns and rules it was
+      checked against, and the exported data file shall hold its rows as they
+      were checked: when a local file behind a lazily held table was changed or
+      removed after the check, none shall be written.
     risk: high
     category: functional
     covers: [write_validation_report, write_dta, write_table_to_file]
@@ -115,18 +118,27 @@ requirements:
 
   - id: REQ-PERF-010
     text: >
-      Peak memory on the streaming path shall grow substantially more slowly
-      than the data: a tenfold increase in rows shall cost no more than three
-      times the peak.
+      The memory a streamed check holds shall not grow with the number of rows:
+      between a delivery and one a hundred times as long, what R holds while the
+      batches are checked and what Arrow holds by the last batch shall each grow
+      by less than 4 bytes per added row, and the peak of R's heap by less than
+      the size of the longer delivery. Excepted are the row errors kept in
+      memory, at most max_errors of each kind, and what a rule has to remember:
+      an entry for every distinct group of a group rule and for every distinct
+      key of a uniqueness rule (LIM-044).
     risk: high
     category: performance
     covers: [validate_file_stream, validation_benchmark]
     source: inst/qualification/docs/validation-plan.md
     notes: >
-      This is the property that makes streaming worth having. If memory grew
-      with the file, the streaming path would offer nothing over reading the
-      whole table, and a delivery larger than memory could not be checked at
-      all.
+      This is the property that makes streaming worth having: the engine never
+      keeps the table through the scan, where the in-memory engine holds it.
+      Memory in use is judged, read after a full collection at every batch. The Arrow share is judged at
+      the last batch, because what Arrow reads ahead of the check is held in its
+      pool before that and does grow with the delivery, up to Arrow's own limit
+      (LIM-043). Four bytes per row is half of what keeping one text or double
+      value of every row takes; keeping less than that, such as one byte of
+      every row, would pass.
 
   - id: REQ-PERF-011
     text: >
@@ -183,8 +195,12 @@ requirements:
 
   - id: REQ-PERF-015
     text: >
-      Repeated validations shall not accumulate memory or leave temporary files
-      behind.
+      Repeated validations shall not accumulate memory. A validation shall
+      leave the session's settings as it found them and leave no file behind,
+      except the two the package keeps for the session: the UTF-8 copy of a
+      delivery declared in another encoding, written once for that delivery,
+      and the row errors past the in-memory limit, written to directories the
+      result names.
     risk: medium
     category: performance
     covers: [check]
