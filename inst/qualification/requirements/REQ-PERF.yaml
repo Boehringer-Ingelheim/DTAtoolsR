@@ -132,13 +132,13 @@ requirements:
     source: inst/qualification/docs/validation-plan.md
     notes: >
       This is the property that makes streaming worth having: the engine never
-      holds the table, where the in-memory engine does. Memory in use is judged,
-      read after a full collection at every batch. The Arrow share is judged at
+      keeps the table through the scan, where the in-memory engine holds it.
+      Memory in use is judged, read after a full collection at every batch. The Arrow share is judged at
       the last batch, because what Arrow reads ahead of the check is held in its
       pool before that and does grow with the delivery, up to Arrow's own limit
       (LIM-043). Four bytes per row is half of what keeping one text or double
-      value of every row takes; keeping less than that, such as one integer
-      column, would pass.
+      value of every row takes; keeping less than that, such as one byte of
+      every row, would pass.
 
   - id: REQ-PERF-011
     text: >

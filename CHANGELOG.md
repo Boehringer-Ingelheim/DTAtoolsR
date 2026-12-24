@@ -70,7 +70,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - `inspect()` on a streamed table, or on a query over a dataset, whose file had
   been rewritten after `check()` showed the new file's rows as those of the old
   findings, and `write_table_to_file()` exported them. Both now stop with a
-  `dta_delivery_changed` error, and the export writes nothing.
+  `dta_delivery_changed` error, and the export writes nothing. A delivery in
+  another encoding that is gone is no longer exported from its converted copy.
   `explain_messages()` says the values and rows could not be read, still naming
   what each column should have held, and the HTML report shows only the
   messages and warns. The report's "Inputs" table says "changed since
@@ -79,9 +80,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - `check()` of a query over a streamed file that had been removed aborted with
   an Arrow error; the table now fails and names the file, as a streamed table
-  does. A query over a delivery in another encoding that had changed was judged
-  on the converted copy of the old file; it now fails and asks to load the file
-  again.
+  does. A query over, or a union of, deliveries in another encoding of which
+  one had changed was judged on the converted copy of the old file; it now fails
+  and asks to load the file again.
+
+- `check()` failed a streamed table over a file system other than the local one
+  (an S3 bucket, a subtree) as "file not found".
+
+- `inspect()` and `write_table_to_file()` raised an Arrow error for a streamed
+  table whose converted copy had been cleaned up; the copy is made again.
 
 - `explain_messages()` printed "Must be one of: .", "Must be of type: ." or
   "Must be at most  character(s)." for a finding whose rows could not be read.

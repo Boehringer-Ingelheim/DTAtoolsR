@@ -14,7 +14,7 @@ A character vector named by path, or \code{NULL} for a table that reads no
 file.
 }
 \description{
-Size and modification time of each of \code{\link[=dta_lazy_source_files]{dta_lazy_source_files()}}. \code{check()}
+Size and modification time of each of \code{\link[=dta_local_source_files]{dta_local_source_files()}}. \code{check()}
 records it beside the verdict, and everything that reads the rows again
 compares: it says whether the delivery is still the one the verdict is about.
 It is not the change signal \code{check()} skips by, which a query does not have:

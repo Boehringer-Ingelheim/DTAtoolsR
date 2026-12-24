@@ -525,6 +525,88 @@ test_that("a query over a converted delivery is not judged on the copy of an old
   )
 })
 
+test_that("a table on a file system that is not the local one is judged, not taken for missing", {
+  dir <- withr::local_tempdir()
+  dir.create(file.path(dir, "sub"))
+  writeLines(c("ID,AGE", "a,30", "b,70"), file.path(dir, "sub", "a.csv"))
+  specs <- DTAColumnSpecCollection(
+    columns = list(
+      ID = DTAColumnSpec(id = "ID", type = "SAS Char"),
+      AGE = DTAColumnSpec(id = "AGE", type = "SAS Num")
+    ),
+    rules = list(DTARuleFactory("age_range", "col_range", columns = "AGE", min = 18, max = 65))
+  )
+  data <- arrow::open_dataset(arrow::SubTreeFileSystem$create(dir)$path("sub"), format = "csv")
+  for (table in list(data, dplyr::select(data, ID, AGE))) {
+    ds <- check(DTADataSetTabular(id = "d", specs = specs, tables = list(t = table)), persist = FALSE, quiet = TRUE)
+    found <- messages(ds, as_tibble = FALSE)
+    expect_identical(found$rule_id, "age_range")
+    expect_identical(as.numeric(inspect(ds, id = found$id, as_tibble = FALSE)$failing_AGE), 70)
+  }
+})
+
+# A Latin-1 delivery loaded in a stream, which scans a UTF-8 copy.
+converted_delivery <- function(path, lines = c("ID,AGE", "a,30", "b,70")) {
+  writeLines(lines, path)
+  specs <- DTAColumnSpecCollection(
+    columns = list(
+      ID = DTAColumnSpec(id = "ID", type = "SAS Char"),
+      AGE = DTAColumnSpec(id = "AGE", type = "SAS Num")
+    ),
+    rules = list(DTARuleFactory("age_range", "col_range", columns = "AGE", min = 18, max = 65))
+  )
+  ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = basename(path), encoding = "latin1")))
+  load_file(ds, file = path, handler_index = 1, stream = "always")
+}
+export_of <- function(ds) {
+  out <- withr::local_tempfile()
+  write_table_to_file(ds, table = names(tables(ds))[[1]], filename = out, quiet = TRUE, get_md5sum = FALSE)
+  readLines(out)
+}
+said_by <- function(ds) paste(unlist(messages(ds, as_tibble = FALSE)), collapse = " ")
+
+test_that("a union of converted deliveries is not judged on the copy of an old file", {
+  dir <- withr::local_tempdir()
+  a <- converted_delivery(file.path(dir, "a.csv"))
+  b <- converted_delivery(file.path(dir, "b.csv"))
+  union <- arrow::open_dataset(list(tables(a)[[1]], tables(b)[[1]]))
+  ds <- check(DTADataSetTabular(id = "d", specs = a@specs, tables = list(t = union)), persist = FALSE, quiet = TRUE)
+  inputs <- function(x) DTAtools:::.report_inputs_df(DTA(datasets = list(d = x), metadata = create_example_DTAMetaData()))
+  expect_identical(basename(inputs(ds)$`Source file`), c("a.csv", "b.csv"))
+
+  writeLines(c("ID,AGE", "z,99", "y,20", "w,41"), file.path(dir, "b.csv"))
+  expect_error(export_of(ds), "b.csv", fixed = TRUE, class = "dta_delivery_changed")
+  expect_identical(inputs(ds)$`Size (bytes)` == "changed since validation", c(FALSE, TRUE))
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_match(said_by(ds), "b[.]csv' changed after it was loaded")
+  expect_error(export_of(ds), class = "dta_delivery_changed")
+})
+
+test_that("the copy of a delivery that is gone is not written out, though it was checked as gone", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "a.csv")
+  ds <- check(converted_delivery(path), persist = FALSE, quiet = TRUE)
+
+  invisible(gc())
+  unlink(path)
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_match(said_by(ds), "a[.]csv' not found")
+  expect_error(export_of(ds), "a.csv", fixed = TRUE, class = "dta_delivery_changed")
+})
+
+test_that("a converted copy that was cleaned up is made again", {
+  dir <- withr::local_tempdir()
+  ds <- check(converted_delivery(file.path(dir, "a.csv")), persist = FALSE, quiet = TRUE)
+
+  invisible(gc())
+  copy <- tables(ds)[[1]]$files
+  unlink(copy)
+  expect_false(file.exists(copy))
+  rule <- messages(ds, as_tibble = FALSE)$id
+  expect_identical(as.numeric(inspect(ds, id = rule, as_tibble = FALSE)$failing_AGE), 70)
+  expect_identical(export_of(ds), c("ID\tAGE", "a\t30", "b\t70"))
+})
+
 test_that("the files behind a query are found through joins, unions and nesting", {
   dir <- withr::local_tempdir()
   for (name in c("a.csv", "b.csv")) writeLines(c("ID,AGE", "x,1"), file.path(dir, name))

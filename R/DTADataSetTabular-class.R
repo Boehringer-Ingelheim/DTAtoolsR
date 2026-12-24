@@ -533,6 +533,7 @@ write_table_to_file <- function(
   table_data <- DTADataSetTabular@tables[[table]]
   # A lazy table is read from its files now: after check(), they have to be the
   # ones that were checked.
+  table_data <- dta_restore_copy(table_data)
   dta_refuse_changed_delivery(table_data, DTADataSetTabular@validation_index[[table]]$source_signal)
   # Named in a refusal, before arranging turns a lazy table into a query that
   # no longer knows the file it reads.
@@ -1240,16 +1241,18 @@ dta_load_tabular <- function(x, file, handler, name, stream, column_names = NULL
 # and the copy is neither what the user delivered nor what they can act on. Read
 # from `$files` this reported an absent delivery by a `tempdir()` path the user
 # never chose, and reported an absent COPY -- which is the session's own
-# housekeeping, not a delivery failure -- as though the data had gone. A missing
-# copy is instead re-made by `dta_refresh_transcoded_dataset()`, which runs
-# immediately before this in `check()`.
+# housekeeping, not a delivery failure -- as though the data had gone. The
+# missing copy of a dataset is instead re-made by
+# `dta_refresh_transcoded_dataset()`, which runs immediately before this in
+# `check()`. Only files of the local file system are asked about: the paths of
+# any other are not ones `file.exists()` knows.
 #
 # Returns `character(0)` -- "nothing missing, carry on" -- for every other
 # holding and whenever the file list cannot be read at all. An unfamiliar
 # holding is a reason to fall back to scanning, not a reason to fail.
 #' @keywords internal
 dta_missing_table_files <- function(table) {
-  files <- dta_lazy_source_files(table)
+  files <- dta_local_source_files(table)
   files[!file.exists(files)]
 }
 

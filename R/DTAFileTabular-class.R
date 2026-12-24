@@ -715,6 +715,9 @@ dta_transcode_to_utf8 <- function(path, encoding) {
   dta_refuse_wide_encoding(encoding, path)
 
   source <- normalizePath(path, winslash = "/", mustWork = FALSE)
+  # Taken before the read, so a file rewritten while it is converted counts as
+  # changed.
+  fingerprint <- dta_source_fingerprint(path)
 
   key <- dta_hash_object(list(
     path = source,
@@ -839,7 +842,7 @@ dta_transcode_to_utf8 <- function(path, encoding) {
   dta_transcode_cache_evict(source)
   assign(
     key,
-    list(source = source, copy = destination),
+    list(source = source, copy = destination, fingerprint = fingerprint),
     envir = `__DTAtools_transcode_cache__`
   )
   destination

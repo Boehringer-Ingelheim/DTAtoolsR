@@ -1437,6 +1437,7 @@ dta_inspect_table_frame <- function(tbl, columns = NULL, max_row = NULL, specs =
 
   # The table is read again from its files. What a rewritten or removed file
   # holds now is not what the findings are about.
+  tbl <- dta_restore_copy(tbl)
   dta_refuse_changed_delivery(tbl, validated)
 
   frame <- dta_read_lazy_frame(tbl, columns = columns, max_row = max_row, rows = rows)

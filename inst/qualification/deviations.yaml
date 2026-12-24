@@ -1256,8 +1256,9 @@ limitations:
       over a dataset before the scan, and in R where it does not (with
       fail_fast, for a query or a one-shot stream, for a logical key column or
       one the source does not hold as text, when Arrow's count fails as it does
-      for a numeric key holding a value that is no number, or with
-      DTAtools.stream_arrow_unique = FALSE). The row-key rule of a matrix
+      for a numeric key holding a value that is no number, for an integer key
+      holding a hexadecimal value or -2147483648, whose count by Arrow is
+      withdrawn, or with DTAtools.stream_arrow_unique = FALSE). The row-key rule of a matrix
       dataset is a uniqueness rule with one key per row. A delivery with
       millions of groups or keys needs that memory whatever the batch size. The
       memory case measures a delivery whose one uniqueness rule Arrow counts,

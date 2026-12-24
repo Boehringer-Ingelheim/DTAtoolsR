@@ -13,8 +13,9 @@ dta_changed_files(x, validated)
 table was not checked or reads no file.}
 }
 \value{
-Their paths. None for a table that was not checked, or that reads no
-file now (its rows were collected into memory, say).
+Their paths, those no longer there among them. None for a table that
+was not checked, or that reads no local file now (its rows were collected
+into memory, say).
 }
 \description{
 The Files of a Checked Table That Are No Longer What Was Checked
