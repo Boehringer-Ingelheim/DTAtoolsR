@@ -371,7 +371,10 @@ requirements:
       TRUE or FALSE for empty. A missing value does not count as a value for
       the single-value operators or range; a missing member of in or not_in
       is allowed, and matches missing values; an empty YAML entry (~) is a
-      missing member.
+      missing member. A rule that names a column twice in a condition or
+      consequent, or an operator twice for one column, shall be rejected when
+      it is constructed, with a condition of class
+      dta_condition_duplicate_error.
     risk: high
     category: functional
     covers: [DTARuleColCondition, DTARuleGroupCondition]
@@ -533,7 +536,11 @@ requirements:
       passed. A date bound on a date-time column shall be read in the time zone
       of the column, and a time that does not exist in that zone shall leave
       the rule not evaluated. On a date or date-time column, the values of
-      equals, not_equals, in and not_in shall be read as such bounds.
+      equals, not_equals, in and not_in shall be read as such bounds. A bound
+      given in R as a Date on a date-time column shall be read as its midnight
+      in the column's time zone, and one given as a date-time on a Date column
+      as its date when it is a midnight, and otherwise leave the rule not
+      evaluated.
     risk: high
     category: functional
     covers: [rule_check_col_condition]
@@ -582,3 +589,18 @@ requirements:
       without testing anything, hence the warning. On a date-time
       column 2025-01-31 does not match the cell 2025-01-31 00:00:00, and a value
       with a space does not match a cell with a T.
+
+  - id: REQ-RULE-045
+    text: >
+      A 64-bit integer (bit64 integer64) in the data, in the permitted values
+      or a bound of a column, or in a rule shall be compared with a number
+      exactly: no fraction is cut off either side, and a value beyond 2^53 is
+      not rounded to a double.
+    risk: high
+    category: integrity
+    covers: [rule_check_col_condition, rule_check_range, validate_table, check]
+    source: R/00_helpers.R (dta_compare, dta_in, dta_without_int64)
+    notes: >
+      No file read produces a 64-bit integer; data and rules built in R can
+      hold one. bit64 converts the other side of a comparison to 64 bits first,
+      under which 1.5 was not greater than 1.

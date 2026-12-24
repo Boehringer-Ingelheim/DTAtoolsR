@@ -580,9 +580,10 @@ requirements:
       at severity error, for the negated operators as well. It shall report a
       range rule on an R logical column as rule_range_non_numeric at severity
       error, and an operand written as an unquoted YAML true or false against a
-      column of any type but logical (R character, R numeric, SAS Char) as
-      rule_condition_value_unfit at severity error. A specification with such
-      an error shall not be built.
+      column of any type but logical (R character, R numeric, SAS Char), or of
+      no declared type, as rule_condition_value_unfit at severity error: for
+      equals, not_equals, in, not_in and pattern, also when it stands in a list
+      beside text. A specification with such an error shall not be built.
     risk: high
     category: functional
     covers: [lint_dta, DTAColumnSpecCollection]

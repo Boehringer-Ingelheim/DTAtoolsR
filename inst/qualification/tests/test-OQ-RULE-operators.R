@@ -678,3 +678,85 @@ test_that("OQ-RULE-070 | a pattern that cannot be matched against a value leaves
   qa_step("a value that is not valid UTF-8", "not evaluated", run(broken))
   qa_step("control: a value that plainly does not match is evaluated", "evaluated", run("abc"))
 })
+
+test_that("OQ-RULE-071 | a date bound on a date-time column, and a date-time bound on a date column, are not compared in seconds | REQ-RULE-041", {
+  # In Berlin, 1 January 2025 begins at midnight local time. The three rows are
+  # before it, exactly on it and ten hours after it.
+  times <- data.frame(
+    A = as.POSIXct(c("2024-12-31 23:00", "2025-01-01 00:00", "2025-01-01 10:00"), tz = "Europe/Berlin"),
+    B = "n", stringsAsFactors = FALSE
+  )
+  day <- as.Date("2025-01-01")
+  selected <- function(clause, frame) {
+    result <- rule_check_col_condition(ro_if_a(clause), frame)
+    if (isTRUE(result$valid)) 0L else as.integer(sub("^.*: ([0-9]+) rows.*$", "\\1", result$message))
+  }
+  qa_step("greater than the day selects the last row only", 1L, selected(list(greater = day), times))
+  qa_step("equals the day selects the row at midnight", 1L, selected(list(equals = day), times))
+  qa_step("less than the day selects the first row only", 1L, selected(list(less = day), times))
+
+  days <- data.frame(
+    A = as.Date(c("2024-12-31", "2025-01-01", "2025-01-02")),
+    B = "n", stringsAsFactors = FALSE
+  )
+  midnight <- as.POSIXct("2025-01-01", tz = "UTC")
+  qa_step("less than a midnight selects the day before it", 1L, selected(list(less = midnight), days))
+  qa_step("not_equals a midnight selects the two other days", 2L, selected(list(not_equals = midnight), days))
+  qa_step(
+    "ten o'clock is no date, so the rule is not evaluated",
+    "not evaluated",
+    ro_class_of(rule_check_col_condition(ro_if_a(list(less = midnight + 36000)), days))
+  )
+})
+
+test_that("OQ-RULE-072 | a column or an operator given twice in a clause is refused | REQ-RULE-033", {
+  build <- function(then) {
+    tryCatch(
+      {
+        DTARuleColCondition(id = "r", condition = list(K = list(equals = "1")), then = then)
+        "built"
+      },
+      dta_condition_duplicate_error = function(e) "refused"
+    )
+  }
+  qa_step(
+    "a column named twice",
+    "refused", build(list(A = list(greater = 0), A = list(less = 5)))
+  )
+  qa_step("min given twice", "refused", build(list(A = list(min = 0, min = 5))))
+  qa_step("an operator given twice", "refused", build(list(A = list(greater = 0, greater = 5))))
+  qa_step("control: min and max together", "built", build(list(A = list(min = 0, max = 5))))
+})
+
+test_that("OQ-RULE-073 | a 64-bit integer is compared with a number exactly, in rules, codelists and bounds | REQ-RULE-045", {
+  one <- bit64::as.integer64(1)
+  # A maximum of 1 as a 64-bit integer: 0.5 and 1 are within it, 1.5 is not.
+  frame <- data.frame(A = c(0.5, 1, 1.5), stringsAsFactors = FALSE)
+  rule <- DTARuleColRange(id = "r", columns = "A", min = 0, max = one)
+  qa_step("a range up to 1 fails one row", FALSE, rule_check_range(rule, frame)$valid)
+  qa_step("and it is the row holding 1.5", c(FALSE, FALSE, TRUE), dta_range_violated(rule, frame))
+
+  # 2^53 + 1 is no double. As one it would round to 2^53, which the data holds.
+  big <- DTARuleColCondition(
+    id = "c",
+    condition = list(A = list(`in` = list(bit64::as.integer64("9007199254740993")))),
+    then = list(B = list(equals = "y"))
+  )
+  qa_check(
+    "2^53 is not in a list holding 2^53 + 1",
+    isTRUE(rule_check_col_condition(big, data.frame(A = 2^53, B = "n"))$valid)
+  )
+
+  # 64-bit data against a fractional bound and a codelist of doubles.
+  specs <- DTAColumnSpecCollection(columns = list(
+    LOW = DTAColumnSpec(id = "LOW", type = "SAS Num", nullable = FALSE),
+    CODE = DTAColumnSpec(id = "CODE", type = "SAS Num", nullable = FALSE, values = c(100000, 2))
+  ), rules = list(DTARuleColRange(id = "r", columns = "LOW", min = 0.5, max = 10)))
+  data <- data.frame(LOW = bit64::as.integer64(c(0, 1)), CODE = bit64::as.integer64(c(100000, 2)))
+  found <- validate_table_detailed(specs, data, verbose = FALSE)
+  qa_step(
+    "0 is below a minimum of 0.5, and 100000 is in the list",
+    c(columnspec = 0L, rule = 1L),
+    c(columnspec = found$n_columnspec_errors, rule = found$n_rule_errors)
+  )
+})

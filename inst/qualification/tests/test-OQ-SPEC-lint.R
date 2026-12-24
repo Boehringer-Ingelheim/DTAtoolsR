@@ -717,3 +717,27 @@ test_that("OQ-SPEC-068 | lint_dta reports a file name pattern that is not a regu
     as.list(from_object[from_object$code == "file_pattern_invalid", c("code", "dataset")])
   )
 })
+
+test_that("OQ-SPEC-075 | an operand YAML reads as true or false is an error on a column of no declared type, in a list and as a pattern | REQ-SPEC-036", {
+  on_code <- function(op, value, type = NULL) {
+    lint_dta(list(
+      columns = list(
+        c(list(id = "CODE"), if (!is.null(type)) list(type = type)),
+        list(id = "ID", type = "SAS Char", length = 5)
+      ),
+      rules = list(list(
+        id = "r1", type = "col_condition",
+        condition = list(CODE = stats::setNames(list(value), op)),
+        then = list(ID = list(empty = FALSE))
+      ))
+    ))
+  }
+  codes <- function(out) paste(out$code, out$severity, sep = ":")
+  refused <- "rule_condition_value_unfit:error"
+  for (op in c("equals", "not_equals", "pattern")) {
+    qa_step(sprintf("%s false on a column without a type", op), refused, codes(on_code(op, FALSE)))
+  }
+  qa_step("in [false, U] on a column without a type", refused, codes(on_code("in", list(FALSE, "U"))))
+  qa_step("not_in [U, true] on a SAS Char column", refused, codes(on_code("not_in", list("U", TRUE), "SAS Char")))
+  qa_step("control: the quoted text N", character(0), codes(on_code("equals", "N")))
+})

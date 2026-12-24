@@ -32,7 +32,10 @@ itself, so an inconsistent specification can never exist as an object.
 }
 \section{Codes}{
 
-Errors: \code{yaml_unreadable}, \code{document_field_unknown} (a top-level key other
+Errors: \code{yaml_unreadable}, \code{yaml_value_rewritten} (a YAML file writes,
+without quotes, a whole number that is read as another value: with a leading
+zero, as octal; with \verb{0x}, as hexadecimal; with a leading \code{+}; or beyond the
+32-bit range or with a comma, as missing), \code{document_field_unknown} (a top-level key other
 than \code{metadata}, \code{containers} and \code{datasets}), \code{metadata_invalid},
 \code{dataset_invalid}, \code{dataset_field_unknown} (a dataset key no dataset type
 has, a misspelt or abbreviated one included), \code{key_duplicate} (the document,

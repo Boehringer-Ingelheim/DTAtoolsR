@@ -81,8 +81,12 @@ ends the cell, or is followed by white space (a no-break space included), by
 one of \verb{( [ , ; : ! ) ]}, by a full stop that ends the cell or is followed
 by white space, or by a hyphen, en dash or em dash that is followed by white
 space; whatever comes after is a qualifier and is ignored, as in \verb{Yes (if consented)}, \verb{Yes!} or \verb{No. Not applicable}. A cell that, after the word and
-white space, goes on with a slash, a bar or the word \code{or} or \code{oder} lists
-both choices and is no answer (\code{Y / N}, \verb{Yes or No}, \code{N / A}). An empty cell
+white space, goes on with a slash, a bar (their look-alikes included) or the
+word \code{or} or \code{oder} lists both choices and is no answer (\code{Y / N}, \verb{Yes or No},
+\code{N / A}). So is a cell that holds the other answer as a word no other word
+follows directly (\verb{Y, N}, \verb{Yes No}, \verb{Yes and No}, \code{Yes (Y) / No (N)}, but not
+\verb{Yes (no date if ongoing)}), and one that holds a question mark, \code{TBD}, \code{TBC}
+or \verb{to be confirmed} (\code{decided}, \code{determined}). An empty cell
 leaves it unset; any other text aborts with a \code{dta_word_import_error} naming
 the column. That includes those placeholders, \code{N/A}, \code{Y/N}, \code{1}, and the
 words that merely begin with a yes or a no word and run on: \code{N-A}, \code{N.A.},
