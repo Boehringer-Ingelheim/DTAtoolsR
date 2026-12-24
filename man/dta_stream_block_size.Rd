@@ -62,8 +62,8 @@ noise of the 12.9 s at 16 MiB.
 One caveat, since the block is in bytes and the numeric gate is in rows:
 rows per batch is about the block size divided by the width of a row, so
 8 MiB clears 20,000 rows only for files up to roughly 420 bytes a row. A
-much wider file gets smaller batches and less of the benefit, at the same
-cost. Raise the option for those.
+much wider file gets smaller batches and less of the benefit. Raise the
+option for those.
 }
 
 \keyword{internal}

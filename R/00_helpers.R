@@ -245,9 +245,8 @@ dta_backend_types <- function(backend) {
 
 # The CSV read block, in bytes. This is the unit a delimited scan is actually
 # batched in -- see dta_stream_block_size(). Eight times Arrow's own 1 MiB
-# default, because measurement put the cost of the difference at about 50 MB
-# and the benefit at rather more than that; the reasoning is in
-# benchmarks/bench_block_size.R and summarised below.
+# default, which on the benchmark file added about 48 MB to Arrow's pool peak;
+# the reasoning is in benchmarks/bench_block_size.R and summarised below.
 `__DTAtools_stream_block_size_default__` <- 8388608L
 
 #' @title The Read Block a Delimited Scan Is Batched In
@@ -302,8 +301,8 @@ dta_backend_types <- function(backend) {
 #' One caveat, since the block is in bytes and the numeric gate is in rows:
 #' rows per batch is about the block size divided by the width of a row, so
 #' 8 MiB clears 20,000 rows only for files up to roughly 420 bytes a row. A
-#' much wider file gets smaller batches and less of the benefit, at the same
-#' cost. Raise the option for those.
+#' much wider file gets smaller batches and less of the benefit. Raise the
+#' option for those.
 #'
 #' @return A single positive integer number of bytes, from
 #'   `getOption("DTAtools.stream_block_size")`, defaulting to 8 MiB.

@@ -41,7 +41,7 @@
 # The `--cols` sweep is worth running before trusting the default on a wide
 # delivery: rows per batch is about the block divided by the width of a row, so
 # a file at 2 KB a row gets a tenth of the batch this fixture does out of the
-# same 8 MiB, and correspondingly less of the benefit for the same memory.
+# same 8 MiB, and correspondingly less of the benefit.
 
 args <- commandArgs(trailingOnly = TRUE)
 
