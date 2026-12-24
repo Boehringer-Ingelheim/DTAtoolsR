@@ -51,16 +51,17 @@
 
 # ---- Engine access -----------------------------------------------------
 
-# File-local cache: the engine's ~150 KB of helper code is parsed once per R
-# session, not once per validate_template() call.
+# File-local cache: the app's R files are parsed once per R session, not once
+# per validate_template() call.
 .dta_template_engine_cache <- new.env(parent = emptyenv())
 
 # Locate, source, and cache the app's template-engine code.
 #
 # The environment's parent is the PACKAGE namespace (not shiny's, unlike
-# app_env() in the test harness): every function this file actually calls
-# (template_core.R, template_index.R, template_inherit.R, dataset_template.R,
-# party_profiles.R, vocabulary.R) resolves everything it needs either from its own sibling
+# app_env() in the test harness): every .R file in inst/shiny/dta_app/R is
+# sourced, and every function this file actually calls (from template_core.R,
+# template_index.R, template_inherit.R, dataset_template.R, party_profiles.R,
+# vocabulary.R) resolves everything it needs either from its own sibling
 # file in the same sourced environment, or via a namespaced `pkg::fn()` call --
 # none of them call an unqualified shiny/htmltools UI function at the TOP
 # level of the file (only inside function bodies belonging to the UI-only
@@ -1925,8 +1926,8 @@
 # nothing IN IT, and must not trip this.
 #
 # Severity "error", not "warning": inst/extdata/ci/validate-templates.yml's
-# whole CI job is `validate_template(".", strict = TRUE)`, and strict = TRUE
-# only aborts on an error row. Point that job at the wrong path -- a typo, a
+# CI job is `lint_template_repo(".")`, which runs every check here and by
+# default only fails on an error row. Point that job at the wrong path -- a typo, a
 # stale working directory, a checkout that put the templates one level down --
 # and, without this check, the job goes green having validated nothing:
 # exactly the failure a repository linter exists to catch.
@@ -2209,8 +2210,8 @@
 #'
 #' An otherwise-empty directory is reported as an `"error"` (code
 #' `"no_templates"`), not accepted silently: the packaged
-#' `validate-templates.yml` workflow's entire CI job is
-#' `validate_template(".", strict = TRUE)`, and `strict = TRUE` only aborts on
+#' `validate-templates.yml` workflow's CI job is `lint_template_repo(".")`,
+#' which runs every check of this function and by default only fails on
 #' an error row. Point that job at the wrong path -- a typo, a stale working
 #' directory, a checkout that put the templates one level down -- and, without
 #' this check, the job goes green having validated nothing: exactly the

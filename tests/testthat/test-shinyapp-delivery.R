@@ -701,8 +701,6 @@ test_that("discarding one dataset a shared delivery filled frees exactly its fil
   shiny::testServer(app_server_dir(), {
     session$setInputs(dta_file = fi(spec, "spec.yaml"))
     session$setInputs(up_1_1 = fi(a1, "a.zip"))
-    # up_2_1 is dm's slot; in a browser it exists only while dm is the active
-    # dataset, testServer() accepts it regardless.
     session$setInputs(delivery_files = fi(b1, "b.zip"))
     # 83 bytes against the 47 left.
     expect_identical(names(rv$uploads), "ae||1")

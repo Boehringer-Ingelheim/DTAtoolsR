@@ -95,6 +95,43 @@ test_that("OQ-FILE-004 | the quote character protects an embedded delimiter and 
     data.frame(A = c("has, comma", 'has "quote"'), B = c("plain", "x2"), stringsAsFactors = FALSE),
     as.data.frame(t)
   )
+
+  # A line break inside quotes: every seventh of 400 values holds a CR LF.
+  values <- rep(c(rep("aa", 6), "aa\r\nbb"), length.out = 400)
+  cells <- ifelse(values == "aa", values, paste0("\"", values, "\""))
+  p_breaks <- fh_path(dir, "breaks.csv")
+  fh_write_raw(c("ID,VAL", sprintf("S%04d,%s", seq_along(cells), cells)), p_breaks, sep = "\r\n")
+  handler <- DTAFileCSV(filename = "breaks.csv", newlines_in_values = TRUE)
+  read_in_blocks_of <- function(bytes) {
+    withr::local_options(DTAtools.stream_block_size = bytes)
+    as.data.frame(read_file(handler, p_breaks))$VAL
+  }
+
+  qa_step("read in one block, each quoted CR LF is kept", values, read_in_blocks_of(8388608L))
+
+  # The same with the default handler, newlines_in_values = FALSE: here the
+  # break is a bare LF, and the value holds a delimiter after it.
+  split_values <- rep(c(rep("aa", 6), "aa\nb,b"), length.out = 400)
+  split_cells <- ifelse(split_values == "aa", split_values, paste0("\"", split_values, "\""))
+  p_split <- fh_path(dir, "split.csv")
+  fh_write_raw(c("ID,VAL", sprintf("S%04d,%s", seq_along(split_cells), split_cells)), p_split)
+  # a refused read is not the defect, so it counts as no rows
+  rows_in_blocks_of <- function(bytes) {
+    withr::local_options(DTAtools.stream_block_size = bytes)
+    tryCatch(nrow(read_file(DTAFileCSV(filename = "split.csv"), p_split)), error = function(e) 0L)
+  }
+
+  # KNOWN DEFECT, pinned rather than endorsed (DEV-022): at some block sizes a
+  # row is split in two, and the LF of a quoted CR LF is lost. Both must be
+  # observed, so fixing either one fails the run until the entry and this case
+  # are brought up to date; once neither is left, assert the values as written
+  # at every size.
+  sizes <- seq(200L, 2188L, by = 14L)
+  qa_known_deviation(
+    "DEV-022",
+    any(vapply(sizes, function(bytes) rows_in_blocks_of(bytes) > 400L, logical(1))) &&
+      any(vapply(sizes, function(bytes) "aa\rbb" %in% read_in_blocks_of(bytes), logical(1)))
+  )
 })
 
 # ---- header ---------------------------------------------------------------------

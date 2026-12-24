@@ -74,8 +74,6 @@ comparison is textual.
 
 Both \verb{@condition} and \verb{@then} may also be written as a YAML sequence of
 single-column mappings; they are normalised to the named form.
-
-If \verb{@condition} is empty, the \verb{@then} part applies to \strong{all rows}.
 }
 \examples{
 df <- data.frame(

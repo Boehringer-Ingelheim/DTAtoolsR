@@ -27,6 +27,6 @@ specs <- DTAColumnSpecCollection(
 )
 df <- data.frame(SUBJID = c("S1", "S2", "S3"), stringsAsFactors = FALSE)
 
-# Every rule passes, so the call returns quietly.
+# Every rule passes: the call reports each pass and does not abort.
 validate_rules(specs, df)
 }

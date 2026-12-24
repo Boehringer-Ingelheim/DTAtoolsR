@@ -597,14 +597,10 @@ test_that("dta_as_numeric_strict never flags typed columns as unconvertible", {
 
 # ---- the same data, typed in R rather than read from a file -----------------
 
-# Every case in `vc_corpus()` is a frame of text and numbers, and every
-# consumer of that corpus -- here, `test-columnspec-checks.R` and
-# `test-streaming-validation.R` -- writes it to a CSV before checking it. So
-# the corpus cannot say anything about a table that never passes a reader:
-# by the time any of its consumers sees a case, `factor`, `Date`, `POSIXct`
-# and `logical` have all become text. That is why the R-typed cases live here
-# rather than in the shared helper, where adding them would only have churned
-# three other files' expectations without testing the typing.
+# Every case in `vc_corpus()` is a frame of text and numbers, so the corpus
+# cannot say anything about `factor`, `Date`, `POSIXct` or `logical` columns.
+# That is why the R-typed cases live here rather than in the shared helper,
+# where adding them would have churned other files' expectations.
 #
 # The claim under test is the one the package makes about constructed tables:
 # a table built in R and a file carrying the same values reach the SAME

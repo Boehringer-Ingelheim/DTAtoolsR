@@ -1112,11 +1112,9 @@ dta_template_inline_dataset <- function(ref) {
 # Build a new DTA object from a creation template + selected option values.
 #
 # `selections` is a named list keyed by option id (unchanged from before this
-# function grew the five arguments below).
+# function grew the six arguments below).
 #
-# The five new arguments each default to exactly what reproduces the ORIGINAL
-# behaviour of this function -- every one of the 55 tests that predate them
-# calls this with none of the five set, and must keep passing unmodified:
+# The six other arguments each default to NULL:
 #
 #   index            when supplied, `datasets:` entries are built via
 #                    build_template_datasets() (template_create.R), which

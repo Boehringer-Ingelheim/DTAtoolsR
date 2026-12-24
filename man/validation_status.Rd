@@ -7,7 +7,7 @@
 validation_status(x, ...)
 }
 \arguments{
-\item{x}{A \'DTADataSetTabular\' or \'DTADataSetFile\' object.}
+\item{x}{A \code{DTADataSetTabular} or \code{DTADataSetFile} object.}
 
 \item{...}{Additional arguments:
 \describe{

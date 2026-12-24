@@ -6,9 +6,9 @@
 # discarding whatever they themselves edited by hand since creation. That
 # needs three documents, not two:
 #
-#   ancestor   what T@1.0 would produce with the RECORDED selections -- the
-#              document's actual starting point, reconstructed from
-#              provenance rather than kept around as a copy.
+#   ancestor   what T@1.0 would produce with the selections read back from the
+#              document (rebase_derive_selections()) -- its starting point,
+#              reconstructed rather than kept around as a copy.
 #   current    the document as it stands today (ancestor + every hand edit).
 #   target     what T@1.1 would produce with the SAME selections.
 #
@@ -674,7 +674,7 @@ dta_key_under_prefix <- function(keys, prefixes) {
 #
 # Steps:
 #   1. Read provenance from `current`.
-#   2. Materialise the ancestor at the RECORDED version/selections.
+#   2. Materialise the ancestor at the recorded version, derived selections.
 #   3. Materialise the target at `to_version`, same selections.
 #   4. Three-way classify (or, if the ancestor did not materialise, degrade to
 #      the two-way "everything is a conflict" comparison -- see

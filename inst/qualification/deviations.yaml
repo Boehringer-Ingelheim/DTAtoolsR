@@ -586,6 +586,100 @@ deviations:
     opened: 2026-11-25
     closed: 2026-11-25
 
+  - id: DEV-022
+    title: A quoted line break can be misread without an error at some read block sizes
+    status: open
+    severity: critical
+    affects: [REQ-FILE-002]
+    observed: >
+      A delimited file is read by Arrow in blocks of
+      DTAtools.stream_block_size bytes, 8 MiB by default. In a file larger than
+      one block a quoted line break near a block boundary can be read wrongly
+      with no error, at the default size too, streamed and in memory alike.
+      With newlines_in_values = FALSE, the default, a boundary in a row ahead
+      of its quoted line break can make the read fail or split the row in two:
+      the row 2,"aa LF b,b" is read as two rows, which a check passes where the
+      columns allow both halves, and TRUE reads it correctly. Where the boundary falls between the CR and the
+      LF of a CR LF inside a quoted value, the LF is lost, under FALSE and
+      TRUE, whatever the line endings of the file's rows, and a value that must
+      fail a pattern excluding LF then passes. A bare LF or CR inside a value
+      was not misread with TRUE in the block sizes tried.
+      arrow::read_delim_arrow() on its own (arrow 25.0.1) shows the same, so it
+      is Arrow's CSV reader.
+    expected: >
+      A line break inside a quoted field does not end the field
+      (REQ-FILE-002), and the value is read as it was written. REQ-FILE-015
+      promises that the line break is preserved only for a file small enough
+      that the value cannot straddle a read block, so no requirement promises
+      the preservation across blocks; the lost LF is registered here because
+      it can turn a verdict without any sign.
+    impact: >
+      A wrong answer that nothing announces, in either direction: the value
+      checked is not the value delivered, so data that should fail can pass and
+      data that should pass can fail, one row can become two, and the verdict
+      of the same file can differ between two block sizes. It needs a line
+      break inside a quoted value in a file larger than one read block; the
+      default block size is no protection.
+    workaround: >
+      Before loading, set options(DTAtools.stream_block_size =) to at least the
+      size of the file's text (uncompressed, in UTF-8), so that it is read in
+      one block, at the cost of memory; this was tried with plain, gzip and
+      latin1 files of up to 30 MB of text. The option accepts at most
+      2147483647 bytes, so a larger file cannot be read this way.
+      newlines_in_values = TRUE avoided the refusal and the split row in the
+      files tried, not the lost LF. Or deliver values without line breaks.
+    reference: >
+      R/DTAFileTabular-class.R (dta_read_delim_normalized,
+      dta_open_normalized_dataset); inst/qualification/tests/
+      test-OQ-FILE-handlers.R (OQ-FILE-004)
+    opened: 2026-12-24
+
+  - id: DEV-023
+    title: A streamed check can pass a malformed file because a parse error is lost
+    status: pending
+    severity: critical
+    affects: [REQ-FILE-017, REQ-ROBUST-003, REQ-FILE-022, REQ-ROBUST-014,
+      REQ-PERF-012, REQ-PERF-007, REQ-STREAM-018]
+    observed: >
+      A streamed scan of a delimited file can end early, without any error,
+      although a later read block holds a row the parser refuses. Measured with
+      default settings (Windows, arrow 25.0.1), several loops running at once,
+      on a 19 MB file without quotes whose row 1000000 has one field too many:
+      2 of 7079 streamed check() calls reported the table as validated, 1 of
+      5648 validate_file_stream() calls returned ok = TRUE, and 2 of 3784 plain
+      Arrow scans, without DTAtools, ended without an error, so the loss happens
+      inside Arrow. The four of these runs whose row count was recorded had read
+      655360 of 1747627 rows. Loading the same file in memory refused it in all 11125
+      tries. Which run is hit is random, so no qualification case can reproduce
+      it reliably, and the entry is pending rather than open.
+    expected: >
+      A data row with more fields than the header aborts the read, for a file
+      opened lazily too (REQ-FILE-017), and a delivery that is not readable as
+      declared raises a condition rather than validate as a partial table
+      (REQ-ROBUST-003). The in-memory and streamed paths reach the same verdict
+      and report identical messages (REQ-FILE-022, REQ-PERF-007,
+      REQ-STREAM-018), and repeated validations of an unchanged delivery report
+      identical messages (REQ-ROBUST-014, REQ-PERF-012).
+    impact: >
+      A delivery that should be refused can be reported as validated, with
+      nothing that flags it: the only sign seen was a row count below the
+      file's, and results() and validation_status() carry no row count.
+      Judging from the row counts, the rows after the point where the scan
+      stopped are not checked at all. A second check() of the same object does
+      not rescan an unchanged file, so it keeps the wrong pass.
+      check(force = TRUE), or loading the file again, does rescan it, and since
+      the defect was rare in these measurements that scan will usually refuse
+      the file.
+    workaround: >
+      Load with stream = "never" and check in memory: a passing verdict was not
+      seen there in 11125 tries, and the table then has to fit in memory. To
+      detect a wrong pass of validate_file_stream(), compare the
+      n_rows_scanned attribute of its result with the number of data rows in
+      the file.
+    reference: >
+      R/streamingValidation.R (validate_file_stream, dta_validate_table_stream)
+    opened: 2026-12-24
+
 limitations:
   - id: LIM-001
     title: A row whose every field is empty is dropped by the CSV reader
@@ -624,17 +718,20 @@ limitations:
       the validator checks.
 
   - id: LIM-006
-    title: A ragged data row is reported as if the header were unreadable
+    title: A ragged row in the first read block is reported as a header error
     affects: [REQ-FILE-017]
-    reference: R/DTAFileTabular-class.R:1066
+    reference: R/DTAFileTabular-class.R (dta_delim_header_names)
     consequence: >
-      Every failure of the underlying reader is wrapped as "Cannot read the
-      column names of ... Is this a 'csv' file?", including a row with too few
-      or too many fields far below a perfectly well-formed header. The real
+      A failure of the underlying reader while it reads the column names, which
+      reads the first block of the file, is wrapped as "Cannot read the column
+      names of ... Is this a 'csv' file?", including a row in that block with
+      too few or too many fields below a perfectly well-formed header. The real
       cause appears only in the nested error text. A supplier reading the first
-      line of the message looks at the header, which is not what is wrong.
+      line of the message looks at the header, which is not what is wrong. A
+      bad row in a later block raises Arrow's own CSV parse error instead.
       open_file(), documented as reading only the schema, raises the same abort
-      rather than deferring it to the first scan.
+      for a row in the first block rather than deferring it to the first scan;
+      it does not see a row further on.
 
   - id: LIM-005
     title: A logical column built in R can satisfy only an R logical declaration, never a SAS type
@@ -1285,7 +1382,7 @@ limitations:
   - id: LIM-046
     title: YAML reads an unquoted number before the package does, and can change its value
     affects: [REQ-SPEC-006, REQ-RULE-002, REQ-RULE-003, REQ-RULE-004, REQ-RULE-005,
-      REQ-RULE-006, REQ-RULE-010, REQ-RULE-014, REQ-MATRIX-040]
+      REQ-RULE-006, REQ-RULE-009, REQ-RULE-010, REQ-RULE-014, REQ-MATRIX-040]
     reference: R/DTAColumnSpecCollection-class.R (dta_warn_numeric_values_on_text_column); tests/test-OQ-SPEC-yaml.R (OQ-SPEC-006)
     consequence: >
       YAML types an unquoted value before the package sees it, wherever in a

@@ -127,7 +127,8 @@ dta_set_provenance <- function(ds, key, rec) {
 #' handlers in a \code{DTADataSet}.
 #' @param x An object of class \code{DTAFile} or \code{DTADataSet}.
 #' @param ... Not used by current methods; reserved for future extensions.
-#' @return numeric: number of files
+#' @return numeric: number of files. A dataset's maximum is \code{Inf} when one
+#'   of its handlers sets none; a handler returns \code{NULL} for an unset bound.
 #' @name max_number_of_files
 #' @export
 max_number_of_files <- new_generic("max_number_of_files", "x")
@@ -136,8 +137,8 @@ max_number_of_files <- new_generic("max_number_of_files", "x")
 #' @description
 #' Returns the sum of max number of files specified all associated DTAFile
 #' objects.
-#' @param x An object of class DTADataSet
-#' @return numeric: number of files
+#' @return numeric: number of files. A dataset's maximum is \code{Inf} when one
+#'   of its handlers sets none; a handler returns \code{NULL} for an unset bound.
 #' @examples
 #' ds <- DTADataSet(
 #'   id = "example_dataset",
@@ -165,7 +166,8 @@ method(max_number_of_files, DTADataSet) <- function(x, ...) {
 #' handlers in a \code{DTADataSet}.
 #' @param x An object of class \code{DTAFile} or \code{DTADataSet}.
 #' @param ... Not used by current methods; reserved for future extensions.
-#' @return numeric: number of files
+#' @return numeric: number of files. A dataset adds up the minimums its handlers
+#'   set; a handler returns \code{NULL} for an unset bound.
 #' @name min_number_of_files
 #' @export
 min_number_of_files <- new_generic("min_number_of_files", "x")
@@ -174,8 +176,8 @@ min_number_of_files <- new_generic("min_number_of_files", "x")
 #' @description
 #' Returns the sum of min number of files specified all associated DTAFile
 #' objects.
-#' @param x An object of class DTADataSet
-#' @return numeric: number of files
+#' @return numeric: number of files. A dataset adds up the minimums its handlers
+#'   set; a handler returns \code{NULL} for an unset bound.
 #' @examples
 #' ds <- DTADataSet(
 #'   id = "example_dataset",
@@ -584,8 +586,7 @@ if (!exists("load_file", mode = "function", inherits = FALSE)) {
 #' It is not implemented: it always aborts, directing the caller to
 #' \code{DTADataSetTabular} or \code{DTADataSetFile}, which have their own
 #' methods.
-#' @param x An object of class \code{DTADataSet}.
-#' @param ... Additional named arguments:
+#' @section Arguments for the DTADataSet base class:
 #'   \describe{
 #'     \item{handler_index}{Single character or numeric index selecting the
 #'       file handler within the dataset. Defaults to \code{1}.}
@@ -746,11 +747,9 @@ dta_validation_result_to_row <- function(table_name, status, index_entry, target
 
 #' @title Check DTADataSet
 #' @description
-#' Validates a \code{DTADataSet} object's properties and structure.
-#' This is the base method; subclasses like \code{DTADataSetTabular}
-#' override it to add table-specific validation.
-#' @param x A \code{DTADataSet} object.
-#' @param ... Additional named arguments:
+#' The base method. It validates nothing and aborts: \code{check()} needs a
+#' subclass such as \code{DTADataSetTabular} or \code{DTADataSetFile}.
+#' @section Arguments for the DTADataSet base class:
 #'   \describe{
 #'     \item{force}{Logical. If \code{FALSE}, validation for unchanged data is skipped.}
 #'     \item{persist}{Logical. If \code{TRUE}, validation artifacts are persisted.}

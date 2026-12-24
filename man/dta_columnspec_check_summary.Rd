@@ -21,6 +21,12 @@ zero state.}
 \item{settled}{Character. The keywords whose absence of violations may be
 reported as a pass. Defaults to all of them; pass a subset (or
 \code{character(0)}) for a scan that could not settle them.}
+
+\item{matrix}{Logical. \code{TRUE} for a matrix dataset: the matrix-only rows are
+listed. Otherwise they appear only when the tally holds errors for them.}
+
+\item{structure_declared}{Named integer vector or NULL. The number of header
+and dimension constraints per keyword, which no column declares.}
 }
 \value{
 A data frame with one row per keyword and columns \code{check},

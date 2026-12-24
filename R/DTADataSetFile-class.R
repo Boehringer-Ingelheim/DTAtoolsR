@@ -618,9 +618,7 @@ dta_resolve_file_handler_index <- function(handler_index, files_list) {
 #' \code{\link{read_file}()} does for a tabular dataset, so a file dropped into
 #' the wrong slot is refused the same way in both.
 #'
-#' @param x A \code{DTA}, \code{DTADataSetTabular} or \code{DTADataSetFile}
-#'   object -- this page documents every \code{load_file()} method.
-#' @param ... Additional named arguments:
+#' @section Arguments for a file dataset:
 #'   \describe{
 #'     \item{file}{Path to the delivered file.}
 #'     \item{handler_index}{Single character or numeric index selecting the
@@ -784,9 +782,7 @@ S7::method(clear_validation, DTADataSetFile) <- function(
 #' @title Check DTADataSetFile
 #' @description
 #' Validates a \code{DTADataSetFile} object's underlying file(s) and structure.
-#' @param x A \code{DTA}, \code{DTADataSet}, \code{DTADataSetTabular} or
-#'   \code{DTADataSetFile} object -- this page documents every \code{check()} method.
-#' @param ... Additional named arguments:
+#' @section Arguments for a file dataset:
 #'   \describe{
 #'     \item{tables}{Optional. Character target names or numeric target indices
 #'       to validate. If NULL (default), validates all targets.}

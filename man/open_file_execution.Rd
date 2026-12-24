@@ -14,11 +14,18 @@ open_file_execution(x, ...)
 open_file_execution(x, ...)
 }
 \arguments{
-\item{x}{A \code{DTAFileTSV} object containing file reading parameters.}
+\item{x}{A \code{DTAFile} object (or subclass).}
 
-\item{...}{A \code{file} argument giving the path to the file, and an optional
-\code{specs} argument: a \code{DTAColumnSpecCollection}. When supplied, every
-column is read as text; without it, column types are inferred.}
+\item{...}{Arguments of the concrete methods:
+\describe{
+\item{file}{Path of the file to open. Required; when not named, the first
+unnamed argument is used.}
+\item{specs}{A \code{DTAColumnSpecCollection} or \code{NULL} (the
+default). Supplying it pins the columns as text at parse time; without
+it, column types are inferred.}
+\item{column_names}{Character vector or \code{NULL}: names to use instead
+of the file's header.}
+}}
 }
 \value{
 An \code{arrow::Dataset}.
@@ -40,27 +47,27 @@ Each concrete handler supplies its own delimiter, exactly as its
 \code{read_file_execution()} method does, so a handler reads and opens the
 same file the same way.
 
-\code{DTAFileTabular} is a virtual class. This method needs to be
-implemented in derived classes like \code{DTAFileTSV},
-\code{DTAFileCSV} or \code{DTAFileDelim}, each of which knows its own
-delimiter.
+\code{DTAFileTabular} itself has no delimiter, so this method only aborts.
+Derived classes such as \code{DTAFileTSV}, \code{DTAFileCSV} or
+\code{DTAFileDelim} implement it, each with its own delimiter.
 
 Opens a CSV file as a lazy \code{arrow::Dataset} using the parameters
 specified in a \code{DTAFileCSV} object. The comma is fixed, matching this
 handler's eager reader. Any values declared in \code{missing_values} are
-honoured as missing, in addition to the empty string, which is always
-treated as missing.
+honoured as missing, in addition to the empty
+string and \code{"NA"}, which are always treated as missing.
 
 Opens a delimited file as a lazy \code{arrow::Dataset}, using the separator
 declared on the \code{DTAFileDelim} object -- the same one its eager reader
 uses. Any values declared in \code{missing_values} are honoured as missing,
-in addition to the empty string, which is always treated as missing.
+in addition to the empty
+string and \code{"NA"}, which are always treated as missing.
 
 Opens a TSV file as a lazy \code{arrow::Dataset} using the parameters
 specified in a \code{DTAFileTSV} object. The tab is fixed, matching this
 handler's eager reader. Any values declared in \code{missing_values} are
-honoured as missing, in addition to the empty string, which is always
-treated as missing.
+honoured as missing, in addition to the empty
+string and \code{"NA"}, which are always treated as missing.
 }
 \section{Methods}{
 
