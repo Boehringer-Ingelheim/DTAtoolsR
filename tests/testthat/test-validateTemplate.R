@@ -3300,7 +3300,7 @@ test_that("a party slot problem is reported on the file that wrote it, not on ev
   expect_identical(basename(rows$file), "slot_parent.dta-template.yaml")
 })
 
-test_that("an id-less party or vocabulary slot on a template with no parent and no mixins is still dropped and warned about", {
+test_that("an id-less party or vocabulary slot on a template with no parent and no mixins is reported", {
   # slot_library()'s own merge path only runs -- and only there does
   # dta_template_drop_unidentified() fire -- when a template extends or
   # mixes in something; an abstract root has nothing to merge against, so
@@ -3328,7 +3328,10 @@ test_that("an id-less party or vocabulary slot on a template with no parent and 
       invokeRestart("muffleWarning")
     }
   )
-  expect_equal(nrow(result), 0, info = paste(utils::capture.output(print(result)), collapse = "\n"))
+  rows <- expect_code_row(result, "entry_id_missing", "error")
+  expect_equal(nrow(rows), 2L)
+  expect_match(rows$message, "The party slot at position 1", fixed = TRUE, all = FALSE)
+  expect_match(rows$message, "The vocabulary slot at position 1", fixed = TRUE, all = FALSE)
   expect_match(warned, "Dropping 1 party slot with a missing or empty id", fixed = TRUE, all = FALSE)
   expect_match(warned, "Dropping 1 vocabulary slot with a missing or empty id", fixed = TRUE, all = FALSE)
 })
@@ -3520,4 +3523,57 @@ test_that("a warning of the party reader that is not about a contact is not a fi
   cat(paste(party_lines("plain_party"), collapse = "\n"), file = path)
   expect_no_warning(result <- validate_template(dir))
   expect_identical(nrow(result), 0L)
+})
+
+# ---- a misspelt key or code that would leave a constraint out ------------------
+
+test_that("a misspelt key of a values_from mapping is values_from_invalid", {
+  dir <- withr::local_tempdir()
+  write_vocab_file(dir)
+  write_bound_dataset_tpl(dir, c(
+    "    - id: VISIT",
+    "      type: SAS Char",
+    "      values_from: {vocabulary: visit@1.0, exlude: [EOT]}"
+  ))
+
+  rows <- expect_code_row(validate_template(dir), "values_from_invalid", "error")
+  expect_match(rows$message, "exlude", fixed = TRUE)
+})
+
+test_that("a misspelt key of a vocabulary slot is vocab_slot_invalid", {
+  dir <- slot_library()
+  write_slot_child(dir, c("vocabulary_slots:", "  modify:", "    - id: status_codes", "      exlude: [EOT]"))
+
+  rows <- expect_code_row(validate_template(dir), "vocab_slot_invalid", "error")
+  expect_match(rows$message, "exlude", fixed = TRUE)
+})
+
+test_that("remove_terms naming a code the parent lacks is an error of the file that wrote it", {
+  dir <- withr::local_tempdir()
+  write_vocab_file(dir, id = "visit")
+  write_vocab_file(dir, id = "visit_onc", body = c("extends: visit@1.0", "remove_terms: [EOTT]"))
+  write_vocab_file(dir, id = "visit_late", body = c("extends: visit_onc@1.0", "add_terms: [C9D1]"))
+
+  expect_no_warning(result <- validate_template(dir))
+  rows <- expect_code_row(result, "vocabulary_extends_failed", "error")
+  expect_identical(basename(rows$file), "visit_onc.dta-vocabulary.yaml")
+  expect_match(rows$message, "EOTT", fixed = TRUE)
+})
+
+test_that("remove_terms naming a code of a vocabulary that has none left is reported too", {
+  dir <- withr::local_tempdir()
+  write_vocab_file(dir, id = "one", body = c("terms:", "  - code: A"))
+  write_vocab_file(dir, id = "none", body = c("extends: one@1.0", "remove_terms: [A]"))
+  write_vocab_file(dir, id = "child", body = c("extends: none@1.0", "remove_terms: [A]", "add_terms: [B]"))
+
+  rows <- expect_code_row(validate_template(dir), "vocabulary_extends_failed", "error")
+  expect_identical(basename(rows$file), "child.dta-vocabulary.yaml")
+})
+
+test_that("an option without an id is an entry_id_missing error", {
+  dir <- slot_library()
+  write_slot_child(dir, c("options:", "  - label: Title", "    type: text", "    target: metadata.title"))
+
+  rows <- expect_code_row(suppressWarnings(validate_template(dir)), "entry_id_missing", "error")
+  expect_match(rows$message, "option at position 1", fixed = TRUE)
 })
