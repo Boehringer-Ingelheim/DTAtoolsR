@@ -1318,3 +1318,84 @@ dta_temp_dir <- function() {
   d <- getOption("DTAtools.temp_dir")
   if (is.character(d) && length(d) == 1L && !is.na(d) && nzchar(d) && dir.exists(d)) d else tempdir()
 }
+
+# ---- 64-bit integers ----------------------------------------------------------
+
+# A `bit64::integer64` keeps its bits in a double, and bit64 converts the other
+# side of a mixed operation to a 64-bit integer first: `1.5 > as.integer64(1)`
+# is FALSE, `Inf` becomes NA, and `c(0, as.integer64(1))` is 0 and 4.9e-324. So
+# no comparison of a number is left to it (dta_compare(), dta_in()), and no
+# specification or rule holds one (dta_without_int64()).
+
+# A 64-bit integer of at most 2^53 in magnitude is the double it equals. A larger
+# one equals no double and stays as it is; among other numbers in a list all of
+# them become text, so that unlist() cannot read its bits.
+dta_without_int64 <- function(x) {
+  if (is.list(x)) {
+    x[] <- lapply(x, dta_without_int64)
+    big <- vapply(x, inherits, logical(1), "integer64")
+    if (any(big) && !all(big)) {
+      x[] <- lapply(x, function(v) if (is.numeric(v)) dta_numeric_text(v) else v)
+    }
+    return(x)
+  }
+  if (!inherits(x, "integer64")) {
+    return(x)
+  }
+  limit <- bit64::as.integer64(2^53)
+  if (all(x >= -limit & x <= limit, na.rm = TRUE)) as.double(x) else x
+}
+
+# `x op y` for numbers, exact when one side is a 64-bit integer and the other is
+# not. Anything else (text, dates, two 64-bit integers) goes to `op` as it is.
+dta_compare <- function(x, op, y) {
+  op <- match.fun(op)
+  x64 <- inherits(x, "integer64")
+  y64 <- inherits(y, "integer64")
+  if (x64 == y64 || !is.numeric(if (x64) y else x)) {
+    return(op(x, y))
+  }
+  n <- if (length(x) && length(y)) max(length(x), length(y)) else 0L
+  x <- x[rep_len(seq_along(x), n)]
+  y <- y[rep_len(seq_along(y), n)]
+  op(if (x64) dta_int64_order(x, y) else -dta_int64_order(y, x), 0L)
+}
+
+# -1, 0 or 1 as the 64-bit integers `i` are below, equal to or above the numbers
+# `d` of the same length; NA where either is missing.
+dta_int64_order <- function(i, d) {
+  d <- as.double(d)
+  whole <- floor(d)
+  order <- ifelse(d > 0, -1L, 1L) # a number outside the 64-bit range, Inf too
+  inside <- which(abs(whole) < 2^63)
+  cut <- bit64::as.integer64(whole[inside])
+  at <- i[inside]
+  order[inside] <- ifelse(at > cut, 1L, ifelse(at < cut | d[inside] > whole[inside], -1L, 0L))
+  order[is.na(i) | is.na(d)] <- NA_integer_
+  order
+}
+
+# `x %in% table`, exact when one side holds 64-bit integers and the other other
+# numbers. match() compares a 64-bit integer by its text, under which 100000 is
+# not in c(1e+05).
+dta_in <- function(x, table) {
+  x64 <- inherits(x, "integer64")
+  t64 <- inherits(table, "integer64")
+  if (x64 == t64 || !is.numeric(if (x64) table else x)) {
+    return(x %in% table)
+  }
+  dta_int64_key(x) %in% dta_int64_key(table)
+}
+
+# The text two equal numbers share, one of them a 64-bit integer.
+dta_int64_key <- function(v) {
+  if (inherits(v, "integer64")) {
+    return(as.character(v))
+  }
+  v <- as.double(v)
+  whole <- which(v == trunc(v) & abs(v) < 2^63)
+  key <- sprintf("%.17g", v) # no 64-bit integer is written as the others are
+  key[whole] <- as.character(bit64::as.integer64(v[whole]))
+  key[is.na(v)] <- NA_character_
+  key
+}

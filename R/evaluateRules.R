@@ -51,7 +51,8 @@ dta_as_numeric_strict <- function(x) {
   raw <- if (is.factor(x)) as.character(x) else x
 
   if (is.numeric(raw) || is.logical(raw)) {
-    values <- as.numeric(raw)
+    # A 64-bit integer stays one: as a double it would be rounded past 2^53.
+    values <- if (inherits(raw, "integer64")) raw else as.numeric(raw)
     return(list(
       values = values,
       source = x,
@@ -249,6 +250,7 @@ dta_numeric_cache_get <- function(df, column, numeric_cache = NULL) {
 #'   row without a word.
 #' @keywords internal
 dta_numeric_operands <- function(x, value, converted = NULL) {
+  value <- dta_without_int64(value)
   text <- any(vapply(as.list(value), function(v) is.character(v) || is.factor(v), logical(1)))
   # Dates and date-times carry their own comparison semantics.
   if (inherits(x, "Date") || inherits(x, "POSIXt")) {
@@ -479,6 +481,9 @@ dta_logical_bound <- function(value) {
 #'   or date-times; `value` unchanged otherwise.
 #' @keywords internal
 dta_equality_bound <- function(x, value) {
+  if (is.list(value)) {
+    value <- dta_without_int64(value)
+  }
   if (inherits(x, "Date") || inherits(x, "POSIXt")) {
     return(dta_date_equality_bound(x, value))
   }
@@ -630,11 +635,14 @@ dta_range_target <- function(rule) {
     min_value <- rule_get_slot(rule, "min")
     max_value <- rule_get_slot(rule, "max")
     if (!is.null(min_value) && !is.null(max_value)) {
-      range <- c(min_value, max_value)
+      # A list, not c(): c() of a double and a 64-bit integer reads its bits.
+      range <- list(min_value, max_value)
     }
   }
 
-  if (is.null(range) || length(range) != 2 || !is.numeric(range)) {
+  # Bound by bound: a 64-bit integer past 2^53 stays one, beside a double.
+  range <- lapply(as.list(range), dta_without_int64)
+  if (length(range) != 2 || !all(vapply(range, is.numeric, logical(1)))) {
     cli::cli_abort("Range rules require numeric bounds via 'range' or 'min'/'max'.")
   }
 
@@ -667,7 +675,8 @@ dta_range_violated <- function(rule, df, numeric_cache = NULL) {
   }
 
   converted <- dta_numeric_cache_get(df, col, numeric_cache)
-  in_range <- converted$values >= target$range[1] & converted$values <= target$range[2]
+  in_range <- dta_compare(converted$values, ">=", target$range[[1]]) &
+    dta_compare(converted$values, "<=", target$range[[2]])
 
   # A genuinely missing value is ignored: it neither passes nor violates.
   # A value that is present but not representable as a number is a violation,
@@ -689,7 +698,7 @@ dta_range_violation_message <- function(id, n, col, range) {
   # rendering -- after the whole scan has already run.
   sprintf(
     "Rule '%s' violated: %s rows where %s not in range [%s, %s]",
-    id, dta_format_count(n), col, range[1], range[2]
+    id, dta_format_count(n), col, range[[1]], range[[2]]
   )
 }
 
@@ -996,16 +1005,16 @@ dta_condition_mask <- function(column_name, operator, value, x, converted = NULL
 
   switch(operator,
     equals = ,
-    equal = x == value,
+    equal = dta_compare(x, "==", value),
     not_equals = ,
-    not_equal = x != value,
-    `in` = x %in% value,
-    not_in = !(x %in% value),
-    greater = x > value,
-    less = x < value,
-    greater_equal = x >= value,
-    less_equal = x <= value,
-    range = x >= value[1] & x <= value[2],
+    not_equal = dta_compare(x, "!=", value),
+    `in` = dta_in(x, value),
+    not_in = !dta_in(x, value),
+    greater = dta_compare(x, ">", value),
+    less = dta_compare(x, "<", value),
+    greater_equal = dta_compare(x, ">=", value),
+    less_equal = dta_compare(x, "<=", value),
+    range = dta_compare(x, ">=", value[1]) & dta_compare(x, "<=", value[2]),
     pattern = dta_pattern_mask(x, value),
     empty = {
       empty_mask <- is.na(x)
@@ -1349,8 +1358,8 @@ evaluate_condition <- function(column_name, condition, df, numeric_cache = NULL)
     lower_operands <- dta_numeric_operands(x, lower, converted)
     upper_operands <- dta_numeric_operands(x, upper, converted)
     masks[[length(masks) + 1L]] <-
-      lower_operands$x >= lower_operands$value &
-        upper_operands$x <= upper_operands$value
+      dta_compare(lower_operands$x, ">=", lower_operands$value) &
+        dta_compare(upper_operands$x, "<=", upper_operands$value)
   }
 
   for (i in seq_along(condition)) {

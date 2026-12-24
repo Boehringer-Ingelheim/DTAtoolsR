@@ -59,13 +59,17 @@ DTARuleColRange <- S7::new_class(
         class = "dta_rule_range_conflict"
       )
     }
+    min <- dta_without_int64(min)
+    max <- dta_without_int64(max)
     if (!is.null(range)) {
-      range_vec <- unlist(range)
-      if (!is.numeric(range_vec) || length(range_vec) != 2) {
+      # Not unlist()ed: c() of a double and a 64-bit integer reads its bits.
+      bounds <- lapply(as.list(range), function(bound) dta_without_int64(unlist(bound)))
+      number <- function(bound) is.numeric(bound) && length(bound) == 1L
+      if (length(bounds) != 2 || !all(vapply(bounds, number, logical(1)))) {
         cli_abort("'range' must be a numeric vector of length 2.")
       }
-      min <- range_vec[[1]]
-      max <- range_vec[[2]]
+      min <- bounds[[1]]
+      max <- bounds[[2]]
     }
 
     # Create the class object
@@ -118,7 +122,7 @@ DTARuleColRange <- S7::new_class(
       )
     }
 
-    if (self@min > self@max) {
+    if (dta_compare(self@min, ">", self@max)) {
       cli_abort(
         "{.arg min} ({self@min}) must not be greater than {.arg max} ({self@max}).",
         class = "dta_rule_invalid_range"

@@ -238,7 +238,7 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
     # `%in%` matches NA against NA, which is what the generated schema relies on
     # when it appends NA to a nullable column's permitted values.
     compared <- as_compared(allowed_values)
-    bad <- which(!(compared$x %in% compared$allowed))
+    bad <- which(!dta_in(compared$x, compared$allowed))
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
       bad, column_name, "enum",
       "must be equal to one of the allowed values",
@@ -248,7 +248,7 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
   } else if (!is.null(col_spec$const)) {
     const_value <- col_spec$const
     compared <- as_compared(const_value)
-    bad <- which(!(compared$x %in% compared$allowed))
+    bad <- which(!dta_in(compared$x, compared$allowed))
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
       bad, column_name, "const",
       "must be equal to constant",
@@ -395,7 +395,7 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
       if (is.null(bound) || length(bound) != 1L || is.na(bound)) {
         next
       }
-      outside <- if (kw == "minimum") x < bound else x > bound
+      outside <- dta_compare(x, if (kw == "minimum") "<" else ">", bound)
       outside <- !is.na(outside) & outside
       if (isTRUE(col_spec$finite)) {
         outside <- outside & !inf

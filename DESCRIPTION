@@ -39,7 +39,8 @@ Imports:
 	officer,
 	xml2,
 	zip (>= 3.0.0),
-	haven (>= 2.5.2)
+	haven (>= 2.5.2),
+	bit64
 Depends:
 	R (>= 4.2.0),
 	S7 (>= 1.0.0)
@@ -48,7 +49,6 @@ Suggests:
 	rmarkdown,
 	testthat (>= 3.0.0),
 	withr,
-	bit64,
 	shiny,
 	bslib,
 	shinyjs,

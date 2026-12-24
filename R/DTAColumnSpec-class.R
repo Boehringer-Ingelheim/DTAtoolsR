@@ -30,6 +30,7 @@ dta_normalise_spec_values <- function(values) {
   if (length(values) == 0L) {
     return(NULL)
   }
+  values <- dta_without_int64(values)
   if (!is.list(values)) {
     result <- values
   } else {
