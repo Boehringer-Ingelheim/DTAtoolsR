@@ -22,10 +22,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   never closed, or text after a closing quote, which used to be read by
   dropping the quote characters.
 - **`validate_table()` refuses a lazy table** (`dta_lazy_table_refused`).
-- Opening a delimited file now reads it once from start to end, to count its
-  rows and check its quoting, before Arrow parses it. A streamed check takes
+- Opening a delimited file now reads it once from start to end (a matrix file
+  twice), to count its rows and check its quoting, before Arrow parses it. A streamed check takes
   that much longer, `fail_fast = TRUE` included. A file in another encoding
-  than UTF-8 is converted to UTF-8 in `tempdir()` on both routes.
+  than UTF-8 is converted to UTF-8 in `tempdir()` on both routes. A converted
+  copy is reused only for a file with the same checksum.
+- A line longer than 64 MiB, and than twice the read block, is refused
+  (`dta_header_too_large`, `dta_line_too_long`) before it fills the memory.
 
 - `write_dta()`, `write_dataset_metadata()` and `export_with_template()` refuse
   a path whose extension names another output format than the one to be written
@@ -132,6 +135,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   multi-byte character, `UTF8` as a spelling of UTF-8 and an upper-case
   `.GZ` suffix are handled alike. Refusals name the delivered file, and a
   header without a final line break is a table of no rows.
+- `apply_rules()`, `validate_rules()` and the `rule_check_*()` functions passed
+  rules over a lazy table without reading a row of it. They now refuse it, as
+  `validate_table()` does.
+- `check()` on a lazily loaded file that was delivered again with its columns in
+  another order judged them under the old names. The changed file is now opened
+  again; a matrix whose header changed has to be loaded again, and an export of a
+  file changed and not yet checked again is refused (`dta_delivery_changed`).
 
 - `{DTA_DATE}` in a Word template is no longer blank for a DTA without a date
   whose version history dates its current version; it reads the date the

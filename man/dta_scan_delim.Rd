@@ -9,7 +9,9 @@ dta_scan_delim(
   delim = ",",
   quote = "\\"",
   blocks = integer(0),
-  chunk = 8 * 1048576
+  chunk = 8 * 1048576,
+  source = path,
+  max_line = max(`__DTAtools_max_line__`, 2 * blocks)
 )
 }
 \arguments{
@@ -21,6 +23,10 @@ quoting.}
 \item{blocks}{Candidate read block sizes.}
 
 \item{chunk}{Bytes read per pass.}
+
+\item{source}{The delivered file, for messages.}
+
+\item{max_line}{Bytes a line may have; a longer one is refused.}
 }
 \value{
 A list with \code{records} (header included), \code{open} (the last record has

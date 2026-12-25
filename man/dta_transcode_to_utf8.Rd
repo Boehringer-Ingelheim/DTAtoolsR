@@ -16,9 +16,9 @@ is opened.}
 }
 \value{
 The path of a UTF-8 copy in \code{dta_temp_dir()}. Cached for the session
-on the source's path, size and modification time together with the
-declared encoding, so repeated loads of an unchanged file convert once; a
-new copy of a re-delivered file supersedes the old one, which is deleted.
+on the source's path and content checksum together with the declared
+encoding, so repeated loads of the same bytes convert once; a new copy of a
+re-delivered file supersedes the old one, which is deleted.
 }
 \description{
 Arrow re-encodes by wrapping the INPUT STREAM, which only the in-memory

@@ -2,7 +2,7 @@
 % Please edit documentation in R/delimScan.R
 \name{dta_scan_file}
 \alias{dta_scan_file}
-\title{The Scan of a Delivery, Once per File State}
+\title{The Scan of a Delivery}
 \usage{
 dta_scan_file(
   path,
@@ -25,7 +25,7 @@ dta_scan_file(
 The scan, with \code{block}: the read block size to use.
 }
 \description{
-\code{\link[=dta_scan_delim]{dta_scan_delim()}}, cached on the file's path, size and modification time and
-on the settings that change its result, with the refusals raised.
+\code{\link[=dta_scan_delim]{dta_scan_delim()}} with the refusals raised. Its result is not kept: a file's
+size and modification time do not say what it holds.
 }
 \keyword{internal}

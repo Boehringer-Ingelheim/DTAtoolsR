@@ -467,7 +467,8 @@ dta_is_arrow_truncated_archive <- function(e) {
 dta_is_read_refusal <- function(e) {
   inherits(e, c(
     "dta_encoding_invalid", "dta_archive_truncated", "dta_nul_byte",
-    "dta_quote_malformed", "dta_block_size_unusable", "dta_read_incomplete"
+    "dta_quote_malformed", "dta_block_size_unusable", "dta_read_incomplete",
+    "dta_header_too_large", "dta_line_too_long"
   ))
 }
 
@@ -657,9 +658,9 @@ dta_refuse_invalid_header_bytes <- function(header_names, path, encoding) {
 #'   encoding (see [dta_encoding_is_wide()]), are both refused before the file
 #'   is opened.
 #' @return The path of a UTF-8 copy in `dta_temp_dir()`. Cached for the session
-#'   on the source's path, size and modification time together with the
-#'   declared encoding, so repeated loads of an unchanged file convert once; a
-#'   new copy of a re-delivered file supersedes the old one, which is deleted.
+#'   on the source's path and content checksum together with the declared
+#'   encoding, so repeated loads of the same bytes convert once; a new copy of a
+#'   re-delivered file supersedes the old one, which is deleted.
 #' @keywords internal
 dta_transcode_to_utf8 <- function(path, encoding) {
   # Both refusals happen before the file is opened. An encoding name iconv()
@@ -677,10 +678,9 @@ dta_transcode_to_utf8 <- function(path, encoding) {
 
   key <- dta_hash_object(list(
     path = source,
-    # Metadata, not contents: hashing the bytes to decide whether to convert
-    # them would cost the very read this exists to perform only once.
-    size = file.size(path),
-    mtime = file.mtime(path),
+    # The bytes, not size and modification time, which a file delivered again
+    # can share with the old one. A checksum costs a fraction of a conversion.
+    md5 = unname(tools::md5sum(path)),
     encoding = encoding
   ))
 
@@ -1257,13 +1257,12 @@ dta_stamp_dataset_transcode <- function(dataset, plan) {
   )
 }
 
-#' @title Make a Transcoded Dataset Follow Its Delivery
+#' @title Make a Dataset Follow Its Delivery
 #' @description
-#' Returns the dataset unchanged unless it is scanning a transcoded copy whose
-#' delivery has since changed, or whose copy has gone; in either case the file
-#' is converted again (through the cache, so an unchanged delivery already
-#' converted in this session costs nothing) and re-opened with the argument list
-#' the first open recorded.
+#' Returns the dataset unchanged unless its delivery has changed since it was
+#' opened, or the transcoded copy it scans has gone; in either case the file is
+#' opened again (converted again where need be) with the argument list the
+#' first open recorded.
 #'
 #' Called from `check()` after the skip gate, so an unchanged table never
 #' reaches it and the cost on the common path is one `attr()` lookup. Re-opening
@@ -1282,7 +1281,18 @@ dta_stamp_dataset_transcode <- function(dataset, plan) {
 dta_refresh_transcoded_dataset <- function(table) {
   plan <- attr(table, dta_dataset_transcode_key, exact = TRUE)
 
-  if (!is.list(plan) || !is.character(plan$path) || length(plan$path) != 1) {
+  if (is.null(plan)) {
+    # A dataset on the delivery itself keeps the names it was opened with: a
+    # file delivered again with other columns would be read under the old ones.
+    read <- attr(table, dta_dataset_read_key, exact = TRUE)
+    if (is.null(read) || !file.exists(read$path) ||
+      identical(dta_source_fingerprint(read$path), read$fingerprint)) {
+      return(table)
+    }
+    return(dta_reopen_dataset(table, read$args))
+  }
+
+  if (!is.character(plan$path) || length(plan$path) != 1) {
     return(table)
   }
 
@@ -1300,7 +1310,23 @@ dta_refresh_transcoded_dataset <- function(table) {
     return(table)
   }
 
-  do.call(dta_open_normalized_dataset, plan$args)
+  dta_reopen_dataset(table, plan$args)
+}
+
+# The dataset opened again on what its delivery holds now. A matrix keeps the
+# labels of the header it was loaded with, so another header means loading again.
+dta_reopen_dataset <- function(table, args) {
+  # Compared before the opening, which would fail first on another width.
+  before <- attr(table, dta_dataset_read_key, exact = TRUE)$header
+  if (!is.null(before) &&
+    !identical(before, dta_head_records(args$path, 1L, args$quote, args$delim)$records)) {
+    delivered <- basename(args$path)
+    cli::cli_abort(
+      "The header of {.file {delivered}} changed after it was loaded; load it again.",
+      class = "dta_delivery_changed"
+    )
+  }
+  do.call(dta_open_normalized_dataset, args)
 }
 
 #' @title The First Records of a Delimited File, as Raw Bytes
@@ -2009,7 +2035,16 @@ dta_open_normalized_dataset <- function(
   attr(dataset, dta_dataset_read_key) <- list(
     path = input$path, source = source_path, delim = delim, quote = quote,
     has_header = isTRUE(has_header), block = input$scan$block,
-    rows = input$rows, fingerprint = dta_source_fingerprint(input$path)
+    rows = input$rows, fingerprint = input$fingerprint,
+    # To open it again on a file that has changed: this function's arguments,
+    # so that names, types and block size are derived from what is there then.
+    args = list(
+      path = source_path, specs = specs, delim = delim, quote = quote,
+      has_header = has_header, na = na, handler = handler,
+      column_names = column_names
+    ),
+    # A matrix takes its labels from this line when it is loaded.
+    header = if (!is.null(column_names)) dta_head_records(source_path, 1L, quote, delim)$records
   )
 
   if (!input$transcoded) {
@@ -2019,25 +2054,12 @@ dta_open_normalized_dataset <- function(
 
   dataset <- dta_stamp_dataset_source(dataset, source_path)
 
-  # Everything needed to make this dataset again from whatever the delivery
-  # holds NOW. The argument list is this function's own, not
-  # `arrow::open_delim_dataset()`'s: a re-delivery may have a different header,
-  # and the column names, skip and column types below are all derived from the
-  # header that was there at the time. Re-entering here re-derives them; reusing
-  # the arrow-level arguments would pin the new file to the old file's columns.
+  # A copy does not follow its delivery: the delivery's state says when to
+  # make it again.
   dta_stamp_dataset_transcode(dataset, list(
     path = source_path,
     fingerprint = fingerprint,
-    args = list(
-      path = source_path,
-      specs = specs,
-      delim = delim,
-      quote = quote,
-      has_header = has_header,
-      na = na,
-      handler = handler,
-      column_names = column_names
-    )
+    args = attr(dataset, dta_dataset_read_key, exact = TRUE)$args
   ))
 }
 

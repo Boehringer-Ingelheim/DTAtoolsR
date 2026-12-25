@@ -661,10 +661,11 @@ requirements:
 
   - id: REQ-VAL-043
     text: >
-      validate_table() shall raise a condition of class dta_lazy_table_refused
-      for a lazy table, an Arrow dataset, a query over one or a record batch
-      reader, and shall not return it as valid.
+      validate_table(), apply_rules(), validate_rules() and the rule_check_*
+      functions shall raise a condition of class dta_lazy_table_refused for a
+      lazy table, an Arrow dataset, a query over one or a record batch reader,
+      and shall not return it as valid.
     risk: high
     category: integrity
-    covers: [validate_table, open_file]
-    source: R/validationFunctions.R (validate_table_detailed)
+    covers: [validate_table, apply_rules, validate_rules, open_file]
+    source: R/validationFunctions.R (validate_table_detailed); R/evaluateRules.R (dta_refuse_lazy_rows)

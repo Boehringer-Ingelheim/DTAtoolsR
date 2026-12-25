@@ -7,16 +7,16 @@
 dta_byte_source(path)
 }
 \arguments{
-\item{path}{Character path, optionally gzip-compressed.}
+\item{path}{Character path, optionally compressed.}
 }
 \value{
 A list with \code{read(n)}, returning a raw vector that is empty at the
 end, \code{close()}, and \code{compressed}.
 }
 \description{
-The one way the scan and the transcoder read a file. A gzip file goes through
-Arrow's decompression stream, which raises on a truncated or damaged archive
-and on bytes after it; base R's \code{gzfile()} returns what it has and says
-nothing.
+The one way the scan and the transcoder read a file. A compressed file goes
+through Arrow's decompression stream, which raises on a truncated or damaged
+archive and on bytes after it; base R's \code{gzfile()} returns what it has and
+says nothing.
 }
 \keyword{internal}

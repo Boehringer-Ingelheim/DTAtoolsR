@@ -18,7 +18,8 @@ rule_check_col_condition(rule, df, numeric_cache = NULL)
 \item \verb{@then} list: same structure as \verb{@condition}
 }}
 
-\item{df}{A data.frame to validate.}
+\item{df}{A data.frame to validate. A lazy table is refused
+(condition class \code{dta_lazy_table_refused}).}
 
 \item{numeric_cache}{A named list from \code{\link[=dta_build_numeric_cache]{dta_build_numeric_cache()}}, or
 \code{NULL} to convert each column on demand.}

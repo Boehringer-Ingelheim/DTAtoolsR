@@ -509,6 +509,11 @@ method(`[`, DTA) <- function(x, i) {
 #'     value for which no read block size from
 #'     \code{DTAtools.stream_block_size} to 4095 bytes above it keeps every such
 #'     pair in one block; set the option to another size.}
+#'   \item{\code{dta_header_too_large}, \code{dta_line_too_long}}{A first line,
+#'     or a later one, longer than 64 MiB and than twice the read block. A file
+#'     converted to UTF-8 is first refused with
+#'     \code{dta_transcode_line_too_long} when a line is longer than 64
+#'     conversion blocks.}
 #' }
 #' The scan also counts the rows. A read that returns fewer of them --- in
 #' \code{load_file()}, \code{\link{check}()}, an export or

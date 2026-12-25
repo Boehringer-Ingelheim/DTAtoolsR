@@ -804,23 +804,26 @@ deviations:
     closed: 2026-12-25
 
   - id: DEV-028
-    title: validate_table() reported a lazy table as valid without reading it
+    title: validate_table() and the rule functions judged a lazy table without reading it
     status: closed
     severity: critical
     affects: [REQ-VAL-043]
     observed: >
       validate_table() on the dataset open_file() returns found no rows to
-      judge and returned it as valid, whatever the file held.
+      judge and returned it as valid, whatever the file held. apply_rules(),
+      validate_rules() and the rule_check_* functions passed rules over it
+      in the same way.
     expected: >
       REQ-VAL-043: a lazy table is refused with dta_lazy_table_refused.
     impact: >
-      Any file at all was reported as valid by this call.
+      Any file at all was reported as valid by these calls.
     workaround: >
       Use check() on the dataset, or read the file with read_file() first.
     resolution: >
       Closed by refusing a lazy table. OQ-VAL-065 asserts it.
     reference: >
-      R/validationFunctions.R (validate_table_detailed)
+      R/validationFunctions.R (validate_table_detailed); R/evaluateRules.R
+      (dta_refuse_lazy_rows)
     opened: 2026-12-25
     closed: 2026-12-25
 
@@ -1156,6 +1159,30 @@ deviations:
       tests/test-OQ-FILE-sas7bdat.R (OQ-FILE-076)
     opened: 2026-12-24
     closed: 2026-12-24
+
+  - id: DEV-050
+    title: check() read a file delivered again under the column names of the old one
+    status: closed
+    severity: critical
+    affects: [REQ-STREAM-034]
+    observed: >
+      A dataset loaded with stream = "always" on a UTF-8 file kept the column
+      names of the header it was loaded with. After the file was replaced by one
+      with its columns in another order, check() judged each column under
+      another one's name and reported it valid.
+    expected: >
+      REQ-STREAM-034: a changed file is judged under its own header.
+    impact: >
+      A delivery that should fail passed.
+    workaround: >
+      Load a file again after it was delivered again.
+    resolution: >
+      Closed by opening a changed file again before it is scanned, and by
+      refusing a matrix whose header changed. OQ-STREAM-045 asserts both.
+    reference: >
+      R/DTAFileTabular-class.R (dta_refresh_transcoded_dataset)
+    opened: 2026-12-25
+    closed: 2026-12-25
 
 limitations:
   - id: LIM-001
@@ -1898,11 +1925,12 @@ limitations:
     reference: R/delimScan.R (dta_expected_rows); tests/test-OQ-STREAM-complete.R (OQ-STREAM-044)
     consequence: >
       Rows are counted only for files DTAtools opens itself. A table or record
-      batch reader the caller read with Arrow is judged as given, and a lazy
-      text dataset of the caller's own, which check() refuses, is still
-      exported uncounted. Arrow can end such a read early
-      without an error. A Parquet cache written by cache_as_parquet() before
-      this check may be short: write it again.
+      batch reader the caller read with Arrow is judged as given. A lazy text
+      dataset of the caller's own, a query over a loaded file and a union of
+      loaded files, which check() refuses, are still exported uncounted.
+      Arrow can end such a read early without an error. A Parquet cache
+      written by cache_as_parquet() before this check may be short: write it
+      again.
 
   - id: LIM-048
     title: A gzip file cut exactly between two members reads as complete
@@ -1924,6 +1952,30 @@ limitations:
       them, line ends included, is one value, and the rows in it are not rows.
       A length, pattern or value constraint on the column catches it; a row
       count compared with the sender's does too.
+
+  - id: LIM-050
+    title: A large file with many quoted CR LF line breaks may fit no read block size
+    affects: [REQ-FILE-015]
+    reference: R/delimScan.R (dta_scan_file, dta_block_candidates); tests/test-OQ-FILE-reading.R (OQ-FILE-026)
+    consequence: >
+      A read block is chosen that starts inside no quoted CR LF, from 4096
+      sizes upwards of the configured one. With rows of many widths, a file
+      of many more blocks than a row has bytes may fit none of them, at the
+      default block size from several GB of short rows that each hold such a
+      break. It is then refused with dta_block_size_unusable, not read
+      wrongly. A much larger DTAtools.stream_block_size, or line breaks
+      written as LF alone, let it be read.
+
+  - id: LIM-051
+    title: A file replaced by one of the same size and modification time is not noticed
+    affects: [REQ-STREAM-034]
+    reference: R/DTAFileTabular-class.R (dta_source_fingerprint)
+    consequence: >
+      A lazily loaded dataset knows its file by size and modification time;
+      reading it for its checksum before each check would cost a full pass. A
+      file replaced by one with both unchanged, as a copy that preserves the
+      time can be, is read under the header and row count of the old one. Load
+      it again after it was delivered again.
 
   - id: LIM-090
     title: Zero bytes among the numeric values of a transport file read as zeros

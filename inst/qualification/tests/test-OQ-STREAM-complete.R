@@ -103,3 +103,31 @@ test_that("OQ-STREAM-044 | check() refuses a text scan DTAtools did not open | R
   cached <- check(held(arrow::open_dataset(parquet)), quiet = TRUE)
   qa_check("a lazy table over Parquet is judged", cached@validation_index[[1L]]$ok)
 })
+
+test_that("OQ-STREAM-045 | a file delivered again is judged under its own header | REQ-STREAM-034", {
+  dir <- qa_tempdir()
+  path <- sc_file(dir)
+  held <- sc_load(path)
+  ok <- function(ds) check(ds, quiet = TRUE, persist = FALSE)@validation_index[[1L]]$ok
+  qa_check("the file as first delivered passes", ok(held))
+  # The columns swapped, and the required ID empty in every row.
+  writeBin(charToRaw("V,ID\nx,\ny,\n"), path)
+  out <- file.path(dir, "out.tsv")
+  qa_step(
+    "an export before the next check is refused", "dta_delivery_changed",
+    sc_class(write_table_to_file(held, names(held@tables)[[1L]], out, quiet = TRUE))
+  )
+  qa_check("delivered again with the columns swapped and no ID, it fails", !ok(held))
+
+  matrix_path <- file.path(dir, "m.tsv")
+  writeBin(charToRaw("ID\tS1\nr1\t1\n"), matrix_path)
+  matrix <- DTADataSetMatrix(
+    id = "m",
+    specs = DTAColumnSpecCollection(columns = list(ID = sc_specs@columns$ID)),
+    matrix = list(cells = list(type = "SAS Int", nullable = FALSE)),
+    files = list(DTAFileTSV(filename = "m.tsv"))
+  )
+  matrix <- load_file(matrix, file = matrix_path, stream = "always")
+  writeBin(charToRaw("ID\tother\nr1\t1\n"), matrix_path)
+  qa_step("a matrix whose header changed is not judged", "dta_delivery_changed", sc_class(ok(matrix)))
+})

@@ -770,7 +770,10 @@ requirements:
       dta_nul_byte, and a gzip-compressed one that is cut short, damaged or
       followed by further bytes shall raise a condition of class
       dta_archive_truncated, in memory and streamed, whatever the declared
-      encoding.
+      encoding. A line longer than 64 MiB, and than twice the read block, shall
+      raise dta_header_too_large when it is the first line and dta_line_too_long
+      otherwise; a file converted to UTF-8 first may raise
+      dta_transcode_line_too_long for it instead.
     risk: high
     category: integrity
     covers: [load_file, check]

@@ -618,6 +618,25 @@ test_that("OQ-FILE-078 | a 0x00 byte and a cut or padded gzip file are refused |
       }
     }
   }
+
+  # A line of 65 MiB without an end, in an archive of some kilobytes.
+  long <- function(name, head) {
+    path <- file.path(dir, name)
+    con <- gzfile(path, "wb")
+    writeBin(c(charToRaw(head), rep(charToRaw("a"), 65 * 1048576)), con)
+    close(con)
+    path
+  }
+  for (stream in fr_routes) {
+    qa_step(
+      paste("a first line without end,", stream), "dta_header_too_large",
+      fr_class(fr_load(long("h.csv.gz", ""), c("ID", "V"), stream))
+    )
+    qa_step(
+      paste("a later line without end,", stream), "dta_line_too_long",
+      fr_class(fr_load(long("l.csv.gz", "ID,V\n"), c("ID", "V"), stream))
+    )
+  }
 })
 
 test_that("OQ-FILE-079 | another encoding reads the same in memory and streamed | REQ-FILE-051", {

@@ -286,3 +286,168 @@ test_that("the scan finds every block size that would start on a quoted CR LF", 
     expect_identical(dta_scan_delim(path, blocks = blocks)$cut, expected)
   }
 })
+
+test_that("no rule passes a lazy table without reading it", {
+  path <- csp_file("l.csv", "ID,V\nA1,x\nA1,y\n")
+  held <- open_file(DTAFileCSV(filename = "l.csv"), path)
+  unique_id <- DTARuleFactory("u", "col_unique", columns = "ID")
+  specs <- DTAColumnSpecCollection(
+    columns = list(ID = DTAColumnSpec(id = "ID", type = "SAS Char")),
+    rules = list(unique_id)
+  )
+  other_rules <- list(
+    rule_check_range = DTARuleFactory("r", "col_range", columns = "V", min = 1, max = 2),
+    rule_check_col_condition = DTARuleFactory(
+      "c", "col_condition",
+      condition = list(ID = list(equals = "A1")), then = list(V = list(empty = FALSE))
+    ),
+    rule_check_group_condition = DTARuleGroupCondition(
+      id = "g", group_by = "ID",
+      conditions = list(a = list(V = list(equals = "x")), b = list(V = list(equals = "y"))),
+      constraints = list(list(type = "mutually_exclusive", left = "a", right = "b"))
+    )
+  )
+  for (lazy in list(held, dplyr::filter(held, ID == "A1"))) {
+    for (name in names(other_rules)) {
+      expect_error(match.fun(name)(other_rules[[name]], lazy), class = "dta_lazy_table_refused")
+    }
+    expect_error(apply_rules(list(unique_id), lazy, verbose = FALSE), class = "dta_lazy_table_refused")
+    expect_error(rule_check_unique(unique_id, lazy), class = "dta_lazy_table_refused")
+    expect_error(validate_rules(specs, lazy), class = "dta_lazy_table_refused")
+  }
+  # The rows of the file do break the rule.
+  rows <- data.frame(ID = c("A1", "A1"), V = c("x", "y"))
+  expect_false(apply_rules(list(unique_id), rows, verbose = FALSE)[[1]]$valid)
+})
+
+csp_required_id <- function(path) {
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 20, nullable = FALSE),
+    V = DTAColumnSpec(id = "V", type = "SAS Char", length = 20, nullable = TRUE)
+  ))
+  ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = basename(path))))
+  load_file(ds, file = path, stream = "always")
+}
+
+csp_ok <- function(ds) validation_status(check(ds, quiet = TRUE, persist = FALSE))$ok
+
+test_that("a file delivered again with other columns is not read under the old names", {
+  path <- csp_file("r.csv", "ID,V\nA1,x\nA2,y\n")
+  ds <- csp_required_id(path)
+  expect_true(csp_ok(ds))
+  # The columns swapped, and every ID empty.
+  writeBin(charToRaw("V,ID\nx,\ny,\n"), path)
+  expect_false(csp_ok(ds))
+})
+
+test_that("a file rewritten while it is opened is counted again", {
+  path <- csp_file("w.csv", "ID,V\nA1,x\nA2,y\n")
+  plan <- dta_delim_reader_plan
+  local_mocked_bindings(dta_delim_reader_plan = function(...) {
+    result <- plan(...)
+    writeBin(charToRaw("ID,V\nA1,\"x\" y\nA2,y\n"), path)
+    result
+  })
+  ds <- csp_required_id(path)
+  expect_error(csp_ok(ds), class = "dta_quote_malformed")
+})
+
+test_that("a fresh load reads what the file holds, not what it held at this size and time", {
+  path <- csp_file("s.csv", "ID,V\nA1,xxxxx\nA2,abc\n")
+  when <- as.POSIXct("2026-01-02 03:04:05", tz = "UTC")
+  Sys.setFileTime(path, when)
+  handler <- DTAFileCSV(filename = "s.csv")
+  expect_no_error(open_file(handler, path))
+  writeBin(charToRaw("ID,V\nA1,\"x\"yz\nA2,abc\n"), path)
+  Sys.setFileTime(path, when)
+  expect_error(open_file(handler, path), class = "dta_quote_malformed")
+})
+
+test_that("a line too long to be read ends the scan instead of filling memory", {
+  long <- strrep("a", 5000)
+  header <- csp_file("h.csv", long)
+  expect_error(dta_scan_delim(header, chunk = 100, max_line = 1000), class = "dta_header_too_large")
+  row <- csp_file("i.csv", paste0("A\n", long))
+  expect_error(dta_scan_delim(row, chunk = 100, max_line = 1000), class = "dta_line_too_long")
+  expect_identical(dta_scan_delim(row, chunk = 100, max_line = 5000)$records, 2)
+})
+
+test_that("a bzip2 file is scanned as what it holds", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "b.csv.bz2")
+  con <- bzfile(path, "wb")
+  writeBin(charToRaw("ID,V\nA1,x\nA2,y\n"), con)
+  close(con)
+  expect_identical(dta_scan_delim(path)$records, 3)
+  specs <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 20, nullable = FALSE),
+    V = DTAColumnSpec(id = "V", type = "SAS Char", length = 20, nullable = TRUE)
+  ))
+  expect_true(validate_file_stream(specs, path, verbose = FALSE)$ok)
+})
+
+test_that("the largest block size there is stays usable", {
+  withr::local_options(DTAtools.stream_block_size = .Machine$integer.max)
+  expect_equal(dta_block_candidates(), .Machine$integer.max)
+})
+
+test_that("a matrix delivered again with other labels is not judged under the old ones", {
+  specs <- DTAColumnSpecCollection(columns = list(ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = FALSE)))
+  matrix <- list(cells = list(type = "SAS Int", nullable = FALSE))
+  ds <- DTADataSetMatrix(id = "m", specs = specs, matrix = matrix, files = list(DTAFileTSV(filename = "m.tsv")))
+  path <- csp_file("m.tsv", "ID\tS1\nr1\t1\n")
+  ds <- load_file(ds, file = path, stream = "always")
+  expect_true(csp_ok(ds))
+  # The same labels over other cells: read as it now is.
+  writeBin(charToRaw("ID\tS1\nr1\t1\nr2\tx\n"), path)
+  expect_false(csp_ok(ds))
+  # Another label, a sample more, and none at all.
+  for (other in c("ID\tother\nr1\t1\n", "ID\tS1\tS2\nr1\t1\t1\n", "ID\nr1\n")) {
+    writeBin(charToRaw(other), path)
+    expect_error(csp_ok(ds), class = "dta_delivery_changed")
+  }
+})
+
+test_that("a changed file is not exported under the old names", {
+  path <- csp_file("e.csv", "ID,V\nA1,x\n")
+  ds <- csp_required_id(path)
+  writeBin(charToRaw("V,ID\nx,A1\n"), path)
+  out <- file.path(dirname(path), "out.tsv")
+  expect_error(
+    write_table_to_file(ds, names(ds@tables)[[1L]], out, quiet = TRUE),
+    class = "dta_delivery_changed"
+  )
+  expect_false(file.exists(out))
+})
+
+test_that("a converted file delivered again at the same size and time is converted again", {
+  path <- csp_file("t.csv", "ID,V\nA1,xxxxx\n")
+  when <- as.POSIXct("2026-01-02 03:04:05", tz = "UTC")
+  Sys.setFileTime(path, when)
+  handler <- DTAFileCSV(filename = "t.csv", encoding = "latin1")
+  value <- function() as.data.frame(dplyr::collect(open_file(handler, path)))$V
+  expect_identical(value(), "xxxxx")
+  writeBin(charToRaw("ID,V\nA1,yyyyy\n"), path)
+  Sys.setFileTime(path, when)
+  expect_identical(value(), "yyyyy")
+  expect_identical(as.data.frame(read_file(handler, path))$V, "yyyyy")
+})
+
+csp_packed <- function(name, codec, text, env = parent.frame()) {
+  path <- file.path(withr::local_tempdir(.local_envir = env), name)
+  sink <- arrow::FileOutputStream$create(path)
+  out <- arrow::CompressedOutputStream$create(sink, codec = arrow::Codec$create(codec))
+  out$write(charToRaw(text))
+  out$close()
+  sink$close()
+  path
+}
+
+test_that("an lz4 file is scanned as what it holds, on both routes", {
+  skip_if_not(arrow::codec_is_available("lz4"))
+  path <- csp_packed("a.csv.lz4", "lz4_frame", "ID,V\nA1,x\nA2,y\n")
+  expect_identical(dta_scan_delim(path)$records, 3)
+  for (stream in csp_routes) {
+    expect_identical(csp_values(csp_load(path, c("ID", "V"), stream))$ID, c("A1", "A2"))
+  }
+})

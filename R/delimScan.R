@@ -4,32 +4,34 @@
 # and loses the LF of a quoted CR LF that starts a read block. This pass finds
 # all of them, so that none of it can pass a check.
 
-# Scan results by file state and parse settings, for the session.
-`__DTAtools_scan_cache__` <- new.env(parent = emptyenv())
-
 # The attribute on a lazily opened `Dataset` that says how to count its rows:
 # the parsed file, how it is read, its fingerprint and the count.
 dta_dataset_read_key <- "dta_dataset_read"
 
 # How many block sizes are tried, from the configured one upwards, for a file
-# holding a quoted CR LF. The range holds a multiple of every row width up to
-# this, and a multiple of the width never cuts rows of that width unless the
-# first LF's position is itself a multiple of it.
+# holding a quoted CR LF. With rows of one width up to this, one of them fits
+# unless the first LF's position is itself a multiple of the width. With rows of
+# many widths, a file of many more blocks than a row has bytes may fit none.
 `__DTAtools_block_candidates__` <- 4096L
+
+# A line this long cannot be read: it is longer than any read block, and longer
+# than the largest header DTAtools takes.
+`__DTAtools_max_line__` <- 64 * 1048576
 
 #' @title The Bytes of a Delivery, Decompressed
 #' @description
-#' The one way the scan and the transcoder read a file. A gzip file goes through
-#' Arrow's decompression stream, which raises on a truncated or damaged archive
-#' and on bytes after it; base R's `gzfile()` returns what it has and says
-#' nothing.
-#' @param path Character path, optionally gzip-compressed.
+#' The one way the scan and the transcoder read a file. A compressed file goes
+#' through Arrow's decompression stream, which raises on a truncated or damaged
+#' archive and on bytes after it; base R's `gzfile()` returns what it has and
+#' says nothing.
+#' @param path Character path, optionally compressed.
 #' @return A list with `read(n)`, returning a raw vector that is empty at the
 #'   end, `close()`, and `compressed`.
 #' @keywords internal
 dta_byte_source <- function(path) {
-  compressed <- tolower(tools::file_ext(path)) %in% dta_compression_extensions()
-  if (!compressed) {
+  # Arrow decompresses a delimited file by its suffix, so the scan must too.
+  codec <- unname(c(gz = "gzip", bz2 = "bz2", lz4 = "lz4_frame")[tolower(tools::file_ext(path))])
+  if (is.na(codec)) {
     con <- file(path, open = "rb")
     return(list(
       read = function(n) readBin(con, "raw", n = n),
@@ -38,7 +40,7 @@ dta_byte_source <- function(path) {
     ))
   }
   handle <- arrow::ReadableFile$create(path)
-  stream <- arrow::CompressedInputStream$create(handle, codec = arrow::Codec$create("gzip"))
+  stream <- arrow::CompressedInputStream$create(handle, codec = arrow::Codec$create(codec))
   list(
     read = function(n) {
       tryCatch(as.raw(stream$Read(n)), error = function(e) {
@@ -71,13 +73,16 @@ dta_byte_source <- function(path) {
 #'   quoting.
 #' @param blocks Candidate read block sizes.
 #' @param chunk Bytes read per pass.
+#' @param source The delivered file, for messages.
+#' @param max_line Bytes a line may have; a longer one is refused.
 #' @return A list with `records` (header included), `open` (the last record has
 #'   no line end), `unterminated`, `after_quote` and `nul` (byte position of the
 #'   first closing quote that is followed by more text, and of the first 0x00
 #'   byte; `NA` when there is none) and `cut` (for each of `blocks`, whether a
 #'   block of that size would start on a quoted CR LF's LF).
 #' @keywords internal
-dta_scan_delim <- function(path, delim = ",", quote = "\"", blocks = integer(0), chunk = 8 * 1048576) {
+dta_scan_delim <- function(path, delim = ",", quote = "\"", blocks = integer(0), chunk = 8 * 1048576,
+                           source = path, max_line = max(`__DTAtools_max_line__`, 2 * blocks)) {
   input <- dta_byte_source(path)
   on.exit(input$close())
 
@@ -203,7 +208,8 @@ dta_scan_delim <- function(path, delim = ",", quote = "\"", blocks = integer(0),
   buf <- raw(0)
   started <- FALSE
   repeat {
-    got <- input$read(max(chunk, length(buf)))
+    # Never far past the longest line, so that a longer one is met as one.
+    got <- input$read(max(1, min(max(chunk, length(buf)), max_line + 1 - length(buf))))
     eof <- length(got) == 0L
     buf <- if (length(buf)) c(buf, got) else got
     if (!started) {
@@ -235,6 +241,16 @@ dta_scan_delim <- function(path, delim = ",", quote = "\"", blocks = integer(0),
       buf <- if (at < length(buf)) buf[(at + 1L):length(buf)] else raw(0)
       base <- base + at
     }
+    if (length(buf) > max_line) {
+      # Before the next read: a small archive can hold a line of any length.
+      cli::cli_abort(
+        c(
+          "{.path {source}} has a line of more than {dta_format_count(max_line)} bytes, which cannot be read.",
+          "i" = "Is it a delimited file, and are its lines ended by a line feed or a carriage return?"
+        ),
+        class = if (records == 0) "dta_header_too_large" else "dta_line_too_long", path = source
+      )
+    }
   }
   list(
     records = records, open = open, unterminated = inside,
@@ -245,13 +261,13 @@ dta_scan_delim <- function(path, delim = ",", quote = "\"", blocks = integer(0),
 # The candidate read block sizes, the configured one first.
 dta_block_candidates <- function() {
   first <- dta_stream_block_size()
-  first + seq_len(min(`__DTAtools_block_candidates__`, .Machine$integer.max - first + 1)) - 1L
+  first + (seq_len(min(`__DTAtools_block_candidates__`, .Machine$integer.max - first + 1)) - 1L)
 }
 
-#' @title The Scan of a Delivery, Once per File State
+#' @title The Scan of a Delivery
 #' @description
-#' [dta_scan_delim()], cached on the file's path, size and modification time and
-#' on the settings that change its result, with the refusals raised.
+#' [dta_scan_delim()] with the refusals raised. Its result is not kept: a file's
+#' size and modification time do not say what it holds.
 #' @param path Path of the file Arrow reads.
 #' @param delim,quote Parse settings.
 #' @param source The delivered file, for messages.
@@ -259,16 +275,7 @@ dta_block_candidates <- function() {
 #' @return The scan, with `block`: the read block size to use.
 #' @keywords internal
 dta_scan_file <- function(path, delim = ",", quote = "\"", source = path, blocks = dta_block_candidates()) {
-  key <- dta_hash_object(list(
-    path = normalizePath(path, winslash = "/", mustWork = FALSE),
-    size = file.size(path), mtime = file.mtime(path),
-    delim = delim, quote = quote, block = blocks[[1L]], n_blocks = length(blocks)
-  ))
-  scan <- `__DTAtools_scan_cache__`[[key]]
-  if (is.null(scan)) {
-    scan <- dta_scan_delim(path, delim = delim, quote = quote, blocks = blocks)
-    assign(key, scan, envir = `__DTAtools_scan_cache__`)
-  }
+  scan <- dta_scan_delim(path, delim = delim, quote = quote, blocks = blocks, source = source)
 
   if (!is.na(scan$nul)) {
     at <- dta_format_count(scan$nul)
@@ -303,7 +310,7 @@ dta_scan_file <- function(path, delim = ",", quote = "\"", source = path, blocks
       c(
         "{.path {source}} cannot be read without losing part of a value.",
         "x" = "Every read block size from {dta_format_count(blocks[[1L]])} to {dta_format_count(blocks[[length(blocks)]])} bytes starts a block inside a quoted CR LF.",
-        "i" = "Set {.code options(DTAtools.stream_block_size = )} to another size."
+        "i" = "Load it with {.code options(DTAtools.stream_block_size = )} set to a much larger size."
       ),
       class = "dta_block_size_unusable", path = source
     )
@@ -321,14 +328,16 @@ dta_scan_file <- function(path, delim = ",", quote = "\"", source = path, blocks
 #' @param source The delivered file.
 #' @param encoding The declared encoding.
 #' @param delim,quote,has_header Parse settings.
-#' @return A list with `path`, `transcoded`, `scan` and `rows`, the number of
-#'   data rows.
+#' @return A list with `path`, `transcoded`, `scan`, `rows`, the number of data
+#'   rows, and `fingerprint`, the state of `path` before it was scanned.
 #' @keywords internal
 dta_parse_input <- function(source, encoding, delim = ",", quote = "\"", has_header = TRUE) {
   suffix <- tools::file_ext(source)
   copy <- !dta_encoding_is_utf8(encoding) ||
     (tolower(suffix) %in% dta_compression_extensions() && suffix != tolower(suffix))
   path <- if (copy) dta_transcode_to_utf8(source, encoding) else source
+  # Taken before the scan, so a file rewritten from here on counts as changed.
+  fingerprint <- dta_source_fingerprint(path)
   scan <- dta_scan_file(path, delim = delim, quote = quote, source = source)
   # Arrow cannot skip a header line that has no line end: end it in the copy.
   if (isTRUE(has_header) && scan$records == 1 && scan$open) {
@@ -339,10 +348,11 @@ dta_parse_input <- function(source, encoding, delim = ",", quote = "\"", has_hea
       writeBin(as.raw(0x0a), con)
       close(con)
     }
+    fingerprint <- dta_source_fingerprint(path)
     scan <- dta_scan_file(path, delim = delim, quote = quote, source = source)
   }
   list(
-    path = path, transcoded = copy, scan = scan,
+    path = path, transcoded = copy, scan = scan, fingerprint = fingerprint,
     rows = max(0, scan$records - isTRUE(has_header))
   )
 }
@@ -352,8 +362,8 @@ dta_batch_reader <- function(x, ...) {
   arrow::Scanner$create(x, ...)$ToRecordBatchReader()
 }
 
-# The data rows a complete read of `x` gives: the count of the pre-scan of the
-# file as it is now. NULL when `x` is not a dataset DTAtools opened on a
+# The data rows a complete read of `x` gives: the count of the pre-scan. Refused
+# when the file changed since. NULL when `x` is not a dataset DTAtools opened on a
 # delimited file -- Parquet, Arrow IPC and data in memory lose no rows unseen,
 # and of a record batch reader or a query nothing is known.
 dta_expected_rows <- function(x) {
@@ -364,12 +374,16 @@ dta_expected_rows <- function(x) {
   if (is.null(read) || !file.exists(read$path)) {
     return(NULL)
   }
-  if (identical(dta_source_fingerprint(read$path), read$fingerprint)) {
-    return(read$rows)
+  # Names, types and block size are those of the file as it was opened: a
+  # changed one is not read under them.
+  if (!identical(dta_source_fingerprint(read$path), read$fingerprint)) {
+    delivered <- basename(read$source)
+    cli::cli_abort(
+      "{.file {delivered}} changed after it was loaded; run {.fn check} or load it again.",
+      class = "dta_delivery_changed"
+    )
   }
-  # The block size was fixed when the dataset was opened.
-  scan <- dta_scan_file(read$path, read$delim, read$quote, read$source, blocks = read$block)
-  max(0, scan$records - read$has_header)
+  read$rows
 }
 
 dta_assert_complete_read <- function(n, expected, path = NULL) {

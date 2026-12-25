@@ -20,8 +20,8 @@ dta_parse_input(
 \item{delim, quote, has_header}{Parse settings.}
 }
 \value{
-A list with \code{path}, \code{transcoded}, \code{scan} and \code{rows}, the number of
-data rows.
+A list with \code{path}, \code{transcoded}, \code{scan}, \code{rows}, the number of data
+rows, and \code{fingerprint}, the state of \code{path} before it was scanned.
 }
 \description{
 The file both readers are given, and the scan of it. That file is the
