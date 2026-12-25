@@ -95,8 +95,9 @@ of them;
 \verb{Yes (if DTHFL = N)} is refused: write \verb{Yes (if the death flag is not set)};
 \item does not begin with \code{or} or \code{oder};
 \item holds no \code{TBA}, \code{TBC}, \code{TBD}, \code{undecided}, \code{pending}, \verb{not (yet) decided},
-\verb{to be confirmed} (\code{decided}, \code{determined}, \code{completed}), \verb{please select}
-(\code{choose}, \code{tick}, \code{delete}), \verb{select one} (\code{choose}, \code{tick}), \verb{delete as}
+\verb{to be confirmed} (\code{decided}, \code{determined}, \code{completed}, \code{defined},
+\code{specified}), \code{specify}, \verb{please select} (\code{choose}, \code{tick}, \code{delete},
+\code{circle}), \verb{select one} (\code{choose}, \code{tick}, \code{delete}, \code{circle}), \verb{delete as}
 (\code{if}, \code{where}), \code{Nein} or \code{ankreuzen}, nor the placeholder of an unfilled
 Word form field. A check box or symbol inserted from a symbol font counts
 as a symbol.

@@ -417,9 +417,10 @@ requirements:
       keyword "format" when it cannot be displayed in that format. For $w., a
       string of more than w characters, counted in characters rather than
       bytes. For w. and w.d, a number with more decimals than d, floating-point
-      noise aside and however large the number (noise being at most a
-      thousandth of a unit of the d-th decimal, for a small number at most
-      1e-9 of it, and two ulps of a large number), or whose
+      noise aside and however large the number (noise being a difference of up
+      to a billionth of the value, at least a billionth and at most a
+      thousandth of a unit of the d-th decimal, or two ulps of a large
+      number), or whose
       displayed width exceeds w, the width being its integer digits, a minus
       sign if negative, and, when d is above zero, the decimal point with its d
       digits; a number below one in magnitude whose width exceeds w by exactly

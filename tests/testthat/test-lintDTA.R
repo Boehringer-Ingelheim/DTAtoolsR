@@ -1641,6 +1641,12 @@ test_that("a YAML number that is not read as written refuses the specification",
       class = "dta_lint_error"
     )
   }
+  # A whole number that only needs .0 is told so, with its own digits.
+  for (written in c("3000000000", "9007199254740994")) {
+    found <- suppressWarnings(lint_dta(spec_file(written)))
+    expect_match(found$message[found$code == "yaml_value_rewritten"], paste0("Write ", written, ".0 for the number"), fixed = TRUE)
+    expect_false("yaml_value_rewritten" %in% lint_dta(spec_file(paste0(written, ".0")))$code, info = written)
+  }
   # A decimal with a comma is read as missing, one past the largest double or
   # below the smallest too, and 2^53 + 1 written with .0 as 2^53.
   for (written in c("1,234.5", "1.0e+400", "1.0e-400", "-1.0E-400", "9007199254740993.0")) {

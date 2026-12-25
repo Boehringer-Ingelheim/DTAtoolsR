@@ -758,11 +758,19 @@ dta_lint_yaml_rewritten <- function(path) {
   out <- dta_lint_empty()
   for (text in unique(found)) {
     read <- suppressWarnings(yaml::yaml.load(text))
+    # A whole number past the 32-bit range that a double holds needs only .0.
+    large <- grepl("^[+-]?[1-9][0-9]*$", text) && abs(as.numeric(text)) > .Machine$integer.max &&
+      !dta_inexact_whole(text)
+    advice <- if (large) {
+      sprintf("Write %s.0 for the number, or quote it ('%s') where it is text.", text, text)
+    } else {
+      sprintf("Quote it ('%s') where it is text; write a number in plain digits without a comma, a whole one beyond 2147483647 with '.0' (exact up to 9007199254740992).", text)
+    }
     out <- rbind(out, dta_lint_row(
       "", "document", NA_character_, "error", "yaml_value_rewritten",
       sprintf(
-        "YAML reads the unquoted %s as %s. Quote it ('%s') where it is text; write a number in plain digits without a comma, a whole one beyond 2147483647 with '.0' (exact up to 9007199254740992).",
-        text, if (is.na(read)) "a missing value" else format(read, digits = 16, scientific = FALSE), text
+        "YAML reads the unquoted %s as %s. %s",
+        text, if (is.na(read)) "a missing value" else format(read, digits = 16, scientific = FALSE), advice
       )
     ))
   }

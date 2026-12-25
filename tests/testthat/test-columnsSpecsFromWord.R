@@ -512,6 +512,7 @@ test_that("a nullable cell that is neither a yes word nor a no word aborts namin
     # still open, or an unfilled form field
     "Yes (tick one)", "Yes (select one)", "Yes (delete if not applicable)", "Yes (undecided)",
     "Yes (not yet decided)", "Yes (pending)", "Yes (to be completed)", "Yes (bitte ankreuzen)",
+    "Yes (delete one)", "Yes (circle one)", "Yes (specify)", "Yes (to be defined)",
     "Yes ( - ) Nein ( - )", "Yes, FORMCHECKBOX", "Yes, click or tap here to enter text."
   )) {
     path <- wd_docx(wd_fixture(id = "CONSENT", nullable = word))
@@ -831,17 +832,17 @@ test_that("a refused Nullable cell says what to write instead", {
 
 test_that("a check box from a symbol font is not lost from a Nullable cell", {
   # flextable writes no <w:sym/>: put a Wingdings box into the cell's run.
-  with_box <- function(where) {
-    path <- wd_docx(wd_fixture(id = "CONSENT", nullable = "SYMBOL"))
+  with_box <- function(where, cell = "SYMBOL") {
+    path <- wd_docx(wd_fixture(id = "CONSENT", nullable = if (cell == "SYMBOL") "SYMBOL" else "Yes"))
     dir <- withr::local_tempdir()
     utils::unzip(path, exdir = dir)
     xml <- file.path(dir, "word", "document.xml")
     doc <- xml2::read_xml(xml)
-    text <- xml2::xml_find_first(doc, "//*[local-name()='t'][text()='SYMBOL']")
+    text <- xml2::xml_find_first(doc, sprintf("//*[local-name()='t'][text()='%s']", cell))
     box <- xml2::xml_add_sibling(text, "w:sym", .where = where)
     xml2::xml_set_attr(box, "w:font", "Wingdings")
     xml2::xml_set_attr(box, "w:char", "F06F")
-    xml2::xml_text(text) <- "Yes"
+    if (cell == "SYMBOL") xml2::xml_text(text) <- "Yes"
     xml2::write_xml(doc, xml)
     out <- withr::local_tempfile(fileext = ".docx", .local_envir = parent.frame())
     zip::zip(out, list.files(dir, recursive = TRUE, all.files = TRUE), root = dir)
@@ -850,4 +851,8 @@ test_that("a check box from a symbol font is not lost from a Nullable cell", {
   for (where in c("before", "after")) {
     expect_error(columns_specs_from_word(with_box(where)), class = "dta_word_import_error", info = where)
   }
+  # In another cell the symbol is left out: the id stays the id.
+  back <- columns_specs_from_word(with_box("after", cell = "CONSENT"))
+  expect_identical(names(back@columns), "CONSENT")
+  expect_true(back@columns$CONSENT@nullable)
 })

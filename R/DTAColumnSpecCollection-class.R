@@ -697,10 +697,10 @@ dta_word_nullable_word <- function(text, words, others) {
     "\\.\\.|\\(", space, "*\\)|\\[", space, "*\\]",
     "|^[(\\[\\s\\p{Z}]*(?:or|oder)", end,
     "|(?<![\\p{L}\\p{N}_])(?:t\\.?b\\.?[acd]",
-    "|to", space, "+be", space, "+(?:confirmed|decided|determined|completed)",
+    "|to", space, "+be", space, "+(?:confirmed|decided|determined|completed|defined|specified)",
     "|undecided|pending|not", space, "+(?:yet", space, "+)?decided",
-    "|please", space, "+(?:select|choose|tick|delete)",
-    "|(?:select|choose|tick)", space, "+one",
+    "|please", space, "+(?:select|choose|tick|delete|circle)|specify",
+    "|(?:select|choose|tick|delete|circle)", space, "+one",
     "|delete", space, "+(?:as|if|where)",
     "|nein|ankreuzen|formcheckbox|formtext|formdropdown",
     "|choose", space, "+an", space, "+item|click", space, "+(?:or", space, "+tap", space, "+)?here)", end
@@ -767,8 +767,9 @@ dta_word_nullable_word <- function(text, words, others) {
 #'   `Yes (if DTHFL = N)` is refused: write `Yes (if the death flag is not set)`;
 #' * does not begin with `or` or `oder`;
 #' * holds no `TBA`, `TBC`, `TBD`, `undecided`, `pending`, `not (yet) decided`,
-#'   `to be confirmed` (`decided`, `determined`, `completed`), `please select`
-#'   (`choose`, `tick`, `delete`), `select one` (`choose`, `tick`), `delete as`
+#'   `to be confirmed` (`decided`, `determined`, `completed`, `defined`,
+#'   `specified`), `specify`, `please select` (`choose`, `tick`, `delete`,
+#'   `circle`), `select one` (`choose`, `tick`, `delete`, `circle`), `delete as`
 #'   (`if`, `where`), `Nein` or `ankreuzen`, nor the placeholder of an unfilled
 #'   Word form field. A check box or symbol inserted from a symbol font counts
 #'   as a symbol.
@@ -846,14 +847,14 @@ columns_specs_from_word <- function(
     breaks <- xml2::xml_find_all(doc$docx, paste0(in_tables, "*[local-name()='br']"))
     tabs <- xml2::xml_find_all(doc$docx, paste0(in_tables, "*[local-name()='r']/*[local-name()='tab']"))
     # A symbol inserted from a symbol font, a check box among them, is a
-    # <w:sym/>, dropped too: it keeps its place as U+FFFD, so that a box before
-    # or after "Yes" is not lost.
+    # <w:sym/>, dropped too: it keeps its place as a noncharacter, which only
+    # the Nullable cell keeps (below), so that a box beside "Yes" is not lost.
     syms <- xml2::xml_find_all(doc$docx, paste0(in_tables, "*[local-name()='r']/*[local-name()='sym']"))
     for (node in c(as.list(breaks), as.list(tabs), as.list(syms))) {
       text <- switch(xml2::xml_name(node),
         br = intToUtf8(10L),
         tab = intToUtf8(9L),
-        intToUtf8(0xFFFDL)
+        intToUtf8(0xFDD0L)
       )
       xml2::xml_add_sibling(node, "w:t", text, .where = "after")
       xml2::xml_remove(node)
@@ -902,6 +903,12 @@ columns_specs_from_word <- function(
     cli::cli_abort("{.arg colnames} must include {.val id}.", class = "dta_word_import_error")
   }
   colnames(columns) <- colnames
+  # A symbol-font character stays in the Nullable cell, where it decides
+  # whether the cell is filled in; elsewhere it is left out, as it was.
+  for (i in seq_along(columns)) {
+    kept <- if (colnames[[i]] == "nullable") intToUtf8(0xFFFDL) else ""
+    columns[[i]] <- gsub(intToUtf8(0xFDD0L), kept, columns[[i]], fixed = TRUE)
+  }
 
   # docxtractr hands back an empty cell as either "" or NA.
   blank <- function(x) is.na(x) | !nzchar(trimws(x))

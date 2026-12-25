@@ -66,7 +66,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   with class `dta_word_import_error` and names the column and the cell:
   `Y / N`, `Yes or No`, `N/A`, `1`, `N.A.`, `y-axis`, `No-go`, `Nothing`, and
   also `Yes mandatory` and `Yes (if DTHFL = N)`. A check box inserted from a
-  symbol font is no longer dropped from a Word cell. Before, anything but yes read as not nullable
+  symbol font is no longer dropped from a Word Nullable cell. Before, anything but yes read as not nullable
   without a word.
 - CI: the two `test-coverage` jobs stop with an error when `COVERAGE_FLOOR` is
   empty, not a number or outside 0 to 100, where they used to pass without a

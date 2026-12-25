@@ -348,11 +348,34 @@ test_that("a JSON specification reads an integer past 2^53 as written", {
     ), json)
     import_specs_from_json(json)@rules[[1]]
   }
-  for (rule in c('"range": [5, 10000000000000000]', '"min": 5, "max": 10000000000000000')) {
-    read <- bounds(rule)
-    expect_identical(c(read@min, read@max), c(5, 1e16), info = rule)
+  held <- list(
+    list('"range": [5, 10000000000000000]', c(5, 1e16)),
+    list('"min": 5, "max": 10000000000000000', c(5, 1e16)),
+    list('"range": [0, 9007199254740994]', c(0, 2^53 + 2)),
+    list('"min": 0, "max": 1152921504606846976', c(0, 2^60))
+  )
+  for (case in held) {
+    read <- bounds(case[[1]])
+    expect_identical(as.numeric(c(read@min, read@max)), case[[2]], info = case[[1]])
   }
   for (rule in c('"range": [9007199254740993, 1e20]', '"min": 9007199254740993, "max": 1e20')) {
     expect_error(bounds(rule), class = "dta_spec_number_inexact", info = rule)
+  }
+})
+
+test_that("a matrix cell bound past 2^53 is read where a double holds it, and refused otherwise", {
+  # A JSON file has no matrix loader: the cell bounds come through YAML.
+  file <- withr::local_tempfile(fileext = ".yaml")
+  dataset <- function(max) {
+    writeLines(c(
+      "id: m", "type: matrix", "row_labels:", "  - {id: G, type: SAS Char, nullable: false}",
+      "matrix:", "  columns: {pattern: '^S[0-9]+$'}", "  cells:", "    type: SAS Num",
+      paste0("    range: {min: 0, max: ", max, "}")
+    ), file)
+    suppressWarnings(read_dataset_from_yaml(file))
+  }
+  expect_s3_class(dataset("9007199254740994.0"), "DTAtools::DTADataSetMatrix")
+  for (max in c("9007199254740993.0", "9007199254740994", "'9007199254740994'")) {
+    expect_error(dataset(max), class = "dta_lint_error", info = max)
   }
 })

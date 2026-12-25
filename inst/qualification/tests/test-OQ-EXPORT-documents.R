@@ -3173,7 +3173,7 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
     "Yes (if DTHFL = N)", "Yes (no date if ongoing)", "No (values Y/N)",
     # white space alone sets off no remark; still open, or an unfilled field
     "Yes mandatory", "No order", "Yes Nein", "Yes (pending)", "Yes (tick one)", "Yes (to be completed)",
-    "Yes, FORMCHECKBOX"
+    "Yes, FORMCHECKBOX", "Yes (delete one)", "Yes (circle one)", "Yes (specify)", "Yes (to be defined)"
   )) {
     path <- et_word_table(et_word_frame("X1", bad), file.path(dir, paste0("bad_", gsub("[^A-Za-z0-9]", "_", bad), ".docx")))
     cond <- tryCatch(columns_specs_from_word(path, colnames = cols), error = function(e) e)
@@ -3209,6 +3209,21 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
   zip::zip(boxed, list.files(unpacked, recursive = TRUE, all.files = TRUE), root = unpacked)
   cond <- tryCatch(columns_specs_from_word(boxed, colnames = cols), error = function(e) e)
   qa_check("a box from a symbol font before Yes aborts with class dta_word_import_error", inherits(cond, "dta_word_import_error"))
+
+  # The same box after an id is no part of the id.
+  path <- et_word_table(et_word_frame("S1", "Yes"), file.path(dir, "symbol_id.docx"))
+  unpacked <- file.path(dir, "symbol_id")
+  utils::unzip(path, exdir = unpacked)
+  xml <- file.path(unpacked, "word", "document.xml")
+  doc <- xml2::read_xml(xml)
+  text <- xml2::xml_find_first(doc, "//*[local-name()='t'][text()='S1']")
+  box <- xml2::xml_add_sibling(text, "w:sym", .where = "after")
+  xml2::xml_set_attr(box, "w:font", "Wingdings")
+  xml2::xml_set_attr(box, "w:char", "F06F")
+  xml2::write_xml(doc, xml)
+  marked <- file.path(dir, "marked.docx")
+  zip::zip(marked, list.files(unpacked, recursive = TRUE, all.files = TRUE), root = unpacked)
+  qa_step("the id beside a symbol is read as the id", "S1", names(columns_specs_from_word(marked, colnames = cols)@columns))
 
   # A row with other cells filled but no id is not dropped silently.
   idless <- et_word_frame(c("A1", "", "A3"), c("Yes", "Yes", "No"), c("", "an orphan row", ""))
