@@ -1419,7 +1419,7 @@ test_that("the count controls cannot smuggle a bad count past a non-pattern entr
   })
 })
 
-test_that("the handler form reaches the encoding and quoted-newline settings", {
+test_that("the handler form reaches the encoding setting", {
   # Reading output$file_modal_body is the point: a renderUI output is never
   # evaluated unless a test asks for it, so a control that is only in the
   # markup -- or a form that errors while building it -- would otherwise ship.
@@ -1433,7 +1433,6 @@ test_that("the handler form reaches the encoding and quoted-newline settings", {
 
     html <- ui_text(output$file_modal_body)
     expect_match(html, "id=\"file_encoding\"")
-    expect_match(html, "id=\"file_newlines_in_values\"")
     # The shortlist is on offer, and the panel is hidden for an unparsed file.
     expect_match(html, "value=\"windows-1252\"")
     expect_match(html, "input.file_type !=", fixed = TRUE)
@@ -1441,14 +1440,13 @@ test_that("the handler form reaches the encoding and quoted-newline settings", {
     session$setInputs(
       file_filename = "clinical_data.*[.]csv$", file_type = "csv",
       file_pattern = TRUE, file_count_mode = "exact", file_number_of_files = 1,
-      file_encoding = "latin1", file_newlines_in_values = TRUE
+      file_encoding = "latin1"
     )
     session$setInputs(file_save = 1)
 
     expect_null(rv$file_msg)
     h <- DTAtools::datasets(rv$dta, "clinical_data")@files[[1]]
     expect_equal(h@encoding, "latin1")
-    expect_true(h@newlines_in_values)
   })
 })
 
@@ -2274,8 +2272,7 @@ test_that("the handler form offers SAS datasets and saves one without reader set
     # save must not forward them to a constructor that refuses them.
     session$setInputs(
       file_filename = "ae.sas7bdat", file_type = "sas7bdat",
-      file_pattern = FALSE, file_encoding = "latin1",
-      file_newlines_in_values = TRUE
+      file_pattern = FALSE, file_encoding = "latin1"
     )
     session$setInputs(file_save = 1)
 

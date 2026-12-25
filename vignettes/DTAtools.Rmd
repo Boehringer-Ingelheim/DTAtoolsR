@@ -1850,7 +1850,8 @@ Use it when *holding* the file is the problem.
 Two options change how much work the scan does.
 
 `fail_fast = TRUE` stops at the first batch that shows a problem. On a large
-file that fails early this is the difference between seconds and hours:
+file that fails early this saves parsing and checking the rest. A delimited
+file is still read once beforehand, to count its rows.
 
 ```{r stream-failfast}
 quick <- validate_file_stream(

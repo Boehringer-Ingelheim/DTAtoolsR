@@ -35,50 +35,27 @@
 #'   is \code{TRUE}.
 #' @param quote Character; the quoting character for fields, or \code{""} for
 #'   no quoting. Default is \code{'"'}.
-#' @param newlines_in_values Logical; \code{TRUE} if a quoted field may contain
-#'   a line break. Default is \code{FALSE}, which is Arrow's own default and
-#'   what every file written by a well-behaved exporter satisfies.
-#'
-#'   The setting exists because a quoted line break is a problem in a file
-#'   larger than one of the fixed-size blocks it is read in (see
-#'   \code{DTAtools.stream_block_size}), where the boundary between two blocks
-#'   can fall in the row that holds it. A file that fits in one block is read
-#'   correctly either way. Across a boundary, \code{FALSE} can end in an Arrow
-#'   CSV parse error or, without any error, split the row in two. \code{TRUE}
-#'   makes the reader hold a block open until the quoted value ends, at some
-#'   cost in parse speed -- which is why it is not the default. It does not
-#'   cover every case: where a boundary falls between the CR and the LF of a CR
-#'   LF inside a quoted value, the LF is lost without an error, under
-#'   \code{TRUE} too, streamed and in memory. This is a known defect.
-#'   A block at least as large as the file's
-#'   uncompressed text in UTF-8, set before loading it, reads it in one piece.
 #' @param encoding Character; the character encoding of the file, as accepted by
 #'   \code{\link[base]{iconv}}. Default is \code{"UTF-8"}.
 #'
-#'   Both readers honour it, by different means. The in-memory reader passes it
-#'   to Arrow, which re-encodes by wrapping the input stream it owns. The
-#'   dataset scanner has no such step -- it opens its own files -- so a
-#'   non-UTF-8 file is instead converted once, streaming and in bounded memory,
-#'   to a UTF-8 copy under \code{\link[base]{tempdir}()} that the scan reads;
-#'   the copy is cached for the session, so repeated loads of an unchanged file
-#'   convert once, and a re-delivery replaces it rather than adding to it. Both
-#'   paths therefore produce the same verdict for the same file, which is the
-#'   point -- including for a quoted value containing a line break, which is
-#'   copied byte for byte rather than normalised. A known defect is the
-#'   exception: a streamed check can, at random, stop early without an error and
-#'   pass a file with a malformed row, which the in-memory reader refuses.
+#'   A file in another encoding is converted once, streaming and in bounded
+#'   memory, to a UTF-8 copy under \code{\link[base]{tempdir}()}, and both
+#'   readers -- in memory and streamed -- read that copy, so both give the same
+#'   verdict for the same file. The copy is cached for the session, so repeated
+#'   loads of an unchanged file convert once, and a re-delivery replaces it
+#'   rather than adding to it. A file that starts with a UTF-8 byte order mark
+#'   is refused under any other declared encoding.
 #'
 #'   The cost is disk and one pass, not memory. Conversion runs at an order of
-#'   20 MB/s -- 21 MB/s measured here on a 172 MiB, 1,000,000 x 20 latin1 CSV,
-#'   and 19 MB/s of decoded output when the source is gzip-compressed -- and the
+#'   20 MB/s (21 MB/s measured on a 172 MiB, 1,000,000 x 20 latin1 CSV) and the
 #'   copy is the size of the decoded text: roughly the size of the source for
 #'   latin1 that is mostly ASCII, up to twice it for text that is wholly
 #'   accented, and the full decoded size for a \code{.gz} source. A very large
-#'   non-UTF-8
-#'   delivery needs that much free space in the package's temporary directory
-#'   (\code{tempdir()}, or the option \code{DTAtools.temp_dir}); declaring
-#'   \code{"UTF-8"} for a file that really is UTF-8 costs nothing at all. The
-#'   block the conversion works in is
+#'   non-UTF-8 delivery needs that much free space in the package's temporary
+#'   directory (\code{tempdir()}, or the option \code{DTAtools.temp_dir}) and
+#'   may not grow past \code{DTAtools.container_max_bytes}; declaring
+#'   \code{"UTF-8"} for a file that really is UTF-8 converts nothing. The block
+#'   the conversion works in is
 #'   \code{options(DTAtools.transcode_block_bytes = )}, 4 MiB by default; it
 #'   bounds the buffer and has no effect on the copy.
 #'
@@ -124,7 +101,6 @@ DTAFileTabular <- S7::new_class(
     sep = "\t",
     has_header = TRUE,
     quote = '"',
-    newlines_in_values = FALSE,
     encoding = "UTF-8",
     container = NULL
   ) {
@@ -146,7 +122,6 @@ DTAFileTabular <- S7::new_class(
       # Both defaults are chosen so that every handler built before these
       # properties existed -- and every YAML that does not mention them --
       # keeps reading its file exactly as it did.
-      newlines_in_values = newlines_in_values,
       encoding = encoding
     )
   },
@@ -155,7 +130,6 @@ DTAFileTabular <- S7::new_class(
     has_header = class_logical,
     quote = class_character,
     missing_values = class_character,
-    newlines_in_values = class_logical,
     encoding = class_character
   ),
   validator = function(self) {
@@ -193,16 +167,6 @@ DTAFileTabular <- S7::new_class(
     # Same shape as the `has_header` check, plus the NA guard: this value ends
     # up in `arrow::csv_parse_options()`, which rejects NA with a message about
     # its own argument rather than about the handler.
-    if (
-      !is.logical(self@newlines_in_values) ||
-        length(self@newlines_in_values) != 1 ||
-        is.na(self@newlines_in_values)
-    ) {
-      problems <- c(
-        problems,
-        "'newlines_in_values' must be a single non-missing logical value."
-      )
-    }
 
     if (
       !is.character(self@encoding) ||
@@ -368,30 +332,16 @@ dta_clean_column_names <- function(x) {
 
 #' @title Parse Settings Declared by a File Handler
 #' @description
-#' Pulls the two real-world parse settings off a `DTAFileTabular` handler, with
-#' the defaults that apply when there is no handler at all -- which is the case
+#' Pulls the parse settings off a `DTAFileTabular` handler, with the defaults
+#' that apply when there is no handler at all -- which is the case
 #' for the entry points that open a path directly
 #' (`dta_open_validation_dataset()`, `cache_as_parquet()`).
 #' @param handler A `DTAFileTabular` (or subclass), or `NULL`.
-#' @return A list with `newlines_in_values` (single logical) and `encoding`
-#'   (single string).
+#' @return A list with `encoding` (single string).
 #' @keywords internal
 dta_reader_parse_settings <- function(handler = NULL) {
-  defaults <- list(newlines_in_values = FALSE, encoding = "UTF-8")
-
-  if (is.null(handler)) {
-    return(defaults)
-  }
-
-  pick <- function(name, default) {
-    value <- S7::prop(handler, name)
-    if (length(value) != 1 || is.na(value)) default else value
-  }
-
-  list(
-    newlines_in_values = isTRUE(pick("newlines_in_values", FALSE)),
-    encoding = as.character(pick("encoding", "UTF-8"))
-  )
+  value <- if (!is.null(handler)) S7::prop(handler, "encoding")
+  list(encoding = if (length(value) != 1 || is.na(value)) "UTF-8" else as.character(value))
 }
 
 #' @title Is This Encoding Already UTF-8?
@@ -403,7 +353,7 @@ dta_reader_parse_settings <- function(handler = NULL) {
 #' @return `TRUE` when the file needs no conversion.
 #' @keywords internal
 dta_encoding_is_utf8 <- function(encoding) {
-  identical(toupper(encoding), "UTF-8")
+  toupper(encoding) %in% c("UTF-8", "UTF8")
 }
 
 #' @title Is This Encoding One That Cannot Be Split on Newline Bytes?
@@ -512,10 +462,14 @@ dta_is_arrow_truncated_archive <- function(e) {
 #' For a caller that otherwise carries on past an error: a delivery that cannot
 #' be read back is not something to leave out of a report and say nothing.
 #' @param e A condition.
-#' @return `TRUE` for `dta_encoding_invalid` and `dta_archive_truncated`.
+#' @return `TRUE` for a refusal of the file's bytes, or of an incomplete read.
 #' @keywords internal
 dta_is_read_refusal <- function(e) {
-  inherits(e, c("dta_encoding_invalid", "dta_archive_truncated"))
+  inherits(e, c(
+    "dta_encoding_invalid", "dta_archive_truncated", "dta_nul_byte",
+    "dta_quote_malformed", "dta_block_size_unusable", "dta_read_incomplete",
+    "dta_header_too_large", "dta_line_too_long"
+  ))
 }
 
 #' @title Run a Read, Giving Arrow's Refusals the Package's Own Classes
@@ -636,8 +590,8 @@ dta_refuse_invalid_header_bytes <- function(header_names, path, encoding) {
 #' [dta_transcode_block_bytes()] bytes, converted with [base::iconv()] and
 #' written straight back out, so what the peak cost follows is the block, not
 #' the file: linear time, and memory that a 100 GB delivery does not change. A
-#' `.gz` source is read through [base::gzfile()], so a compressed delivery is
-#' never expanded on disk first.
+#' `.gz` source is decompressed as it is read (see [dta_byte_source()]), so a
+#' compressed delivery is never expanded on disk first.
 #'
 #' Measured rather than asserted, against a session baseline of 116 Mb: the
 #' 172 MiB reference input peaked at 254 Mb with a 1 MiB block, 260 Mb at the
@@ -669,9 +623,11 @@ dta_refuse_invalid_header_bytes <- function(header_names, path, encoding) {
 #' A block whose bytes are not valid in the declared encoding, or which holds a
 #' `0x00` byte (no delimited file has any use for one, and it is the signature
 #' of a binary file or of a wide encoding declared as a narrow one), aborts the
-#' conversion naming the byte offset at which the trouble starts. The
-#' exception: `0x00` bytes at the very end of a piece, as at the end of a last
-#' line without a terminator, are dropped by `rawToChar()` and not reported.
+#' conversion naming the byte offset at which the trouble starts. A file that
+#' starts with a UTF-8 byte order mark is UTF-8 and is refused under any other
+#' declared encoding. A gzip source is decompressed as [dta_byte_source()] does,
+#' which refuses a truncated or damaged archive, and a conversion that did not
+#' take the whole file aborts with class `dta_read_incomplete`.
 #'
 #' @section Cost:
 #' One pass, single-threaded, of an order of 20 MB/s. Measured on this
@@ -682,10 +638,6 @@ dta_refuse_invalid_header_bytes <- function(header_names, path, encoding) {
 #' pieces: iconv is markedly slower on one very long string than on a vector of
 #' short ones (12 MB/s for a 4 MiB string, 33 MB/s for the same bytes as 64 KiB
 #' pieces), and converting a block whole made this the slower of the two.
-#'
-#' A gzip-compressed source is read through [base::gzfile()] and costs about a
-#' tenth more per megabyte of *output* (19 MB/s decoded, from 7 MB/s of
-#' compressed input).
 #'
 #' Rates on another machine will differ; the shape will not. What matters for
 #' sizing is that the pass is linear in the file and pays nothing per column,
@@ -706,9 +658,9 @@ dta_refuse_invalid_header_bytes <- function(header_names, path, encoding) {
 #'   encoding (see [dta_encoding_is_wide()]), are both refused before the file
 #'   is opened.
 #' @return The path of a UTF-8 copy in `dta_temp_dir()`. Cached for the session
-#'   on the source's path, size and modification time together with the
-#'   declared encoding, so repeated loads of an unchanged file convert once; a
-#'   new copy of a re-delivered file supersedes the old one, which is deleted.
+#'   on the source's path and content checksum together with the declared
+#'   encoding, so repeated loads of the same bytes convert once; a new copy of a
+#'   re-delivered file supersedes the old one, which is deleted.
 #' @keywords internal
 dta_transcode_to_utf8 <- function(path, encoding) {
   # Both refusals happen before the file is opened. An encoding name iconv()
@@ -726,10 +678,9 @@ dta_transcode_to_utf8 <- function(path, encoding) {
 
   key <- dta_hash_object(list(
     path = source,
-    # Metadata, not contents: hashing the bytes to decide whether to convert
-    # them would cost the very read this exists to perform only once.
-    size = file.size(path),
-    mtime = file.mtime(path),
+    # The bytes, not size and modification time, which a file delivered again
+    # can share with the old one. A checksum costs a fraction of a conversion.
+    md5 = unname(tools::md5sum(path)),
     encoding = encoding
   ))
 
@@ -751,15 +702,13 @@ dta_transcode_to_utf8 <- function(path, encoding) {
   destination <- tempfile("dta_transcode_", tmpdir = dta_temp_dir(), fileext = ".csv")
   block <- dta_transcode_block_bytes()
 
-  input <- if (tolower(tools::file_ext(path)) %in% dta_compression_extensions()) {
-    gzfile(path, open = "rb")
-  } else {
-    file(path, open = "rb")
-  }
-  on.exit(close(input), add = TRUE)
+  input <- dta_byte_source(path)
+  on.exit(input$close(), add = TRUE)
 
   output <- file(destination, open = "wb")
   on.exit(close(output), add = TRUE)
+  bytes_read <- 0
+  bytes_written <- 0
 
   # A half-written copy must not outlive the failure that produced it, and must
   # never be reachable through the cache -- so the entry is recorded only after
@@ -788,10 +737,11 @@ dta_transcode_to_utf8 <- function(path, encoding) {
   max_line <- 64 * block
 
   repeat {
-    chunk <- readBin(input, "raw", n = block)
+    chunk <- input$read(block)
     if (length(chunk) == 0) {
       break
     }
+    bytes_read <- bytes_read + length(chunk)
 
     # Everything carried over holds no line break, so only the new chunk can.
     cut <- dta_last_newline(chunk)
@@ -818,7 +768,7 @@ dta_transcode_to_utf8 <- function(path, encoding) {
     buffer <- if (length(pending) == 1L) chunk else do.call(c, pending)
     cut <- cut + (length(buffer) - length(chunk))
 
-    dta_transcode_write_block(
+    bytes_written <- bytes_written + dta_transcode_write_block(
       buffer[seq_len(cut)], output, encoding, path, bytes_done
     )
     bytes_done <- bytes_done + cut
@@ -836,7 +786,22 @@ dta_transcode_to_utf8 <- function(path, encoding) {
   # A last line with no terminator: written exactly as it arrived, with none
   # added. The in-memory reader does not invent one either.
   if (length(pending) > 0) {
-    dta_transcode_write_block(do.call(c, pending), output, encoding, path, bytes_done)
+    bytes_written <- bytes_written +
+      dta_transcode_write_block(do.call(c, pending), output, encoding, path, bytes_done)
+  }
+
+  # What was read is the whole file, and what was written is all in the copy. A
+  # file that shrank while it was read, or a full disk, would otherwise leave a
+  # copy with rows missing.
+  flush(output)
+  if ((!input$compressed && bytes_read != file.size(path)) || bytes_written != file.size(destination)) {
+    cli::cli_abort(
+      c(
+        "{.path {path}} could not be converted to UTF-8 completely.",
+        "i" = "The file changed while it was read, or the temporary directory is full."
+      ),
+      class = "dta_read_incomplete"
+    )
   }
 
   finished <- TRUE
@@ -1006,30 +971,40 @@ dta_transcode_spans <- function(bytes) {
 #' @return `invisible(NULL)`; aborts on an undecodable block.
 #' @keywords internal
 dta_transcode_write_block <- function(bytes, output, encoding, path, offset) {
-  spans <- dta_transcode_spans(bytes)
-
-  # rawToChar() is the one thing here that a NUL byte defeats -- an R string
-  # cannot hold one -- and its own error is a base-R message in the system
-  # language about a "raw vector", which says nothing about the delivery. The
-  # scan for the offending byte runs only on this path, where one more pass over
-  # one block costs nothing.
-  text <- tryCatch(
-    vapply(
-      seq_along(spans$starts),
-      function(i) rawToChar(bytes[spans$starts[[i]]:spans$ends[[i]]]),
-      character(1)
-    ),
-    error = function(e) NULL
-  )
-
-  if (is.null(text)) {
-    at <- dta_format_count(offset + which(bytes == as.raw(0x00))[[1]])
-    cli::cli_abort(c(
-      "{.path {path}} holds a {.val 0x00} byte, which text cannot.",
-      "x" = "The first one is at byte {at}.",
-      "i" = "A delimited file has no use for a NUL byte: this is usually a binary file, or a wide encoding declared as a narrow one."
-    ))
+  # A UTF-8 byte order mark says the file is UTF-8, whatever is declared.
+  if (offset == 0 && !dta_encoding_is_utf8(encoding) &&
+    length(bytes) >= 3L && all(bytes[1:3] == as.raw(c(0xef, 0xbb, 0xbf)))) {
+    cli::cli_abort(
+      c(
+        "{.path {path}} cannot be decoded as {.val {encoding}}.",
+        "x" = "It starts with a UTF-8 byte order mark.",
+        "i" = "Declare the encoding the file was actually written in."
+      ),
+      class = "dta_encoding_invalid"
+    )
   }
+
+  # Looked for, not left to rawToChar(): that drops trailing NUL bytes, which is
+  # what the end of a damaged file is filled with.
+  zero <- grepRaw(as.raw(0x00), bytes, fixed = TRUE)
+  if (length(zero)) {
+    at <- dta_format_count(offset + zero)
+    cli::cli_abort(
+      c(
+        "{.path {path}} holds a {.val 0x00} byte, which text cannot.",
+        "x" = "The first one is at byte {at}.",
+        "i" = "A delimited file has no use for a NUL byte: this is usually a binary file, or a wide encoding declared as a narrow one."
+      ),
+      class = "dta_nul_byte", path = path
+    )
+  }
+
+  spans <- dta_transcode_spans(bytes)
+  text <- vapply(
+    seq_along(spans$starts),
+    function(i) rawToChar(bytes[spans$starts[[i]]:spans$ends[[i]]]),
+    character(1)
+  )
 
   converted <- iconv(text, from = encoding, to = "UTF-8")
 
@@ -1053,10 +1028,13 @@ dta_transcode_write_block <- function(bytes, output, encoding, path, offset) {
   # Written piece by piece rather than pasted back into one string: the
   # concatenation is what the file gets either way, and one 4 MiB string per
   # block is an allocation with nothing to show for it.
+  written <- 0
   for (piece in converted) {
-    writeBin(charToRaw(piece), output)
+    out <- charToRaw(piece)
+    writeBin(out, output)
+    written <- written + length(out)
   }
-  invisible(NULL)
+  invisible(written)
 }
 
 #' @title Where in a Block the Decoding First Fails
@@ -1279,13 +1257,12 @@ dta_stamp_dataset_transcode <- function(dataset, plan) {
   )
 }
 
-#' @title Make a Transcoded Dataset Follow Its Delivery
+#' @title Make a Dataset Follow Its Delivery
 #' @description
-#' Returns the dataset unchanged unless it is scanning a transcoded copy whose
-#' delivery has since changed, or whose copy has gone; in either case the file
-#' is converted again (through the cache, so an unchanged delivery already
-#' converted in this session costs nothing) and re-opened with the argument list
-#' the first open recorded.
+#' Returns the dataset unchanged unless its delivery has changed since it was
+#' opened, or the transcoded copy it scans has gone; in either case the file is
+#' opened again (converted again where need be) with the argument list the
+#' first open recorded.
 #'
 #' Called from `check()` after the skip gate, so an unchanged table never
 #' reaches it and the cost on the common path is one `attr()` lookup. Re-opening
@@ -1304,7 +1281,18 @@ dta_stamp_dataset_transcode <- function(dataset, plan) {
 dta_refresh_transcoded_dataset <- function(table) {
   plan <- attr(table, dta_dataset_transcode_key, exact = TRUE)
 
-  if (!is.list(plan) || !is.character(plan$path) || length(plan$path) != 1) {
+  if (is.null(plan)) {
+    # A dataset on the delivery itself keeps the names it was opened with: a
+    # file delivered again with other columns would be read under the old ones.
+    read <- attr(table, dta_dataset_read_key, exact = TRUE)
+    if (is.null(read) || !file.exists(read$path) ||
+      identical(dta_source_fingerprint(read$path), read$fingerprint)) {
+      return(table)
+    }
+    return(dta_reopen_dataset(table, read$args))
+  }
+
+  if (!is.character(plan$path) || length(plan$path) != 1) {
     return(table)
   }
 
@@ -1322,7 +1310,36 @@ dta_refresh_transcoded_dataset <- function(table) {
     return(table)
   }
 
-  do.call(dta_open_normalized_dataset, plan$args)
+  dta_reopen_dataset(table, plan$args)
+}
+
+# The dataset opened again on what its delivery holds now. A matrix keeps the
+# labels of the header it was loaded with: under another header the table stays
+# as it is, which check() reports and no other reader accepts.
+dta_reopen_dataset <- function(table, args) {
+  before <- attr(table, dta_dataset_read_key, exact = TRUE)$header
+  if (!is.null(before) && !dta_same_header(before, args)) {
+    return(table)
+  }
+  do.call(dta_open_normalized_dataset, args)
+}
+
+# Whether the header line holds the labels it did, compared as check() compares
+# them: one that is only quoted differently is the same header.
+dta_same_header <- function(before, args) {
+  labels <- function(record) {
+    file <- tempfile()
+    on.exit(unlink(file))
+    writeBin(c(unlist(record), as.raw(0x0a)), file)
+    dta_matrix_read_head(args$handler, file)$fields
+  }
+  tryCatch(
+    {
+      now <- dta_head_records(args$path, 1L, args$quote, args$delim)$records
+      identical(before, now) || identical(labels(before), labels(now))
+    },
+    error = function(e) FALSE
+  )
 }
 
 #' @title The First Records of a Delimited File, as Raw Bytes
@@ -1345,18 +1362,16 @@ dta_refresh_transcoded_dataset <- function(table) {
 #' single ASCII bytes in every encoding this package accepts for tabular
 #' reading, so no decoding is needed.
 #'
-#' A line end INSIDE quotes cuts the record there (and flags it `multiline`)
-#' unless it is a later record and `newlines_in_values` is `TRUE`: the callers
-#' abort on a multiline header, and an unterminated quote must not drag the
-#' whole file into memory. A cut record is the last one returned. A later
+#' A line end INSIDE quotes is part of the value in every record but the first,
+#' where it cuts the record there (and flags it `multiline`): the callers abort
+#' on a multiline header, and an unterminated quote must not drag the whole
+#' file into memory. A cut record is the last one returned. A later
 #' record that is still unfinished after `max_scan` bytes is cut as well, with
 #' `multiline` `NA` (unknown).
 #' @param path Character path to the delimited file.
 #' @param n Number of records wanted.
 #' @param quote The quote character, or `""` for none.
 #' @param delim The field delimiter.
-#' @param newlines_in_values Whether records after the first may hold quoted
-#'   line breaks.
 #' @param max_scan Bytes a record after the first may span before it is given up.
 #' @param max_head Bytes the first record, or one run of empty lines, may span.
 #' @return A list: `records` (a list of raw vectors, without the line
@@ -1369,16 +1384,11 @@ dta_head_records <- function(
   n = 2L,
   quote = '"',
   delim = ",",
-  newlines_in_values = FALSE,
   max_scan = 64 * 1048576,
   max_head = 64 * 1048576
 ) {
-  input <- if (tolower(tools::file_ext(path)) %in% dta_compression_extensions()) {
-    gzfile(path, open = "rb")
-  } else {
-    file(path, open = "rb")
-  }
-  on.exit(close(input), add = TRUE)
+  input <- dta_byte_source(path)
+  on.exit(input$close(), add = TRUE)
 
   lf <- as.raw(0x0a)
   cr <- as.raw(0x0d)
@@ -1389,7 +1399,7 @@ dta_head_records <- function(
 
   # Doubling the request each time keeps a huge first record linear.
   more <- function() {
-    chunk <- readBin(input, "raw", n = max(1048576L, length(buf)))
+    chunk <- input$read(max(1048576L, length(buf)))
     if (length(chunk) == 0L) eof <<- TRUE
     buf <<- c(buf, chunk)
   }
@@ -1517,7 +1527,7 @@ dta_head_records <- function(
 
     later <- length(records) > 0L
     repeat {
-      r <- scan_record(pos, later && isTRUE(newlines_in_values))
+      r <- scan_record(pos, later)
       if (!is.null(r)) break
       if (!later && length(buf) - pos + 1L >= max_head) too_large()
       if (later && length(buf) - pos + 1L >= max_scan) {
@@ -1584,13 +1594,9 @@ dta_matrix_read_head <- function(handler, path) {
 
   delim <- handler@sep
   quote <- handler@quote
-  recs <- dta_head_records(
-    path,
-    2L,
-    quote,
-    delim,
-    newlines_in_values = isTRUE(settings$newlines_in_values)
-  )
+  # The bytes every reader parses, scanned whole before a header is taken from them.
+  input <- dta_parse_input(path, settings$encoding, delim, quote)
+  recs <- dta_head_records(input$path, 2L, quote, delim)
 
   if (length(recs$records) == 0L) {
     return(list(fields = character(0), n_header = 0L, n_first_row = NA_integer_, hint = NULL))
@@ -1610,7 +1616,7 @@ dta_matrix_read_head <- function(handler, path) {
     double_quote = TRUE,
     escaping = FALSE,
     escape_char = "\\",
-    newlines_in_values = settings$newlines_in_values,
+    newlines_in_values = TRUE,
     ignore_empty_lines = TRUE
   )
 
@@ -1655,12 +1661,7 @@ dta_matrix_read_head <- function(handler, path) {
 
   header <- lapply(as.data.frame(tokenise(recs$records[[1L]])), `[[`, 1L)
   fields <- vapply(header, rawToChar, "")
-  if (dta_encoding_is_utf8(settings$encoding)) {
-    Encoding(fields) <- "UTF-8"
-  } else {
-    converted <- iconv(fields, from = settings$encoding, to = "UTF-8")
-    fields <- ifelse(is.na(converted), fields, converted)
-  }
+  Encoding(fields) <- "UTF-8"
   dta_refuse_invalid_header_bytes(fields, path, settings$encoding)
   fields <- dta_clean_column_names(unname(fields))
 
@@ -1669,7 +1670,7 @@ dta_matrix_read_head <- function(handler, path) {
   second_multiline <- if (length(recs$multiline) < 2L) NA else recs$multiline[[2L]]
   n_first_row <- if (length(recs$records) < 2L) {
     NA_integer_
-  } else if (is.na(second_multiline) || (second_multiline && !isTRUE(settings$newlines_in_values))) {
+  } else if (is.na(second_multiline)) {
     NA_integer_
   } else {
     tokenise(recs$records[[2L]])$num_columns
@@ -1703,15 +1704,17 @@ dta_matrix_read_head <- function(handler, path) {
 #' @param path Character path to the delimited file.
 #' @param parse_options An `arrow::CsvParseOptions`.
 #' @param has_header Logical; whether the first line names the columns.
-#' @param encoding The declared file encoding.
+#' @param block_size The read block size the file is opened with.
+#' @param source The delivered file, which messages name; `path` may be a
+#'   converted copy of it.
 #' @return A character vector of raw (uncleaned) column names.
 #' @keywords internal
-dta_delim_header_names <- function(path, parse_options, has_header, encoding = "UTF-8") {
+dta_delim_header_names <- function(path, parse_options, has_header, block_size = dta_stream_block_size(), source = path) {
   read_options <- if (isTRUE(has_header)) {
-    arrow::csv_read_options(block_size = dta_stream_block_size())
+    arrow::csv_read_options(block_size = block_size)
   } else {
     arrow::csv_read_options(
-      block_size = dta_stream_block_size(),
+      block_size = block_size,
       autogenerate_column_names = TRUE
     )
   }
@@ -1744,12 +1747,16 @@ dta_delim_header_names <- function(path, parse_options, has_header, encoding = "
       } else {
         "Repeated or unparseable names in the first line are a common cause."
       }
+      if (!identical(source, path)) {
+        # Arrow names the file it opened, which may be the converted copy.
+        reason <- gsub(paste0("[^'\"]*", basename(path)), basename(source), reason, useBytes = TRUE)
+      }
       if (!validUTF8(reason)) {
         reason <- iconv(reason, from = "UTF-8", to = "UTF-8", sub = "byte")
       }
       cli::cli_abort(
         c(
-          "Cannot read the column names of {.path {path}}.",
+          "Cannot read the column names of {.path {source}}.",
           "x" = "{reason}",
           "i" = "{hint}"
         ),
@@ -1763,21 +1770,7 @@ dta_delim_header_names <- function(path, parse_options, has_header, encoding = "
 
   raw_names <- names(dataset$schema)
 
-  # The dataset reader has no re-encoding step (see dta_open_normalized_dataset())
-  # so a non-ASCII header arrives here as raw bytes mislabelled UTF-8. The
-  # in-memory reader DOES re-encode, and would otherwise be handed names that
-  # disagree with the ones it read for itself. The lazy path reaches this with
-  # `encoding = "UTF-8"` and the path of an already-transcoded copy, so its
-  # header is converted exactly once, here or there, never twice.
-  if (!dta_encoding_is_utf8(encoding)) {
-    # iconv() has no way to fail here: every route to this function has already
-    # refused an encoding name it does not know (dta_check_encoding_supported()),
-    # so what it cannot convert comes back as NA and is judged below.
-    converted <- iconv(raw_names, from = encoding, to = "UTF-8")
-    raw_names <- ifelse(is.na(converted), raw_names, converted)
-  }
-
-  dta_refuse_invalid_header_bytes(raw_names, path, encoding)
+  dta_refuse_invalid_header_bytes(raw_names, source, "UTF-8")
 
   raw_names
 }
@@ -1834,19 +1827,14 @@ dta_delim_header_names <- function(path, parse_options, has_header, encoding = "
 #' @param delim,quote,has_header Delimited-text parse options.
 #' @param na Character vector of strings to read as missing, or `NULL`
 #'   (the default) to keep Arrow's own default (`c("", "NA")`) unchanged.
-#' @param handler A `DTAFileTabular` (or subclass) whose `newlines_in_values`
-#'   and `encoding` apply, or `NULL` for the defaults.
-#' @param encoding Character or `NULL` (the default). Overrides the encoding
-#'   the handler declares. The one caller that supplies it is
-#'   [dta_open_normalized_dataset()], which has already converted the file to a
-#'   UTF-8 copy and is planning a read of *that*: the handler still says
-#'   `latin1`, and honouring it here would decode the copy's header a second
-#'   time. `NULL` leaves the handler in charge, which is every other route.
+#' @param block_size The read block size the file is opened with.
+#' @param source The delivered file, which messages name; `path` may be a
+#'   converted copy of it.
 #' @param column_names Character vector or `NULL`. Names to use instead of the
 #'   file's header, verbatim (neither cleaned nor de-duplicated); the header
 #'   line is still skipped. Used by matrix datasets.
 #' @return A list with `path`, `column_names`, `skip`, `col_types`,
-#'   `parse_options`, `encoding` and `na`.
+#'   `parse_options` and `na`.
 #' @keywords internal
 dta_delim_reader_plan <- function(
   path,
@@ -1855,16 +1843,10 @@ dta_delim_reader_plan <- function(
   quote = '"',
   has_header = TRUE,
   na = NULL,
-  handler = NULL,
-  encoding = NULL,
-  column_names = NULL
+  column_names = NULL,
+  block_size = dta_stream_block_size(),
+  source = path
 ) {
-  settings <- dta_reader_parse_settings(handler)
-
-  if (!is.null(encoding)) {
-    settings$encoding <- encoding
-  }
-
   # Spelled out rather than left to arrow's readr-flavoured translation, which
   # is what `delim = `/`quote = ` go through: every value below is the one that
   # translation produces, so the only behaviour that changes is the one setting
@@ -1876,7 +1858,9 @@ dta_delim_reader_plan <- function(
     double_quote = TRUE,
     escaping = FALSE,
     escape_char = "\\",
-    newlines_in_values = settings$newlines_in_values,
+    # Always: a quoted value may hold a line break, and the pre-scan refuses the
+    # quoting that would make one swallow rows.
+    newlines_in_values = TRUE,
     ignore_empty_lines = TRUE
   )
 
@@ -1898,7 +1882,8 @@ dta_delim_reader_plan <- function(
       path,
       parse_options = parse_options,
       has_header = has_header,
-      encoding = settings$encoding
+      block_size = block_size,
+      source = source
     )
   }
 
@@ -1907,7 +1892,7 @@ dta_delim_reader_plan <- function(
     layout <- dta_header_layout(path, quote, delim)
     if (layout$multiline) {
       cli::cli_abort(c(
-        "The header of {.path {path}} contains a quoted line break.",
+        "The header of {.path {source}} contains a quoted line break.",
         "x" = "Column names spanning more than one line cannot be read.",
         "i" = "Put the header on a single line."
       ))
@@ -1933,7 +1918,7 @@ dta_delim_reader_plan <- function(
     # afterwards. Supplying the collided names to the reader would fail deep
     # inside Arrow with a message that never mentions the trimming.
     cli::cli_abort(c(
-      "Cleaning the header of {.path {path}} left repeated column names.",
+      "Cleaning the header of {.path {source}} left repeated column names.",
       "x" = "Repeated after trimming quotes and spaces: {.val {duplicated_names}}.",
       "i" = "Give the columns distinct names in the file."
     ))
@@ -1956,7 +1941,6 @@ dta_delim_reader_plan <- function(
     skip = skip,
     col_types = col_types,
     parse_options = parse_options,
-    encoding = settings$encoding,
     na = na
   )
 }
@@ -2002,8 +1986,8 @@ dta_delim_reader_plan <- function(
 #' @param delim,quote,has_header Delimited-text parse options.
 #' @param na Character vector of strings to read as missing, or `NULL`
 #'   (the default) to keep Arrow's own default (`c("", "NA")`) unchanged.
-#' @param handler A `DTAFileTabular` (or subclass) whose `newlines_in_values`
-#'   and `encoding` apply, or `NULL` for the defaults.
+#' @param handler A `DTAFileTabular` (or subclass) whose `encoding` applies, or
+#'   `NULL` for the defaults.
 #' @param column_names Character vector or `NULL`; see [dta_delim_reader_plan()].
 #' @return An `arrow::Dataset`.
 #' @keywords internal
@@ -2020,42 +2004,31 @@ dta_open_normalized_dataset <- function(
   dta_refuse_sas7bdat(path)
   settings <- dta_reader_parse_settings(handler)
 
-  # Decided before the plan does any I/O, because it decides which file the
-  # plan reads.
-  source_path <- path
-  transcoded <- !dta_encoding_is_utf8(settings$encoding)
-  fingerprint <- NULL
-
-  if (transcoded) {
-    # Taken BEFORE the conversion, so that what is recorded is the state of the
-    # delivery the copy was made from. Taken after, a file rewritten while the
-    # conversion ran would be recorded as already converted.
-    source_path <- normalizePath(source_path, winslash = "/", mustWork = FALSE)
-    fingerprint <- dta_source_fingerprint(source_path)
-    path <- dta_transcode_to_utf8(source_path, settings$encoding)
-  }
+  # The delivery's state is taken BEFORE it is converted or scanned, so that a
+  # file rewritten meanwhile counts as changed.
+  source_path <- normalizePath(path, winslash = "/", mustWork = FALSE)
+  fingerprint <- dta_source_fingerprint(source_path)
+  input <- dta_parse_input(source_path, settings$encoding, delim, quote, has_header)
 
   plan <- dta_delim_reader_plan(
-    path,
+    input$path,
     specs = specs,
     delim = delim,
     quote = quote,
     has_header = has_header,
     na = na,
-    handler = handler,
-    # The copy is UTF-8 by construction; the handler still declares the
-    # source's encoding, and honouring that here would decode the copy twice.
-    encoding = if (transcoded) "UTF-8" else NULL,
-    column_names = column_names
+    column_names = column_names,
+    block_size = input$scan$block,
+    source = source_path
   )
 
   open_args <- list(
-    path,
+    input$path,
     parse_options = plan$parse_options,
     read_options = arrow::csv_read_options(
       column_names = plan$column_names,
       skip_rows = plan$skip,
-      block_size = dta_stream_block_size()
+      block_size = input$scan$block
     ),
     col_types = plan$col_types
   )
@@ -2071,34 +2044,35 @@ dta_open_normalized_dataset <- function(
     path = source_path
   )
 
-  if (!transcoded) {
-    # Nothing was substituted, so the dataset's own `$files` already names the
-    # delivered file: leaving it unstamped keeps a UTF-8 load byte-for-byte the
-    # load it was before transcoding existed.
+  # What a complete read of it gives: see dta_expected_rows().
+  attr(dataset, dta_dataset_read_key) <- list(
+    path = input$path, source = source_path, delim = delim, quote = quote,
+    has_header = isTRUE(has_header), block = input$scan$block,
+    rows = input$rows, fingerprint = input$fingerprint,
+    # To open it again on a file that has changed: this function's arguments,
+    # so that names, types and block size are derived from what is there then.
+    args = list(
+      path = source_path, specs = specs, delim = delim, quote = quote,
+      has_header = has_header, na = na, handler = handler,
+      column_names = column_names
+    ),
+    # A matrix takes its labels from this line when it is loaded.
+    header = if (!is.null(column_names)) dta_head_records(source_path, 1L, quote, delim)$records
+  )
+
+  if (!input$transcoded) {
+    # The dataset's own `$files` already names the delivered file.
     return(dataset)
   }
 
   dataset <- dta_stamp_dataset_source(dataset, source_path)
 
-  # Everything needed to make this dataset again from whatever the delivery
-  # holds NOW. The argument list is this function's own, not
-  # `arrow::open_delim_dataset()`'s: a re-delivery may have a different header,
-  # and the column names, skip and column types below are all derived from the
-  # header that was there at the time. Re-entering here re-derives them; reusing
-  # the arrow-level arguments would pin the new file to the old file's columns.
+  # A copy does not follow its delivery: the delivery's state says when to
+  # make it again.
   dta_stamp_dataset_transcode(dataset, list(
     path = source_path,
     fingerprint = fingerprint,
-    args = list(
-      path = source_path,
-      specs = specs,
-      delim = delim,
-      quote = quote,
-      has_header = has_header,
-      na = na,
-      handler = handler,
-      column_names = column_names
-    )
+    args = attr(dataset, dta_dataset_read_key, exact = TRUE)$args
   ))
 }
 
@@ -2108,13 +2082,9 @@ dta_open_normalized_dataset <- function(
 #' column types as [dta_open_normalized_dataset()] gives the scanner, read into
 #' memory as an Arrow `Table` instead of left on disk.
 #'
-#' A non-UTF-8 `encoding` is honoured here by Arrow itself: this reader owns
-#' the input stream it reads through, and `csv_read_options(encoding = )`
-#' re-encodes that stream. That is the one thing the lazy opener cannot do --
-#' a dataset opens its own files -- which is why it converts the file to a
-#' UTF-8 copy first (see [dta_transcode_to_utf8()]) and reads that instead. Two
-#' mechanisms, one result: the same bytes decode the same way whichever reader
-#' loaded them.
+#' Both readers parse the same bytes (see [dta_parse_input()]): the delivery, or
+#' the UTF-8 copy of it. The rows read are compared with the count of the
+#' pre-scan, and a read that is short is refused (`dta_read_incomplete`).
 #'
 #' @param path Character path to the delimited file.
 #' @param delim,quote,has_header Delimited-text parse options.
@@ -2122,8 +2092,8 @@ dta_open_normalized_dataset <- function(
 #'   column is read as text; see [dta_delim_reader_plan()].
 #' @param na Character vector of strings to read as missing, or `NULL`
 #'   (the default) to keep Arrow's own default (`c("", "NA")`) unchanged.
-#' @param handler A `DTAFileTabular` (or subclass) whose `newlines_in_values`
-#'   and `encoding` apply, or `NULL` for the defaults.
+#' @param handler A `DTAFileTabular` (or subclass) whose `encoding` applies, or
+#'   `NULL` for the defaults.
 #' @param column_names Character vector or `NULL`; see [dta_delim_reader_plan()].
 #' @return An Arrow `Table`.
 #' @keywords internal
@@ -2145,19 +2115,22 @@ dta_read_delim_normalized <- function(
   # file nor the encoding.
   dta_check_encoding_supported(declared_encoding, path)
 
+  input <- dta_parse_input(path, declared_encoding, delim, quote, has_header)
+
   plan <- dta_delim_reader_plan(
-    path,
+    input$path,
     specs = specs,
     delim = delim,
     quote = quote,
     has_header = has_header,
     na = na,
-    handler = handler,
-    column_names = column_names
+    column_names = column_names,
+    block_size = input$scan$block,
+    source = path
   )
 
   read_args <- list(
-    path,
+    input$path,
     parse_options = plan$parse_options,
     # `read_options` wins over the `col_names`/`skip` arguments, which is why
     # they are not passed at all: two sources for one setting is how the two
@@ -2165,14 +2138,7 @@ dta_read_delim_normalized <- function(
     read_options = arrow::csv_read_options(
       column_names = plan$column_names,
       skip_rows = plan$skip,
-      encoding = plan$encoding,
-      # The same block the lazy path reads in. It buys this reader nothing --
-      # it holds the whole table either way -- but what becomes of a quoted
-      # line break depends on where a block boundary falls (refused, or read
-      # wrongly without an error: DEV-022), so a reader on a different block
-      # would disagree with the other. That is the one outcome these two are
-      # written to prevent.
-      block_size = dta_stream_block_size()
+      block_size = input$scan$block
     ),
     col_types = plan$col_types,
     as_data_frame = FALSE
@@ -2182,11 +2148,12 @@ dta_read_delim_normalized <- function(
     read_args$na <- plan$na
   }
 
-  dta_with_read_refusals(
+  table <- dta_with_read_refusals(
     do.call(arrow::read_delim_arrow, read_args),
-    path = path,
-    encoding = plan$encoding
+    path = path
   )
+  dta_assert_complete_read(table$num_rows, input$rows, path)
+  table
 }
 
 #' @title Missing-Value Markers for a Tabular Handler
@@ -2244,7 +2211,6 @@ method(print_info, DTAFileTabular) <- function(x) {
   cli::cli_alert("Separator: {x@sep}")
   cli::cli_alert("Has header: {x@has_header}")
   cli::cli_alert("Quote: {x@quote}")
-  cli::cli_alert("Newlines in values: {x@newlines_in_values}")
   cli::cli_alert("Encoding: {x@encoding}")
 
   invisible(x)

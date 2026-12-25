@@ -422,12 +422,12 @@ age_specs <- function() {
   )
 }
 
-test_that("a query over a streamed file is refused once the file changes, as the file itself is", {
+test_that("a query over a Parquet file is refused once the file changes", {
   dir <- withr::local_tempdir()
-  path <- file.path(dir, "pl.csv")
-  writeLines(c("ID,AGE", "a,30", "b,70"), path)
+  path <- file.path(dir, "pl.parquet")
+  arrow::write_parquet(data.frame(ID = c("a", "b"), AGE = c(30, 70)), path)
   specs <- age_specs()
-  query <- dplyr::select(arrow::open_dataset(path, format = "csv"), ID, AGE)
+  query <- dplyr::select(arrow::open_dataset(path), ID, AGE)
   ds <- DTADataSetTabular(id = "d", specs = specs, tables = list(t = query))
   export <- file.path(dir, "out.tsv")
   write <- function(x) write_table_to_file(x, table = "t", filename = export, quiet = TRUE, get_md5sum = FALSE)
@@ -441,13 +441,16 @@ test_that("a query over a streamed file is refused once the file changes, as the
   rule <- messages(ds, as_tibble = FALSE)$id
   expect_identical(as.numeric(inspect(ds, id = rule, as_tibble = FALSE)$failing_AGE), 70)
 
-  writeLines(c("ID,AGE", "y,19", "z,99", "w,20"), path)
-  expect_error(inspect(ds, id = rule), "pl.csv", fixed = TRUE, class = "dta_delivery_changed")
-  expect_error(write(ds), "pl.csv", fixed = TRUE, class = "dta_delivery_changed")
+  arrow::write_parquet(data.frame(ID = c("y", "z", "w"), AGE = c(19, 99, 20)), path)
+  expect_error(inspect(ds, id = rule), "pl.parquet", fixed = TRUE, class = "dta_delivery_changed")
+  expect_error(write(ds), "pl.parquet", fixed = TRUE, class = "dta_delivery_changed")
   expect_false(file.exists(export))
   inputs <- DTAtools:::.report_inputs_df(DTA(datasets = list(d = ds), metadata = create_example_DTAMetaData()))
   expect_identical(inputs$`Size (bytes)`, "changed since validation")
 
+  # Arrow keeps a Parquet file's footer with the dataset it opened, so the new
+  # file is taken on by opening it anew.
+  ds@tables[["t"]] <- dplyr::select(arrow::open_dataset(path), ID, AGE)
   ds <- check(ds, persist = FALSE, quiet = TRUE)
   write(ds)
   expect_identical(readLines(export), c("ID\tAGE", "w\t20", "y\t19", "z\t99"))
@@ -478,63 +481,40 @@ test_that("rows already held or loaded again are exported, whatever became of th
 
 test_that("of a joined query's files the changed one is named, and a removed one fails the check", {
   dir <- withr::local_tempdir()
-  writeLines(c("ID,AGE", "a,30", "b,70"), file.path(dir, "a.csv"))
-  writeLines(c("ID,ARM", "a,x", "b,y"), file.path(dir, "b.csv"))
+  arrow::write_parquet(data.frame(ID = c("a", "b"), AGE = c(30, 70)), file.path(dir, "a.parquet"))
+  arrow::write_parquet(data.frame(ID = c("a", "b"), ARM = c("x", "y")), file.path(dir, "b.parquet"))
   specs <- DTAColumnSpecCollection(columns = list(
     ID = DTAColumnSpec(id = "ID", type = "SAS Char"),
     AGE = DTAColumnSpec(id = "AGE", type = "SAS Num"),
     ARM = DTAColumnSpec(id = "ARM", type = "SAS Char")
   ))
-  open <- function(name) arrow::open_dataset(file.path(dir, name), format = "csv")
-  joined <- dplyr::left_join(open("a.csv"), open("b.csv"), by = "ID")
+  open <- function(name) arrow::open_dataset(file.path(dir, name))
+  joined <- dplyr::left_join(open("a.parquet"), open("b.parquet"), by = "ID")
   ds <- check(DTADataSetTabular(id = "d", specs = specs, tables = list(t = joined)), persist = FALSE, quiet = TRUE)
 
-  writeLines(c("ID,ARM", "a,z", "b,z", "c,z"), file.path(dir, "b.csv"))
+  arrow::write_parquet(data.frame(ID = c("a", "b", "c"), ARM = "z"), file.path(dir, "b.parquet"))
   export <- file.path(dir, "out.tsv")
   refused <- expect_error(
     write_table_to_file(ds, table = "t", filename = export, quiet = TRUE, get_md5sum = FALSE),
     class = "dta_delivery_changed"
   )
-  expect_match(conditionMessage(refused), "b.csv", fixed = TRUE)
-  expect_no_match(conditionMessage(refused), "a.csv", fixed = TRUE)
+  expect_match(conditionMessage(refused), "b.parquet", fixed = TRUE)
+  expect_no_match(conditionMessage(refused), "a.parquet", fixed = TRUE)
   inputs <- DTAtools:::.report_inputs_df(DTA(datasets = list(d = ds), metadata = create_example_DTAMetaData()))
   expect_identical(inputs$`Size (bytes)` == "changed since validation", c(FALSE, TRUE))
 
   invisible(gc())
-  unlink(file.path(dir, "b.csv"))
+  unlink(file.path(dir, "b.parquet"))
   ds <- check(ds, persist = FALSE, quiet = TRUE)
-  expect_match(paste(unlist(messages(ds, as_tibble = FALSE)), collapse = " "), "b[.]csv' not found")
-})
-
-test_that("a query over a converted delivery is not judged on the copy of an old file", {
-  dir <- withr::local_tempdir()
-  path <- file.path(dir, "latin.csv")
-  writeLines(c("ID,AGE", "a,30", "b,70"), path)
-  specs <- DTAColumnSpecCollection(columns = list(
-    ID = DTAColumnSpec(id = "ID", type = "SAS Char"),
-    AGE = DTAColumnSpec(id = "AGE", type = "SAS Num")
-  ))
-  ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = "latin.csv", encoding = "latin1")))
-  ds <- load_file(ds, file = path, handler_index = 1, stream = "always")
-  ds@tables[[1]] <- dplyr::select(ds@tables[[1]], ID, AGE)
-  ds <- check(ds, persist = FALSE, quiet = TRUE)
-  expect_length(messages(ds, as_tibble = FALSE)$id, 0)
-
-  writeLines(c("ID,AGE", "z,99", "y,98", "w,97"), path)
-  ds <- check(ds, persist = FALSE, quiet = TRUE)
-  expect_match(paste(unlist(messages(ds, as_tibble = FALSE)), collapse = " "), "changed after it was loaded")
-  expect_error(
-    write_table_to_file(ds, table = names(tables(ds))[[1]], filename = file.path(dir, "out.tsv"), quiet = TRUE),
-    class = "dta_delivery_changed"
-  )
+  expect_match(paste(unlist(messages(ds, as_tibble = FALSE)), collapse = " "), "b[.]parquet' not found")
 })
 
 test_that("a table on a file system that is not the local one is judged, not taken for missing", {
   dir <- withr::local_tempdir()
   dir.create(file.path(dir, "sub"))
-  writeLines(c("ID,AGE", "a,30", "b,70"), file.path(dir, "sub", "a.csv"))
+  arrow::write_parquet(data.frame(ID = c("a", "b"), AGE = c(30, 70)), file.path(dir, "sub", "a.parquet"))
   specs <- age_specs()
-  data <- arrow::open_dataset(arrow::SubTreeFileSystem$create(dir)$path("sub"), format = "csv")
+  data <- arrow::open_dataset(arrow::SubTreeFileSystem$create(dir)$path("sub"))
   for (table in list(data, dplyr::select(data, ID, AGE))) {
     ds <- check(DTADataSetTabular(id = "d", specs = specs, tables = list(t = table)), persist = FALSE, quiet = TRUE)
     found <- messages(ds, as_tibble = FALSE)
@@ -547,7 +527,7 @@ test_that("a table on a file system that is not the local one is judged, not tak
   # Nothing there can be dated, so a table is judged anew every time.
   ds <- check(DTADataSetTabular(id = "d", specs = specs, tables = list(t = data)), persist = FALSE, quiet = TRUE)
   invisible(gc())
-  writeLines(c("ID,AGE", "a,30", "b,40"), file.path(dir, "sub", "a.csv"))
+  arrow::write_parquet(data.frame(ID = c("a", "b"), AGE = c(30, 40)), file.path(dir, "sub", "a.parquet"))
   ds <- check(ds, persist = FALSE, quiet = TRUE)
   expect_identical(NROW(messages(ds, as_tibble = FALSE)), 0L)
 })
@@ -565,23 +545,6 @@ export_of <- function(ds) {
   readLines(out)
 }
 said_by <- function(ds) paste(unlist(messages(ds, as_tibble = FALSE)), collapse = " ")
-
-test_that("a union of converted deliveries is not judged on the copy of an old file", {
-  dir <- withr::local_tempdir()
-  a <- converted_delivery(file.path(dir, "a.csv"))
-  b <- converted_delivery(file.path(dir, "b.csv"))
-  union <- arrow::open_dataset(list(tables(a)[[1]], tables(b)[[1]]))
-  ds <- check(DTADataSetTabular(id = "d", specs = a@specs, tables = list(t = union)), persist = FALSE, quiet = TRUE)
-  inputs <- function(x) DTAtools:::.report_inputs_df(DTA(datasets = list(d = x), metadata = create_example_DTAMetaData()))
-  expect_identical(basename(inputs(ds)$`Source file`), c("a.csv", "b.csv"))
-
-  writeLines(c("ID,AGE", "z,99", "y,20", "w,41"), file.path(dir, "b.csv"))
-  expect_error(export_of(ds), "b.csv", fixed = TRUE, class = "dta_delivery_changed")
-  expect_identical(inputs(ds)$`Size (bytes)` == "changed since validation", c(FALSE, TRUE))
-  ds <- check(ds, persist = FALSE, quiet = TRUE)
-  expect_match(said_by(ds), "b[.]csv' changed after it was loaded")
-  expect_error(export_of(ds), class = "dta_delivery_changed")
-})
 
 test_that("the copy of a delivery that is gone is not written out, though it was checked as gone", {
   dir <- withr::local_tempdir()
@@ -608,55 +571,19 @@ test_that("a converted copy that was cleaned up is made again", {
   expect_identical(export_of(ds), c("ID\tAGE", "a\t30", "b\t70"))
 })
 
-test_that("a union is traced to a delivery loaded again, whether or not its old copy could be deleted", {
-  dir <- withr::local_tempdir()
-  a <- converted_delivery(file.path(dir, "a.csv"))
-  b <- converted_delivery(file.path(dir, "b.csv"))
-  union <- arrow::open_dataset(list(tables(a)[[1]], tables(b)[[1]]))
-  ds <- check(DTADataSetTabular(id = "d", specs = a@specs, tables = list(t = union)), persist = FALSE, quiet = TRUE)
-  # An open reader: Windows then refuses to delete the copy.
-  held <- file(tables(b)[[1]]$files, "r")
-  withr::defer(close(held))
-
-  converted_delivery(file.path(dir, "b.csv"), c("ID,AGE", "z,99", "y,20"))
-  ds <- check(ds, persist = FALSE, quiet = TRUE)
-  expect_match(said_by(ds), "cannot be read")
-  expect_error(export_of(ds), class = "dta_delivery_changed")
-})
-
-test_that("a union or a query whose converted copy was cleaned up fails its own table", {
-  dir <- withr::local_tempdir()
-  a <- converted_delivery(file.path(dir, "a.csv"))
-  b <- converted_delivery(file.path(dir, "b.csv"))
-  held <- list(
-    union = arrow::open_dataset(list(tables(a)[[1]], tables(b)[[1]])),
-    query = dplyr::select(tables(b)[[1]], ID, AGE),
-    there = tables(a)[[1]]
-  )
-  ds <- check(DTADataSetTabular(id = "d", specs = a@specs, tables = held), persist = FALSE, quiet = TRUE)
-  invisible(gc())
-  unlink(tables(b)[[1]]$files)
-
-  ds <- check(ds, persist = FALSE, quiet = TRUE)
-  found <- messages(ds, as_tibble = FALSE)
-  expect_identical(sum(grepl("dta_transcode_.*' not found", found$message)), 2L)
-  expect_identical(sum(found$rule_id == "age_range"), 1L)
-  expect_error(export_of(ds), class = "dta_delivery_changed")
-})
-
 test_that("a file gone from another file system fails its own table only", {
   dir <- withr::local_tempdir()
   for (name in c("a", "b")) {
     dir.create(file.path(dir, name))
-    writeLines(c("ID,AGE", "a,70"), file.path(dir, name, "x.csv"))
+    arrow::write_parquet(data.frame(ID = "a", AGE = 70), file.path(dir, name, "x.parquet"))
   }
-  open <- function(name) arrow::open_dataset(arrow::SubTreeFileSystem$create(dir)$path(name), format = "csv")
+  open <- function(name) arrow::open_dataset(arrow::SubTreeFileSystem$create(dir)$path(name))
   held <- list(gone = open("a"), there = open("b"))
   invisible(gc())
-  unlink(file.path(dir, "a", "x.csv"))
+  unlink(file.path(dir, "a", "x.parquet"))
 
   ds <- check(DTADataSetTabular(id = "d", specs = age_specs(), tables = held), persist = FALSE, quiet = TRUE)
-  expect_match(said_by(ds), "a/x[.]csv' not found")
+  expect_match(said_by(ds), "a/x[.]parquet' not found")
   expect_identical(sum(messages(ds, as_tibble = FALSE)$rule_id == "age_range"), 1L)
 })
 

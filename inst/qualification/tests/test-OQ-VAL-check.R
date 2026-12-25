@@ -558,3 +558,65 @@ test_that("OQ-VAL-045 | a DTA check fails a tabular dataset whose file count is 
   )
   qa_check("a dataset checked on its own is not judged", !("dta_file_count_mismatch" %in% solo))
 })
+
+test_that("OQ-VAL-065 | validate_table() refuses a lazy table instead of passing it | REQ-VAL-043", {
+  dir <- qa_tempdir()
+  path <- file.path(dir, "a.csv")
+  writeBin(charToRaw("ID\nA1\ntoo long\n"), path)
+  specs <- DTAColumnSpecCollection(
+    columns = list(ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 2, nullable = FALSE))
+  )
+  lazy <- open_file(DTAFileCSV(filename = "a.csv"), path)
+
+  class_of <- function(table) {
+    tryCatch(
+      {
+        validate_table(specs, table, verbose = FALSE)
+        "returned as valid or with errors"
+      },
+      error = function(e) class(e)[[1L]]
+    )
+  }
+  tables <- list(
+    "the dataset open_file() returns" = lazy,
+    "a query over it" = dplyr::filter(lazy, ID == "A1"),
+    "a record batch reader over it" = arrow::as_record_batch_reader(lazy)
+  )
+  for (case in names(tables)) {
+    qa_step(case, "dta_lazy_table_refused", class_of(tables[[case]]))
+  }
+
+  # The rule functions read a table too, and would pass one they cannot read.
+  unique_id <- DTARuleFactory("u", "col_unique", columns = "ID")
+  with_rule <- DTAColumnSpecCollection(columns = list(ID = specs@columns$ID), rules = list(unique_id))
+  refused <- function(expr) {
+    tryCatch(
+      {
+        force(expr)
+        "passed or failed"
+      },
+      error = function(e) class(e)[[1L]]
+    )
+  }
+  other_rules <- list(
+    rule_check_range = DTARuleFactory("r", "col_range", columns = "V", min = 1, max = 2),
+    rule_check_col_condition = DTARuleFactory(
+      "c", "col_condition",
+      condition = list(ID = list(equals = "A1")), then = list(V = list(empty = FALSE))
+    ),
+    rule_check_group_condition = DTARuleGroupCondition(
+      id = "g", group_by = "ID",
+      conditions = list(a = list(V = list(equals = "x")), b = list(V = list(equals = "y"))),
+      constraints = list(list(type = "mutually_exclusive", left = "a", right = "b"))
+    )
+  )
+  for (case in names(tables)[1:2]) {
+    table <- tables[[case]]
+    for (name in names(other_rules)) {
+      qa_step(paste0(name, "(): ", case), "dta_lazy_table_refused", refused(match.fun(name)(other_rules[[name]], table)))
+    }
+    qa_step(paste("apply_rules():", case), "dta_lazy_table_refused", refused(apply_rules(list(unique_id), table, verbose = FALSE)))
+    qa_step(paste("validate_rules():", case), "dta_lazy_table_refused", refused(validate_rules(with_rule, table)))
+    qa_step(paste("rule_check_unique():", case), "dta_lazy_table_refused", refused(rule_check_unique(unique_id, table)))
+  }
+})

@@ -599,7 +599,11 @@ write_table_to_file <- function(
   # check(), which reads only the columns it validates, and are met now.
   table_data <- dta_with_gone_file_refusal(
     dta_with_read_refusals(
-      as.data.frame(table_data, check.names = FALSE),
+      # A short read of a lazy table is refused: the export would lose rows.
+      as.data.frame(
+        if (inherits(table_data, "Dataset")) dta_collect_table(table_data) else table_data,
+        check.names = FALSE
+      ),
       path = source_file
     ),
     sources

@@ -426,10 +426,7 @@ method(`[`, DTA) <- function(x, i) {
 #' \code{"never"}. The session-wide default is
 #' \code{getOption("DTAtools.stream")}.
 #'
-#' Both paths find the same errors and produce the same verdict, apart from a
-#' known defect: a streamed check can, at random, stop early without an error
-#' and pass a file with a malformed row, which reading into memory refuses. The
-#' paths also differ in
+#' Both paths find the same errors and produce the same verdict. They differ in
 #' \emph{when}: the in-memory path computes import errors during
 #' \code{load_file()}, while the streaming path finds them per batch during
 #' \code{\link{check}()}. So after a streaming load, the dataset's
@@ -496,6 +493,38 @@ method(`[`, DTA) <- function(x, i) {
 #' are about, and stop rather than leave that detail out. \code{\link{tables}()}
 #' and \code{get_table()} return the lazy table as it is, so converting it is
 #' the caller's own read and meets Arrow's own error.
+#'
+#' @section Delimited text that is refused:
+#' A delimited file is scanned whole before either reader sees it, and these are
+#' refused, each with a condition of its own class:
+#' \describe{
+#'   \item{\code{dta_quote_malformed}}{A quoted value that is never closed, or
+#'     one whose closing quote is followed by more text (\verb{"5" pipe}; a
+#'     quote inside a quoted value is written twice). A quote inside an unquoted
+#'     value (\verb{5" pipe}) is text.}
+#'   \item{\code{dta_nul_byte}}{A \code{0x00} byte.}
+#'   \item{\code{dta_archive_truncated}}{A gzip file that is cut short, damaged,
+#'     or followed by further bytes.}
+#'   \item{\code{dta_block_size_unusable}}{A file with a CR LF inside a quoted
+#'     value for which no read block size from
+#'     \code{DTAtools.stream_block_size} to 4095 bytes above it keeps every such
+#'     pair in one block; set the option to another size.}
+#'   \item{\code{dta_header_too_large}, \code{dta_line_too_long}}{A first line,
+#'     or a later one, longer than 64 MiB and than twice the read block. A file
+#'     converted to UTF-8 is first refused with
+#'     \code{dta_transcode_line_too_long} when a line is longer than 64
+#'     conversion blocks.}
+#' }
+#' The scan also counts the rows. A read that returns fewer of them --- in
+#' \code{load_file()}, \code{\link{check}()}, an export or
+#' \code{\link{inspect}()} --- is refused with \code{dta_read_incomplete} and
+#' leaves no verdict.
+#'
+#' A quoted value may hold the delimiter and line breaks. Two stray quotes, one
+#' opening a value and a later one ending its line or field, are such a value:
+#' the lines between them are part of it, and no reader can tell that they were
+#' meant to be rows. A gzip file cut exactly between two of its members reads
+#' as a complete, shorter file.
 #'
 #' @section A file that cannot be read:
 #' A file that does not exist is refused with a condition of class
@@ -917,17 +946,18 @@ dta_emit_summary_message <- function(summary_message) {
 #' Provides comprehensive validation summary across all datasets.
 #'
 #' @section Options that tune a scan:
-#' Four options change how a streamed table is read. Where no quoted field
-#' holds a line break, none of them changes what is reported: a table that can
-#' be read gets the same verdict, the same counts and the same error detail
-#' whatever they are set to. (A file with a malformed row is another matter:
-#' see \code{\link{load_file}()}.) The block size matters in two ways. A row longer
-#' than the block can stop the read. And in a file larger than one block, the
-#' default size included, a quoted line break can be read wrongly without any
-#' error, so that data passes which should fail, or fails which should pass:
-#' with \code{newlines_in_values = FALSE} a row can be split in two (or the
-#' read is refused), and a CR LF inside a value can lose its LF even with
-#' \code{TRUE}. See \code{\link{DTAFileTabular}()}.
+#' Four options change how a streamed table is read. None of them changes what
+#' is reported: a table that can be read gets the same verdict, the same counts
+#' and the same error detail whatever they are set to. A row longer than the
+#' read block can stop the read.
+#'
+#' A lazily held table is checked when DTAtools opened it (\code{load_file()},
+#' \code{open_file()}, \code{validate_file_stream()}) or when it reads Parquet,
+#' Arrow IPC or data in memory. A scan of a delimited or JSON file opened with
+#' \pkg{arrow} directly, or a query over one, is refused with
+#' \code{dta_dataset_not_counted}: a partial read of it cannot be told from a
+#' complete one. An \code{arrow::RecordBatchReader} cannot be told apart, so
+#' what it delivers is checked as it comes.
 #'
 #' \describe{
 #'   \item{\code{DTAtools.stream_block_size}}{Bytes per Arrow read block on a

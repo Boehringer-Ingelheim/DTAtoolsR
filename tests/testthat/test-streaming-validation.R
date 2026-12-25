@@ -829,7 +829,8 @@ test_that("dispatching by holding produces the same verdict either way", {
     DTAColumnSpec(id = "ID", type = "SAS Char", length = 4, nullable = FALSE)
   ))
   frame <- data.frame(ID = c("A001", "TOOLONG", "B002"), stringsAsFactors = FALSE)
-  path <- vs_write_csv(frame)
+  path <- tempfile(fileext = ".parquet")
+  arrow::write_parquet(frame, path)
   on.exit(unlink(path), add = TRUE)
 
   materialised <- dta_validate_any_table(
@@ -837,7 +838,7 @@ test_that("dispatching by holding produces the same verdict either way", {
     verbose = FALSE
   )
   lazy <- dta_validate_any_table(
-    specs, arrow::open_delim_dataset(path, delim = ","),
+    specs, arrow::open_dataset(path),
     verbose = FALSE
   )
 
@@ -1107,7 +1108,8 @@ test_that("check() scans a lazy table held in a DTADataSetTabular", {
     AGE = c(30, 40, 99),
     stringsAsFactors = FALSE
   )
-  path <- vs_write_csv(frame)
+  path <- tempfile(fileext = ".parquet")
+  arrow::write_parquet(frame, path)
   on.exit(unlink(path), add = TRUE)
 
   ds <- DTADataSetTabular(
@@ -1117,7 +1119,7 @@ test_that("check() scans a lazy table held in a DTADataSetTabular", {
   )
 
   # Swap the materialised table for a lazy dataset over the same rows.
-  ds@tables[["demo"]] <- arrow::open_delim_dataset(path, delim = ",")
+  ds@tables[["demo"]] <- arrow::open_dataset(path)
 
   ds <- check(ds, quiet = TRUE)
   status <- validation_status(ds)
@@ -1135,7 +1137,8 @@ test_that("last_validation_details is usable however the table was held", {
     DTAColumnSpec(id = "ID", type = "SAS Char", length = 4, nullable = FALSE)
   ))
   frame <- data.frame(ID = c("A001", "TOOLONG"), stringsAsFactors = FALSE)
-  path <- vs_write_csv(frame)
+  path <- tempfile(fileext = ".parquet")
+  arrow::write_parquet(frame, path)
   on.exit(unlink(path), add = TRUE)
 
   materialised <- DTADataSetTabular(
@@ -1151,7 +1154,7 @@ test_that("last_validation_details is usable however the table was held", {
     id = "lazy", specs = specs,
     tables = list(demo = arrow::as_arrow_table(frame))
   )
-  lazy@tables[["demo"]] <- arrow::open_delim_dataset(path, delim = ",")
+  lazy@tables[["demo"]] <- arrow::open_dataset(path)
   lazy <- check(lazy, tab = "demo", quiet = TRUE)
 
   for (obj in list(materialised, lazy)) {
@@ -2833,7 +2836,8 @@ test_that("check() forwards fail_fast and use_threads without changing defaults"
   frame <- data.frame(
     ID = rep("TOOLONG", 40), stringsAsFactors = FALSE
   )
-  path <- vs_write_csv(frame)
+  path <- tempfile(fileext = ".parquet")
+  arrow::write_parquet(frame, path)
   on.exit(unlink(path), add = TRUE)
 
   build <- function() {
@@ -2841,7 +2845,7 @@ test_that("check() forwards fail_fast and use_threads without changing defaults"
       id = "ff", specs = specs,
       tables = list(demo = arrow::as_arrow_table(frame))
     )
-    ds@tables[["demo"]] <- arrow::open_delim_dataset(path, delim = ",")
+    ds@tables[["demo"]] <- arrow::open_dataset(path)
     ds
   }
 

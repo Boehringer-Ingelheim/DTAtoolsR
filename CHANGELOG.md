@@ -8,6 +8,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+
+- **The handler option `newlines_in_values` is gone.** A quoted value may
+  always hold a line break, in memory and streamed. A specification that still
+  has the key is refused with `dta_file_unknown_key`; delete the line. The
+  checkbox in the app's file dialog is gone with it.
+- **`check()` refuses a text file that DTAtools did not open**
+  (`dta_dataset_not_counted`): an `arrow::open_dataset()` of your own, or a
+  query over a loaded file or a union of loaded files. Its rows cannot be
+  counted, so a short read cannot be told from a complete one. Load the file
+  with `load_file()`, or convert it with `cache_as_parquet()`.
+- **Malformed quoting is refused** (`dta_quote_malformed`): a quote that is
+  never closed, or text after a closing quote, which used to be read by
+  dropping the quote characters.
+- **`validate_table()` refuses a lazy table** (`dta_lazy_table_refused`).
+- Opening a delimited file now reads it once from start to end (a matrix file
+  twice), to count its rows and check its quoting, before Arrow parses it. A streamed check takes
+  that much longer, `fail_fast = TRUE` included. A file in another encoding
+  than UTF-8 is converted to UTF-8 in `tempdir()` on both routes. A converted
+  copy is reused only for a file with the same checksum.
+- A line longer than 64 MiB, and than twice the read block, is refused
+  (`dta_header_too_large`, `dta_line_too_long`) before it fills the memory.
+
 - `write_dta()`, `write_dataset_metadata()` and `export_with_template()` refuse
   a path whose extension names another output format than the one to be written
   (`write_dta(dta, "a.docx", format = "md")` wrote Markdown into `a.docx`), with
@@ -91,6 +113,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `baseline.csv` and `rules.csv` are measured again.
 
 ### Fixed
+
+
+- **A check could pass on part of a file.** Arrow sometimes ends a scan of a
+  delimited file early without any error, so that a streamed check of a
+  malformed file passed on the rows before the loss. Every complete read is now
+  compared with a count made beforehand (`dta_read_incomplete`).
+- **A quoted line break could be read wrongly without an error**: the line feed
+  of a quoted CR LF was lost where a read block started on it, and a row could
+  be split in two. The read block size is now chosen so that no quoted CR LF is
+  split (`dta_block_size_unusable` if none in range does).
+- **A cut-off `.csv.gz` or a zero-filled file in another encoding than UTF-8
+  passed a streamed check.** Both are refused (`dta_archive_truncated`,
+  `dta_nul_byte`).
+- A quote never closed, or a stray quote closed by a later one, hid the rows in
+  between from a check.
+- `validate_table()` returned an `open_file()` dataset as valid without
+  reading it.
+- A file in another encoding than UTF-8 is read the same in memory and
+  streamed: a UTF-8 byte order mark in it, a delimiter byte inside a
+  multi-byte character, `UTF8` as a spelling of UTF-8 and an upper-case
+  `.GZ` suffix are handled alike. Refusals name the delivered file, and a
+  header without a final line break is a table of no rows.
+- `apply_rules()`, `validate_rules()` and the `rule_check_*()` functions passed
+  rules over a lazy table without reading a row of it. They now refuse it, as
+  `validate_table()` does.
+- `check()` on a lazily loaded file that was delivered again with its columns in
+  another order judged them under the old names. The changed file is now opened
+  again; a matrix whose header changed fails and has to be loaded again. An export
+  of a file changed and not yet checked again is refused
+  (`dta_delivery_changed`).
 
 - `{DTA_DATE}` in a Word template is no longer blank for a DTA without a date
   whose version history dates its current version; it reads the date the
@@ -259,18 +311,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   size or governed by the read block: Arrow reads ahead of the check, and
   uniqueness and grouped rules keep state per distinct key and group. The
   help of `load_file()` also said that `DTAtools.stream_block_size` is read
-  during `check()`; it is read when the file is opened. `?check` and
-  `?DTAFileTabular` now say that the block size can change a result: in a file
-  larger than one read block, the default size included, a quoted line break
-  can be read wrongly without any error, so that data passes that should fail.
-  With `newlines_in_values = FALSE`, the default, a row can be split in two,
-  and a CR LF inside a value can lose its LF even with `TRUE`. This is not
-  fixed yet; it is registered as DEV-022, and the "no result changes either
-  way" of the 0.25.0 entry does not hold for such a file. A second defect found
-  in review is registered as DEV-023, also not fixed: a streamed check of a
-  file with a malformed row can, at random, end early without an
-  error and report the table as validated. Stale comments, test titles and
-  statements in the qualification suite's documents are corrected too.
+  during `check()`; it is read when the file is opened. The "no result
+  changes either way" of the 0.25.0 entry did not hold for a file larger than
+  one read block with a quoted line break (DEV-022, fixed above with DEV-023).
+  Stale comments, test titles and statements in the qualification suite's
+  documents are corrected too.
 
 - The installation qualification fails on a file under the installed `shiny/`
   or `extdata/` folder that the released file list does not hold (IQ-ENV-025);

@@ -9,7 +9,10 @@ validate_table(specs, table, verbose = TRUE)
 \arguments{
 \item{specs}{A specs object.}
 
-\item{table}{A data.frame to validate.}
+\item{table}{A data.frame to validate. A lazy table (an \link[arrow:Dataset]{arrow::Dataset}, a
+query or a record batch reader) holds no rows to look at, and is refused
+with a condition of class \code{dta_lazy_table_refused}; use \code{\link[=check]{check()}} on its
+dataset, or \code{\link[=validate_file_stream]{validate_file_stream()}} on its file.}
 
 \item{verbose}{Logical. If TRUE (default), prints validation progress.}
 }

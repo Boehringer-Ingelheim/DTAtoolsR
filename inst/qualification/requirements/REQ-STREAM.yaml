@@ -476,3 +476,40 @@ requirements:
       A rule finding whose rows cannot be read used to read as one that had no
       offending rows, which is the opposite of what is known. The batched
       inspect() is retried once per dataset, as the report's is.
+
+  - id: REQ-STREAM-032
+    text: >
+      The data rows of a delimited file shall be counted in one pass over its
+      bytes before it is parsed. check(), validate_file_stream(),
+      cache_as_parquet() or write_table_to_file() reading it whole shall raise a
+      condition of class dta_read_incomplete when the read ends with another
+      number of rows, and shall then give no verdict, leave an existing cache as
+      it was and write no export.
+    risk: high
+    category: integrity
+    covers: [check, validate_file_stream, cache_as_parquet, write_table_to_file, load_file]
+    source: R/delimScan.R (dta_counted_reader, dta_assert_complete_read)
+
+  - id: REQ-STREAM-033
+    text: >
+      check() shall raise a condition of class dta_dataset_not_counted for a
+      lazy table that scans a text file DTAtools did not open, such as an
+      arrow::open_dataset() of the caller's own or a query over a loaded file,
+      and shall judge a lazy table over Parquet files.
+    risk: high
+    category: integrity
+    covers: [check, load_file]
+    source: R/delimScan.R (dta_refuse_uncounted)
+
+  - id: REQ-STREAM-034
+    text: >
+      check() on a lazy table over a delimited file that changed since it was
+      loaded shall judge the file as it now is, under its own header. A matrix
+      dataset, whose labels are those of the header it was loaded with, shall
+      be reported as failed when the header changed.
+      An export of such a table that was not checked again shall raise
+      dta_delivery_changed.
+    risk: high
+    category: integrity
+    covers: [check, load_file, write_table_to_file]
+    source: R/DTAFileTabular-class.R (dta_refresh_transcoded_dataset, dta_reopen_dataset); R/delimScan.R (dta_expected_rows)

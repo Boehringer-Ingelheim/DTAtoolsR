@@ -1511,7 +1511,8 @@ dta_read_lazy_frame_unguarded <- function(tbl, columns = NULL, max_row = NULL, r
   # here is the row `k` a message reports. `head()` on a Dataset promises no
   # order across batches, so it was a different reader that merely agreed
   # on small inputs. The bounded case stops at the first `max_row` rows.
-  reader <- arrow::Scanner$create(query)$ToRecordBatchReader()
+  # Counted against the table, not the query over its columns.
+  reader <- dta_counted_reader(query, of = tbl)
   if (!is.null(rows)) {
     return(dta_read_rows_from_reader(reader, rows))
   }

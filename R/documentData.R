@@ -328,13 +328,10 @@
 }
 
 # How each tabular file is to be parsed: one row per DTAFileTabular with
-# delimiter, header row, quote, missing-value codes, encoding and embedded line
-# breaks. Files that are not tabular are skipped; zero rows when none is.
+# delimiter, header row, quote, missing-value codes and encoding. Files that are
+# not tabular are skipped; zero rows when none is.
 .file_format_df <- function(files) {
-  columns <- c(
-    "File", "Delimiter", "Header row", "Quote", "Missing values", "Encoding",
-    "Line breaks in values"
-  )
+  columns <- c("File", "Delimiter", "Header row", "Quote", "Missing values", "Encoding")
   tabular <- Filter(function(f) inherits(f, "DTAtools::DTAFileTabular"), files)
   if (length(tabular) == 0) {
     return(.empty_text_df(columns))
@@ -364,7 +361,6 @@
       Quote = named_char(f@quote),
       `Missing values` = named_char(f@missing_values),
       Encoding = if (length(f@encoding) > 0 && nzchar(f@encoding)) f@encoding else MISSING_VALUE_DISPLAY,
-      `Line breaks in values` = yes_no(f@newlines_in_values),
       stringsAsFactors = FALSE, check.names = FALSE
     )
   })

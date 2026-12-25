@@ -21,7 +21,8 @@ stores, including when it was constructed from \verb{range =}) or a
 Both spellings resolve through \code{dta_range_target()}, so a rule read from
 YAML and one built in R behave identically.}
 
-\item{df}{A data.frame to validate.}
+\item{df}{A data.frame to validate. A lazy table is refused
+(condition class \code{dta_lazy_table_refused}).}
 
 \item{numeric_cache}{A named list from \code{\link[=dta_build_numeric_cache]{dta_build_numeric_cache()}} mapping
 column name to its cached numeric conversion, or \code{NULL} to convert on

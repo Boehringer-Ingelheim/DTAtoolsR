@@ -33,19 +33,19 @@ test_that("dta_head_records ends records at a lone CR", {
 })
 
 test_that("dta_head_records treats a doubled quote as an escape and a mid-field quote as literal", {
-  h <- dta_head_records(mx_file("h\n\"a\"\"\nb\",5\" pipe\n1,2\n"), 3L, newlines_in_values = TRUE)
+  h <- dta_head_records(mx_file("h\n\"a\"\"\nb\",5\" pipe\n1,2\n"), 3L)
   expect_identical(mx_rec(h), c("h", "\"a\"\"\nb\",5\" pipe", "1,2"))
   expect_identical(h$multiline, c(FALSE, TRUE, FALSE))
 })
 
 test_that("dta_head_records keeps a quoted line break inside a later record when allowed", {
-  h <- dta_head_records(mx_file("h\n\"x\ny\",b\n1,2\n"), 3L, newlines_in_values = TRUE)
+  h <- dta_head_records(mx_file("h\n\"x\ny\",b\n1,2\n"), 3L)
   expect_identical(mx_rec(h), c("h", "\"x\ny\",b", "1,2"))
   expect_identical(h$multiline, c(FALSE, TRUE, FALSE))
 })
 
 test_that("dta_head_records cuts the first record at a quoted line break", {
-  h <- dta_head_records(mx_file("\"x\ny\",b\n1,2\n"), 2L, newlines_in_values = TRUE)
+  h <- dta_head_records(mx_file("\"x\ny\",b\n1,2\n"), 2L)
   expect_identical(mx_rec(h), "\"x")
   expect_identical(h$multiline, TRUE)
 })
@@ -77,8 +77,7 @@ test_that("a quoted header over 1 MiB is not a quoted line break (tabular too)",
   path <- mx_file(paste0(labels, "\n", strrep("1,", 59999L), "1\n"))
   expect_gt(file.size(path), 1048576)
   expect_false(dta_header_layout(path)$multiline)
-  handler <- DTAFileCSV(filename = "m.csv")
-  plan <- dta_delim_reader_plan(path, handler = handler)
+  plan <- dta_delim_reader_plan(path)
   expect_length(plan$column_names, 60000L)
   expect_identical(plan$column_names[[60000L]], "label number 60000")
 })
@@ -195,7 +194,7 @@ test_that("column_names replace the header verbatim on both readers, CSV and TSV
 })
 
 test_that("column_names skip leading blank lines and are used without further cleaning", {
-  path <- mx_file("\n\"\"\"\" a,b\n1,2\n")
+  path <- mx_file("\n\"\"\" a\",b\n1,2\n")
   handler <- DTAFileCSV(filename = "m.csv")
   wanted <- c("\"\" a", "b")
   eager <- as.data.frame(read_file(handler, path, column_names = wanted))
@@ -205,15 +204,14 @@ test_that("column_names skip leading blank lines and are used without further cl
 
 test_that("invalid column_names are refused by the plan", {
   path <- mx_file("a,b\n1,2\n")
-  handler <- DTAFileCSV(filename = "m.csv")
   for (bad in list(c("a", "a"), c("a", NA), character(0), 1:2)) {
     expect_error(
-      dta_delim_reader_plan(path, handler = handler, column_names = bad),
+      dta_delim_reader_plan(path, column_names = bad),
       class = "dta_column_names_invalid"
     )
   }
   expect_error(
-    dta_delim_reader_plan(path, handler = handler, has_header = FALSE, column_names = c("a", "b")),
+    dta_delim_reader_plan(path, has_header = FALSE, column_names = c("a", "b")),
     class = "dta_column_names_invalid"
   )
 })
@@ -259,24 +257,17 @@ test_that("an unterminated header quote is cut at its first line end, not read t
   )
 })
 
-test_that("a second record cut at a quoted line break has an unknown width", {
+test_that("a second record that spans lines is read whole and counted", {
   path <- mx_file("a,b\n1,\"x\ny\"\n")
   h <- dta_head_records(path, 2L)
-  expect_identical(mx_rec(h), c("a,b", "1,\"x"))
+  expect_identical(mx_rec(h), c("a,b", "1,\"x\ny\""))
   expect_identical(h$multiline, c(FALSE, TRUE))
-  expect_identical(dta_matrix_read_head(DTAFileCSV(filename = "m.csv"), path)$n_first_row, NA_integer_)
-
-  # Where values may span lines the record is read whole and counted.
-  allowed <- DTAFileCSV(filename = "m.csv", newlines_in_values = TRUE)
-  h2 <- dta_head_records(path, 2L, newlines_in_values = TRUE)
-  expect_identical(mx_rec(h2), c("a,b", "1,\"x\ny\""))
-  expect_identical(h2$multiline, c(FALSE, TRUE))
-  expect_identical(dta_matrix_read_head(allowed, path)$n_first_row, 2L)
+  expect_identical(dta_matrix_read_head(DTAFileCSV(filename = "m.csv"), path)$n_first_row, 2L)
 })
 
 test_that("a later record still open after max_scan bytes is given up with multiline NA", {
   path <- mx_file(paste0("a,b\n1,\"", strrep("x\n", 500L)))
-  h <- dta_head_records(path, 2L, newlines_in_values = TRUE, max_scan = 100)
+  h <- dta_head_records(path, 2L, max_scan = 100)
   expect_length(h$records, 2L)
   expect_identical(h$multiline, c(FALSE, NA))
 })
@@ -300,7 +291,7 @@ test_that("chunk edges do not change how records are cut, plain or gzip", {
     b <- c(r("\""), rep(r("x"), M - 2L), r("\"\""), r("\nmore\",b\n1,2\n"))
     expect_identical(b[M], r("\""))
     expect_identical(b[M + 1L], r("\""))
-    h <- dta_head_records(put(b, gz), 2L, newlines_in_values = TRUE)
+    h <- dta_head_records(put(b, gz), 2L)
     expect_identical(h$multiline, TRUE)
     expect_length(h$records[[1L]], M + 1L)
 
@@ -329,7 +320,7 @@ test_that("chunk edges do not change how records are cut, plain or gzip", {
     # follows it spans a line.
     b <- c(r("h\n"), rep(r("x"), M - 4L), r(",\""), r("a\nb\",c\n1,2\n"))
     expect_identical(b[M], r("\""))
-    h <- dta_head_records(put(b, gz), 3L, newlines_in_values = TRUE)
+    h <- dta_head_records(put(b, gz), 3L)
     expect_identical(h$multiline, c(FALSE, TRUE, FALSE))
     expect_identical(mx_rec(h)[[3L]], "1,2")
   }

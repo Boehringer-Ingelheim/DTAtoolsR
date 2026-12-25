@@ -31,8 +31,6 @@
 #'   the empty string and \code{"NA"}, which are always treated as missing.
 #'   The default \code{""} declares nothing and keeps the
 #'   reader's own missing set.
-#' @param newlines_in_values Logical; \code{TRUE} if a quoted field may contain
-#'   a line break. Default \code{FALSE}. See \code{\link{DTAFileTabular}}.
 #' @param encoding Character; the file's character encoding. Default
 #'   \code{"UTF-8"}. See \code{\link{DTAFileTabular}}.
 #' @param container Character or \code{NULL}; where this file must arrive: a
@@ -70,7 +68,6 @@ DTAFileCSV <- S7::new_class(
     has_header = TRUE,
     quote = '"',
     missing_values = "",
-    newlines_in_values = FALSE,
     encoding = "UTF-8",
     container = NULL
   ) {
@@ -87,7 +84,6 @@ DTAFileCSV <- S7::new_class(
         has_header = has_header,
         quote = quote,
         missing_values = missing_values,
-        newlines_in_values = newlines_in_values,
         encoding = encoding,
         container = container
       )

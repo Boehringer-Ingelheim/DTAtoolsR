@@ -282,7 +282,7 @@ test_that(".file_specs_df and .file_format_df return empty frames without files"
     expect_identical(ncol(specs), 5L)
     format <- .file_format_df(empty)
     expect_identical(nrow(format), 0L)
-    expect_identical(ncol(format), 7L)
+    expect_identical(ncol(format), 6L)
   }
 })
 
@@ -291,8 +291,7 @@ test_that(".file_format_df spells out how each tabular file is parsed", {
   expect_identical(
     names(df),
     c(
-      "File", "Delimiter", "Header row", "Quote", "Missing values", "Encoding",
-      "Line breaks in values"
+      "File", "Delimiter", "Header row", "Quote", "Missing values", "Encoding"
     )
   )
   expect_identical(df$File, "clinical_data.*.csv$")
@@ -301,7 +300,6 @@ test_that(".file_format_df spells out how each tabular file is parsed", {
   expect_identical(df$Quote, "Double quote ( \" )")
   expect_identical(df$`Missing values`, "(empty string)")
   expect_identical(df$Encoding, "UTF-8")
-  expect_identical(df$`Line breaks in values`, "No")
 })
 
 test_that(".file_format_df covers delimiters, quotes, codes and skips non-tabular files", {
@@ -311,7 +309,7 @@ test_that(".file_format_df covers delimiters, quotes, codes and skips non-tabula
     DTAFileCSV(
       "c.csv",
       has_header = FALSE, quote = "'", missing_values = c("", "NA"),
-      newlines_in_values = TRUE, encoding = "latin1"
+      encoding = "latin1"
     ),
     DTAFileDelim("d.txt", sep = "|", quote = ";")
   )
@@ -322,7 +320,6 @@ test_that(".file_format_df covers delimiters, quotes, codes and skips non-tabula
   expect_identical(df$Quote, c("Double quote ( \" )", "Single quote ( ' )", "Semicolon ( ; )"))
   expect_identical(df$`Missing values`, c("(empty string)", "(empty string), NA", "(empty string)"))
   expect_identical(df$Encoding, c("UTF-8", "latin1", "UTF-8"))
-  expect_identical(df$`Line breaks in values`, c("No", "Yes", "No"))
 
   # only non-tabular files: nothing to show
   expect_identical(nrow(.file_format_df(list(DTAFileAny("raw.bin")))), 0L)

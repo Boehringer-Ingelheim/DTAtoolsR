@@ -9,7 +9,6 @@ dta_head_records(
   n = 2L,
   quote = "\\"",
   delim = ",",
-  newlines_in_values = FALSE,
   max_scan = 64 * 1048576,
   max_head = 64 * 1048576
 )
@@ -22,9 +21,6 @@ dta_head_records(
 \item{quote}{The quote character, or \code{""} for none.}
 
 \item{delim}{The field delimiter.}
-
-\item{newlines_in_values}{Whether records after the first may hold quoted
-line breaks.}
 
 \item{max_scan}{Bytes a record after the first may span before it is given up.}
 
@@ -55,10 +51,10 @@ field a doubled quote is an escape. Line ends, quotes and delimiters are
 single ASCII bytes in every encoding this package accepts for tabular
 reading, so no decoding is needed.
 
-A line end INSIDE quotes cuts the record there (and flags it \code{multiline})
-unless it is a later record and \code{newlines_in_values} is \code{TRUE}: the callers
-abort on a multiline header, and an unterminated quote must not drag the
-whole file into memory. A cut record is the last one returned. A later
+A line end INSIDE quotes is part of the value in every record but the first,
+where it cuts the record there (and flags it \code{multiline}): the callers abort
+on a multiline header, and an unterminated quote must not drag the whole
+file into memory. A cut record is the last one returned. A later
 record that is still unfinished after \code{max_scan} bytes is cut as well, with
 \code{multiline} \code{NA} (unknown).
 }

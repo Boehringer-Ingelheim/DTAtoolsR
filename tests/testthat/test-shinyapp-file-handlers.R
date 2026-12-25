@@ -737,7 +737,7 @@ test_that("dta_handler_fields() returns extensions as a comma-separated string",
 # Reader settings: HOW the file is parsed
 # ---------------------------------------------------------------------------
 # A tabular handler carries `has_header`, `quote`, `missing_values` and, since
-# the streaming work, `newlines_in_values` and `encoding`. None of them used to
+# the streaming work, `encoding`. None of them used to
 # be serialised, so a handler read from a YAML that set one came back from the
 # app on the constructor default -- the document still declared the file, but
 # no longer declared how to read it.
@@ -748,18 +748,17 @@ test_that("dta_handler_to_list carries every non-default reader setting", {
   l <- fn(DTAtools::DTAFileCSV(
     filename = "a.csv",
     has_header = FALSE, quote = "'", missing_values = "NULL",
-    newlines_in_values = TRUE, encoding = "latin1"
+    encoding = "latin1"
   ))
 
   expect_false(l$has_header)
   expect_equal(l$quote, "'")
   expect_equal(l$missing_values, "NULL")
-  expect_true(l$newlines_in_values)
   expect_equal(l$encoding, "latin1")
 })
 
 test_that("a reader setting left at its default is not written out", {
-  # The constructor restores it exactly, so writing all five onto every handler
+  # The constructor restores it exactly, so writing all four onto every handler
   # would rewrite every bundled specification to say what it already said.
   fn <- app_fn("dta_handler_to_list")
 
@@ -767,7 +766,7 @@ test_that("a reader setting left at its default is not written out", {
 
   expect_equal(l$filename, "a.csv")
   expect_false(any(
-    c("has_header", "quote", "missing_values", "newlines_in_values", "encoding") %in%
+    c("has_header", "quote", "missing_values", "encoding") %in%
       names(l)
   ))
 })
@@ -783,7 +782,7 @@ test_that("every key a handler is serialised with can be read back", {
     h <- DTAtools::DTAFileFactory(
       type = type, filename = "a.dat", number_of_files = 1,
       has_header = FALSE, quote = "'", missing_values = ".",
-      newlines_in_values = TRUE, encoding = "windows-1252"
+      encoding = "windows-1252"
     )
     l <- fn(h)
 
@@ -791,7 +790,6 @@ test_that("every key a handler is serialised with can be read back", {
     back <- do.call(DTAtools::DTAFileFactory, l)
     expect_equal(back@sep, h@sep)
     expect_equal(back@encoding, "windows-1252")
-    expect_true(back@newlines_in_values)
     expect_false(back@has_header)
   }
 })
@@ -809,7 +807,7 @@ test_that("a type='any' handler is serialised exactly as before", {
   expect_equal(l$type, "any")
   expect_equal(l$extensions, list("pdf", "zip"))
   expect_false(any(
-    c("newlines_in_values", "encoding", "has_header") %in% names(l)
+    c("encoding", "has_header") %in% names(l)
   ))
 })
 
@@ -838,7 +836,6 @@ test_that("a handler with every field set survives YAML -> app -> YAML", {
     "      has_header: no",
     "      quote: \"'\"",
     "      missing_values: '.'",
-    "      newlines_in_values: yes",
     "      encoding: latin1",
     sep = "\n"
   )
@@ -863,7 +860,6 @@ test_that("a handler with every field set survives YAML -> app -> YAML", {
   expect_false(h@has_header)
   expect_equal(h@quote, "'")
   expect_equal(h@missing_values, ".")
-  expect_true(h@newlines_in_values)
   expect_equal(h@encoding, "latin1")
   # The separator is the subclass's own and must not appear in the document.
   expect_equal(h@sep, "\t")
@@ -886,14 +882,13 @@ test_that("dta_handler_fields reports the handler's reader settings", {
 
   seeded <- set_fn(app_fixture_dta(), "clinical_data",
     index = 1, filename = "clinical_data.csv", type = "csv",
-    reader_settings = list(encoding = "latin1", newlines_in_values = TRUE)
+    reader_settings = list(encoding = "latin1", has_header = TRUE)
   )
   expect_true(seeded$ok)
 
   f <- fields_fn(seeded$value, "clinical_data", 1)
 
   expect_equal(f$reader_settings$encoding, "latin1")
-  expect_true(f$reader_settings$newlines_in_values)
   # The settings the form shows no control for are reported too -- that is what
   # lets a save hand them back untouched.
   expect_true(f$reader_settings$has_header)
@@ -924,7 +919,7 @@ test_that("editing a handler keeps the reader settings the form never shows", {
     index = 1, filename = "clinical_data.csv", type = "csv",
     reader_settings = list(
       has_header = FALSE, quote = "'", missing_values = ".",
-      newlines_in_values = TRUE, encoding = "latin1"
+      encoding = "latin1"
     )
   )
   expect_true(seeded$ok)
@@ -941,7 +936,6 @@ test_that("editing a handler keeps the reader settings the form never shows", {
   expect_false(h@has_header)
   expect_equal(h@quote, "'")
   expect_equal(h@missing_values, ".")
-  expect_true(h@newlines_in_values)
   expect_equal(h@encoding, "latin1")
 })
 
@@ -974,7 +968,7 @@ test_that("reader settings a type cannot take are dropped, not forwarded", {
 
   res <- set_fn(dta_obj, "reports",
     filename = "report.pdf", type = "any", dataset_type = "file",
-    reader_settings = list(encoding = "latin1", newlines_in_values = TRUE)
+    reader_settings = list(encoding = "latin1", has_header = TRUE)
   )
 
   expect_true(res$ok)
@@ -1055,7 +1049,7 @@ test_that("dta_set_handler() builds a SAS handler and drops the reader settings 
   res <- set_fn(app_fixture_dta(), "clinical_data",
     index = NULL, filename = "ae.sas7bdat", type = "sas7bdat",
     reader_settings = list(
-      encoding = "latin1", newlines_in_values = TRUE, has_header = FALSE
+      encoding = "latin1", has_header = FALSE
     )
   )
 
