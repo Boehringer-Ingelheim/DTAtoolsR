@@ -3348,10 +3348,10 @@ dta_handler_type <- function(h) {
 
 # ---- Reader settings of a tabular handler ---------------------------------
 # A DTAFileTabular carries the settings that decide HOW its file is parsed --
-# `has_header`, `quote`, `missing_values`, and the newer `newlines_in_values`
-# and `encoding`. None of them used to be serialised, so a handler read from a
-# YAML that set one came back from the app with the constructor default and the
-# file was silently read a different way.
+# `has_header`, `quote`, `missing_values` and `encoding`. None of them used to
+# be serialised, so a handler read from a YAML that set one came back from the
+# app with the constructor default and the file was silently read a different
+# way.
 #
 # The set is DERIVED rather than listed here, so a reader option added to
 # DTAFileTabular is carried by the next document the app saves without another
@@ -3454,7 +3454,7 @@ dta_handler_to_list <- function(h, container = handler_container(h)) {
     out$extensions <- if (length(ext) == 1) ext else as.list(ext)
   }
   # A setting left at its default is omitted, not written out: the constructor
-  # restores it exactly, and spelling all five onto every handler would rewrite
+  # restores it exactly, and spelling them all onto every handler would rewrite
   # every bundled specification to say what it already said.
   settings <- .dta_handler_reader_settings(h, out$type)
   defaults <- .dta_handler_reader_defaults(out$type)
@@ -5357,6 +5357,15 @@ dta_transfer_bound_data <- function(dta, dataset, old_ds, keep_validation = TRUE
 # app passes one that writes each table to an Arrow IPC file ONCE and returns
 # the path (see dta_table_store()), so an autosave after a validation run or a
 # spec edit no longer re-collects and re-serialises every bound table.
+# A lazy table read whole for the autosave. The package's counted read: one that
+# ends early fails the save instead of storing a shorter table.
+dta_table_in_memory <- function(t) {
+  if (!inherits(t, "Dataset")) {
+    return(t)
+  }
+  get("dta_collect_table", envir = asNamespace("DTAtools"))(t)
+}
+
 dta_dump_session <- function(dta, table_ref = NULL) {
   tables <- list()
   vindex <- list()
@@ -5374,7 +5383,7 @@ dta_dump_session <- function(dta, table_ref = NULL) {
         if (is.function(table_ref)) {
           table_ref(nm, tn, t)
         } else {
-          tryCatch(as.data.frame(t), error = function(e) NULL)
+          tryCatch(as.data.frame(dta_table_in_memory(t)), error = function(e) NULL)
         }
       })
       vindex[[nm]] <- tryCatch(ds@validation_index, error = function(e) list()) %||% list()
@@ -5523,7 +5532,7 @@ dta_table_store <- function(dir) {
     }
     dir.create(dir, recursive = TRUE, showWarnings = FALSE)
     path <- tempfile("table-", tmpdir = dir, fileext = ".arrow")
-    tryCatch(arrow::write_ipc_file(t, path), error = function(e) {
+    tryCatch(arrow::write_ipc_file(dta_table_in_memory(t), path), error = function(e) {
       unlink(path)
       stop(e)
     })

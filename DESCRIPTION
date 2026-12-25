@@ -88,6 +88,7 @@ Collate:
     'DTADataSetFile-class.R'
     'DTAMatrixSpec-class.R'
     'DTADataSetMatrix-class.R'
+    'delimScan.R'
     'DTAFileTabular-class.R'
     'DTAFileCSV-class.R'
     'DTAFileDelim-class.R'

@@ -5491,34 +5491,21 @@ server <- function(input, output, session) {
           # argument (a SAS dataset declares its own encoding).
           conditionalPanel(
             condition = "input.file_type != 'any' && input.file_type != 'sas7bdat' && input.file_type != 'xpt'",
-            layout_columns(
-              col_widths = c(6, 6),
-              selectizeInput("file_encoding", "File encoding",
-                # The handler's own value is prepended so an encoding that came
-                # from a document but is not on the shortlist still shows as the
-                # selection rather than silently falling back to UTF-8.
-                # create = TRUE for the same reason the list is a shortlist:
-                # iconv() accepts far more names than are worth listing.
-                choices = unique(c(gr("encoding", "UTF-8"), dta_handler_encodings())),
-                selected = gr("encoding", "UTF-8"), width = "100%",
-                options = list(create = TRUE)
-              ),
-              div(
-                style = "margin-top:26px;",
-                checkboxInput("file_newlines_in_values",
-                  "Quoted values may contain line breaks",
-                  value = isTRUE(gr("newlines_in_values", FALSE))
-                )
-              )
+            selectizeInput("file_encoding", "File encoding",
+              # The handler's own value is prepended so an encoding that came
+              # from a document but is not on the shortlist still shows as the
+              # selection rather than silently falling back to UTF-8.
+              # create = TRUE for the same reason the list is a shortlist:
+              # iconv() accepts far more names than are worth listing.
+              choices = unique(c(gr("encoding", "UTF-8"), dta_handler_encodings())),
+              selected = gr("encoding", "UTF-8"), width = "100%",
+              options = list(create = TRUE)
             ),
             div(
               class = "msg-hint", style = "margin:-8px 0 10px;",
               paste(
                 "UTF-8 is what a well-behaved exporter writes; pick or type",
-                "another only when the delivered file really is in it.",
-                "Line breaks inside quoted values are rare, cost parse speed",
-                "and are only needed when the file is large enough for one to",
-                "land on a read-block boundary."
+                "another only when the delivered file really is in it."
               )
             )
           ),
@@ -5730,21 +5717,18 @@ server <- function(input, output, session) {
     req(ed)
     # Both text areas are one entry per line; dta_set_handler() does the split.
     pattern <- isTRUE(input$file_pattern)
-    # The form shows two reader settings; the handler may carry more. Start
+    # The form shows one reader setting; the handler may carry more. Start
     # from what it had (empty when a handler is being added, which is what
     # leaves a new one on the constructor defaults) so that editing a file name
     # cannot silently drop a `has_header` or a `quote` the user never saw, then
-    # overwrite the two the form does own. dta_set_handler() drops whatever the
+    # overwrite the one the form does own. dta_set_handler() drops whatever the
     # chosen type's constructor will not take, so an `any` or a `sas7bdat`
     # handler ignores both.
-    # Each of the two is overwritten only when its control actually reported a
+    # The encoding is overwritten only when its control actually reported a
     # value: an input that was never rendered reads as NULL, and taking that as
-    # "unticked" / "blank" would clear a setting the form never showed.
+    # "blank" would clear a setting the form never showed.
     reader <- isolate(rv$file_prefill)$reader_settings %||% list()
     if (!is.list(reader)) reader <- list()
-    if (!is.null(input$file_newlines_in_values)) {
-      reader$newlines_in_values <- isTRUE(input$file_newlines_in_values)
-    }
     encoding <- trimws(as.character(input$file_encoding %||% "")[1])
     if (nzchar(encoding)) reader$encoding <- encoding
     # "Delivered inside": an empty value means none; a value among the select's

@@ -201,7 +201,6 @@ with "A dataset needs an id", not reinterpreted: rename the identifier key to
 | `has_header` | default `true`. |
 | `quote` | default `"`. |
 | `missing_values` | Extra token meaning "missing" besides empty, e.g. `"."` or `"NA"`. |
-| `newlines_in_values` | `true` if quoted cells may contain line breaks. |
 | `extensions` | `any` only: allowed endings, e.g. `[pdf, zip]`. A `.zip` or `.xpt` that such an entry accepts is kept as one file, not opened; to have its contents checked, name it as the `container` of their entries. |
 | `container` | Optional. Where the file must arrive: the **id** of a container of the top-level `containers` section (`sdtm`, no dot); or a container **file name** (it has a dot): `sdtm.zip`, with `*` and `?` as wildcards (`sdtm_*.zip`, at most three `*`) and letter case significant (`sdtm.zip` does not match `SDTM.ZIP`); or `none`, which exempts the entry from the default container. Quote a value that starts with `*` or contains ` #`: `container: "*_SDTM.zip"`. Leave it out when the file may come loose or in any container (or, if a container is the `default`, must arrive inside that one). |
 
@@ -211,9 +210,13 @@ entry without a `type`, or with an unsupported one, is `file_type_invalid`.
 
 CSV is comma-separated, TSV tab-separated; `.gz` files are read transparently.
 
+A quoted value may hold the delimiter and line breaks, and a quote inside it is
+written twice. A file with a quote that is never closed, with text after a
+closing quote (`"5" pipe`) or with a `0x00` byte is refused.
+
 `sas7bdat` and `xpt` read a SAS dataset and a SAS transport file (the haven
 package does the decoding). They take none of `encoding`, `has_header`, `quote`,
-`missing_values` and `newlines_in_values` — passing one to the factory is
+`missing_values` — passing one to the factory is
 refused (`dta_file_unknown_key`), and the lint reports it as an unknown file
 field — and the file is always read into memory, never streamed. Inside a
 `type: file` dataset a handler of any other type is turned into a reader-less

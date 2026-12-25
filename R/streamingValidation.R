@@ -2675,6 +2675,10 @@ dta_validate_any_table <- function(specs,
   # 60 GB scan takes -- before an answer its header had already settled.
   dta_abort_on_duplicate_columns(column_names)
 
+  if (!inherits(table, "RecordBatchReader")) {
+    dta_refuse_uncounted(table)
+  }
+
   # Eligible uniqueness rules are answered by Arrow's grouped aggregation over
   # the whole source before the batch scan -- the distinct keys then live in
   # the C++ engine instead of an R hash that grows with key cardinality.
@@ -2697,16 +2701,9 @@ dta_validate_any_table <- function(specs,
       NULL
     }
     if (is.null(projection)) {
-      arrow::Scanner$create(
-        table,
-        batch_size = batch_rows, use_threads = use_threads
-      )$ToRecordBatchReader()
+      dta_counted_reader(table, batch_size = batch_rows, use_threads = use_threads)
     } else {
-      arrow::Scanner$create(
-        table,
-        projection = projection,
-        batch_size = batch_rows, use_threads = use_threads
-      )$ToRecordBatchReader()
+      dta_counted_reader(table, projection = projection, batch_size = batch_rows, use_threads = use_threads)
     }
   }
 
@@ -3077,12 +3074,36 @@ cache_as_parquet <- function(specs,
     has_header = has_header
   )
 
+  # Written beside the cache, counted, and only then moved into place: a short
+  # read must not leave a cache that validates as the whole file.
+  if (file.exists(cache_path) && !dir.exists(cache_path)) {
+    cli::cli_abort("{.path {cache_path}} is a file, so no cache directory can be written there.")
+  }
+  expected <- dta_expected_rows(dataset)
+  dir.create(dirname(cache_path), showWarnings = FALSE, recursive = TRUE)
+  staged <- tempfile(".dta_cache_", tmpdir = dirname(cache_path))
+  on.exit(unlink(staged, recursive = TRUE), add = TRUE)
+
   arrow::write_dataset(
     dataset,
-    cache_path,
+    staged,
     format = "parquet",
     compression = compression
   )
+
+  parts <- list.files(staged, recursive = TRUE)
+  written <- if (length(parts)) arrow::open_dataset(staged, format = "parquet")$num_rows else 0
+  dta_assert_complete_read(written, expected, path)
+
+  # Into an existing directory file by file, replacing those of the same name, as
+  # arrow::write_dataset() does; what else it holds stays.
+  for (part in parts) {
+    to <- file.path(cache_path, part)
+    dir.create(dirname(to), showWarnings = FALSE, recursive = TRUE)
+    if (!file.rename(file.path(staged, part), to)) {
+      cli::cli_abort("The cache file {.path {to}} could not be written.")
+    }
+  }
 
   invisible(cache_path)
 }
@@ -3312,16 +3333,9 @@ validate_file_stream <- function(specs,
   # missing/unexpected column reporting changes.
   projection <- dta_scan_projection(specs, rules_list, names(dataset$schema))
   reader <- if (is.null(projection)) {
-    arrow::Scanner$create(
-      dataset,
-      batch_size = batch_rows, use_threads = use_threads
-    )$ToRecordBatchReader()
+    dta_counted_reader(dataset, batch_size = batch_rows, use_threads = use_threads)
   } else {
-    arrow::Scanner$create(
-      dataset,
-      projection = projection,
-      batch_size = batch_rows, use_threads = use_threads
-    )$ToRecordBatchReader()
+    dta_counted_reader(dataset, projection = projection, batch_size = batch_rows, use_threads = use_threads)
   }
 
   details <- dta_with_read_refusals(

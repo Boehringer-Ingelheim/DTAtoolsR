@@ -392,7 +392,7 @@ test_that("OQ-TMPL-174 | the shipped editor schema lists the keys of a dataset, 
     file_entry = c(
       "type", "filename", "pattern", "pattern_description", "number_of_files",
       "min_number_of_files", "max_number_of_files", "info", "has_header", "quote",
-      "missing_values", "newlines_in_values", "encoding", "container", "extensions"
+      "missing_values", "encoding", "container", "extensions"
     ),
     party = c("affiliation", "contacts"),
     affiliation = c("name", "address", "country"),
