@@ -184,7 +184,11 @@ requirements:
     text: >
       as_json_schema() shall render a column specification as a JSON Schema
       fragment, with as_json_schema_type() and as_json_schema_length()
-      contributing the declared type and length.
+      contributing the declared type and length. For a collection it shall
+      render a schema of an array whose items are of type object, require every
+      declared column and, where a column is declared, allow no other property
+      unless additional_columns = TRUE is given, which the specifications of a
+      matrix dataset need: they declare its row labels, not its data columns.
     risk: medium
     category: interface
     covers: [as_json_schema, as_json_schema_type, as_json_schema_length]
@@ -498,8 +502,10 @@ requirements:
       with a condition of class dta_spec_invalid_id, an id that starts or ends
       with a space, an id that contains whitespace other than the plain space
       (a tab, a carriage return, a line feed, a vertical tab or a form feed,
-      and any other character the regular-expression class \s matches), and an
-      id that is missing, empty or not a single string.
+      and any other character the regular-expression class \s matches), an
+      id that contains a control character (U+0001 to U+001F, U+007F to
+      U+009F) or bytes that are not valid text in its encoding, and an id that
+      is missing, empty or not a single string.
     risk: high
     category: integrity
     covers: [DTAColumnSpec, DTAColumnSpecCollection, write_columns_to_yaml, import_specs_from_yaml]
@@ -507,11 +513,12 @@ requirements:
     notes: >
       The readers trim the edges of a header (REQ-FILE-018), so an id with an
       edge space could never match one, and a tab or line break cannot be
-      written in a header or in a YAML key. Every id without whitespace stays
-      valid. Which non-ASCII characters count as whitespace (a thin or an
+      written in a header or in a YAML key. Which non-ASCII characters count as whitespace (a thin or an
       ideographic space) is the platform's, so only the ASCII ones are
-      asserted. A string R cannot scan in the current locale (bytes that are
-      not valid there) is judged as before, as accepted. Rule ids and matrix
+      asserted. The readers hand a header over as valid UTF-8, so an id that
+      is not valid text could never match one. A control character could match
+      a header that holds it; it is refused because it cannot be seen in the
+      agreement and a Word document drops those below U+0020. Rule ids and matrix
       row-label ids are not column ids and keep their ban on whitespace (a rule
       built from a YAML file has a space in its id written as an underscore;
       REQ-SPEC-035 for a row label). A dataset id was never restricted this

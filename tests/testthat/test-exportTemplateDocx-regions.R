@@ -571,12 +571,38 @@ test_that("a template block with the same spelling as a region value still rende
   expect_match(.docx_text(out), "Emily Turner", fixed = TRUE)
 })
 
+test_that("private-use characters of the template and of a value stay as they are, with a region or without", {
+  glyph_open <- intToUtf8(0xE000)
+  glyph_close <- intToUtf8(0xE001)
+  dta <- create_example_DTA()
+  dta@datasets[[1]]@description <- paste0("{one} ", glyph_open)
+  dta@datasets[[2]]@description <- paste0("two ", glyph_close)
+  own <- paste("glyph", glyph_close, "and", glyph_open, "end")
+  plain <- .make_template(own)
+  region <- .make_template(c(own, "{#DATASETS}", "{DATASET_DESCRIPTION}", "{/DATASETS}"))
+  out <- tempfile(fileext = ".docx")
+  on.exit(unlink(c(plain, region, out), force = TRUE), add = TRUE)
+
+  export_with_template(dta, plain, out, quiet = TRUE)
+  expect_identical(.docx_paragraphs(out), own)
+
+  export_with_template(dta, region, out, quiet = TRUE, overwrite = TRUE)
+  expect_identical(
+    .docx_paragraphs(out),
+    c(own, paste0("{one} ", glyph_open), paste0("two ", glyph_close))
+  )
+})
+
 test_that("brace protection round-trips and leaves non-text values alone", {
-  x <- c("{A}", "no braces", "}{", "")
-  expect_identical(.tv_restore_braces(.tv_protect_braces(x)), x)
-  expect_false(any(grepl("[{}]", .tv_protect_braces(x))))
-  expect_identical(.tv_protect_braces(3L), 3L)
-  expect_null(.tv_protect_braces(NULL))
+  # Private-use characters a value holds itself are not stand-ins.
+  x <- c("{A}", "no braces", "}{", "", paste0("{", intToUtf8(c(0xE000, 0xE001)), "}"))
+  protected <- .tv_protect_braces(x, "n1")
+  expect_identical(.tv_restore_braces(protected, "n1"), x)
+  expect_false(any(grepl("[{}]", protected)))
+  # Another export's stand-ins are not this one's.
+  expect_identical(.tv_restore_braces(protected, "n2"), protected)
+  expect_identical(.tv_protect_braces(3L, "n1"), 3L)
+  expect_null(.tv_protect_braces(NULL, "n1"))
 })
 
 test_that("the rule reading guide goes with the first rules table in the document, region or not", {
