@@ -684,6 +684,258 @@ deviations:
       R/streamingValidation.R (validate_file_stream, dta_validate_table_stream)
     opened: 2026-12-24
 
+  - id: DEV-030
+    title: A line break inside a value was written with an extra carriage return on Windows
+    status: closed
+    severity: major
+    affects: [REQ-EXPORT-020]
+    observed: >
+      write_table_to_file() and the two message downloads of the app wrote
+      through a text connection, which on Windows turns every line feed into a
+      carriage return and a line feed, inside a quoted value too. A value with a
+      line feed was written and read back as one with a carriage return before
+      it, and one with a carriage return and a line feed got a second carriage
+      return.
+    expected: >
+      REQ-EXPORT-020: a line break inside a value is written as it is.
+    impact: >
+      The exported data differed from the data held: a check of the written file
+      judged other values than were validated, and its checksum differed from
+      that of the same export on Linux by more than the row ends.
+    workaround: Export on Linux or macOS.
+    resolution: >
+      Closed by writing through a binary connection and giving the row end to
+      the writer. OQ-EXPORT-089 asserts the bytes.
+    reference: >
+      R/DTADataSetTabular-class.R (dta_write_delimited);
+      inst/shiny/dta_app/R/utils_export.R (write_delimited_download);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-089)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-031
+    title: Appending with overwrite replaced the file by the appended rows alone
+    status: closed
+    severity: major
+    affects: [REQ-EXPORT-023]
+    observed: >
+      write_table_to_file(append = TRUE, overwrite = TRUE) appended to the new
+      temporary file the output is written to, not to the file named, and then
+      moved it over that file.
+    expected: >
+      REQ-EXPORT-023: append = TRUE is refused and the file is left as it was.
+    impact: >
+      The earlier content of the file was lost, with no error.
+    workaround: Write each table to a file of its own.
+    resolution: >
+      Closed by refusing append. OQ-EXPORT-091 asserts it.
+    reference: >
+      R/DTADataSetTabular-class.R (dta_refuse_append);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-091)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-032
+    title: Arranging by a factor column failed
+    status: closed
+    severity: minor
+    affects: [REQ-EXPORT-021]
+    observed: >
+      write_table_to_file() arranged the Arrow table, which cannot sort a
+      dictionary column, so a table with a factor column could not be written
+      with the default arranging: "Unsupported type for RecordBatch sorting".
+    expected: >
+      REQ-EXPORT-021: a factor column is sorted by its text.
+    impact: >
+      The export failed; nothing wrong was written.
+    workaround: Pass arrange_by = NULL.
+    resolution: >
+      Closed by arranging the table after it is read into R. OQ-EXPORT-090
+      asserts the order.
+    reference: >
+      R/DTADataSetTabular-class.R (dta_arrange_for_export);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-090)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-033
+    title: A double quote inside a quoted value made the written file unreadable
+    status: closed
+    severity: major
+    affects: [REQ-EXPORT-020, REQ-FILE-029]
+    observed: >
+      write_table_to_file(quote = TRUE) escaped a double quote with a backslash.
+      The readers of the package do not know that escape, so the file failed to
+      load where the value also held a comma, and otherwise read back with the
+      backslashes in it.
+    expected: >
+      REQ-EXPORT-020: a double quote inside a quoted value is written twice.
+    impact: >
+      A file written from validated data could not be loaded, or held values
+      that differ from the data.
+    workaround: Pass qmethod = "double".
+    resolution: >
+      Closed by doubling a quote unless qmethod says otherwise. OQ-EXPORT-089
+      asserts the bytes and reads them back.
+    reference: >
+      R/DTADataSetTabular-class.R (dta_write_delimited);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-089)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-034
+    title: A large round number, and a time of day, read with an exponent
+    status: closed
+    severity: minor
+    affects: [REQ-REPORT-020, REQ-EXPORT-055]
+    observed: >
+      The HTML report wrote the values of the failing rows of a finding with
+      as.character(), so the number 100000, or a duration of 100000 seconds,
+      read 1e+05. Nothing loaded the hms package, so an hms time held from R or
+      from Parquet or Arrow data read so too, in the report and in a file
+      written by write_table_to_file().
+    expected: >
+      REQ-REPORT-020: plain digits.
+    impact: >
+      A reader searching the data for the value shown did not find it.
+    workaround: Read the row in the data.
+    resolution: >
+      Closed by writing the cells with the number rendering of the rest of the
+      report, and by importing hms. OQ-REPORT-023 and OQ-EXPORT-094 assert it.
+    reference: >
+      R/reportRendering.R (.report_cell_text);
+      inst/qualification/tests/test-OQ-REPORT-html.R (OQ-REPORT-023)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-035
+    title: Exporting a table whose file is gone raised the error of Arrow
+    status: closed
+    severity: minor
+    affects: [REQ-EXPORT-053]
+    observed: >
+      write_table_to_file() of a lazily held table whose file had been removed
+      passed on the input-output error of Arrow, with the text of the operating
+      system, where the file lies on a filesystem object other than the plain
+      local one or the table has not been checked.
+    expected: >
+      REQ-EXPORT-053: a dta_file_not_found error that names the file.
+    impact: >
+      The export failed; nothing wrong was written. A script could not tell the
+      failure apart from another.
+    workaround: Put the file back, or load the delivery again.
+    resolution: >
+      Closed by looking, when reading fails, whether a file of the table is
+      gone. OQ-EXPORT-092 asserts both filesystems.
+    reference: >
+      R/DTADataSetTabular-class.R (dta_with_gone_file_refusal);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-092)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-036
+    title: The refusal to export lost values could name too high a count
+    status: closed
+    severity: minor
+    affects: [REQ-EXPORT-026]
+    observed: >
+      A table typed once more, after a value of a column that had one unread
+      was replaced by another, added the earlier count to the new one although
+      blank cells had been counted among the earlier values, so the message
+      could say 3 values where 2 were unread.
+    expected: >
+      REQ-EXPORT-026: the count is exact, or is called a bound.
+    impact: >
+      The export was rightly refused; the number in the message was wrong.
+    workaround: Count the values in the delivery.
+    resolution: >
+      Closed by carrying over no more than the values already missing (NA or
+      blank text), and saying "At most" where an earlier count is carried.
+      OQ-EXPORT-035 asserts both.
+    reference: >
+      R/importConversion.R (dta_coerce_table_to_specs);
+      R/DTADataSetTabular-class.R (dta_refuse_lost_values);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-035)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-037
+    title: A date or a time of day in the failing rows read as a number
+    status: closed
+    severity: major
+    affects: [REQ-REPORT-020]
+    observed: >
+      inspect() and the table of failing rows of the HTML report bind the rows
+      of all findings together. Where the first finding had no value in a column
+      and a later one did, a date there read as the number of days since 1970
+      (2026-01-02 as 20455) and a time of day as its seconds. Where a column was
+      a date in one dataset and text in another, the call could fail.
+    expected: >
+      A date reads as a date and a time of day as a time of day, whichever
+      finding comes first.
+    impact: >
+      The report showed values that are not in the data.
+    workaround: Read the row in the data.
+    resolution: >
+      Closed by filling a column a finding lacks with a missing value of the
+      type the column has elsewhere, and by making a column text where a date, a
+      time or a factor meets another type. OQ-REPORT-023 asserts the first.
+    reference: >
+      R/validationReporting.R (dta_rbind_fill);
+      inst/qualification/tests/test-OQ-REPORT-html.R (OQ-REPORT-023)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-038
+    title: A column of lists or structs was not written as what it holds
+    status: closed
+    severity: major
+    affects: [REQ-EXPORT-054]
+    observed: >
+      write_table_to_file() wrote each cell of an Arrow list column as <int> and
+      the like, with arrange_by = NULL or an arrange_by that left the column
+      out. With the default arranging the call failed with an error of Arrow.
+      The text inside a struct column was written without quotes, also with
+      quote = TRUE.
+    expected: >
+      REQ-EXPORT-054: the table is refused and no file is written.
+    impact: >
+      The file held none of the data of a list column, or could not be read
+      back, with no error.
+    workaround: Turn the column into text before writing.
+    resolution: >
+      Closed by refusing a column that holds a list or a struct in a cell.
+      OQ-EXPORT-093 asserts it.
+    reference: >
+      R/DTADataSetTabular-class.R (dta_refuse_list_columns);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-093)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-039
+    title: A gzip export that failed while compressing removed the file it was to replace
+    status: closed
+    severity: major
+    affects: [REQ-EXPORT-025]
+    observed: >
+      write_table_to_file(compression = "gzip", overwrite = TRUE) compressed
+      onto the destination, and gzip() removes a file it is to overwrite before
+      it compresses.
+    expected: >
+      REQ-EXPORT-025: the file it was to replace is unchanged.
+    impact: >
+      A failure while compressing, a full disk for one, left no file at all
+      where a good export had been.
+    workaround: Export to a new file name.
+    resolution: >
+      Closed by compressing beside the destination and renaming the finished
+      file into place. OQ-EXPORT-034 asserts it.
+    reference: >
+      R/DTADataSetTabular-class.R (write_table_to_file);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-034)
+    opened: 2026-12-25
+    closed: 2026-12-25
+
   - id: DEV-070
     title: Zero bytes in a SAS transport file were read as rows
     status: closed
@@ -1429,22 +1681,29 @@ limitations:
       and no group rule.
 
   - id: LIM-045
-    title: A renamed column or a rebuilt data frame is exported with an empty cell where a value could not be read
+    title: A table bound under another one, or a data frame built anew from a typed one, is exported with an empty cell where a value could not be read
     affects: [REQ-EXPORT-026, REQ-FILE-029]
     reference: >
-      R/DTADataSetTabular-class.R (write_table_to_file);
+      R/DTADataSetTabular-class.R (dta_refuse_lost_values);
       tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-035)
     consequence: >
       Typing records on the table, by column name, where a value could not be
       read, and write_table_to_file() refuses the export while such a column
-      still has a missing value. A column renamed afterwards no longer matches
-      the record, and a data frame built anew from the typed one (subset(),
-      transform(), merge(), dplyr::group_by(), selecting columns of a data
-      frame with [, combining tables) loses the record or part of it. The
-      missing value is then written as an empty cell, and the file can validate
-      where the delivery did not. Correct the delivery and load it again instead
-      of renaming or rebuilding a table that has import errors, or look for
-      import errors before editing it.
+      still has a missing value, or, where the column is gone, while a column
+      the table did not have when it was typed has one, which covers a renamed
+      column. rbind() keeps the record of its first table only, so a table
+      bound under another one loses it. A table built anew from the typed one
+      can lose it too: a data frame with subset(), transform(), merge(),
+      cbind(), dplyr::summarise() or a selection of columns with [, an Arrow
+      Table with dplyr::group_by(), distinct(), summarise() or names<-. A
+      renamed column is not noticed when its
+      new name is that of another column the table had, or when its old name is
+      given to another column. The missing value is then written as an empty
+      cell, and the file can validate where the delivery did not. The export is
+      also refused where a column was dropped, or renamed and repaired, and an
+      unrelated new column holds blanks. Correct the delivery and load it again
+      instead of rebuilding a table that has import errors, or look for import
+      errors before editing it.
 
   - id: LIM-046
     title: YAML reads an unquoted number before the package does, and can change its value

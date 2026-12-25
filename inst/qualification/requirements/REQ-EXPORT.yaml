@@ -409,7 +409,11 @@ requirements:
       UTF-32) writes it once, at the start of the file, however long the file.
       An encoding name with a "//" suffix (//TRANSLIT, //IGNORE), which would
       change the text without a word, and a name the system does not know
-      shall abort with the same class.
+      shall abort with the same class. A line break inside a value (LF, CR LF
+      or CR) shall be written as it is on every platform, and with
+      quote = TRUE a quote inside a value shall be written doubled (RFC 4180),
+      so that both read back as written; rows end in CR LF on Windows and in
+      LF elsewhere.
     risk: high
     category: functional
     covers: [write_table_to_file]
@@ -420,7 +424,10 @@ requirements:
       write_table_to_file(arrange_by = "all") shall sort the written rows by
       every column, write_table_to_file(arrange_by = <columns>) shall sort by
       exactly the named columns, and arrange_by = NULL shall leave the table's
-      own row order untouched.
+      own row order untouched. A factor column shall be sorted by its text, as
+      the same column held as text is, and text by its bytes whatever the
+      session's locale. An arrange_by that names a column the table does not
+      have shall abort with class dta_arrange_column_unknown and write no file.
     risk: medium
     category: functional
     covers: [write_table_to_file]
@@ -442,6 +449,9 @@ requirements:
       overwrite = TRUE, raising a condition and leaving the existing file's
       content unchanged; overwrite = TRUE shall replace that file with the
       table, with compression = "none" and compression = "gzip" alike.
+      append = TRUE, which write.table() would take from ..., shall be refused
+      with class dta_append_unsupported, whatever overwrite says: nothing is
+      written and an existing file is left unchanged.
     risk: high
     category: integrity
     covers: [write_table_to_file]
@@ -463,7 +473,8 @@ requirements:
     text: >
       write_table_to_file() shall not leave a file at the destination path
       that is neither absent nor the complete table when the write does not
-      complete.
+      complete, and shall leave a file it was to replace unchanged, a failure
+      of the compression included.
     risk: medium
     category: integrity
     covers: [write_table_to_file]
@@ -479,7 +490,8 @@ requirements:
       temp file first and only gzips that to the destination on success. Both
       branches now convert the whole table into a staging file beside the
       destination first -- the plain branch then renames it into place, the
-      gzip branch compresses it there -- so a conversion failure never reaches
+      gzip branch compresses it into a second staging file and renames that
+      -- so a conversion failure never reaches
       the destination, closing the exposure on the compression = "none" branch
       too.
 
@@ -490,15 +502,21 @@ requirements:
       validation verdict as the table it was written from, save for import
       errors check() still records for values since replaced or removed, and
       save for a table whose record of what typing left unread no longer
-      matches it, a column renamed since or a data frame built anew from the
-      typed one (LIM-045). A column that the record names, because typing a
-      table left values in it unread (they could not be read as their declared
-      type), and that still holds a missing value (NA or blank text) may hold
-      such a value: write_table_to_file() shall then abort with class
+      matches it, a table bound under another one or a data frame built anew
+      from the typed one (LIM-045). A column that the record names, because
+      typing a table left values in it unread (they could not be read as their
+      declared type), and that still holds a missing value (NA or blank text)
+      may hold such a value: write_table_to_file() shall then abort with class
       dta_import_values_lost, write no file and leave a file it was to replace
-      unchanged. A column no longer in the table, or holding no missing value,
-      shall not stop the export. Typing the table again shall not discard what
-      an earlier typing left unread. A delimited delivery loaded with
+      unchanged. A column the record names that is no longer in the table may
+      have been renamed: the export shall be refused likewise while a column
+      the table did not have when the record was made holds a missing value.
+      Otherwise a column no longer in the table, or one holding no missing
+      value, shall not stop the export. The refusal shall give the number of
+      values typing could not read in the columns concerned, and shall say
+      "At most" where a later typing of a column cannot tell them from other
+      missing values of it, or where two records may count the same values. Typing the table again shall not discard what an
+      earlier typing left unread. A delimited delivery loaded with
       stream = "always" keeps the delivered text of such a value, and
       write_table_to_file() shall write that text.
     risk: high
@@ -509,6 +527,40 @@ requirements:
       The refusing half closes a defect this requirement's case could not see
       while its fixture held no violation: an unparseable value was written as
       an empty cell, and the file read back validated clean.
+
+  - id: REQ-EXPORT-053
+    text: >
+      write_table_to_file() of a table held lazily, one of whose files the file
+      system it is read from does not have, shall abort with class
+      dta_file_not_found naming the file, write no file and leave a file it was
+      to replace unchanged, on the local file system and on any other. A local
+      delivery that check() judged and that is gone since keeps its own refusal,
+      dta_delivery_changed.
+    risk: medium
+    category: interface
+    covers: [write_table_to_file]
+    source: R/DTADataSetTabular-class.R
+
+  - id: REQ-EXPORT-054
+    text: >
+      write_table_to_file() of a table with a column that holds a list or a
+      struct in a cell, an Arrow list, binary or struct column, shall abort
+      with class
+      dta_list_column_unwritable, write no file and leave a file it was to
+      replace unchanged.
+    risk: medium
+    category: integrity
+    covers: [write_table_to_file]
+    source: R/DTADataSetTabular-class.R
+
+  - id: REQ-EXPORT-055
+    text: >
+      write_table_to_file() shall write a value of class hms as a time of day,
+      HH:MM:SS, also where nothing but DTAtools has loaded the hms package.
+    risk: high
+    category: integrity
+    covers: [write_table_to_file]
+    source: R/DTADataSetTabular-class.R
 
   # ---- write_columns_to_yaml() / write_columns_to_json() --------------------
 

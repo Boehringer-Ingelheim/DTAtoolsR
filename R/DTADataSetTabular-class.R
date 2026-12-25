@@ -434,10 +434,13 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' changed or removed since (its size or modification time differs), nothing is
 #' written and the call stops with a \code{dta_delivery_changed} error; run
 #' \code{check()} again. This is noticed for files on the local file system
-#' only.
+#' only. When a file of such a table cannot be read because it is gone, on any
+#' file system, the call stops with a \code{dta_file_not_found} error that names
+#' it.
 #' @importFrom dplyr arrange across everything
 #' @importFrom magrittr %>%
 #' @importFrom utils write.table
+#' @importFrom hms as_hms
 #' @importFrom R.utils gzip
 #' @importFrom cli cli_alert_info cli_alert_success format_message cli_abort
 #' @importFrom tools md5sum
@@ -445,7 +448,11 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' @param DTADataSetTabular An object of class DTADataSetTabular.
 #' @param table Character. The name of the table within the DTADataSetTabular object to write.
 #' @param filename Character. The name of the file to write to.
-#' @param arrange_by Character vector. Columns to arrange the table by. NULL, Table won't be arranged. "all" (Default) -> Table will be arranged by all columns.
+#' @param arrange_by Character vector. Columns to arrange the table by.
+#'   \code{"all"} (default) arranges by all columns, \code{NULL} keeps the order
+#'   of the rows. A factor column is sorted by its text, and text by its bytes,
+#'   whatever the locale. A name that is not a column of the table is refused
+#'   with a \code{dta_arrange_column_unknown} error.
 #' @param arrange_desc Logical. Whether to arrange the table in descending order. Default is FALSE.
 #' @param sep Character. The field separator string. Default is a tab
 #'   (\code{"\\t"}).
@@ -454,7 +461,9 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' @param quote Logical. Quote character and factor fields. With the default
 #'   \code{FALSE}, a table holding a value (or column name) that contains the
 #'   separator, a line break or a leading quote character is refused rather than
-#'   written as a file that cannot be read back; use \code{quote = TRUE}.
+#'   written as a file that cannot be read back; use \code{quote = TRUE}. A
+#'   quoted value is written as it is, its line breaks included, with a double
+#'   quote inside it written twice.
 #' @param overwrite Logical. Whether to overwrite the file if it exists. Default
 #'   is FALSE, so a call against an existing path aborts unless `overwrite =
 #'   TRUE` is passed explicitly.
@@ -479,8 +488,16 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #'   is left unchanged, and no new one is written. An encoding that writes a
 #'   byte order mark (\code{"UTF-16"}, \code{"UTF-32"}) writes it once, at the
 #'   start of the file.
-#' @param ... Additional arguments passed to write.table.
+#' @param ... Additional arguments passed to write.table. Rows end with a
+#'   carriage return and a line feed on Windows and with a line feed elsewhere;
+#'   \code{eol} sets another end. \code{qmethod} is \code{"double"} unless
+#'   given. Name both in full. \code{append = TRUE} is refused with a
+#'   \code{dta_append_unsupported} error: the call writes a whole file.
 #' @details
+#' A column that holds a list or a struct in a cell (an Arrow list, binary or
+#' struct column) cannot be written and is refused with a
+#' \code{dta_list_column_unwritable} error.
+#'
 #' A typed table is refused with a \code{dta_import_values_lost} error when a
 #' column in which typing it left values unread (they could not be read as
 #' their declared type) is still in the table and still holds a missing value
@@ -489,20 +506,27 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' the call was to replace is left unchanged. The record does not say which
 #' missing value is which once a table has been edited, so a column that was
 #' repaired but holds another blank is refused too: remove its missing values,
-#' or correct the delivery and load it again. A CSV or TSV delivery loaded with
-#' \code{stream = "always"} keeps the delivered text of such a value, and that
-#' text is what is written.
+#' or correct the delivery and load it again. The message says how many values
+#' were not read; where a table was typed more than once and it cannot tell
+#' whether values were counted before, it says "At most". A CSV or TSV delivery
+#' loaded with \code{stream = "always"} keeps the delivered text of such a
+#' value, and that text is what is written.
 #'
 #' The record travels with the table as an attribute and names the columns, so
 #' it stays when values are repaired in R and when the table is typed again;
 #' loading the delivery again starts a new one. Until then
 #' \code{\link{check}()} can go on reporting repaired values as import errors.
-#' Renaming a column, or building a new data frame from the table, loses the
-#' record or part of it, and the refusal with it: for example
-#' \code{subset()}, \code{transform()}, \code{merge()},
-#' \code{dplyr::group_by()}, selecting columns of a data frame with \code{[},
-#' building one anew from its columns, or combining tables (at most the first
-#' one's record is kept).
+#' A column that is no longer in the table counts as renamed: the export is
+#' refused while a column the table did not have when it was typed holds a
+#' missing value. Building a new table from this one can lose the record or
+#' part of it, and the refusal with it: for a data frame, for example with
+#' \code{subset()}, \code{transform()}, \code{merge()}, \code{cbind()},
+#' \code{dplyr::summarise()}, selecting columns with \code{[} or building one
+#' anew from its columns; for an Arrow Table, with \code{dplyr::group_by()},
+#' \code{dplyr::distinct()}, \code{dplyr::summarise()} or \code{names<-}.
+#' \code{rbind()} keeps the record of its first table only. A renamed column is
+#' not noticed when its new name is that of another column the table had, or
+#' when its old name is given to another column.
 #' @return Invisibly, a list with \code{tables} (the data as written),
 #'   \code{table} (the table's name), \code{md5sum} (the checksum as a
 #'   single string, or \code{NA_character_} when \code{get_md5sum = FALSE}),
@@ -539,6 +563,7 @@ write_table_to_file <- function(
 ) {
   compression <- match.arg(compression)
   encoding <- dta_write_encoding(fileEncoding)
+  dta_refuse_append(...)
 
   # Check if the table exists in the DTADataSetTabular
   if (!table %in% names(DTADataSetTabular@tables)) {
@@ -554,36 +579,8 @@ write_table_to_file <- function(
   # ones that were checked.
   table_data <- dta_restore_copy(table_data)
   dta_refuse_changed_delivery(table_data, DTADataSetTabular@validation_index[[table]]$source_signal)
-  # Named in a refusal, before arranging turns a lazy table into a query that
-  # no longer knows the file it reads.
   source_file <- dta_single_source_file(table_data)
-
-  # Arrange the table by specified columns
-  if (!is.null(arrange_by)) {
-    if (length(arrange_by) == 1 && identical(arrange_by, "all")) {
-      if (!isTRUE(quiet)) {
-        cli::cli_alert_info("Arrange table by all columns.")
-      }
-      if (isTRUE(arrange_desc)) {
-        table_data <- table_data %>%
-          dplyr::arrange(dplyr::across(dplyr::everything(), dplyr::desc))
-      } else {
-        table_data <- table_data %>%
-          dplyr::arrange(dplyr::across(dplyr::everything()))
-      }
-    } else {
-      if (!isTRUE(quiet)) {
-        cli::cli_alert_info("Arrange table by {arrange_by}.")
-      }
-      if (isTRUE(arrange_desc)) {
-        table_data <- table_data %>%
-          dplyr::arrange(dplyr::across(dplyr::all_of(arrange_by), dplyr::desc))
-      } else {
-        table_data <- table_data %>%
-          dplyr::arrange(!!!rlang::syms(arrange_by))
-      }
-    }
-  }
+  sources <- dta_lazy_sources(table_data)
 
   # Materialise explicitly, with the original column names preserved.
   # write.table()'s own `if (!is.data.frame(x) && !is.matrix(x)) x <-
@@ -600,35 +597,28 @@ write_table_to_file <- function(
   # A table held lazily is read here, every column of it: bytes that are not
   # valid in its encoding in a column no spec declares were never met by
   # check(), which reads only the columns it validates, and are met now.
-  table_data <- dta_with_read_refusals(
-    as.data.frame(table_data, check.names = FALSE),
-    path = source_file
+  table_data <- dta_with_gone_file_refusal(
+    dta_with_read_refusals(
+      as.data.frame(table_data, check.names = FALSE),
+      path = source_file
+    ),
+    sources
   )
+  dta_refuse_lost_values(table_data)
+  dta_refuse_list_columns(table_data)
 
-  # A value the import could not read as its declared type is NA in the typed
-  # table, and writing it would turn a bad value into an empty cell. Typing
-  # records on the table where that happened; the record stays through edits,
-  # so it stops the export only for a column that is still there and still has
-  # a missing value: NA, or the blank text that typing reads as missing.
-  lost <- attr(table_data, "dta_import_lost", exact = TRUE)
-  # A column that is no longer in the table reads as NULL: nothing missing.
-  blank <- vapply(lost$column, function(column) {
-    x <- table_data[[column]]
-    any(is.na(x)) || ((is.character(x) || is.factor(x)) && any(trimws(x) %in% ""))
-  }, logical(1))
-  if (any(blank)) {
-    lost <- lost[blank, ]
-    columns <- unique(lost$column)
-    n_lost <- dta_narrow_count(sum(lost$n))
-    cli::cli_abort(
-      c(
-        "The table cannot be written: values may be lost.",
-        "x" = "{n_lost} value{?s} could not be read as the declared type when the table was typed, e.g. {.val {lost$raw[[1]]}} in column {.field {columns[[1]]}}.",
-        "x" = "{cli::qty(columns)}Column{?s} {.field {columns}} still {?has/have} missing values.",
-        "i" = "{cli::qty(columns)}Correct the delivery and load it again, or remove the missing values of {?that column/those columns}: fill them in, drop their rows or drop the column{?s}.",
-        "i" = "Or load a CSV or TSV delivery with {.code stream = \"always\"}, which keeps such a value as text."
-      ),
-      class = "dta_import_values_lost"
+  # Arranged once in memory: Arrow cannot sort every type it holds (a factor).
+  if (!is.null(arrange_by)) {
+    all_columns <- length(arrange_by) == 1 && identical(arrange_by, "all")
+    if (!isTRUE(quiet)) {
+      if (all_columns) {
+        cli::cli_alert_info("Arrange table by all columns.")
+      } else {
+        cli::cli_alert_info("Arrange table by {arrange_by}.")
+      }
+    }
+    table_data <- dta_arrange_for_export(
+      table_data, if (all_columns) names(table_data) else arrange_by, arrange_desc
     )
   }
 
@@ -686,45 +676,33 @@ write_table_to_file <- function(
   # `table_data` itself stays as it is, for the return value and the checksum.
   utf8_data <- dta_for_utf8_write(table_data)
 
-  if (compression == "gzip") {
-    if (!isTRUE(quiet)) {
+  if (!isTRUE(quiet)) {
+    if (compression == "gzip") {
       cli::cli_alert_info("Write table in gzip format to {filename}.")
-    }
-    write.table(
-      utf8_data,
-      file = temp_file,
-      sep = sep,
-      na = na,
-      row.names = row.names,
-      quote = quote,
-      ...
-    )
-    if (!encoding$utf8) {
-      dta_transcode_file(temp_file, encoding$name)
-    }
-    R.utils::gzip(temp_file, destname = filename, overwrite = overwrite)
-  } else {
-    if (!isTRUE(quiet)) {
+    } else {
       cli::cli_alert_info("Write table to {filename}.")
     }
-    write.table(
-      utf8_data,
-      file = temp_file,
-      na = na,
-      row.names = row.names,
-      sep = sep,
-      quote = quote,
-      ...
-    )
-    if (!encoding$utf8) {
-      dta_transcode_file(temp_file, encoding$name)
-    }
-    if (!file.rename(temp_file, filename)) {
-      cli::cli_abort(c(
-        "Could not move the finished export into place at {.path {filename}}.",
-        i = "The previous contents of {.path {filename}}, if any, are unchanged."
-      ))
-    }
+  }
+  dta_write_delimited(
+    sep = sep, na = na, row.names = row.names, quote = quote, ...,
+    dta_data = utf8_data, dta_path = temp_file
+  )
+  if (!encoding$utf8) {
+    dta_transcode_file(temp_file, encoding$name)
+  }
+  finished <- temp_file
+  if (compression == "gzip") {
+    # gzip() removes a file it is to overwrite before it compresses: it writes
+    # beside the destination, and the rename below puts the finished file there.
+    finished <- tempfile(tmpdir = dirname(filename), fileext = ".part")
+    on.exit(unlink(finished), add = TRUE)
+    R.utils::gzip(temp_file, destname = finished)
+  }
+  if (!file.rename(finished, filename)) {
+    cli::cli_abort(c(
+      "Could not move the finished export into place at {.path {filename}}.",
+      i = "The previous contents of {.path {filename}}, if any, are unchanged."
+    ))
   }
 
   # Print a success message
@@ -757,6 +735,171 @@ write_table_to_file <- function(
     n_rows = n_rows,
     n_cols = n_cols
   ))
+}
+
+# write.table() takes `append` by its name, by the start of it, or as the first
+# unnamed argument of `...`, and a closure with `append` first does the same.
+# The file is staged, counted and checksummed as a whole, so there is nothing
+# to append to: write.table() would write the staging file alone, and the
+# rename would drop what the destination held.
+dta_refuse_append <- function(...) {
+  append <- (function(append = FALSE, ...) append)(...)
+  if (!isFALSE(append)) {
+    cli::cli_abort(
+      c(
+        "{.fn write_table_to_file} writes a whole file and cannot append to one.",
+        "i" = "Write a second file instead."
+      ),
+      class = "dta_append_unsupported"
+    )
+  }
+  invisible(NULL)
+}
+
+# write.table() into a binary connection: a text connection writes every "\n"
+# inside a value as "\r\n" on Windows. Rows end as they did there, and a quote
+# inside a value is doubled (RFC 4180), which the readers expect; write.table()'s
+# own backslash escape is a file they cannot read.
+# hms is imported (see the roxygen block above write_table_to_file()) so that
+# its methods are there whenever DTAtools is loaded: without them an hms value,
+# a time column of Parquet or Arrow data, is written and shown as its seconds.
+
+# `...` carries the caller's arguments for write.table(), so this function's own
+# come after it: there only the exact name matches, and no argument of the
+# caller's, `path` or `x` say, can stand in for the table or the file written to.
+dta_write_delimited <- function(..., dta_data, dta_path,
+                                eol = if (.Platform$OS.type == "windows") "\r\n" else "\n",
+                                qmethod = "double") {
+  con <- file(dta_path, "wb")
+  on.exit(close(con))
+  utils::write.table(x = dta_data, ..., file = con, eol = eol, qmethod = qmethod)
+}
+
+# An error of the read becomes a `dta_file_not_found` one when a file of the
+# table is not there, as its own file system tells it: a path on a subtree or a
+# bucket means something only there, and the message of the error is in the
+# system's language.
+dta_with_gone_file_refusal <- function(expr, sources) {
+  withCallingHandlers(
+    expr,
+    error = function(e) {
+      gone <- tryCatch(
+        lapply(sources, function(source) {
+          info <- source$filesystem$GetFileInfo(source$files)
+          missed <- source$files[vapply(info, function(i) i$type == arrow::FileType$NotFound, logical(1))]
+          # A delivery in another encoding is read from a UTF-8 copy: what is
+          # gone then is that copy, and the delivery is what names the data.
+          plan <- if (length(missed) > 0) dta_source_plan(source)
+          if (is.null(plan)) list(files = missed) else list(copies = plan$path)
+        }),
+        error = function(e2) NULL
+      )
+      files <- basename(as.character(unlist(lapply(gone, `[[`, "files"))))
+      copies <- basename(as.character(unlist(lapply(gone, `[[`, "copies"))))
+      if (length(files) + length(copies) > 0) {
+        cli::cli_abort(
+          c(
+            if (length(files) > 0) "{cli::qty(files)}The file{?s} {.file {files}} this table reads {?is/are} not there.",
+            if (length(copies) > 0) "The UTF-8 copy of {.file {copies}} that this table reads is not there.",
+            "i" = if (length(copies) > 0) {
+              "Load the delivery again."
+            } else {
+              "{cli::qty(files)}Put {?it/them} back, or load the delivery again."
+            }
+          ),
+          class = "dta_file_not_found",
+          parent = e
+        )
+      }
+    }
+  )
+}
+
+# A value the import could not read as its declared type is NA in the typed
+# table, and writing it would turn a bad value into an empty cell. Typing
+# records on the table where that happened (`dta_import_lost`); the record stays
+# through edits, so it stops the export only while a column that may hold such a
+# value still has a missing one: the recorded column, or, when that one is no
+# longer there, any column the table did not have then, which is where a rename
+# puts it.
+dta_refuse_lost_values <- function(table) {
+  lost <- attr(table, "dta_import_lost", exact = TRUE)
+  known <- attr(lost, "known")
+  candidates <- lapply(seq_len(NROW(lost)), function(i) {
+    column <- lost$column[[i]]
+    if (column %in% names(table)) column else setdiff(names(table), known[[lost$seen[[i]]]])
+  })
+  # Each column is looked at once, however many records point to it.
+  looked <- unique(as.character(unlist(candidates)))
+  blank <- vapply(looked, function(name) any(dta_is_blank_cell(table[[name]])), logical(1))
+  holding <- lapply(candidates, function(x) x[blank[x]])
+  affected <- lengths(holding) > 0
+  if (!any(affected)) {
+    return(invisible(NULL))
+  }
+  lost <- lost[affected, ]
+  columns <- unique(unlist(holding))
+  gone <- setdiff(unique(lost$column), names(table))
+  n_lost <- dta_narrow_count(sum(lost$n))
+  # Two records that point at one column (a renamed one, typed again under its
+  # new name) may count the same values.
+  bound <- if (any(lost$bound) || anyDuplicated(unlist(holding[affected])) > 0) "At most " else ""
+  message <- c(
+    "The table cannot be written: values may be lost.",
+    "x" = "{bound}{n_lost} value{?s} could not be read as the declared type when the table was typed, e.g. {.val {lost$raw[[1]]}} in column {.field {lost$column[[1]]}}.",
+    "x" = "{cli::qty(columns)}Column{?s} {.field {columns}} still {?has/have} missing values.",
+    if (length(gone) > 0) {
+      c("i" = "{cli::qty(gone)}{.field {gone}} {?is/are} no longer in the table: a column that is new since then may be {?it/them} under another name.")
+    },
+    "i" = "{cli::qty(columns)}Correct the delivery and load it again, or remove the missing values of {?that column/those columns}: fill them in, drop their rows or drop the column{?s}.",
+    "i" = "Or load a CSV or TSV delivery with {.code stream = \"always\"}, which keeps such a value as text."
+  )
+  cli::cli_abort(message, class = "dta_import_values_lost")
+}
+
+# write.table() writes a cell of a list column, which is what Arrow's list and
+# binary columns are in R, as "<int>" and the like, not as what it holds, and
+# the text inside a struct column (a data.frame) without quotes. A POSIXlt
+# column is a list too, and is written as its dates and times.
+dta_refuse_list_columns <- function(table) {
+  listed <- names(table)[vapply(table, function(x) is.list(x) && !inherits(x, "POSIXlt"), logical(1))]
+  if (length(listed) > 0) {
+    cli::cli_abort(
+      c(
+        "{cli::qty(listed)}Column{?s} {.field {listed}} cannot be written: a delimited file holds a value in a cell, not a list or a struct.",
+        "i" = "{cli::qty(listed)}Drop {?it/them}, or turn {?it/them} into text first."
+      ),
+      class = "dta_list_column_unwritable"
+    )
+  }
+  invisible(NULL)
+}
+
+# NA, or text that holds only blanks.
+dta_is_blank_cell <- function(x) {
+  if (is.character(x) || is.factor(x)) is.na(x) | trimws(x) %in% "" else is.na(x)
+}
+
+# The rows in the order of `columns`. A factor sorts by its text, as the same
+# column held as text does, and text by its bytes whatever the session's locale.
+dta_arrange_for_export <- function(table, columns, descending) {
+  # Checked here: in the call below, a name the table does not have would be
+  # looked up among the variables of R, and the rows left as they were.
+  unknown <- setdiff(columns, names(table))
+  if (length(unknown) > 0) {
+    cli::cli_abort(
+      "{cli::qty(unknown)}Cannot arrange by {.field {unknown}}: the table has no such column{?s}.",
+      class = "dta_arrange_column_unknown"
+    )
+  }
+  keys <- lapply(columns, function(column) {
+    key <- rlang::sym(column)
+    if (is.factor(table[[column]])) {
+      key <- rlang::expr(as.character(!!key))
+    }
+    if (isTRUE(descending)) rlang::expr(dplyr::desc(!!key)) else key
+  })
+  dplyr::arrange(table, !!!keys, .locale = "C")
 }
 
 # write.table() translates each string to the session's native encoding, which
