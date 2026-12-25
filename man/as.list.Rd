@@ -11,8 +11,10 @@
 \arguments{
 \item{x}{A DTAtools object: a \code{\link{DTAColumnSpec}},
 \code{\link{DTAColumnSpecCollection}},
-\code{\link{DTAColumnSpecStructure}} (or its SAS subclass),
-\code{\link{DTAMetaData}}, or any \code{\link{DTARule}} subclass.}
+\code{\link{DTAColumnSpecStructure}} (or its SAS or R subclass),
+\code{DTAMatrixSpec}, \code{DTAColumnSpecCell},
+\code{DTAColumnSpecRowLabel}, \code{\link{DTAMetaData}}, or any
+\code{\link{DTARule}} subclass.}
 
 \item{...}{Additional arguments (ignored).}
 }
@@ -29,7 +31,8 @@ specification is written out in: \code{\link{write_columns_to_yaml}()} and
 \code{\link{write_columns_to_json}()} both serialise the result of this
 method, and \code{\link{specs_from_list}()} reads it back.
 
-A method is defined for every class that appears in a saved specification.
+There is a method for the column specifications, their parts, the rules and
+the metadata, but none for a file handler, a dataset or a container.
 Each returns that object's own properties; nested objects are converted
 recursively, so \code{as.list()} on a
 \code{\link{DTAColumnSpecCollection}} yields a list of column lists rather

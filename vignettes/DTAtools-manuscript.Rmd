@@ -60,7 +60,7 @@ specification. DTAtools encodes Data Transfer Agreements as human-readable
 YAML and validates tabular deliveries against them in R — column types,
 nullability, controlled vocabularies, regular expressions, and cross-column
 logic — reporting every deviation on three independent axes. A streaming
-validation mode checks files larger than memory with a bounded working set.
+validation mode checks files in batches, without building the table as one object.
 
 # Introduction
 
@@ -152,7 +152,7 @@ Every reported error carries an `id`; `inspect()` resolves it to the full
 story — the row in context, the JSON Schema constraint that failed, or the
 original text of a value that would not import. The same objects export the
 signable agreement (`write_dta()`, Word/PDF/Markdown), a self-contained HTML
-validation report (`write_validation_report()`), and validated data with MD5
+validation report (`write_validation_report()`), and the tables with MD5
 checksums (`write_table_to_file()`).
 
 ## Rules capture the cross-column logic of real agreements
@@ -171,10 +171,13 @@ document, evaluated by the same `check()` call, and reported on the same
 `load_file(stream = "always")` holds a delivery as a lazy Arrow Dataset
 instead of an in-memory table; `check()` then scans it in batches, and
 `validate_file_stream()` performs the same scan without constructing the
-object model at all. Nothing in the scan grows with the number of rows: memory
-is bounded by the batch size for column checks, by the number of distinct keys
-for uniqueness rules, and by the number of distinct groups for grouped rules.
-Both paths find the same errors and reach the same verdict.
+object model at all. The scan never builds the table as one object, but its
+memory still grows with the delivery: Arrow reads ahead of the batch being
+checked (by its default until about 1 GiB is queued), a uniqueness rule keeps
+every distinct key, and a grouped rule an entry for every distinct group.
+Both paths find the same errors and reach the same verdict, apart from a known
+defect: a streamed check can, at random, stop early without an error and pass a
+file with a malformed row, which reading into memory refuses.
 
 <!-- ============================================================ -->
 <!-- BENCHMARK PLACEHOLDER — the subsections below are scaffolds. -->
@@ -233,8 +236,8 @@ await the campaign.*
 # Discussion
 
 **[TO BE FILLED IN — conclusion depends on the benchmark outcome.]** *Drafting
-notes for the eventual text: interpret the benchmark results (does the
-streaming path hold its bounded-memory promise at every tested size? where is
+notes for the eventual text: interpret the benchmark results (how does the
+streaming path's memory grow with the tested sizes? where is
 the throughput crossover between the in-memory and streaming paths? how does
 constraint evaluation cost compare with parsing cost?); position DTAtools
 against the compared frameworks based on the measured feature and performance
@@ -272,22 +275,24 @@ as written and validate it by pattern. A source value that cannot be
 represented in its declared type becomes `NA`, and the event is recorded as an
 **import error** carrying the original text and the reason — a validation
 failure in its own right, independent of the schema and rule axes. Column
-constraints are compiled to JSON Schema and evaluated row-wise; rule
-evaluation runs after column validation on the typed table. `check()` skips
-tables whose data and specifications are unchanged since the last run, and
-`force = TRUE` overrides.
+constraints are expressed as JSON Schema keywords and evaluated in vectorised R; rule
+evaluation runs after column validation on the typed table. `check()` skips a
+table whose last run was complete when it can tell that neither the data nor
+the specifications changed since; `force = TRUE` overrides.
 
 ## Streaming validation
 
 For deliveries larger than memory, `check()` on a lazily-opened dataset and
-`validate_file_stream()` scan the file in batches of
-`getOption("DTAtools.stream_batch_rows", 131072L)` rows (Arrow record
-batches), evaluating column constraints per batch and maintaining bounded
-state across batches: a distinct-key map for uniqueness rules, per-group flag
-aggregates for grouped rules, and a `max_errors` cap on retained per-cell
-detail. None of these grow with row count. `fail_fast = TRUE` stops at the
-first problem and marks the result as an explicitly partial scan, reporting
-`NA` rather than `TRUE` for any axis it could not settle.
+`validate_file_stream()` scan the file in batches (Arrow record batches) of at
+most `batch_rows` rows (131,072 by default); on a delimited file a batch is one
+read block, unless that cap cuts it. They evaluate column constraints per batch
+and keep state across batches: every distinct key of a uniqueness rule, flag
+aggregates for every
+distinct group of a grouped rule, and at most `max_errors` rows of per-cell
+detail of each kind. The first two grow with the number of distinct keys and
+groups. `fail_fast = TRUE` stops at the first problem and marks the result as
+an explicitly partial scan, reporting `NA` rather than `TRUE` for any axis it
+could not settle.
 
 ## Benchmark instrumentation
 

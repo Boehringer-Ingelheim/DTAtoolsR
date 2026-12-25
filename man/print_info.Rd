@@ -24,7 +24,8 @@ print_info(x, ...)
 \item{...}{Additional arguments (not used).}
 }
 \value{
-Invisibly, \code{x}.
+\code{x}, invisibly, for a file handler, the metadata and a column
+structure. What a dataset method returns is not meant to be used.
 }
 \description{
 Prints the fuller, multi-line form of an object, where

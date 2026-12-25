@@ -166,7 +166,7 @@ test_that("set_dta_compute_threads(NULL) does not change arrow::cpu_count()", {
   expect_identical(result, before)
 })
 
-test_that("set_dta_compute_threads() sets and restores arrow::cpu_count()", {
+test_that("set_dta_compute_threads() sets arrow::cpu_count() and returns the previous value", {
   testthat::skip_if_not(dta_arrow_compute_available())
 
   original <- arrow::cpu_count()

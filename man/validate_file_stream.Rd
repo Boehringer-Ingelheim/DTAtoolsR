@@ -31,8 +31,9 @@ written by \code{\link[=cache_as_parquet]{cache_as_parquet()}}. The format is ch
 
 \item{has_header}{Logical. Whether the first line names the columns.}
 
-\item{batch_rows}{Integer. Rows per batch. Larger batches trade memory for
-fewer per-batch overheads.}
+\item{batch_rows}{Integer. The most rows in a batch. On a delimited file a
+batch is one read block (option \code{DTAtools.stream_block_size}), which this
+only caps.}
 
 \item{max_errors}{Integer, or \code{NULL} to hold everything in memory. Cap on
 the per-cell error detail held in RAM, defaulting to 10000 and
@@ -63,8 +64,8 @@ answer and hours spent restating it per row.}
 
 \item{use_threads}{Logical. Whether Arrow's Scanner should use multiple
 threads for I/O and decompression. Arrow buffers batches ahead of R in its
-own C++ pool, outside the R heap. Single-threaded scanning is the lever when
-RSS rather than speed is the constraint.}
+own C++ pool, outside the R heap. It does not apply to the extra pass over
+the key columns that a \code{col_unique} rule may make before the scan.}
 
 \item{verbose}{Logical. Print progress.}
 
@@ -82,29 +83,26 @@ attribute (rows actually read; \code{0} for a structural early return). When
 }
 \description{
 Validates a delimited file against a set of column specs by scanning it in
-batches, so peak memory is governed by the batch size rather than by the size
-of the file. This is what makes a file larger than memory checkable at all:
-the eager path has to hold the whole table as an R data frame before it can
-validate a single row.
+batches, so the table is never built as one R object. The in-memory path has
+to hold the whole table as an R data frame before it can validate a single
+row.
 
 The result is the same \code{details} structure the in-memory path returns, so
 \code{results()}, \code{messages()} and \code{inspect()} accept it unchanged.
 
-Nothing here scales with the number of rows. Memory is bounded by the batch
-size for the column-spec checks, by the number of distinct keys for
-uniqueness rules, by the number of distinct groups for grouped rules, and by
-\code{max_errors} for the retained error detail.
+Memory is nevertheless not independent of the file. Arrow reads and parses
+ahead of the batch being checked, in memory of its own, and by its default
+pauses only once about 1 GiB is queued, so a smaller file can be held there
+whole; neither \code{batch_rows} nor \code{options(DTAtools.stream_block_size = )}
+changes that. A \code{col_unique} rule keeps every distinct key and a
+\code{group_condition} rule an entry for every distinct group. \code{max_errors} caps
+the error detail held in memory.
 }
 \section{Choosing between this and the in-memory path}{
 
-This buys feasibility, not speed. Measured over a 16-fold increase in input,
-the working set this holds stayed flat at about 19 MB while the in-memory
-path's grew from 51 MB to 272 MB -- but scanning ran roughly twice as slow,
-because each batch pays its own dispatch and typing overhead.
-
-So: use this when the file is large enough that holding it is the problem.
-For a file that fits in memory comfortably, \code{validate_table()} is the faster
-choice and there is nothing to gain here.
+Use this when the file is large enough that holding it is the problem.
+\code{benchmarks/bench_streaming.R} in the source repository measures how process
+memory grows with the file, beside the in-memory path.
 }
 
 \section{Memory at scale}{
@@ -112,21 +110,23 @@ choice and there is nothing to gain here.
 Nothing in the scan aborts on a resource budget any more (the old
 \code{DTAtools.max_unique_keys} / \code{DTAtools.max_groups} options are gone: they
 discarded multi-hour scans at exactly the per-row-unique-key scale streaming
-exists for). What bounds memory instead:
+exists for). What keeps memory down instead:
 \itemize{
 \item \code{col_unique} rules are answered by Arrow's own grouped aggregation over
-the dataset, in one extra streaming pass over just the key columns -- the
+the dataset, in an extra streaming pass per rule over just its key columns -- the
 distinct keys live compactly in the C++ engine, not as R strings. Key
 columns the specs declare numeric are cast to numbers first, so they are
 eligible too. \code{options(DTAtools.stream_arrow_unique = FALSE)} restores the
 per-batch accumulator.
 \item A uniqueness rule that cannot take that path falls back to an R-side key
 set whose memory grows with the number of distinct keys (roughly 100 bytes
-per key). That happens when the source is not a text-typed dataset (for
-example Parquet, which carries its own types), when the source is a
-consumable reader rather than a re-scannable dataset, or when Arrow
-refuses the cast of a declared-numeric key. Grouped rules likewise hold
-state per distinct group.
+per key). That happens with \code{fail_fast = TRUE}, when the source is not a
+text-typed dataset (for example a Parquet dataset that stores non-text
+types, a query or a consumable reader), when a key column is declared
+logical, when Arrow refuses the cast of a declared-numeric key, when an
+integer key holds a hexadecimal value or -2147483648, or with the option
+above set to \code{FALSE}. Grouped rules likewise hold state per distinct
+group.
 \item Columns nothing reads are projected out of the scan entirely. A delimited
 file is scanned with every column as text, so a malformed value can never
 abort the scan mid-file; each batch is then typed by the specs, in Arrow

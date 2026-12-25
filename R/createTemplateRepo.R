@@ -295,7 +295,8 @@
 #'   (duplicates are silently dropped). `TRUE` is shorthand for `"github"`
 #'   only, matching this argument's original, still-default behaviour;
 #'   `FALSE` writes no CI file at all, and no `.github` directory. Each
-#'   provider writes one ready-to-run file that lints the repository with
+#'   provider writes one file, whose DTAtools install step is a placeholder that
+#'   fails until you replace it, and which then lints the repository with
 #'   `lint_template_repo(".")`: `"github"` writes
 #'   `.github/workflows/validate-templates.yml` (GitHub Actions, triggered on
 #'   push and pull request); `"bitbucket"` writes `bitbucket-pipelines.yml`

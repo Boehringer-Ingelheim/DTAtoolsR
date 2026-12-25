@@ -18,13 +18,15 @@ streaming result carries separately and a materialising one does not.}
 }
 \value{
 A data frame with one row per error, or \code{NULL} when the axis has
-none. For the merged import axis, rows flagged by more than one source are
+none (\code{"import_typing"} of a streamed result, which always carries its
+frame, gives one with no rows). For the merged import axis, rows flagged by more than one source are
 deduplicated by (row, column), matching how the counts were taken.
 }
 \description{
 A streaming scan keeps at most \code{max_errors} per-cell error rows in memory
 and spills the rest to a session-temporary directory, so the reported
-counts are always exact while memory stays bounded. This reassembles the
+counts are always exact while the error detail held in memory stays capped.
+This reassembles the
 complete detail frame -- the in-memory head plus every spilled row -- for
 the requested axis.
 

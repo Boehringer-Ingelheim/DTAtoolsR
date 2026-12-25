@@ -2894,9 +2894,7 @@ test_that("scan progress is throttled by wall time, not printed per batch", {
   )
   expect_identical(progress_lines(quiet_out), 0L)
 
-  # With the interval collapsed, the same scan reports. Base `options()` rather
-  # than withr: the package does not depend on withr, and `R CMD check` fails a
-  # `::` call to a package DESCRIPTION does not declare.
+  # With the interval collapsed, the same scan reports.
   previous <- options(DTAtools.progress_seconds = 0)
   on.exit(options(previous), add = TRUE)
 

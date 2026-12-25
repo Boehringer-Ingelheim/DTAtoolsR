@@ -339,9 +339,9 @@ dta_template_required_party_prefixes <- function(...) {
 # ---- Applying -----------------------------------------------------------
 
 # The metadata block one party profile contributes: just its affiliation and
-# contacts, omitting either when the profile left it empty so an empty
-# `list()` never overwrites a value the template's own base metadata already
-# set for the other field.
+# contacts, omitting either when the profile left it empty. The block then
+# replaces the party outright (see apply_party_profile() below), so an omitted
+# field is not taken over from the template's base metadata.
 party_profile_block <- function(profile) {
   block <- list()
   if (length(profile$affiliation %||% list()) > 0) {

@@ -102,7 +102,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   did not name the file, and the JSON reader read the path itself as JSON text.
   A URL, a connection and, for JSON, the text itself (a string holding a `{`
   and a `"`) are read as before. No path, or two, is refused with
-  `dta_file_argument_invalid`.
+  `dta_file_argument_invalid`. `import_specs_from_yaml("stdin")` read the
+  process's standard input and is now refused as a missing file; pass
+  `file("stdin")` to read standard input. Where the working directory holds a
+  file called `stdin`, the path is accepted and standard input, not that file,
+  is still what is read.
 - `inspect()` on a streamed table, or on a query over a dataset, whose file had
   been rewritten after `check()` showed the new file's rows as those of the old
   findings, and `write_table_to_file()` exported them. Both now stop with a
@@ -156,6 +160,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   reference now resolves to nothing and creation is refused; only a bare file
   name still reaches a bundled file, and only when the template's folder holds
   nothing of that name (a link there that leads outside it is refused too).
+
+- Documentation: the help pages of `check()`, `load_file()`, `read_file_execution()`,
+  `open_file_execution()`, `colspec()`, `rules()` and `min_number_of_files()` /
+  `max_number_of_files()` showed the arguments of one method only, because each
+  method's description of `x` and `...` replaced the others'; every class now
+  has its own section or is named. The documented `results(dta)$ok` column does
+  not exist; `max_errors` is not ignored for a table in memory, and checking
+  again with a larger cap needs `force = TRUE`; the SAS date, time and
+  date-time formats check the shape of a value only. The streaming memory
+  figures were the object sizes of one batch and of the whole table, not the
+  memory of the process: they are replaced by figures from
+  `benchmarks/bench_streaming.R`, which now runs every measurement in a fresh
+  process, and the statement that a streamed check is twice as slow is removed
+  (the timings are in `benchmarks/streaming.csv`). A second copy of part of the 0.18.1 section of this
+  file is removed. The README no longer says that `write_table_to_file()` writes
+  only tables that passed validation. The help, the vignettes and the landing
+  page no longer say that a streamed check's memory is bounded by the batch
+  size or governed by the read block: Arrow reads ahead of the check, and
+  uniqueness and grouped rules keep state per distinct key and group. The
+  help of `load_file()` also said that `DTAtools.stream_block_size` is read
+  during `check()`; it is read when the file is opened. `?check` and
+  `?DTAFileTabular` now say that the block size can change a result: in a file
+  larger than one read block, the default size included, a quoted line break
+  can be read wrongly without any error, so that data passes that should fail.
+  With `newlines_in_values = FALSE`, the default, a row can be split in two,
+  and a CR LF inside a value can lose its LF even with `TRUE`. This is not
+  fixed yet; it is registered as DEV-022, and the "no result changes either
+  way" of the 0.25.0 entry does not hold for such a file. A second defect found
+  in review is registered as DEV-023, also not fixed: a streamed check of a
+  file with a malformed row can, at random, end early without an
+  error and report the table as validated. Stale comments, test titles and
+  statements in the qualification suite's documents are corrected too.
+
 - The installation qualification fails on a file under the installed `shiny/`
   or `extdata/` folder that the released file list does not hold (IQ-ENV-025);
   only altered and missing files were detected.
@@ -5385,86 +5422,6 @@ All of the following belong to the manifest verification work above.
 - `.github/workflows/r-style.yaml`'s checkout now fetches full history
   (`fetch-depth: 0`) so `check_manifest.R`'s `git rev-parse` calls can actually
   see the release tags.
-
-## [0.18.1] - 2026-08-16
-
-A bug-fix release for the validation error counters. It also carries the Shiny
-app manifest verification work, which had been merged to `dev` without a release
-of its own and so ships here.
-
-### Fixed
-
-#### Validation error counting
-
-- **`validate_file_stream()` stopped counting errors — and stopped judging the
-  file — once a scan passed `.Machine$integer.max` errors.** The error sink
-  accumulated its totals as integers, so on a file dirty enough to exceed the
-  integer range the addition returned `NA` with a
-  `NAs produced by integer overflow` warning rather than a count. Because
-  `NA > 0` is `NA`, the `NA` then propagated into `columnspec_valid`,
-  `import_valid`, and the fail-fast check, so the files too broken to count were
-  exactly the files that stopped receiving a verdict. Retention is capped but
-  counting deliberately is not, which is what makes these counters the one
-  unbounded quantity in the streaming path. They are now accumulated as doubles,
-  exact for whole numbers to 2^53.
-- The same overflow was reachable on the import-typing axis outside streaming:
-  `dta_coerce_table_to_specs()` accumulated its per-cell count as an integer,
-  and `dta_import_error_count()` round-tripped the recorded total through
-  `as.integer()`. The latter was the more damaging of the two — an `NA` count is
-  read as "no count recorded", which falls back to the *capped* row count and
-  under-reports by however much the cap discarded.
-- Counts are still reported as integers wherever they fit, so the `details`
-  contract is unchanged; only a count that cannot be an integer without becoming
-  `NA` is now widened.
-
-#### Shiny app manifest verification
-
-- **The Shiny app's `manifest.json` was verified on two lines out of 3,143, and
-  the unverified remainder had been wrong in every release that touched the
-  app.** `bump_version.R` kept the `DTAtools` `Version` entry and the `VERSION`
-  file's checksum in step with `DESCRIPTION`; everything else was maintained by
-  hand. The consequences, all present in released tags:
-  - **Six of the eight file checksums were checked by nothing.** Release 0.16.0
-    shipped with `app.R` recorded as `df2b7079…` while the file on disk was
-    `9d798811…`. App source changed in two releases with no accompanying
-    manifest commit.
-  - **The version-bearing fields contradicted each other.** 0.17.3 shipped with
-    `RemoteRef` still reading `v0.17.2`; 0.18.0 shipped with hand-added
-    `GithubSHA1`/`RemoteSha` pointing at the *0.17.3* release commit.
-  - **Nothing checked the file was even parseable**, though it is patched by
-    text substitution.
-- `RemoteRef` and `GithubRef` are now version sites in
-  `.github/scripts/bump_version.R`, so the writer and the checker cannot
-  disagree about them. `GithubSHA1`, `RemoteSha`, `Packaged`, and `Built` were
-  **removed** from the `DTAtools` entry rather than checked: a bump commit
-  cannot know the SHA of the release commit that will contain it, so there is no
-  value they could ever be verified against, and each hand-maintained attempt
-  recorded the previous release's commit.
-
-### Added
-
-All of the following belong to the manifest verification work above.
-
-- `.github/scripts/check_manifest.R`, run by the `r-style` workflow: asserts the
-  manifest's file list matches the app directory exactly, that every checksum is
-  live, that the removed fields stay removed, and that every package the app
-  loads has a `packages` entry. It deliberately does not police the `packages`
-  block's contents, which is a frozen snapshot of one developer's `renv` library
-  and is not reproducible on another machine.
-- `Rscript .github/scripts/bump_version.R --sync-manifest`, which rebuilds the
-  manifest's `files` block from the app directory — handling added and removed
-  files, which a line patcher cannot see. Entry order is sorted with
-  `method = "radix"` so it does not depend on the collation locale; plain
-  `sort()` orders the block differently under `de_DE` than under CI's `C`
-  collation, which would have made the file flip on every hop between machines.
-- `.github/workflows/manifest-sync.yml`, which runs that repair on pull requests
-  and pushes the result to the PR branch, so checksums are never copied by hand.
-  Only the mechanical half is auto-committed; a version mismatch, a missing
-  package entry, or a re-added unverifiable field still fails `r-style` and must
-  be fixed deliberately.
-- The `check-json` pre-commit hook, covering the parse check that nothing
-  performed before. It is pure Python, so the `pre-commit` workflow still
-  installs no R.
 
 ## [0.18.0] - 2026-08-15
 

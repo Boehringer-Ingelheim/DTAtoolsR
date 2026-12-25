@@ -59,20 +59,26 @@ set.}
 \item{has_header}{Logical; \code{TRUE} if the first row is a header. Default
 is \code{TRUE}.}
 
-\item{quote}{Character or \code{NULL}; quoting character for fields. Default
-is \code{'"'}.}
+\item{quote}{Character; the quoting character for fields, or \code{""} for
+no quoting. Default is \code{'"'}.}
 
 \item{newlines_in_values}{Logical; \code{TRUE} if a quoted field may contain
 a line break. Default is \code{FALSE}, which is Arrow's own default and
 what every file written by a well-behaved exporter satisfies.
 
-The setting exists because a quoted line break is only a problem when it
-straddles one of the fixed-size blocks the file is read in (see
-\code{DTAtools.stream_block_size}): a small file with quoted newlines reads
-correctly either way, and the same data past the first block fails with
-"CSV parse error: straddling object straddles two block boundaries". Turning
-this on makes the reader hold a block open until the quoted value ends, at
-some cost in parse speed -- which is why it is not the default.}
+The setting exists because a quoted line break is a problem in a file
+larger than one of the fixed-size blocks it is read in (see
+\code{DTAtools.stream_block_size}), where the boundary between two blocks
+can fall in the row that holds it. A file that fits in one block is read
+correctly either way. Across a boundary, \code{FALSE} can end in an Arrow
+CSV parse error or, without any error, split the row in two. \code{TRUE}
+makes the reader hold a block open until the quoted value ends, at some
+cost in parse speed -- which is why it is not the default. It does not
+cover every case: where a boundary falls between the CR and the LF of a CR
+LF inside a quoted value, the LF is lost without an error, under
+\code{TRUE} too, streamed and in memory. This is a known defect.
+A block at least as large as the file's
+uncompressed text in UTF-8, set before loading it, reads it in one piece.}
 
 \item{encoding}{Character; the character encoding of the file, as accepted by
 \code{\link[base]{iconv}}. Default is \code{"UTF-8"}.
@@ -86,7 +92,9 @@ the copy is cached for the session, so repeated loads of an unchanged file
 convert once, and a re-delivery replaces it rather than adding to it. Both
 paths therefore produce the same verdict for the same file, which is the
 point -- including for a quoted value containing a line break, which is
-copied byte for byte rather than normalised.
+copied byte for byte rather than normalised. A known defect is the
+exception: a streamed check can, at random, stop early without an error and
+pass a file with a malformed row, which the in-memory reader refuses.
 
 The cost is disk and one pass, not memory. Conversion runs at an order of
 20 MB/s -- 21 MB/s measured here on a 172 MiB, 1,000,000 x 20 latin1 CSV,
@@ -95,7 +103,8 @@ copy is the size of the decoded text: roughly the size of the source for
 latin1 that is mostly ASCII, up to twice it for text that is wholly
 accented, and the full decoded size for a \code{.gz} source. A very large
 non-UTF-8
-delivery needs that much free space under \code{tempdir()}; declaring
+delivery needs that much free space in the package's temporary directory
+(\code{tempdir()}, or the option \code{DTAtools.temp_dir}); declaring
 \code{"UTF-8"} for a file that really is UTF-8 costs nothing at all. The
 block the conversion works in is
 \code{options(DTAtools.transcode_block_bytes = )}, 4 MiB by default; it

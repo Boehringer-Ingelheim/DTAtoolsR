@@ -215,8 +215,9 @@ dta_stream_unique_arrow_enabled <- function() {
 #' @return A list with `ok` -- a single, non-`NA` logical -- and
 #'   `numeric_columns`, the key columns whose spec declares a numeric type
 #'   (`character(0)` for an all-text key, and always `character(0)` when `ok` is
-#'   `FALSE`). A list rather than a bare logical because the caller needs both
-#'   answers and deriving the second one twice could let them drift.
+#'   `FALSE`); and `integer_columns`, the subset of those declared as an integer
+#'   type. A list rather than a bare logical because the caller needs these
+#'   answers and deriving them twice could let them drift.
 #' @keywords internal
 dta_arrow_unique_eligible <- function(rule, source, specs = NULL) {
   ineligible <- list(
@@ -304,9 +305,8 @@ dta_arrow_unique_eligible <- function(rule, source, specs = NULL) {
 #' R at all: they live in Arrow's own grouped aggregation, and only the
 #' one-row reduction -- duplicate count and total -- ever crosses back into R.
 #'
-#' The whole computation is one extra streaming pass over just the key
-#' columns, run once before the main batch loop rather than accumulated
-#' alongside it.
+#' Each such rule costs one extra streaming pass over just its key columns, run
+#' before the main batch loop rather than accumulated alongside it.
 #' @section Declared-numeric key columns:
 #' A key column the specs declare `Num` is grouped on `as.numeric(col)` (`Int`:
 #' `as.integer(col)`, so a value R reads as `NA` is refused and falls back), so that Arrow keys it on the same values the per-batch

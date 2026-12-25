@@ -8,7 +8,7 @@
 specs(x, ...)
 }
 \arguments{
-\item{x}{An object of class DTADataSet.}
+\item{x}{An object of class DTADataSetTabular.}
 
 \item{...}{Additional arguments (not used).}
 }

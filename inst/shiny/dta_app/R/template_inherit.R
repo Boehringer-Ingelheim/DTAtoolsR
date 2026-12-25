@@ -280,7 +280,7 @@ dta_template_apply_collection_verbs <- function(parent_items, verbs, section, ke
 #
 #   absent -- key not written        -> inherit the parent's value
 #   value  -- key written, non-empty -> override (mappings merge, sequences replace)
-#   empty  -- `{}` / `[]` / `""`     -> present but blank
+#   empty  -- `{}` / `[]`            -> present but blank (`""` is a value)
 #   drop   -- `null` / `~`           -> gone from the template and from the output
 dta_template_section_state <- function(def, key) {
   if (!(key %in% names(def))) {
@@ -525,7 +525,7 @@ dta_template_merge_datasets <- function(parent_ds, child_ds, section = "datasets
 
 # The identity of one collection entry, whichever collection it came from.
 # `options:`/`party_slots:`/`vocabulary_slots:` key on `id`, `datasets:` on the
-# `as:`/`template:`/`source:`/`name:` precedence -- so try the id first and fall
+# `as:`/`template:`/`source:`/`id:` precedence -- so try the id first and fall
 # back, rather than making every caller know which collection it is holding.
 dta_template_entry_key <- function(entry) {
   key <- dta_template_option_key(entry)
@@ -881,10 +881,10 @@ dta_template_check_sealed <- function(parent_def, merged, child_id) {
 
 # Is the value at a required path actually filled?
 #
-# A blank is NOT a fill. The four states let an author write `key: ""` to mean
-# "present but blank", which is a legitimate answer everywhere else -- but the
-# point of `required:` is that somebody made a real choice, so an empty string
-# fails it exactly as an absent key does.
+# A blank is NOT a fill. `key: ""` is a value to the section states above, and
+# a legitimate answer everywhere else -- but the point of `required:` is that
+# somebody made a real choice, so an empty string fails it exactly as an absent
+# key does. `NA` is not treated as blank: a scalar `NA` counts as filled.
 dta_template_path_is_filled <- function(value) {
   if (is.null(value) || length(value) == 0) {
     return(FALSE)

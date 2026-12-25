@@ -53,12 +53,13 @@ Defaults to tab (\code{"\\t"}).}
 \item{has_header}{Logical; \code{TRUE} if the first row is a header. Default
 is \code{TRUE}.}
 
-\item{quote}{Character or \code{NULL}; quoting character for fields. Default
-is \code{'"'}.}
+\item{quote}{Character; the quoting character for fields, or \code{""} for
+no quoting. Default is \code{'"'}.}
 
 \item{missing_values}{Character. Values the file writes for a missing cell
 (for instance \code{"."} in the SAS convention), honoured in addition to
-the empty string. The default \code{""} declares nothing and keeps the
+the empty string and \code{"NA"}, which are always treated as missing.
+The default \code{""} declares nothing and keeps the
 reader's own missing set.}
 
 \item{newlines_in_values}{Logical; \code{TRUE} if a quoted field may contain

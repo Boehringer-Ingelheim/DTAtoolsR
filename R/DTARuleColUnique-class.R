@@ -100,7 +100,7 @@ method(print, DTARuleColUnique) <- function(x, ...) {
 #' @title Create an Example Column-Uniqueness Rule
 #' @description
 #' create example for DTARuleColUnique
-#' @param index rule selector
+#' @param index Which example to return, 1 or 2.
 #' @importFrom cli cli_abort
 #' @examples
 #' create_example_DTARuleColUnique()

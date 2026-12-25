@@ -19,11 +19,12 @@ dta_validate_any_table(
 \arguments{
 \item{specs}{A \code{DTAColumnSpecCollection}.}
 
-\item{table}{An Arrow \code{Table}, \code{Dataset}, or reader.}
+\item{table}{An Arrow \code{Table}, \code{Dataset}, reader or dplyr query, or a data
+frame or anything else \code{as.data.frame()} accepts.}
 
 \item{verbose}{Logical. Print progress.}
 
-\item{batch_rows}{Integer. Rows per batch when scanning.}
+\item{batch_rows}{Integer. The most rows in a batch.}
 
 \item{max_errors}{Integer, or \code{NULL} to hold everything in memory. Cap on
 the per-cell error detail held in RAM, defaulting to 10000 and
@@ -42,8 +43,8 @@ reason they are here: only retention is capped.}
 
 \item{use_threads}{Logical. Whether Arrow's Scanner should use multiple
 threads for I/O and decompression. Arrow buffers batches ahead of R in its
-own C++ pool, outside the R heap, so single-threaded scanning is the lever
-when RSS rather than speed is the constraint.}
+own C++ pool, outside the R heap. It does not apply to the extra pass over
+the key columns that a \code{col_unique} rule may make before the scan.}
 
 \item{fail_fast}{Logical. Stop at the first batch that shows any problem
 instead of scanning to the end. The report is then explicitly incomplete
@@ -74,7 +75,8 @@ A validation details list.
 }
 \description{
 Dispatches to the streaming path for a lazy table and the materialising path
-for one already in memory, returning the same details either way. This is
+for one already in memory, returning the same details either way, apart from
+a parse error that a streamed scan can lose. This is
 what lets \code{check()} accept both without its callers knowing which they have.
 }
 \keyword{internal}
