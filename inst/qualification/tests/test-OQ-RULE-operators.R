@@ -870,6 +870,11 @@ test_that("OQ-RULE-073 | a 64-bit integer is compared with a number exactly, in 
     inherits(ranged("9007199254740995.0"), "dta_spec_number_inexact")
   )
   qa_step("a JSON bound of 2^64 is that number", 2^64, ranged("18446744073709551616")@rules[[1]]@max)
+  qa_step(
+    "and 2^60 written with 17 digits, as the writer may, is 2^60",
+    2^60,
+    ranged("1.152921504606847e+18")@rules[[1]]@max
+  )
 
   # 64-bit data against a fractional bound and a codelist of doubles.
   specs <- DTAColumnSpecCollection(columns = list(

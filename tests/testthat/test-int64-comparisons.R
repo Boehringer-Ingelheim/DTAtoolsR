@@ -401,9 +401,28 @@ test_that("a JSON number the parser would round is refused", {
   expect_identical(load("9223372036854775807"), "9223372036854775807")
   expect_identical(load('"12345678901234569001"'), "12345678901234569001")
   expect_identical(load('"x"', before = "/* 12345678901234569001 */"), "x")
-  for (value in c("0.1", "1e20", "1.0e+30", "18446744073709551616", "1.15292150460685e+18")) {
-    expect_length(load(value), 1L)
+  for (value in c("0.1", "1e20", "1.0e+30", "1.15292150460685e+18", "1.152921504606847e+18")) {
+    expect_equal(as.numeric(load(value, "SAS Num")), as.numeric(value), info = value)
   }
+  # A held number past 2^63 lists its own digits on a text column.
+  load("18446744073709551616")
+  specs <- suppressWarnings(import_specs_from_json(json))
+  errors <- function(cell) validate_table_detailed(specs, data.frame(V = cell), verbose = FALSE)$n_columnspec_errors
+  expect_equal(errors("18446744073709551616"), 0)
+  expect_equal(errors("18446744073709552000"), 1)
+})
+
+test_that("a JSON specification written with 17 digits is read back", {
+  # The largest double turns the whole file to 17 digits, 2^60 among them.
+  specs <- DTAColumnSpecCollection(
+    columns = list(V = DTAColumnSpec(id = "V", type = "SAS Num", values = c(2^60, -2^62))),
+    rules = list(DTARuleColRange(id = "r", columns = "V", min = -.Machine$double.xmax, max = .Machine$double.xmax))
+  )
+  json <- withr::local_tempfile(fileext = ".json")
+  suppressMessages(write_columns_to_json(specs, json))
+  back <- suppressWarnings(import_specs_from_json(json))
+  expect_identical(as.numeric(back@columns$V@values), c(2^60, -2^62))
+  expect_identical(back@rules[[1]]@max, .Machine$double.xmax)
 })
 
 test_that("a JSON rules entry that is no list is named as such", {
@@ -411,4 +430,6 @@ test_that("a JSON rules entry that is no list is named as such", {
     text <- paste0('{"columns": [{"id": "V", "type": "SAS Num"}], "rules": ', rules, "}")
     expect_error(import_specs_from_json(text), "must be a list or null", info = rules)
   }
+  text <- '{"columns": [{"id": "V", "type": "SAS Num"}], "rules": ["x"]}'
+  expect_error(import_specs_from_json(text), "must be an object")
 })

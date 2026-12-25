@@ -626,7 +626,8 @@ requirements:
       class dta_spec_number_inexact, a number it would have to round: a whole
       number outside the 64-bit range or written with .0 that a double does
       not hold, one written with a fraction or an exponent that a double does
-      not hold as judged above, and one too large for a double.
+      not hold as judged above (the double's own 17-digit form, which the
+      writer may produce, is read), and one too large for a double.
       write_columns_to_yaml() and write_columns_to_json() shall abort with
       class dta_spec_number_not_writable where a specification holds a 64-bit
       integer beyond 2^53, which neither file is read back from exactly.

@@ -604,7 +604,9 @@ dta_warn_numeric_values_on_text_column <- function(spec, written) {
 #' `dta_spec_number_inexact`: a larger one, or one written with `.0`, that a
 #' double does not hold; one of 2^53 or more written with a fraction or an
 #' exponent in more than 15 significant digits (17 from 2^63 on) that differ
-#' from the double's; and one too large for a double.
+#' from the double's, unless they are the double's own 17 digits (which
+#' [write_columns_to_json()] writes beside a number near the largest double);
+#' and one too large for a double.
 #' @importFrom jsonlite parse_json
 #' @export
 #' @param file Character. Path to the JSON file containing specifications. An
@@ -679,7 +681,8 @@ dta_refuse_rounded_json <- function(text) {
   rounded <- ifelse(
     grepl("^-?[0-9]+([.]0*)?$", numbers),
     sub("[.].*", "", numbers) != sprintf("%.0f", double),
-    is.infinite(double) | dta_inexact_whole(numbers)
+    # beside a number near the largest double the writer uses all 17 digits
+    is.infinite(double) | (dta_inexact_whole(numbers) & numbers != sprintf("%.17g", double))
   )
   if (any(rounded)) {
     cli::cli_abort(
@@ -697,7 +700,7 @@ dta_refuse_rounded_json <- function(text) {
 # into the number where a double holds it, and refused where it does not.
 dta_json_bounds <- function(rule) {
   if (!is.list(rule)) {
-    return(rule) # specs_from_list() names what is wrong with it
+    cli::cli_abort("Each entry of {.field rules} in a JSON file must be an object.")
   }
   bound <- function(b) {
     number <- if (is.character(b) && length(b) == 1L) suppressWarnings(as.numeric(b)) else NA
