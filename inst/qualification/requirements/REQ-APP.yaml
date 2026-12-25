@@ -1339,9 +1339,8 @@ requirements:
       or by applying Raw YAML, shall read every loaded table it affects again
       from its uploaded file before it is checked. A table that cannot be read
       again shall be unloaded, and the application shall say so. Moving a column
-      of a file read by its header names, or changing what a matrix is only
-      judged by (ranges, labels, counts, the row key, descriptions), is not such
-      a change.
+      of a tabular dataset, or changing what a matrix is only judged by (ranges,
+      labels, counts, the row key, descriptions), is not such a change.
     risk: high
     category: integrity
     covers: [run_dta_app]

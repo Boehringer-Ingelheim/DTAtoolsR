@@ -5357,9 +5357,10 @@ dta_read_signature <- function(ds, hi) {
       columns <- lapply(ds@specs@columns, function(col) {
         pick(dta_column_to_list(col), c("id", "header", "type", "format"))
       })
-      # A file with a header line is read by name, so the order of the columns
-      # changes nothing; without one, and in a matrix, it is the layout.
-      if (!dta_is_matrix_ds(ds) && !isFALSE(entry$has_header)) {
+      # A table's columns are matched by name (a file without a header line has
+      # the reader's own), so their order changes nothing; in a matrix it is
+      # the layout.
+      if (!dta_is_matrix_ds(ds)) {
         columns <- columns[order(vapply(columns, function(x) x$id, character(1)), method = "radix")]
       }
       # Of a matrix's own block only the cells' type converts anything. Ranges,

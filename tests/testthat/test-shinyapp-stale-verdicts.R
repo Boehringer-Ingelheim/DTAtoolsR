@@ -812,26 +812,43 @@ test_that("a loaded table follows its file entry when the entries change places"
   })
 })
 
-test_that("a container added through raw YAML checks a file dataset again", {
+test_that("a container renamed through raw YAML checks a file dataset again", {
   stale_clean_session()
   on.exit(stale_clean_session(), add = TRUE)
-  spec <- stale_two_files()
+  # The entry names the container by id, so renaming its file changes neither
+  # the dataset's entries nor its columns: the verdict is kept and only a new
+  # check renews the finding.
+  boxed <- function(zip) {
+    c(
+      "metadata:", "  title: Boxed", '  version: "1.0"',
+      "containers:", paste0("  - {id: box, filename: ", zip, "}"),
+      "datasets:", "  - id: raw", "    type: file", "    files:",
+      "      - {filename: a.txt, type: any, extensions: txt}",
+      "      - {filename: b.txt, type: any, extensions: txt, container: box}"
+    )
+  }
+  spec <- withr::local_tempfile(fileext = ".yaml")
+  writeLines(boxed("old.zip"), spec)
 
   shiny::testServer(app_server_dir(), {
-    eval(stale_two_loaded)
+    session$setInputs(dta_client_id = strrep("7", 32))
+    session$setInputs(dta_file = app_upload_value(spec, "boxed.yaml"))
+    # b.txt is missing: its finding names the container it has to arrive in.
+    session$setInputs(up_1_1 = stale_txt("a.txt"))
+    session$setInputs(check_all = 1)
     said <- function() paste(app_fn("dta_dataset_messages")(rv$dta, "raw")$message, collapse = " ")
-    expect_no_match(said(), "drop.zip", fixed = TRUE)
+    expect_match(said(), "old.zip", fixed = TRUE)
     unlock_editing(session)
 
-    boxed <- app_fn("dta_container_save")(rv$dta, NULL, "drop.zip", NULL, TRUE)$value
-    session$setInputs(raw_yaml_editor = app_fn("dta_to_yaml_text")(boxed)$value)
+    session$setInputs(raw_yaml_editor = paste(boxed("new.zip"), collapse = "\n"))
     session$setInputs(apply_yaml = 1)
 
-    expect_match(said(), "drop.zip", fixed = TRUE)
+    expect_match(said(), "new.zip", fixed = TRUE)
+    expect_no_match(said(), "old.zip", fixed = TRUE)
   })
 })
 
-test_that("moving a column of a file without a header line reads it again", {
+test_that("moving a column of a file without a header line keeps the table", {
   stale_clean_session()
   dir <- withr::local_tempdir()
   spec <- function(ids) {
@@ -851,13 +868,13 @@ test_that("moving a column of a file without a header line reads it again", {
     session$setInputs(dta_file = app_upload_value(yaml_path, "spec.yaml"))
     session$setInputs(up_1_1 = app_upload_value(data, "dm.csv"))
     unlock_editing(session)
+    # With the upload gone, a re-read would unload the table.
+    unlink(rv$uploads[["dm||1"]][[1]]$path)
 
     session$setInputs(raw_yaml_editor = paste(spec(c("B", "A")), collapse = "\n"))
     session$setInputs(apply_yaml = 1)
 
-    # The first column of the file is now B.
-    row <- as.data.frame(rv$dta@datasets[["dm"]]@tables[[1]])
-    expect_equal(c(row$A, row$B), c(2, 1))
+    expect_length(rv$dta@datasets[["dm"]]@tables, 1)
   })
 })
 

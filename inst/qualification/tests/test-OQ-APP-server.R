@@ -2241,11 +2241,11 @@ test_that("OQ-APP-112 | the reports count files and packaging as they are when w
     qa_check("the report keeps the count failure", has(words(output$dl_msgs_html), "both file count Fail"))
     qa_check("the summary names it", has(words(output$dl_validation_summary), "got 0"))
 
+    # There is no report while nothing is checked, so the check comes first.
     session$setInputs(up_1_2 = qapp_upload_value(data, "b1.csv"))
-    qa_check("with the file there, no count failure is reported", !has(words(output$dl_msgs_html), "file count"))
-
     session$setInputs(check_all = 2)
-    qa_step("and it passes", "pass", as_status(rv$status, "both"))
+    qa_step("with the file there it passes", "pass", as_status(rv$status, "both"))
+    qa_check("and no count failure is reported", !has(words(output$dl_msgs_html), "file count"))
     ctr_commit(qapp_fn("dta_container_save")(rv$dta, NULL, "drop.zip", NULL, TRUE), "Added.")
     qa_check("a container wanted now is reported", has(words(output$dl_msgs_html), "container: a1.csv"))
   })
