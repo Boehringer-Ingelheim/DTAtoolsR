@@ -38,7 +38,10 @@ jobs:
       - name: Suite in one process, with figures
         shell: bash
         run: |
-          R CMD INSTALL --install-tests . > /dev/null
+          export R_LIBS="$(Rscript -e 'cat("LIBS=", paste(.libPaths(), collapse = ":"), sep = "")' | sed -n 's/.*LIBS=//p')"
+          echo "R_LIBS=$R_LIBS"
+          R CMD INSTALL . > /dev/null
+          Rscript --vanilla -e 'library(testthat); library(DTAtools)'
           mkdir "$RUNNER_TEMP/run" && cp -r tests "$RUNNER_TEMP/run/tests" && cd "$RUNNER_TEMP/run/tests"
           cat > testthat.R <<'R'
           library(testthat)
