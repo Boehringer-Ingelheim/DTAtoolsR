@@ -1015,6 +1015,25 @@ dta_container_findings <- function(dta) {
   if (nrow(f) == 0) NULL else f
 }
 
+# check() leaves its file-count and packaging findings on the document, and the
+# reports read them from there. An edit builds a new document, or changes what
+# is bound to it, without renewing them, so every report is written from this
+# copy: counts judged now for the datasets that have a verdict (`status`, the
+# app's status map), packaging for the whole document, as check() does it.
+dta_report_document <- function(dta, status) {
+  judged <- Filter(
+    function(nm) isTRUE(dta_lookup(status, nm, "pending") %in% c("pass", "fail")),
+    dta_dataset_names(dta)
+  )
+  count_finding <- get("dta_tabular_file_count_finding", envir = asNamespace("DTAtools"))
+  counts <- lapply(judged, function(nm) count_finding(dta_get_dataset(dta, nm)))
+  attr(dta, "last_file_count_findings") <- do.call(rbind, lapply(
+    Filter(Negate(is.null), counts), as.data.frame
+  ))
+  attr(dta, "last_container_findings") <- dta_container_findings_or_not_checkable(dta)
+  dta
+}
+
 # The human-readable reasons behind those findings (character(0) when none).
 # `datasets` restricts them to the datasets of the current run.
 dta_container_messages <- function(dta, datasets = NULL) {
@@ -1544,8 +1563,8 @@ dta_table_status_from_status_df <- function(vs) {
 # character vector -- while rv$status is *also* assigned a bare list() when a
 # document is closed. Neither shape may therefore be assumed at the point of
 # use, and an absent name is entirely normal: a file bound but not yet checked
-# has no row in validation_status() at all, which is exactly the state the app
-# renders as "pending".
+# need not have a row in validation_status(), and the app renders such a name as
+# "pending".
 dta_lookup <- function(x, name, default = NULL) {
   if (is.null(x) || is.null(name) || length(name) != 1L) {
     return(default)
@@ -2660,8 +2679,7 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
   # A recorded file-count failure can never produce "pass", even if the status
   # map handed in does not reflect it.
   count_msgs <- dta_file_count_messages(dta)
-  count_failed <- isFALSE(attr(dta, "last_validation_ok", exact = TRUE)) &&
-    !is.null(dta_file_count_findings(dta))
+  count_failed <- !is.null(dta_file_count_findings(dta))
   if (is.null(findings)) {
     # A check that cannot run is "not_checkable" findings, never no findings.
     findings <- dta_container_findings_or_not_checkable(dta)
@@ -5039,6 +5057,18 @@ dta_set_handler <- function(dta, dataset, index = NULL, filename, type = "csv",
 # NA, or an entry the map has no row for, leaves the file unknown, which the
 # package resolves by name. A record out of step with the paths is dropped.
 dta_remap_file_handlers <- function(ds, map) {
+  # How a bound item arrived names the entry that took it; the per-entry file
+  # count and the packaging of the item are judged by that entry.
+  prov <- tryCatch(ds@provenance, error = function(e) NULL)
+  if (length(prov) > 0) {
+    ds@provenance <- lapply(prov, function(rec) {
+      idx <- suppressWarnings(as.integer(rec$handler))[1]
+      if (!is.na(idx) && idx >= 1L && idx <= length(map)) {
+        rec$handler <- as.integer(unname(map)[idx])
+      }
+      rec
+    })
+  }
   if (dta_is_matrix_ds(ds)) {
     # A matrix keeps the handler index of each bound table inside its raw head.
     heads <- ds@heads
@@ -5146,30 +5176,29 @@ dta_handler_index_map <- function(n, action = c("add", "remove", "move"),
 # is which. Keeping upload records at their old POSITION would then show a file
 # under a slot that expects something else entirely.
 #
-# Handlers are compared on their serialised form, and equal handlers are matched
-# in order, so a document containing two identical entries still maps 1->1, 2->2.
+# First the entries that say the same, on their serialised form; then, of what
+# is left, those that name the same files (filename, pattern): the same slot
+# with another reading option, count or container, as the Edit-files dialog
+# treats it. Equal ones are matched in order, so a document containing two
+# identical entries still maps 1->1, 2->2.
 dta_match_handlers <- function(old_ds, new_ds) {
-  old_sigs <- vapply(
-    dta_handlers(old_ds),
-    function(h) yaml::as.yaml(dta_handler_to_list(h)),
-    character(1)
-  )
-  new_sigs <- vapply(
-    dta_handlers(new_ds),
-    function(h) yaml::as.yaml(dta_handler_to_list(h)),
-    character(1)
-  )
+  old <- lapply(dta_handlers(old_ds), dta_handler_to_list)
+  new <- lapply(dta_handlers(new_ds), dta_handler_to_list)
 
-  map <- rep(NA_integer_, length(old_sigs))
-  taken <- rep(FALSE, length(new_sigs))
-  for (i in seq_along(old_sigs)) {
-    hit <- which(!taken & new_sigs == old_sigs[i])
-    if (length(hit) > 0) {
-      map[i] <- hit[1]
-      taken[hit[1]] <- TRUE
+  map <- rep(NA_integer_, length(old))
+  taken <- rep(FALSE, length(new))
+  for (part in list(identity, function(h) h[c("filename", "pattern")])) {
+    sig <- function(h) yaml::as.yaml(part(h))
+    new_sigs <- vapply(new, sig, character(1))
+    for (i in which(is.na(map))) {
+      hit <- which(!taken & new_sigs == sig(old[[i]]))
+      if (length(hit) > 0) {
+        map[i] <- hit[1]
+        taken[hit[1]] <- TRUE
+      }
     }
   }
-  stats::setNames(map, as.character(seq_along(old_sigs)))
+  stats::setNames(map, as.character(seq_along(old)))
 }
 
 # ---- Metadata: transmission + generic scalar fields ----------------------
@@ -5294,18 +5323,21 @@ dta_specs_signature <- function(ds) {
     tryCatch(ds@specs@rules, error = function(e) list()) %||% list(),
     function(rule) dta_rule_to_list(rule) %||% tempfile()
   )
-  mx <- if (identical(tryCatch(ds@type, error = function(e) NULL), "matrix")) {
-    tryCatch(as.list(ds@matrix), error = function(e) tempfile())
-  }
-  sig <- list(columns = unname(cols), rules = unname(rules))
-  if (!is.null(mx)) sig$matrix <- mx
-  # Every digit: as.yaml() writes 7 by default, under which a bound changed
-  # from 0.12345672 to 0.12345671 compares equal and keeps its verdict.
-  tryCatch(yaml::as.yaml(sig, precision = 17), error = function(e) tempfile())
+  tryCatch(
+    {
+      sig <- list(columns = unname(cols), rules = unname(rules))
+      if (dta_is_matrix_ds(ds)) sig$matrix <- as.list(ds@matrix)
+      # Every digit: as.yaml() writes 7 by default, under which a bound changed
+      # from 0.12345672 to 0.12345671 compares equal and keeps its verdict.
+      yaml::as.yaml(sig, precision = 17)
+    },
+    error = function(e) tempfile()
+  )
 }
 
 # What reading a file converts its values by: the reading options of the file
-# entry that takes it and, per column, its name and type. A table read under
+# entry that takes it and, per column, its name and type (a matrix: also the
+# type of its cells). A table read under
 # another signature is not what its file holds under this specification.
 # NA when the dataset has no entry `hi`.
 dta_read_signature <- function(ds, hi) {
@@ -5313,25 +5345,31 @@ dta_read_signature <- function(ds, hi) {
   if (is.na(hi) || hi < 1 || hi > length(handlers)) {
     return(NA_character_)
   }
-  entry <- dta_handler_to_list(handlers[[hi]])
-  # These say which files an entry takes, not how they are read.
-  entry[c(
-    "filename", "pattern", "pattern_description", "number_of_files",
-    "min_number_of_files", "max_number_of_files", "info", "container"
-  )] <- NULL
-  columns <- lapply(tryCatch(ds@specs@columns, error = function(e) list()), function(col) {
-    x <- dta_column_to_list(col)
-    x[intersect(names(x), c("id", "header", "type", "format"))]
-  })
-  # A file with a header line is read by name, so the order of the columns
-  # changes nothing; without one, and in a matrix, it is the layout.
-  if (!dta_is_matrix_ds(ds) && !isFALSE(entry$has_header)) {
-    columns <- columns[order(vapply(columns, function(x) x$id, character(1)), method = "radix")]
-  }
-  yaml::as.yaml(list(
-    entry = entry, columns = unname(columns),
-    matrix = if (dta_is_matrix_ds(ds)) as.list(ds@matrix)
-  ))
+  pick <- function(x, keys) x[intersect(names(x), keys)]
+  tryCatch(
+    {
+      entry <- dta_handler_to_list(handlers[[hi]])
+      # These say which files an entry takes, not how they are read.
+      entry[c(
+        "filename", "pattern", "pattern_description", "number_of_files",
+        "min_number_of_files", "max_number_of_files", "info", "container"
+      )] <- NULL
+      columns <- lapply(ds@specs@columns, function(col) {
+        pick(dta_column_to_list(col), c("id", "header", "type", "format"))
+      })
+      # A file with a header line is read by name, so the order of the columns
+      # changes nothing; without one, and in a matrix, it is the layout.
+      if (!dta_is_matrix_ds(ds) && !isFALSE(entry$has_header)) {
+        columns <- columns[order(vapply(columns, function(x) x$id, character(1)), method = "radix")]
+      }
+      # Of a matrix's own block only the cells' type converts anything. Ranges,
+      # permitted labels, counts, the row key and descriptions are judged by
+      # check(), and reading the file again for them would change nothing.
+      cells <- if (dta_is_matrix_ds(ds)) pick(as.list(ds@matrix)$cells, c("type", "format"))
+      yaml::as.yaml(list(entry = entry, columns = unname(columns), cells = cells))
+    },
+    error = function(e) tempfile()
+  )
 }
 
 # Read a bound table again from the file its upload record names, keeping how
@@ -5346,7 +5384,6 @@ dta_reread <- function(dta, dataset, record, hi) {
     name = record$table, display_name = record$file
   )
   if (res$ok && !is.null(arrived)) {
-    if (!is.null(arrived$handler)) arrived$handler <- hi
     ds <- res$value@datasets[[dataset]]
     ds@provenance[[record$table]] <- arrived
     res$value@datasets[[dataset]] <- ds
@@ -5366,7 +5403,6 @@ dta_transfer_bound_data <- function(dta, dataset, old_ds, keep_validation = TRUE
       fh <- tryCatch(old_ds@file_handlers, error = function(e) NULL)
       # Each file keeps the entry that took it, wherever the YAML put that entry.
       new_ds@file_handlers <- if (length(fh) == length(new_ds@file_paths)) as.integer(fh) else integer(0)
-      new_ds <- dta_remap_file_handlers(new_ds, dta_match_handlers(old_ds, new_ds))
     } else {
       new_ds@tables <- tryCatch(old_ds@tables, error = function(e) list()) %||% list()
     }
@@ -5379,10 +5415,8 @@ dta_transfer_bound_data <- function(dta, dataset, old_ds, keep_validation = TRUE
     old_heads <- tryCatch(old_ds@heads, error = function(e) NULL)
     if (!is.null(old_heads) && "heads" %in% S7::prop_names(new_ds)) {
       new_ds@heads <- old_heads[intersect(names(old_heads), bound)]
-      if (dta_is_matrix_ds(new_ds)) {
-        new_ds <- dta_remap_file_handlers(new_ds, dta_match_handlers(old_ds, new_ds))
-      }
     }
+    new_ds <- dta_remap_file_handlers(new_ds, dta_match_handlers(old_ds, new_ds))
     if (isTRUE(keep_validation)) {
       new_ds@validation_index <- tryCatch(old_ds@validation_index, error = function(e) list()) %||% list()
       new_ds@validation_store <- tryCatch(old_ds@validation_store, error = function(e) list()) %||% list()

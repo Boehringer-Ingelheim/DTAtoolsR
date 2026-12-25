@@ -69,11 +69,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - The application no longer shows a verdict that does not belong to the data and
   the specification on screen:
-  - A change to a column's name or type, to how a file entry reads its file or
-    to a matrix's layout (in an editor or by applying Raw YAML) reads the loaded
-    file again. Before, the values converted under the old specification were
-    checked against the new one. A table that cannot be read again is unloaded,
-    with a message.
+  - A change to a column's name or type, to how a file entry reads its file, or
+    to a matrix's row labels or cell type (in an editor or by applying Raw YAML)
+    reads the loaded file again. Before, the values converted under the old
+    specification were checked against the new one. A table that cannot be read
+    again is unloaded, with a message.
+  - Applying Raw YAML that changes how a file entry reads its file, or the
+    number of files or the container it asks for, keeps the loaded files. They
+    were unloaded without a word. A file that no entry takes any more is still
+    unloaded, and is now named.
+  - A loaded table stays counted against its file entry when entries change
+    places or one is removed.
+  - The validation report and summary count the files and their packaging as
+    they are when written. After applying Raw YAML the report could drop a
+    file-count failure the application still showed, and after a container edit
+    it did not name files that now had to arrive inside one.
   - A check that fails as a whole leaves its datasets pending; earlier results
     are dropped.
   - "Restore previous session" brought a table streamed from its file back as an

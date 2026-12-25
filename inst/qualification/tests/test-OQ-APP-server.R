@@ -1854,6 +1854,41 @@ test_that("OQ-APP-100 | a loaded file is read again when its column types change
     qa_step("moving a column keeps the table", 1L, length(rv$dta@datasets[["dm"]]@tables))
     qa_step("which passes", "pass", as_status(rv$status, "dm"))
   })
+
+  # A matrix: what only judges its cells is not part of reading them.
+  counts <- file.path(dir, "counts.tsv")
+  writeLines(c("gene\tS1", "g1\t5"), counts)
+  matrix_spec <- function(type, extra) {
+    c(
+      "metadata:", "  title: Matrix", '  version: "1.0"', "datasets:",
+      "  - id: m", "    type: matrix",
+      '    files: {filename: "counts.tsv", type: tsv}',
+      "    row_labels:", "      - {id: gene, type: SAS Char}",
+      "    matrix:", sprintf("      cells: {type: %s%s}", type, extra)
+    )
+  }
+  spec <- file.path(dir, "matrix.yaml")
+  writeLines(matrix_spec("SAS Num", ", range: {min: 0}"), spec)
+
+  shiny::testServer(app, {
+    session$setInputs(dta_file = qapp_upload_value(spec, "matrix.yaml"))
+    session$setInputs(up_1_1 = qapp_upload_value(counts, "counts.tsv"))
+    session$setInputs(check_all = 1)
+    qa_step("the matrix passes", "pass", as_status(rv$status, "m"))
+    qapp_unlock_editing(session)
+    unlink(rv$uploads[["m||1"]][[1]]$path)
+
+    wider <- matrix_spec("SAS Num", ", range: {min: -1}")
+    session$setInputs(raw_yaml_editor = paste(wider, collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+    qa_step("a range keeps the table", 1L, length(rv$dta@datasets[["m"]]@tables))
+    qa_step("which passes under it", "pass", as_status(rv$status, "m"))
+
+    session$setInputs(raw_yaml_editor = paste(matrix_spec("SAS Char", ""), collapse = "\n"))
+    session$setInputs(apply_yaml = 2)
+    qa_step("another cell type needs the file again", 0L, length(rv$dta@datasets[["m"]]@tables))
+    qa_step("no verdict is left", "nodata", as_status(rv$status, "m"))
+  })
   qapp_clean_session_files()
 })
 
@@ -2041,7 +2076,7 @@ test_that("OQ-APP-104 | a rule bound changed in its eighth digit through Raw YAM
   qapp_clean_session_files()
 })
 
-test_that("OQ-APP-105 | a removed file leaves no verdict, and checking another dataset does not bring one back | REQ-APP-084", {
+test_that("OQ-APP-108 | a removed file leaves no verdict, and checking another dataset does not bring one back | REQ-APP-087", {
   app <- qapp_skip_unless_app_installed()
   qapp_clean_session_files()
   testthat::local_mocked_bindings(
@@ -2062,7 +2097,7 @@ test_that("OQ-APP-105 | a removed file leaves no verdict, and checking another d
   qapp_clean_session_files()
 })
 
-test_that("OQ-APP-106 | Replace does not undo what was loaded while its dialog was open | REQ-APP-085", {
+test_that("OQ-APP-109 | Replace does not undo what was loaded while its dialog was open | REQ-APP-088", {
   app <- qapp_skip_unless_app_installed()
   qapp_clean_session_files()
   testthat::local_mocked_bindings(
@@ -2086,7 +2121,7 @@ test_that("OQ-APP-106 | Replace does not undo what was loaded while its dialog w
   qapp_clean_session_files()
 })
 
-test_that("OQ-APP-107 | a renamed container checks a file dataset again | REQ-APP-086", {
+test_that("OQ-APP-110 | a renamed container checks a file dataset again | REQ-APP-086", {
   app <- qapp_skip_unless_app_installed()
   qapp_clean_session_files()
   testthat::local_mocked_bindings(
@@ -2107,6 +2142,112 @@ test_that("OQ-APP-107 | a renamed container checks a file dataset again | REQ-AP
     ctr_commit(qapp_fn("dta_container_save")(rv$dta, key, "new.zip", "", FALSE), "Renamed.")
     qa_check("renamed, the old name is gone", !grepl("old.zip", said(), fixed = TRUE))
     qa_step("and it still fails", "fail", as_status(rv$status, "raw"))
+  })
+  qapp_clean_session_files()
+})
+
+# "both" holds a*.csv (one or two files) and b*.csv (exactly one).
+qs_count_spec <- function(entries = c("a", "b"), title = "Count", encoding = "") {
+  entry <- c(
+    a = sprintf('      - {filename: "a.*[.]csv", type: csv, pattern: true, min_number_of_files: 1, max_number_of_files: 2%s}', encoding),
+    b = '      - {filename: "b.*[.]csv", type: csv, pattern: true, number_of_files: 1}'
+  )
+  c(
+    "metadata:", paste0("  title: ", title), '  version: "1.0"', "datasets:",
+    "  - id: both", "    type: tabular", "    files:", unname(entry[entries]),
+    "    columns:", "      - {id: V, type: SAS Char}"
+  )
+}
+
+test_that("OQ-APP-111 | loaded files stay with their entry through Raw YAML, and a file no entry takes is named | REQ-APP-089", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  shown <- new.env()
+  shown$said <- character(0)
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ..., id = NULL) {
+      shown$said <- c(shown$said, paste(as.character(ui), collapse = ""))
+      invisible(id)
+    },
+    .package = "shiny"
+  )
+  dir <- qa_tempdir()
+  spec <- file.path(dir, "count.yaml")
+  writeLines(qs_count_spec(), spec)
+  data <- file.path(dir, "data.csv")
+  writeBin(charToRaw("V\n\xc3\xa4\n"), data) # an a-umlaut in UTF-8
+  value <- function(dta) as.data.frame(dta@datasets[["both"]]@tables[["a1"]])$V
+  latin <- ", encoding: latin1"
+  apply_spec <- function(session, lines, n) {
+    session$setInputs(raw_yaml_editor = paste(lines, collapse = "\n"))
+    session$setInputs(apply_yaml = n)
+  }
+
+  shiny::testServer(app, {
+    session$setInputs(dta_file = qapp_upload_value(spec, "count.yaml"))
+    session$setInputs(up_1_1 = qapp_upload_value(data, "a1.csv"))
+    session$setInputs(up_1_1 = qapp_upload_value(data, "a2.csv"))
+    session$setInputs(check_all = 1)
+    qa_step("b's file is missing", "fail", as_status(rv$status, "both"))
+    qapp_unlock_editing(session)
+
+    apply_spec(session, qs_count_spec(encoding = latin), 1)
+    qa_step("both files stay", 2L, length(rv$dta@datasets[["both"]]@tables))
+    qa_step("read as latin1", "\u00c3\u00a4", value(rv$dta))
+
+    apply_spec(session, qs_count_spec(c("b", "a"), encoding = latin), 2)
+    session$setInputs(check_all = 2)
+    qa_step("still missing after the entries changed places", "fail", as_status(rv$status, "both"))
+
+    apply_spec(session, sub("a.*[.]csv", "c.*[.]csv", qs_count_spec(), fixed = TRUE), 3)
+    qa_step("no entry takes them", 0L, length(rv$dta@datasets[["both"]]@tables))
+    qa_check(
+      "and they are named",
+      any(grepl("'a1.csv' (both), 'a2.csv' (both)", shown$said, fixed = TRUE))
+    )
+  })
+  qapp_clean_session_files()
+})
+
+test_that("OQ-APP-112 | the reports count files and packaging as they are when written | REQ-APP-090", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ..., id = NULL) invisible(id),
+    .package = "shiny"
+  )
+  dir <- qa_tempdir()
+  spec <- file.path(dir, "count.yaml")
+  writeLines(qs_count_spec(), spec)
+  data <- file.path(dir, "data.csv")
+  writeLines(c("V", "x"), data)
+  words <- function(path) {
+    x <- paste(readLines(path, warn = FALSE, encoding = "UTF-8"), collapse = " ")
+    x <- gsub("<style.*?</style>|<script.*?</script>", " ", x, perl = TRUE)
+    gsub("\\s+", " ", gsub("<[^>]+>", " ", x))
+  }
+  has <- function(text, what) grepl(what, text, fixed = TRUE)
+
+  shiny::testServer(app, {
+    session$setInputs(dta_file = qapp_upload_value(spec, "count.yaml"))
+    session$setInputs(up_1_1 = qapp_upload_value(data, "a1.csv"))
+    session$setInputs(up_1_1 = qapp_upload_value(data, "a2.csv"))
+    session$setInputs(check_all = 1)
+    qapp_unlock_editing(session)
+    session$setInputs(raw_yaml_editor = paste(qs_count_spec(title = "Other"), collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+
+    qa_step("the verdict is kept", "fail", as_status(rv$status, "both"))
+    qa_check("the report keeps the count failure", has(words(output$dl_msgs_html), "both file count Fail"))
+    qa_check("the summary names it", has(words(output$dl_validation_summary), "got 0"))
+
+    session$setInputs(up_1_2 = qapp_upload_value(data, "b1.csv"))
+    qa_check("with the file there, no count failure is reported", !has(words(output$dl_msgs_html), "file count"))
+
+    session$setInputs(check_all = 2)
+    qa_step("and it passes", "pass", as_status(rv$status, "both"))
+    ctr_commit(qapp_fn("dta_container_save")(rv$dta, NULL, "drop.zip", NULL, TRUE), "Added.")
+    qa_check("a container wanted now is reported", has(words(output$dl_msgs_html), "container: a1.csv"))
   })
   qapp_clean_session_files()
 })

@@ -532,3 +532,355 @@ test_that("a signature that cannot be written counts as a changed specification"
     expect_equal(unname(rv$status[["dm"]]), "fail")
   })
 })
+
+stale_matrix_loaded <- quote({
+  session$setInputs(dta_client_id = strrep("7", 32))
+  session$setInputs(dta_file = app_file_input("matrix_dta.yaml"))
+  session$setInputs(up_1_1 = app_file_input("matrix_gene_counts.tsv"))
+  session$setInputs(check_all = 1)
+  testthat::expect_equal(unname(rv$status[["gene_counts"]]), "pass")
+})
+
+stale_cell_types <- function(dta) {
+  table <- dta@datasets[["gene_counts"]]@tables[[1]]
+  table$schema$field(2)$type$ToString() # the first data column
+}
+
+# The specification with its counts held as text: no range, no infinities.
+stale_matrix_as_text <- function() {
+  spec <- readLines(app_fixture_path("matrix_dta.yaml"))
+  spec <- sub("type: SAS Num", "type: SAS Char", spec, fixed = TRUE)
+  paste(spec[!grepl("^ *(range|infinite):", spec)], collapse = "\n")
+}
+
+test_that("a matrix edit that converts nothing keeps a restored table", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+  spec <- readLines(app_fixture_path("matrix_dta.yaml"))
+  spec <- sub("range: { min: 0 }", "range: { min: -1 }", spec, fixed = TRUE)
+  spec <- sub("label: Sample ID", "label: Sample", spec, fixed = TRUE)
+
+  shiny::testServer(app_server_dir(), {
+    eval(stale_matrix_loaded)
+    session$setInputs(restore_session = 1)
+    unlock_editing(session)
+    # As after a session ended: the staged upload is gone.
+    unlink(rv$uploads[["gene_counts||1"]][[1]]$path)
+
+    session$setInputs(raw_yaml_editor = paste(spec, collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+    expect_length(rv$dta@datasets[["gene_counts"]]@tables, 1)
+    expect_equal(unname(rv$status[["gene_counts"]]), "pass")
+
+    # The type of the cells does convert: without its file the table goes.
+    session$setInputs(raw_yaml_editor = stale_matrix_as_text())
+    session$setInputs(apply_yaml = 2)
+    expect_length(rv$dta@datasets[["gene_counts"]]@tables, 0)
+    expect_equal(unname(rv$status[["gene_counts"]]), "nodata")
+  })
+})
+
+test_that("a delivered table is read again when, and only when, its reading changes", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_file_input("matrix_dta.yaml"))
+    session$setInputs(delivery_files = app_file_input("matrix_gene_counts.tsv"))
+    expect_equal(stale_cell_types(rv$dta), "double")
+    unlock_editing(session)
+
+    session$setInputs(raw_yaml_editor = stale_matrix_as_text())
+    session$setInputs(apply_yaml = 1)
+    expect_equal(stale_cell_types(rv$dta), "string")
+  })
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_file_input("clinical_dta.yaml"))
+    session$setInputs(delivery_files = app_file_input("clinical_data.csv"))
+    session$setInputs(check_all = 1)
+    unlock_editing(session)
+    unlink(rv$uploads[["clinical_data||1"]][[1]]$path)
+
+    session$setInputs(edit_cols = 1)
+    ids <- app_fn("dta_column_ids")(rv$dta, "clinical_data")
+    session$setInputs(col_edit_click = match("HEIGHT", ids))
+    session$setInputs(
+      col_id = "HEIGHT", col_label = "Height", col_backend = "SAS",
+      col_type = "Num", col_format = "", col_length = "",
+      col_nullable = FALSE, col_values = "", col_pattern = "",
+      col_desc = "Height in centimeters"
+    )
+    session$setInputs(col_save = 1)
+    expect_length(rv$dta@datasets[["clinical_data"]]@tables, 1)
+  })
+})
+
+# One entry for dm.csv, with `entry` appended to it.
+stale_entry_spec <- function(entry = "", file = "dm.csv") {
+  c(
+    "metadata:", "  title: Entry", '  version: "1.0"', "datasets:",
+    "  - id: dm", "    type: tabular",
+    sprintf('    files: {filename: "%s", type: csv%s}', file, entry),
+    "    columns:", "      - {id: V, type: SAS Char}"
+  )
+}
+
+stale_entry_files <- function(envir = parent.frame()) {
+  dir <- withr::local_tempdir(.local_envir = envir)
+  out <- list(spec = file.path(dir, "spec.yaml"), data = file.path(dir, "dm.csv"))
+  writeLines(stale_entry_spec(), out$spec)
+  writeBin(charToRaw("V\n\xc3\xa4\n"), out$data) # an a-umlaut in UTF-8
+  out
+}
+
+stale_notes <- function(env = parent.frame()) {
+  env$shown <- character(0)
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ...) {
+      env$shown <- c(env$shown, paste(as.character(ui), collapse = ""))
+      invisible(NULL)
+    },
+    .package = "shiny", .env = env
+  )
+}
+
+test_that("raw YAML that changes how an entry reads its file reads it again", {
+  stale_clean_session()
+  files <- stale_entry_files()
+  value <- function(dta) as.data.frame(dta@datasets[["dm"]]@tables[[1]])$V
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(files$spec, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(files$data, "dm.csv"))
+    session$setInputs(check_all = 1)
+    unlock_editing(session)
+    expect_equal(value(rv$dta), "\u00e4")
+
+    session$setInputs(raw_yaml_editor = paste(stale_entry_spec(", encoding: latin1"), collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+    expect_equal(value(rv$dta), "\u00c3\u00a4")
+    expect_length(rv$uploads[["dm||1"]], 1)
+    expect_equal(unname(rv$status[["dm"]]), "pending")
+
+    # An entry that only asks for another number of files takes the same ones.
+    unlink(rv$uploads[["dm||1"]][[1]]$path)
+    spec <- stale_entry_spec(", encoding: latin1, min_number_of_files: 1")
+    session$setInputs(raw_yaml_editor = paste(spec, collapse = "\n"))
+    session$setInputs(apply_yaml = 2)
+    expect_length(rv$dta@datasets[["dm"]]@tables, 1)
+  })
+})
+
+test_that("raw YAML that drops an entry's file names the file it unloaded", {
+  stale_clean_session()
+  files <- stale_entry_files()
+  stale_notes()
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(files$spec, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(files$data, "dm.csv"))
+    unlock_editing(session)
+
+    session$setInputs(raw_yaml_editor = paste(stale_entry_spec(file = "other.csv"), collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+
+    expect_length(rv$dta@datasets[["dm"]]@tables, 0)
+    expect_match(shown, "Unloaded, as no file entry takes them any more: 'dm.csv' (dm).", fixed = TRUE, all = FALSE)
+  })
+})
+
+# Two datasets; dm needs two files.
+stale_count_spec <- function(title = "T") {
+  c(
+    "metadata:", paste0("  title: ", title), '  version: "1.0"', "datasets:",
+    "  - id: dm", "    type: tabular",
+    '    files: {filename: "dm.*[.]csv", type: csv, pattern: true, number_of_files: 2}',
+    "    columns:", "      - {id: V, type: SAS Num}",
+    "  - id: ae", "    type: tabular",
+    '    files: {filename: "ae.csv", type: csv}',
+    "    columns:", "      - {id: V, type: SAS Num}"
+  )
+}
+
+# A downloaded report as its words.
+stale_text <- function(path) {
+  x <- paste(readLines(path, warn = FALSE, encoding = "UTF-8"), collapse = " ")
+  x <- gsub("<style.*?</style>|<script.*?</script>", " ", x, perl = TRUE)
+  gsub("\\s+", " ", gsub("<[^>]+>", " ", x))
+}
+
+stale_csv <- function(envir = parent.frame()) {
+  path <- withr::local_tempfile(fileext = ".csv", .local_envir = envir)
+  writeLines(c("V", "1"), path)
+  path
+}
+
+test_that("the reports count the files as they are bound now", {
+  stale_clean_session()
+  dir <- withr::local_tempdir()
+  yaml_path <- file.path(dir, "spec.yaml")
+  writeLines(stale_count_spec(), yaml_path)
+  data <- stale_csv()
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(yaml_path, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(data, "dm1.csv"))
+    session$setInputs(up_2_1 = app_upload_value(data, "ae.csv"))
+    session$setInputs(check_all = 1)
+    expect_equal(unname(rv$status[c("dm", "ae")]), c("fail", "pass"))
+    unlock_editing(session)
+
+    # An edit that keeps both verdicts keeps them in the reports.
+    session$setInputs(raw_yaml_editor = paste(stale_count_spec("Other"), collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+    expect_equal(unname(rv$status[c("dm", "ae")]), c("fail", "pass"))
+    report <- stale_text(output$dl_msgs_html)
+    expect_match(report, "2 Passed 1 Failed", fixed = TRUE)
+    expect_match(report, "dm file count Fail", fixed = TRUE)
+    expect_match(stale_text(output$dl_validation_summary), "got 1", fixed = TRUE)
+
+    # So does a check of the other dataset alone.
+    rv$active <- "ae"
+    session$setInputs(check_one = 1)
+    expect_match(stale_text(output$dl_msgs_html), "dm file count Fail", fixed = TRUE)
+
+    # With the missing file there is no count failure left to report.
+    session$setInputs(up_1_1 = app_upload_value(data, "dm2.csv"))
+    expect_equal(unname(rv$status[["dm"]]), "pending")
+    expect_no_match(stale_text(output$dl_msgs_html), "file count", fixed = TRUE)
+  })
+})
+
+test_that("the report names a file the document now wants inside a container", {
+  stale_clean_session()
+
+  shiny::testServer(app_server_dir(), {
+    eval(stale_loaded)
+    expect_match(stale_text(output$dl_msgs_html), "1 Passed 0 Failed 0 Pending", fixed = TRUE)
+    unlock_editing(session)
+
+    ctr_commit(app_fn("dta_container_save")(rv$dta, NULL, "drop.zip", NULL, TRUE), "Added.")
+
+    report <- stale_text(output$dl_msgs_html)
+    expect_match(report, "container: clinical_data.csv", fixed = TRUE)
+    expect_match(report, "1 Passed 0 Failed 1 Pending", fixed = TRUE)
+  })
+})
+
+# "both" holds a*.csv (one or two files) and b*.csv (exactly one).
+stale_order_spec <- function(entries = c("a", "b")) {
+  entry <- c(
+    a = '      - {filename: "a.*[.]csv", type: csv, pattern: true, min_number_of_files: 1, max_number_of_files: 2}',
+    b = '      - {filename: "b.*[.]csv", type: csv, pattern: true, number_of_files: 1}'
+  )
+  c(
+    "metadata:", "  title: Order", '  version: "1.0"', "datasets:",
+    "  - id: both", "    type: tabular", "    files:", unname(entry[entries]),
+    "    columns:", "      - {id: V, type: SAS Num}"
+  )
+}
+
+test_that("a loaded table follows its file entry when the entries change places", {
+  stale_clean_session()
+  dir <- withr::local_tempdir()
+  yaml_path <- file.path(dir, "spec.yaml")
+  writeLines(stale_order_spec(), yaml_path)
+  data <- stale_csv()
+  entries <- function(dta) {
+    vapply(dta@datasets[["both"]]@provenance, function(r) r$handler, integer(1))
+  }
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(yaml_path, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(data, "a1.csv"))
+    session$setInputs(up_1_1 = app_upload_value(data, "a2.csv"))
+    session$setInputs(check_all = 1)
+    # b's file is missing, though two files make the right total.
+    expect_equal(unname(rv$status[["both"]]), "fail")
+    unlock_editing(session)
+
+    session$setInputs(raw_yaml_editor = paste(stale_order_spec(c("b", "a")), collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+    expect_equal(unname(entries(rv$dta)), c(2L, 2L))
+    session$setInputs(check_all = 2)
+    expect_equal(unname(rv$status[["both"]]), "fail")
+
+    # The Edit-files dialog moves entries too.
+    moved <- app_fn("dta_move_handler")(rv$dta, "both", 2, "up")$value
+    expect_equal(unname(entries(moved)), c(1L, 1L))
+  })
+})
+
+test_that("a container added through raw YAML checks a file dataset again", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+  spec <- stale_two_files()
+
+  shiny::testServer(app_server_dir(), {
+    eval(stale_two_loaded)
+    said <- function() paste(app_fn("dta_dataset_messages")(rv$dta, "raw")$message, collapse = " ")
+    expect_no_match(said(), "drop.zip", fixed = TRUE)
+    unlock_editing(session)
+
+    boxed <- app_fn("dta_container_save")(rv$dta, NULL, "drop.zip", NULL, TRUE)$value
+    session$setInputs(raw_yaml_editor = app_fn("dta_to_yaml_text")(boxed)$value)
+    session$setInputs(apply_yaml = 1)
+
+    expect_match(said(), "drop.zip", fixed = TRUE)
+  })
+})
+
+test_that("moving a column of a file without a header line reads it again", {
+  stale_clean_session()
+  dir <- withr::local_tempdir()
+  spec <- function(ids) {
+    c(
+      "metadata:", "  title: Order", '  version: "1.0"', "datasets:",
+      "  - id: dm", "    type: tabular",
+      '    files: {filename: "dm.csv", type: csv, has_header: false}',
+      "    columns:", sprintf("      - {id: %s, type: SAS Num}", ids)
+    )
+  }
+  yaml_path <- file.path(dir, "spec.yaml")
+  writeLines(spec(c("A", "B")), yaml_path)
+  data <- file.path(dir, "dm.csv")
+  writeLines("1,2", data)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(yaml_path, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(data, "dm.csv"))
+    unlock_editing(session)
+
+    session$setInputs(raw_yaml_editor = paste(spec(c("B", "A")), collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+
+    # The first column of the file is now B.
+    row <- as.data.frame(rv$dta@datasets[["dm"]]@tables[[1]])
+    expect_equal(c(row$A, row$B), c(2, 1))
+  })
+})
+
+test_that("what a signature cannot express counts as a change", {
+  ds <- DTAtools::datasets(app_fixture_dta(), "clinical_data")
+  specs <- app_fn("dta_specs_signature")
+  handlers <- app_fn("dta_handlers_signature")
+  read <- app_fn("dta_read_signature")
+  expect_gt(length(ds@specs@rules), 0)
+  expect_identical(specs(ds), specs(ds))
+
+  # A rule the serialiser has no form for.
+  env <- environment(specs)
+  to_list <- get("dta_rule_to_list", envir = env)
+  assign("dta_rule_to_list", function(rule) NULL, envir = env)
+  withr::defer(assign("dta_rule_to_list", to_list, envir = env))
+  expect_false(identical(specs(ds), specs(ds)))
+  assign("dta_rule_to_list", to_list, envir = env)
+
+  testthat::local_mocked_bindings(
+    as.yaml = function(x, ...) stop("cannot be written"), .package = "yaml"
+  )
+  expect_false(identical(specs(ds), specs(ds)))
+  expect_false(identical(handlers(ds), handlers(ds)))
+  expect_false(identical(read(ds, 1L), read(ds, 1L)))
+})

@@ -5013,7 +5013,10 @@ server <- function(input, output, session) {
       kept <- list()
       for (rec in up[[key]]) {
         if (!identical(rec$read, signature) && identical(rec$layout, dta_matrix_layout(ds))) {
-          res <- dta_reread(rv$dta, dsname, rec, hi)
+          res <- withProgress(
+            message = sprintf("Reading '%s' again\u2026", rec$file), value = 0.4,
+            dta_reread(rv$dta, dsname, rec, hi)
+          )
           if (res$ok) {
             rv$dta <- res$value
             rec$read <- signature
@@ -8480,7 +8483,7 @@ server <- function(input, output, session) {
       req(msgs_any_checked(), "html" %in% cfg$exports$validation_messages)
       tryCatch(
         do.call(DTAtools::write_validation_report, c(
-          list(rv$dta, file, overwrite = TRUE, quiet = TRUE),
+          list(dta_report_document(rv$dta, rv$status), file, overwrite = TRUE, quiet = TRUE),
           dta_app_export_args(cfg)[c("document_name", "organisation", "organisation_unit")]
         )),
         error = function(e) {
@@ -10031,6 +10034,7 @@ server <- function(input, output, session) {
 
     new_uploads <- list()
     recheck <- character(0) # datasets whose data survived a changed spec
+    dropped <- character(0) # files the new document no longer takes
     new_status <- stats::setNames(rep("pending", length(new_names)), new_names)
     for (nm in new_names) {
       if (!(nm %in% old_names)) next # brand-new dataset -> fresh, pending
@@ -10139,6 +10143,23 @@ server <- function(input, output, session) {
         S7::prop(new_md, "version_history") <- S7::prop(keep_md, "version_history")
         new_dta@metadata <- new_md
       }
+    }
+    # Whatever the applied document has no entry for any more was unloaded, and
+    # is named: the file is still on disk and nothing else says where it went.
+    kept <- unlist(lapply(unlist(new_uploads, recursive = FALSE), `[[`, "path"))
+    for (k in names(old_uploads)) {
+      nm <- sub("\\|\\|[^|]*$", "", k)
+      if (!nm %in% new_names) next # the dataset itself was taken out
+      for (rec in old_uploads[[k]]) {
+        if (isTRUE(rec$path %in% kept)) next
+        dropped <- c(dropped, sprintf("'%s' (%s)", rec$file, nm))
+      }
+    }
+    if (length(dropped) > 0) {
+      showNotification(
+        paste0("Unloaded, as no file entry takes them any more: ", paste(dropped, collapse = ", "), "."),
+        type = "warning", duration = NULL
+      )
     }
     rv$dta <- new_dta
     rv$structure <- build_structure(new_dta)
@@ -10742,7 +10763,7 @@ server <- function(input, output, session) {
   validation_report_html <- function() {
     args <- dta_app_export_args(cfg)
     dta_build_validation_report(
-      rv$dta, rv$status,
+      dta_report_document(rv$dta, rv$status), rv$status,
       document_name = args$document_name, organisation = args$organisation,
       organisation_unit = args$organisation_unit,
       findings = findings_now()
