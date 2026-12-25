@@ -684,6 +684,62 @@ deviations:
       R/streamingValidation.R (validate_file_stream, dta_validate_table_stream)
     opened: 2026-12-24
 
+  - id: DEV-070
+    title: Zero bytes in a SAS transport file were read as rows
+    status: closed
+    severity: major
+    affects: [REQ-CONT-036]
+    observed: >
+      A transport file with 800 zero bytes appended, or with its last 8000 bytes
+      overwritten with zero bytes, was read with rows whose text is missing and
+      whose numbers are 0, and passed the check when the text columns were
+      nullable. A zero byte inside a text value cut the value short, and a file
+      cut inside a row lost that row without a word.
+    expected: >
+      REQ-CONT-036: such a file is refused with class dta_xpt_read_error.
+    impact: >
+      A delivery damaged by an interrupted or preallocated copy passed as
+      complete, with zeros in place of the delivered numbers.
+    workaround: >
+      Declare a text column of the dataset nullable false.
+    resolution: >
+      Closed by reading the observation bytes before the values are accepted.
+      OQ-CONT-071 and OQ-CONT-072 assert the corrected behaviour.
+    reference: >
+      R/containerFiles.R (dta_xpt_check_observations);
+      tests/test-OQ-CONT-xpt.R (OQ-CONT-071, OQ-CONT-072)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-071
+    title: The kind of a SAS date, datetime or time column was taken from haven, which missed or mistook many formats
+    status: closed
+    severity: major
+    affects: [REQ-FILE-037, REQ-CONT-005]
+    observed: >
+      With haven before 2.6.0 a datetime under DATEAMPMw.d was read as a date:
+      2025-08-15 14:30:00 became the text 5671857-02-14. Columns under MONYY,
+      YYMM, YEAR, JULIAN, WORDDATE, DTDATE, NLDATM, TOD and other SAS formats
+      stayed raw numbers. A datetime under TIMEAMPM was read as a time of
+      575246 hours.
+    expected: >
+      REQ-FILE-037: a column with a SAS date, datetime or time format is read as
+      the declared text, or as ISO 8601 text.
+    impact: >
+      A wrong date passed a SAS Date or SAS DateTime declaration without a
+      format. A true date under one of the other formats failed its SAS Date
+      declaration.
+    workaround: >
+      Ask for the column under DATE9., DATETIME20. or TIME8.
+    resolution: >
+      Closed by deciding the kind from the name of the stored format, against
+      the list SAS publishes. OQ-FILE-076 asserts the corrected behaviour.
+    reference: >
+      R/DTAFileSAS7BDAT-class.R (dta_sas_temporal_kind);
+      tests/test-OQ-FILE-sas7bdat.R (OQ-FILE-076)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
 limitations:
   - id: LIM-001
     title: A row whose every field is empty is dropped by the CSV reader
@@ -853,8 +909,8 @@ limitations:
 
   - id: LIM-013
     title: SAS transport members are found by their header records
-    affects: [REQ-CONT-003]
-    reference: R/containerFiles.R (dta_xpt_members)
+    affects: [REQ-CONT-003, REQ-CONT-018, REQ-CONT-036]
+    reference: R/containerFiles.R (dta_xpt_members, dta_xpt_expected_rows)
     consequence: >
       The transport format marks a new member only by its header records.
       Character values written on purpose to reproduce a member header, a
@@ -863,10 +919,17 @@ limitations:
       member is listed as unused. A file that a type: xpt entry names directly
       is never split, so it is refused instead. Version 5 files record neither
       a member count nor an observation count, so a file cut exactly at a
-      member boundary, or at a record boundary inside a member's observations,
-      reads as a library with fewer members or rows; a gzip stream that ends
-      early at such a point does the same. Every other cut is refused, and no
-      cut gives a member more rows than it has.
+      member boundary, or inside a member's observations where an 80-byte
+      record and a row both end (or the bytes left of the last row are all
+      blank), reads as a library with fewer members or rows; a gzip stream that
+      ends early at such a point does the same. A version 8 file cut there does
+      so too, without a message, although its header announces more rows than it
+      holds: the count is ignored, because the LOC2XPT macro SAS publishes
+      counts observations marked for deletion, which it does not write, so a
+      sound file whose rows fill whole 80-byte records can announce too many.
+      Every other cut is refused, and no
+      cut gives a member more rows than it has. Compare the number of rows read
+      with the number the sender states.
 
   - id: LIM-014
     title: Extracted members stay on disk while they are used
@@ -1404,3 +1467,33 @@ limitations:
       values: [007, "A"] permits 7 and A and rejects the delivered text 007,
       and 1.10 is permitted as 1.1. Write numbers without leading zeros, and
       quote every permitted value that is text.
+
+  - id: LIM-090
+    title: Zero bytes among the numeric values of a transport file read as zeros
+    affects: [REQ-CONT-036]
+    reference: R/containerFiles.R (dta_xpt_check_observations); tests/test-OQ-CONT-xpt.R (OQ-CONT-072)
+    consequence: >
+      A transport file stores the number 0 as eight zero bytes. A part of the
+      file that was overwritten with zero bytes is found by the character
+      variables it hits, whose values are never zero bytes. In a file with
+      numeric variables only, or where the damage hits numeric values only, it
+      reads as zeros in place of the delivered numbers. Zero bytes appended to a
+      version 5 file with numeric variables only read as further rows of zeros;
+      a version 8 file is refused then, because its header announces the number
+      of rows. Two version 8 files with numeric variables only are read all the
+      same. When other data follow the zero bytes, all of it is read as rows,
+      because the header may announce too few. When the header announces 0 rows,
+      the zero bytes are read as rows of zeros, because 0 also stands for a
+      number the writer did not know. Compare the checksum or the number of rows with the sender's.
+
+  - id: LIM-091
+    title: A SAS datetime under TOD, TIMEAMPM, NLTIME or NLTIMAP is read as a time when the whole column lies on 1960-01-01
+    affects: [REQ-FILE-037]
+    reference: R/DTAFileSAS7BDAT-class.R (dta_sas_temporal_kind); tests/test-OQ-FILE-sas7bdat.R (OQ-FILE-076)
+    consequence: >
+      SAS shows a time and the time part of a datetime alike under the formats
+      TOD, TIMEAMPM, NLTIME and NLTIMAP, and the file does not say which of the two a column holds. A column with a
+      value of 86400 seconds or more, or -86400 or less, is read as datetimes,
+      any other as times. Datetimes that all lie within a day of 1960-01-01
+      00:00:00 are therefore read as times, and durations of a day or more
+      under these formats as datetimes; under TIME they stay durations.
