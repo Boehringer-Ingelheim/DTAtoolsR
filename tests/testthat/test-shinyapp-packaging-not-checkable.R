@@ -265,7 +265,7 @@ test_that("a passed dataset is no pass in the list, the button, the report or th
     expect_false(grepl("VALIDATION FAILED", html, fixed = TRUE))
     expect_match(html, "Not checkable: ", fixed = TRUE)
     expect_match(html, nck_cause, fixed = TRUE)
-    expect_match(html, "could not be checked, so this DTA cannot be reported as passed", fixed = TRUE)
+    expect_match(html, "could not be checked, so this Data Transfer Agreement cannot be reported as passed", fixed = TRUE)
 
     # The sidebar line, the dataset's own chip, the loaded files, the status bar.
     panel <- ui_text(output$delivery_panel)
@@ -424,7 +424,7 @@ test_that("a report built without findings is incomplete when the check cannot r
   expect_identical(lengths(regmatches(html, gregexpr("<li>Not checkable: ", html, fixed = TRUE))), 3L)
   expect_false(grepl("Not verified: ", html, fixed = TRUE))
   expect_false(grepl("Not inside its container: ", html, fixed = TRUE))
-  expect_match(html, "could not be checked, so this DTA cannot be reported as passed", fixed = TRUE)
+  expect_match(html, "could not be checked, so this Data Transfer Agreement cannot be reported as passed", fixed = TRUE)
   expect_match(html, "packaging not checkable for 3 datasets", fixed = TRUE)
   # The cause is user-controlled text: it is escaped, never markup.
   expect_match(html, "boom &lt;i&gt;x&lt;/i&gt; &amp; y", fixed = TRUE)

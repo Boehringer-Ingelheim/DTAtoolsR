@@ -247,7 +247,7 @@ test_that("OQ-APP-062 | data_types.default is read as SAS or R in any letter cas
   }
 })
 
-test_that("OQ-APP-063 | an existing column opens with its own backend, type, format and length whatever the default is, saving it unchanged keeps them, and a column with no type opens with the default | REQ-APP-053", {
+test_that("OQ-APP-063 | an existing column opens with its own backend, type, format and length whatever the default is, saving it unchanged keeps them, and a column with no type opens in the default type system and keeps none | REQ-APP-053", {
   app <- qapp_skip_unless_app_installed()
   doc <- bka_write(bka_tabular)
   # What the form shows, and what the column is declared with before and after.
@@ -294,10 +294,12 @@ test_that("OQ-APP-063 | an existing column opens with its own backend, type, for
       session$setInputs(col_edit_click = match("UNTYPED", bka_ids))
       html <- bka_html(output$col_modal_body)
       qa_step(
-        sprintf("a column with no type opens as the text type of the default %s", default),
-        if (default == "R") c(backend = "R", type = "character") else c(backend = "SAS", type = "Char"),
-        bka_shown(html)[c("backend", "type")]
+        sprintf("a column with no type opens in the default %s with no type chosen", default),
+        c(backend = default, type = ""), bka_shown(html)[c("backend", "type")]
       )
+      do.call(session$setInputs, bka_report(html))
+      session$setInputs(col_save = n + 1L)
+      qa_step("saved unchanged it still has none", c(type = "", format = "", length = ""), bka_declared(rv$dta, "mixed", "UNTYPED"))
     })
   }
 })

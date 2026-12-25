@@ -456,6 +456,8 @@ resolve_template_dataset_path <- function(ref, template_path) {
 #     label: "Yes"
 #   - value: "no"
 #     label: "No"
+# A bare choice may be a number or a boolean too. An entry without a value of one
+# text, number or boolean is no choice.
 dta_template_choices <- function(opt) {
   ch <- opt$choices %||% list()
   if (length(ch) == 0) {
@@ -464,9 +466,13 @@ dta_template_choices <- function(opt) {
   if (is.character(ch)) {
     return(stats::setNames(ch, ch))
   }
-  # list entries
-  vals <- vapply(ch, function(x) as.character(x$value %||% ""), character(1))
-  labs <- vapply(ch, function(x) as.character(x$label %||% x$value %||% ""), character(1))
+  text <- function(x) {
+    if (!is.atomic(x) || length(x) != 1L || is.na(x)) "" else dta_values_as_text(x)
+  }
+  ch <- unname(as.list(ch))
+  vals <- vapply(ch, function(x) text(if (is.list(x)) x[["value"]] else x), character(1))
+  labs <- vapply(ch, function(x) text(if (is.list(x)) x[["label"]]), character(1))
+  labs <- ifelse(nzchar(labs), labs, vals)
   ok <- nzchar(vals)
   stats::setNames(vals[ok], labs[ok])
 }
@@ -853,24 +859,27 @@ collect_option_effects <- function(opt, selected_value) {
     out <- list(list(path = as.character(opt[["target"]]), value = "__selection__"))
   }
   if (length(eff) > 0) {
-    hit <- NULL
-    for (k in effect_key_candidates(selected_value)) {
-      if (!is.null(eff[[k]])) {
-        hit <- eff[[k]]
-        break
+    hits <- list()
+    # Every value of a selection (a `default:` may list several) has its branch.
+    for (value in if (length(selected_value) > 0) as.list(selected_value) else list(NULL)) {
+      hit <- NULL
+      for (k in effect_key_candidates(value)) {
+        if (!is.null(eff[[k]])) {
+          hit <- eff[[k]]
+          break
+        }
       }
+      if (is.null(hit) && !is.null(eff[["__selection__"]])) {
+        # Custom or unlisted values from text and select inputs.
+        hit <- eff[["__selection__"]]
+      }
+      if (is.null(hit) && dta_template_is_op(eff)) {
+        # A single operation written directly as a map, not keyed by value.
+        hit <- eff
+      }
+      hits <- c(hits, dta_template_op_list(hit))
     }
-    if (is.null(hit) && !is.null(eff[["__selection__"]])) {
-      # Custom or unlisted values from text and select inputs.
-      hit <- eff[["__selection__"]]
-    }
-    if (is.null(hit) && dta_template_is_op(eff)) {
-      # A single operation written directly as a map, not keyed by value.
-      hit <- eff
-    }
-    if (!is.null(hit)) {
-      out <- c(out, dta_template_op_list(hit))
-    }
+    out <- c(out, unique(hits))
   }
 
   if (length(opt$effects_all %||% list()) > 0) {
@@ -1098,6 +1107,15 @@ apply_template_expressions <- function(dta, study_fallback = NULL) {
 
   dta@metadata <- md
   dta
+}
+
+# One inline dataset body, tokens and bindings already resolved, as a dataset. It
+# goes through YAML text so that it is read, and checked, as a dataset file is.
+dta_template_inline_dataset <- function(ref) {
+  tf <- tempfile(fileext = ".yaml")
+  on.exit(unlink(tf), add = TRUE)
+  writeLines(dta_as_yaml(ref), tf, useBytes = TRUE)
+  DTAtools::read_dataset_from_yaml(tf)
 }
 
 # Build a new DTA object from a creation template + selected option values.
@@ -1401,10 +1419,7 @@ create_dta_from_template <- function(template_def, template_path, selections = l
           ds <- DTAtools::read_dataset_from_yaml(p)
         } else if (is.list(ref)) {
           ref <- resolve_dataset_tokens(ref, token_env, ref$id)
-          tf <- tempfile(fileext = ".yaml")
-          yaml_txt <- yaml::as.yaml(ref, indent = 2, line.sep = "\n")
-          writeLines(yaml_txt, tf, useBytes = TRUE)
-          ds <- DTAtools::read_dataset_from_yaml(tf)
+          ds <- dta_template_inline_dataset(ref)
         }
 
         if (is.null(ds)) {

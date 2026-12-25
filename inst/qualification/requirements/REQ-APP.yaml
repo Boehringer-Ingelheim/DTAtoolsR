@@ -874,7 +874,8 @@ requirements:
       column declared R character with the length 12 as the backend R, the
       type character and the length 12; each in a configuration that prefers
       SAS and in one that prefers R. A column that declares no type shall open
-      with the preselected backend and its text type (REQ-APP-051).
+      with the preselected backend (REQ-APP-051) and no type chosen, and saving
+      the form unchanged shall leave it without one.
     risk: high
     category: integrity
     covers: [run_dta_app]
@@ -1331,3 +1332,39 @@ requirements:
     notes: >
       The engine reads such a bound as an ISO date and does not evaluate a rule
       whose bound is anything else, so the editor saved a rule that never ran.
+
+  - id: REQ-APP-084
+    text: >
+      The YAML the application shows for a document or a dataset, applied
+      unchanged, shall give the same specification: every number of a rule and
+      every numeric permitted value the same double as long as 15 significant
+      digits write it, and the missing member of an in list still a member. A
+      dataset written out in a creation template shall reach the document built
+      from it with the same numbers.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: >
+      inst/shiny/dta_app/R/utils_dta.R (dta_as_yaml, .dta_compact);
+      inst/shiny/dta_app/R/template_core.R (dta_template_inline_dataset)
+
+  - id: REQ-APP-085
+    text: >
+      Saving the column form without a change to its permitted values or its
+      pattern shall leave both exactly as they were: a space at an end of a
+      value, a line break in a value or in the pattern (a carriage return
+      included), an empty value wherever it stands and every digit of a number
+      included, also when the column declares no type. Unchanged means that the
+      box holds the text a browser makes of what it was given: each line break
+      as a line feed, without one that comes first in the box. When a line is
+      added, the values whose lines still stand shall be kept as they were and
+      the new one trimmed. A changed list of a column that has a value the form
+      cannot show on one line (one with a line break, or an empty one) shall be
+      refused with a message, and the document left as it was; removing the
+      blank line of an empty value is such a change.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: >
+      inst/shiny/dta_app/R/utils_dta.R (dta_box_unchanged, dta_values_from_lines,
+      dta_set_column); inst/shiny/dta_app/app.R (col_modal_body, col_save)

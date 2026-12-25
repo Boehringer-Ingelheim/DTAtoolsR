@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "DTAtools template library file",
   "description": "Shape of the four YAML file kinds of a DTAtools template library (creation template, dataset template, party profile, vocabulary), selected by `kind`. An editor aid only: validate_template() and lint_template_repo() stay authoritative for everything that needs more than the shape of one file (inheritance, cycles, tokens, file placement, the dry run).",
-  "$comment": "Hand-written from the readers in inst/shiny/dta_app/R (template_core.R, dataset_template.R, party_profiles.R, vocabulary.R, template_inherit.R). The kinds come from dta_template_all_kinds() in template_index.R. Closed (additionalProperties: false) only at the root of each kind and where the engine itself closes; open wherever the engine reads keys by name without checking the rest. The keys of a dataset, a column and a row label are those the package readers accept (dta_dataset_keys(), DTAColumnSpec()), plus the template engine's values_from and the merge keys remove, as, options and patch. So are the keys of a file entry (dta_file_entry_keys()), of the mappings nested in metadata and in a party profile (.dta_metadata_keys) and of a patch (dta_template_patch_keys). Booleans accept a string as well because R reads yes/no/on/off as booleans (YAML 1.1) while editors read them as strings (YAML 1.2). Tests: tests/testthat/test-templateLibrarySchema.R.",
+  "$comment": "Hand-written from the readers in inst/shiny/dta_app/R (template_core.R, dataset_template.R, party_profiles.R, vocabulary.R, template_inherit.R). The kinds come from dta_template_all_kinds() in template_index.R. Closed (additionalProperties: false) only at the root of each kind and where the engine itself closes; open wherever the engine reads keys by name without checking the rest. The keys of a dataset, a column and a row label are those the package readers accept (dta_dataset_keys(), DTAColumnSpec()), plus the template engine's values_from and the merge keys remove, as, options and patch. So are the keys of a file entry (dta_file_entry_keys()), of the mappings nested in metadata and in a party profile (.dta_metadata_keys) of a patch (dta_template_patch_keys), of a values_from mapping and of a vocabulary slot (dta_values_from_keys, dta_vocabulary_slot_keys, plus the merge key remove). Booleans accept a string as well because R reads yes/no/on/off as booleans (YAML 1.1) while editors read them as strings (YAML 1.2). Tests: tests/testthat/test-templateLibrarySchema.R.",
   "type": "object",
   "required": ["kind"],
   "properties": {
@@ -651,7 +651,7 @@
         "examples": {},
         "description": {},
         "colclass": {},
-        "values_from": { "description": "Binds the column to a vocabulary; resolved when a document is created." }
+        "values_from": { "$ref": "#/definitions/values_from" }
       }
     },
 
@@ -671,7 +671,7 @@
         "examples": {},
         "description": {},
         "colclass": {},
-        "values_from": { "description": "Binds the column to a vocabulary; resolved when a document is created." },
+        "values_from": { "$ref": "#/definitions/values_from" },
         "header": {}
       }
     },
@@ -730,9 +730,22 @@
       }
     },
 
+    "values_from": {
+      "description": "Binds the column to a vocabulary; resolved when a document is created. A reference (id, id@version, id@latest), or a mapping of vocabulary, field, include and exclude.",
+      "type": ["string", "object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "vocabulary": { "$ref": "#/definitions/ref" },
+        "field": { "enum": ["code", "label"] },
+        "include": { "type": ["string", "number", "array"], "description": "Only these codes are permitted." },
+        "exclude": { "type": ["string", "number", "array"], "description": "These codes are not permitted." }
+      }
+    },
+
     "vocabulary_slot": {
       "type": "object",
       "required": ["id"],
+      "additionalProperties": false,
       "properties": {
         "id": { "$ref": "#/definitions/id" },
         "label": { "type": "string" },
@@ -744,7 +757,8 @@
         "include": { "type": ["string", "number", "array"] },
         "exclude": { "type": ["string", "number", "array"] },
         "default": { "type": ["string", "number", "array"] },
-        "min": { "type": "integer", "minimum": 0 }
+        "min": { "type": "integer", "minimum": 0 },
+        "remove": { "$ref": "#/definitions/flag", "description": "true drops the inherited slot of this id." }
       }
     }
   }

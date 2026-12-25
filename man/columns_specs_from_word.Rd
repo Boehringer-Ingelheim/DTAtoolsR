@@ -30,12 +30,17 @@ A description cell may carry markers on their own lines:
 \code{#@values: a;b;c} gives the permitted values (separated by
 \code{value_sep}) and \code{#@pattern: <regex>} gives a pattern. The
 marker lines are removed from the stored description; its other lines are
-kept.}
+kept.
+A value or a pattern in double quotes is taken as it stands between them,
+spaces included, with a doubled quote inside for one quote; unquoted, the
+spaces and one quote at either end are dropped. \code{\link[=export_specs_table]{export_specs_table()}}
+writes the quotes where they are needed.}
 
 \item{value_sep}{Character. Separator dividing the values. Default: ";"}
 }
 \value{
-A DTAColumnSpecCollection object.
+A DTAColumnSpecCollection object without rules: a specification table
+holds none, so the rules of the collection it was written from are not in it.
 }
 \description{
 Parses a table in a Word document into a DTAColumnSpecCollection. The table

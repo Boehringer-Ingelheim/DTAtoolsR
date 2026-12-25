@@ -634,6 +634,14 @@ test_that("dataset_template_selection_values() prefers a selection over the opti
   expect_equal(fn(def, list()), list(vendor_name = "Default Corp"))
 })
 
+test_that("dataset_template_selection_values() takes every value of a default that lists several", {
+  fn <- app_fn("dataset_template_selection_values")
+  def <- list(options = list(
+    list(id = "codes", type = "text", target = "dataset.columns.X.values", default = c("A", "B"))
+  ))
+  expect_identical(fn(def, list()), list(codes = c("A", "B")))
+})
+
 # ---- build_dataset_from_template ---------------------------------------------
 
 test_that("build_dataset_from_template() writes an option's selected value into the dataset", {
@@ -1346,4 +1354,24 @@ test_that("an option target and a set patch reach spaced and dotted columns thro
     names(ds_obj@specs@columns),
     c("Subject ID", "Visit Date (UTC)", "Wt. (kg)", "a", "a.b")
   )
+})
+
+test_that("a default that lists several values applies the effects of each", {
+  def <- list(
+    options = list(list(
+      id = "o", choices = list("a", "b"), default = list("a", "b"),
+      effects = list(
+        a = list(list(path = "dataset.label", value = "LA")),
+        b = list(list(path = "dataset.description", value = "DB"))
+      )
+    )),
+    dataset = list(
+      id = "ds1", type = "tabular", files = list(filename = "x.csv", type = "csv"),
+      columns = list(list(id = "X", type = "SAS Char"))
+    )
+  )
+  built <- app_fn("build_dataset_from_template")(def)
+  expect_true(built$ok, info = built$error)
+  expect_identical(built$value$dataset$label, "LA")
+  expect_identical(built$value$dataset$description, "DB")
 })

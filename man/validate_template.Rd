@@ -89,10 +89,14 @@ The \code{code} column takes these values. Errors (these fail \code{strict = TRU
 \code{parse_failed}, \code{version_unquoted}, \code{target_machine_owned},
 \code{vocab_slot_invalid}, \code{instantiate_failed}, \code{values_from_pattern},
 \code{values_from_invalid}, \code{values_from_terms_invalid}, \code{dataset_missing},
-\code{dataset_id_missing}, \code{dataset_field_invalid}, \code{column_spec_invalid} (a
+\code{dataset_id_missing}, \code{dataset_field_invalid}, \code{entry_id_missing} (an option,
+a party slot or a vocabulary slot without an \code{id}, which is dropped when the
+template is used), \code{column_spec_invalid} (a
 column of a dataset template that \code{DTAColumnSpec()} rejects, such as an
 example longer than its declared length), \code{vocabulary_invalid},
-\code{vocabulary_extends_failed}, \code{no_templates}, \code{template_misplaced} (a
+\code{vocabulary_extends_failed} (an inheritance cycle or a chain that is too long,
+or a \verb{remove_terms:} code the parent does not have, reported on the file that
+wrote it), \code{no_templates}, \code{template_misplaced} (a
 template file outside the folder of its kind), \code{library_subfolder_given}
 (\code{path} is itself one of the kind folders),
 \code{dataset_entry_unknown_key} (a creation template's \verb{datasets:} entry writes
@@ -160,11 +164,14 @@ judged on the dataset it builds, after patching, so a patch there clears it),
 \code{token_unknown} (a \verb{$\{...\}} placeholder in a creation or dataset template
 other than \verb{$\{today\}}, \verb{$\{version\}}, \verb{$\{study.id\}}, \verb{$\{study.protocol_id\}}
 and their file-name forms \verb{$\{study.id_underscore\}} and
-\verb{$\{study.protocol_id_underscore\}}, or a \verb{$\{version\}} inside a dataset, either
-of which is left in the document as literal text), \code{study_token_unanswered}
+\verb{$\{study.protocol_id_underscore\}}, or a \verb{$\{version\}} inside a dataset or in
+\code{metadata.study}, either of which is left in the document as literal text),
+\code{study_token_unanswered}
 (a dataset or metadata value uses one of the study tokens but no option and
 no base metadata of the template supplies that study field, so a new
-document cannot be created),
+document cannot be created), \code{version_token_unanswered} (the metadata uses
+\verb{$\{version\}} but nothing in the template sets the version of the document, so
+the placeholder is replaced with nothing),
 \code{extends_unresolved}, \code{extends_cycle}, \code{mixin_unresolved} (a \verb{mixins:}
 reference that does not resolve within the directory; a warning for the
 same reason as \code{extends_unresolved}), \code{sealed_violation},

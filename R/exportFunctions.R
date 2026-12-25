@@ -9,6 +9,18 @@
 #' table and the same text in a data file are the same number; see there for
 #' what that reader gets wrong and for the readers of the other inputs. The
 #' Length cell is written in plain digits (`1000`, not `1,000`).
+#'
+#' The table holds the columns only: the rules of the collection are not written,
+#' and [columns_specs_from_word()] returns a collection without rules. Write the
+#' specification with [write_columns_to_yaml()] or [write_columns_to_json()] to
+#' keep them, or the whole agreement with [write_dta()], which lists them.
+#'
+#' The permitted values and the pattern stand in the Description cell, on lines
+#' that start with `#@values:` and `#@pattern:`. A value or pattern that the
+#' reader would otherwise change (a quote or a space at an end, a semicolon in a
+#' value) is written in double quotes. One that holds a line break or a character
+#' Word cannot hold, and a description, value or pattern that holds the text
+#' `#@values:` or `#@pattern:`, is an error of class `dta_word_export_error`.
 #' @importFrom yaml read_yaml
 #' @importFrom dplyr any_of everything where
 #' @importFrom cli cli_alert_success cli_abort
@@ -104,8 +116,21 @@ export_specs_table <- function(
     }
 
     if (!is.null(pattern)) {
-      pattern_line <- paste0("\n#@pattern: ", pattern)
+      pattern_line <- paste0("\n#@pattern: ", dta_word_quote_values(pattern, spec@id, what = "pattern"))
       desc <- paste(desc, pattern_line, sep = "\n")
+    }
+
+    # The reader finds a marker wherever it stands in the cell, so one inside
+    # the column's own texts would be read as a constraint, or hide the real one.
+    if (any(grepl("#@(values|pattern):", c(spec@description, unlist(values), pattern)))) {
+      cli::cli_abort(
+        c(
+          "The description, a permitted value or the pattern of column {.field {spec@id}} holds {.val #@values:} or {.val #@pattern:}.",
+          x = "These mark a column's constraints in its Description cell, so the cell could not be read back.",
+          i = "Remove that text from the column."
+        ),
+        class = "dta_word_export_error"
+      )
     }
 
     desc
@@ -362,14 +387,16 @@ write_metadata <- function(file, table, write_to_file, quiet = FALSE) {
 # break cannot sit on a tag line at all, and a control character other than the
 # tab (a form feed, say), or U+FFFE or U+FFFF, cannot be written into a Word
 # document: all are refused. A number is written by dta_display_number().
-dta_word_quote_values <- function(values, id) {
+# A pattern (`what = "pattern"`) is quoted the same way, but is alone on its line,
+# so a semicolon in it separates nothing.
+dta_word_quote_values <- function(values, id, what = "permitted value") {
   values <- if (is.numeric(values)) dta_display_number(values) else as.character(values)
   if (any(grepl("[\r\n]", values))) {
     cli::cli_abort(
       c(
-        "A permitted value of column {.field {id}} holds a line break.",
-        x = "A Word cell carries the values of a column on one line, so it cannot be written and read back.",
-        i = "Remove the line break from the value."
+        "A {what} of column {.field {id}} holds a line break.",
+        x = "A Word cell carries the {what}s of a column on one line, so it cannot be written and read back.",
+        i = "Remove the line break from the {what}."
       ),
       class = "dta_word_export_error"
     )
@@ -382,9 +409,9 @@ dta_word_quote_values <- function(values, id) {
     code <- sprintf("U+%04X", utf8ToInt(control[[1L]]))
     cli::cli_abort(
       c(
-        "A permitted value of column {.field {id}} holds the character {code}, which a Word document cannot hold.",
-        x = "A Word document cannot hold it, so the value cannot be written and read back.",
-        i = "Remove that character from the value."
+        "A {what} of column {.field {id}} holds the character {code}, which a Word document cannot hold.",
+        x = "The {what} could not be written and read back.",
+        i = "Remove that character from the {what}."
       ),
       class = "dta_word_export_error"
     )
@@ -393,7 +420,8 @@ dta_word_quote_values <- function(values, id) {
   # dta_word_split_values()): white space of every kind dropped before it, the
   # usual blanks after it, one quote at either end.
   plain <- gsub("^[\"']|[\"']$", "", trimws(sub("^[[:space:]]+", "", values)))
-  needs_quotes <- !nzchar(values) | values != plain | grepl(";", values, fixed = TRUE)
+  needs_quotes <- !nzchar(values) | values != plain |
+    (what != "pattern" & grepl(";", values, fixed = TRUE))
   values[needs_quotes] <- paste0("\"", gsub("\"", "\"\"", values[needs_quotes], fixed = TRUE), "\"")
   values
 }

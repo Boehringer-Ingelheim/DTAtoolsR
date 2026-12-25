@@ -378,15 +378,17 @@ resolve_vocabulary_inheritance <- function(def, resolve_ref, .depth = 0L, .seen 
   terms <- parent$terms %||% list()
 
   remove <- as.character(def$remove_terms %||% character(0))
-  if (length(remove) > 0 && length(terms) > 0) {
+  if (length(remove) > 0) {
     codes <- vapply(terms, function(t) t$code, character(1))
     missing <- setdiff(remove, codes)
     if (length(missing) > 0) {
       # A stale remove_terms entry is how a child silently stops removing
       # anything after the parent renames a code -- worth a warning, not an
       # abort, because the resulting vocabulary is still coherent.
+      # validate_template() reports it as an error of the file that wrote it.
       cli::cli_warn(
-        "Vocabulary {.val {def$id}}: {.field remove_terms} names {length(missing)} code{?s} not present in {.val {parent$id}} ({.val {missing}})."
+        "Vocabulary {.val {def$id}}: {.field remove_terms} names {length(missing)} code{?s} not present in {.val {parent$id}} ({.val {missing}}).",
+        class = "dta_vocabulary_remove_unknown", vocabulary = own_key
       )
     }
     terms <- terms[!(codes %in% remove)]
@@ -627,6 +629,12 @@ normalise_values_from <- function(x, column_id = "<column>") {
     return(list(vocabulary = ref, field = "code", include = character(0), exclude = character(0)))
   }
 
+  # A misspelt `exclude:` would leave the excluded codes permitted.
+  dta_template_check_keys(
+    x, dta_values_from_keys,
+    paste0("values_from of column '", column_id, "'")
+  )
+
   # `x[["vocabulary"]]`, NOT `x$vocabulary` -- `x` here is the raw
   # `values_from:` mapping straight off yaml::read_yaml(); see the `$` vs
   # `[[` rule in utils_dta.R.
@@ -637,7 +645,7 @@ normalise_values_from <- function(x, column_id = "<column>") {
     )
   }
 
-  field <- as.character(x$field %||% "code")
+  field <- as.character(x[["field"]] %||% "code")
   if (!(field %in% c("code", "label"))) {
     cli::cli_abort(
       "Column {.val {column_id}}: {.field values_from.field} must be {.val code} or {.val label}, got {.val {field}}."
@@ -647,8 +655,8 @@ normalise_values_from <- function(x, column_id = "<column>") {
   list(
     vocabulary = ref,
     field = field,
-    include = as.character(x$include %||% character(0)),
-    exclude = as.character(x$exclude %||% character(0))
+    include = as.character(x[["include"]] %||% character(0)),
+    exclude = as.character(x[["exclude"]] %||% character(0))
   )
 }
 
@@ -729,6 +737,13 @@ vocabulary_slot_target_parts <- function(target) {
   list(dataset = m[[2]], column = m[[4]], segment = m[[3]])
 }
 
+# The keys of a `values_from:` mapping, and of one entry of `vocabulary_slots:`.
+dta_values_from_keys <- c("vocabulary", "field", "include", "exclude")
+dta_vocabulary_slot_keys <- c(
+  "id", "label", "description", "target", "vocabulary", "field", "mode",
+  "include", "exclude", "default", "min", "remove"
+)
+
 # Normalise a template's `vocabulary_slots:`, filling in defaults and rejecting
 # a malformed slot immediately.
 #
@@ -737,8 +752,11 @@ vocabulary_slot_target_parts <- function(target) {
 # comment there for why a per-item warning would make the behaviour untestable.
 normalise_vocabulary_slots <- function(slots) {
   slots <- slots %||% list()
+  # `remove: true` drops an inherited slot. In a template that inherits none it
+  # reaches this point, and there is nothing to drop and none to offer.
+  slots <- Filter(function(slot) !(is.list(slot) && isTRUE(slot[["remove"]])), slots)
 
-  ids <- vapply(slots, function(slot) as.character(slot$id %||% ""), character(1))
+  ids <- vapply(slots, function(slot) as.character(slot[["id"]] %||% ""), character(1))
   missing_id <- !nzchar(ids)
   if (any(missing_id)) {
     n <- sum(missing_id)
@@ -751,8 +769,9 @@ normalise_vocabulary_slots <- function(slots) {
   for (i in seq_along(slots)) {
     slot <- slots[[i]]
     id <- ids[[i]]
+    dta_template_check_keys(slot, dta_vocabulary_slot_keys, paste0("vocabulary slot '", id, "'"))
 
-    target <- as.character(slot$target %||% "")
+    target <- as.character(slot[["target"]] %||% "")
     parts <- vocabulary_slot_target_parts(target)
     if (is.null(parts)) {
       cli::cli_abort(c(
@@ -773,29 +792,29 @@ normalise_vocabulary_slots <- function(slots) {
       cli::cli_abort("Vocabulary slot {.val {id}} must name a {.field vocabulary}.")
     }
 
-    mode <- as.character(slot$mode %||% "closed")
+    mode <- as.character(slot[["mode"]] %||% "closed")
     if (!(mode %in% c("closed", "open"))) {
       cli::cli_abort(
         "Vocabulary slot {.val {id}} has an invalid {.field mode} {.val {mode}}; must be 'closed' or 'open'."
       )
     }
 
-    field <- as.character(slot$field %||% "code")
+    field <- as.character(slot[["field"]] %||% "code")
     if (!(field %in% c("code", "label"))) {
       cli::cli_abort(
         "Vocabulary slot {.val {id}} has an invalid {.field field} {.val {field}}; must be 'code' or 'label'."
       )
     }
 
-    min_n <- suppressWarnings(as.integer(slot$min %||% 0L))
+    min_n <- suppressWarnings(as.integer(slot[["min"]] %||% 0L))
     if (is.na(min_n) || min_n < 0L) {
       cli::cli_abort("Vocabulary slot {.val {id}} has an invalid {.field min}; must be a non-negative whole number.")
     }
 
     out[[length(out) + 1L]] <- list(
       id = id,
-      label = as.character(slot$label %||% id),
-      description = as.character(slot$description %||% ""),
+      label = as.character(slot[["label"]] %||% id),
+      description = as.character(slot[["description"]] %||% ""),
       target = target,
       dataset = parts$dataset,
       column = parts$column,
@@ -803,9 +822,9 @@ normalise_vocabulary_slots <- function(slots) {
       vocabulary = vocab_ref,
       field = field,
       mode = mode,
-      include = as.character(slot$include %||% character(0)),
-      exclude = as.character(slot$exclude %||% character(0)),
-      default = as.character(slot$default %||% character(0)),
+      include = as.character(slot[["include"]] %||% character(0)),
+      exclude = as.character(slot[["exclude"]] %||% character(0)),
+      default = as.character(slot[["default"]] %||% character(0)),
       min = min_n
     )
   }

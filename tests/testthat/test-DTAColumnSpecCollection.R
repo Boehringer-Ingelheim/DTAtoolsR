@@ -240,12 +240,13 @@ test_that("a key that merely begins with columns or rules is not read as that se
     "columns:", "  - {id: A, type: SAS Num}",
     "rules_draft:", "  - {id: r, type: col_range, columns: A, min: 1}"
   ), yaml)
-  expect_length(suppressMessages(import_specs_from_yaml(yaml))@rules, 0L)
+  # Not read as `rules`, and not ignored either: the rules under it would be lost.
+  expect_error(import_specs_from_yaml(yaml), "rules_draft", class = "dta_dataset_unknown_key")
   writeLines(
     '{"columns": [{"id": "A", "type": "SAS Num"}], "rules_draft": [{"id": "r", "type": "col_range", "columns": "A", "min": 1}]}',
     json
   )
-  expect_length(import_specs_from_json(json)@rules, 0L)
+  expect_error(import_specs_from_json(json), "rules_draft", class = "dta_dataset_unknown_key")
 })
 
 test_that("the JSON Schema of a collection describes a row as an object that holds its columns and no other", {

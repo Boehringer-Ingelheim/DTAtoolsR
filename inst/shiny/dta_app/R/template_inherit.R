@@ -702,7 +702,7 @@ dta_template_entry_metadata_paths <- function(entry) {
       paths <- c(paths, names(op$set))
     } else {
       p <- as.character(op$path %||% "")
-      if (nzchar(p)) paths <- c(paths, p)
+      paths <- c(paths, p[!is.na(p) & nzchar(p)])
     }
   }
   unique(paths)

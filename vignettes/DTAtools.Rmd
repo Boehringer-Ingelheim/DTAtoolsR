@@ -38,8 +38,9 @@ reproducible, auditable data exchange.
 `DTAtools` stores specifications in human-readable **YAML** files and provides
 an R API to:
 
-1. **Import** column specifications and semantic rules from YAML (or Word documents),
-   reading each column in the type the specification declares for it.
+1. **Import** column specifications and semantic rules from YAML or JSON (column
+   specifications without rules also from a table in a Word document), reading each
+   column in the type the specification declares for it.
 2. **Validate** tabular data against those specifications — types, nullability, allowed values, regex patterns, and cross-column rules.
 3. **Inspect** validation results programmatically: which tables failed, which rows, which columns, which rules — and drill into individual errors with `inspect()`.
 4. **Export** tables to files (TSV/CSV, optionally gzip-compressed, with MD5 checksums).

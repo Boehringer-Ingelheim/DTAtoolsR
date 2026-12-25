@@ -1593,3 +1593,11 @@ test_that("a Markdown export that cannot carry its YAML says so", {
   expect_identical(out, "# Body")
   expect_match(said, "cannot serialise", fixed = TRUE)
 })
+
+test_that("the app offers a PDF exactly where the package finds an engine", {
+  local_mocked_bindings(.pandoc_pdf_engine = function() "typst", .package = "DTAtools")
+  expect_true(app_fn("has_pdf_engine")())
+  expect_identical(app_fn("dta_pandoc_pdf_engine")(), "typst")
+  local_mocked_bindings(.pandoc_pdf_engine = function() "", .package = "DTAtools")
+  expect_false(app_fn("has_pdf_engine")())
+})

@@ -3521,3 +3521,31 @@ test_that("OQ-EXPORT-088 | a number is written as the first of its roundings to 
     c("1", "4"), c(as.character(NROW(next_found)), as.character(next_found$row))
   )
 })
+
+test_that("OQ-EXPORT-095 | a pattern comes back from the Word table unchanged or is refused, and rules are not in the table | REQ-EXPORT-056", {
+  dir <- qa_tempdir()
+  specs <- function(pattern, ...) {
+    DTAColumnSpecCollection(columns = list(A = DTAColumnSpec(id = "A", type = "SAS Char", pattern = pattern, ...)))
+  }
+  path <- file.path(dir, "specs.docx")
+  for (pattern in c("\"A\"", "'A'", "^a$|^b ", " ^A$", "^a;b$", "^[0-9]+$")) {
+    export_specs_table(specs(pattern), path, overwrite = TRUE, quiet = TRUE)
+    qa_step("the pattern is read back as written", pattern, columns_specs_from_word(path)@columns$A@pattern)
+  }
+
+  refused <- file.path(dir, "refused.docx")
+  for (case in list(
+    specs("^a\nb$"), specs("^a$", description = "not a #@values: line"), specs(NULL, description = "See #@values: A;B")
+  )) {
+    cond <- tryCatch(export_specs_table(case, refused, quiet = TRUE), error = function(e) e)
+    qa_check("a text the cell cannot carry is refused by class", inherits(cond, "dta_word_export_error"))
+    qa_check("and no file is written", !file.exists(refused))
+  }
+
+  ruled <- DTAColumnSpecCollection(
+    columns = list(A = DTAColumnSpec(id = "A", type = "SAS Num")),
+    rules = list(DTARuleColRange(id = "r", columns = "A", min = 0, max = 1))
+  )
+  export_specs_table(ruled, path, overwrite = TRUE, quiet = TRUE)
+  qa_step("a collection with a rule comes back without one", 0L, length(columns_specs_from_word(path)@rules))
+})

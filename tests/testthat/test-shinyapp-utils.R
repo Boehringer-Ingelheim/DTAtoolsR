@@ -1323,3 +1323,12 @@ test_that("the validation summary leads with the document name and shows the org
   expect_true(grepl("Acme &lt;Pharma&gt; · Biometrics", html, fixed = TRUE))
   expect_false(grepl("<h1>Data Transfer Agreement</h1>", html, fixed = TRUE))
 })
+
+test_that("the validation summary calls the document by its configured name", {
+  html <- app_fn("dta_build_validation_report")(
+    app_fixture_dta(), status = list(clinical_data = "nodata"), document_name = "Data <Exchange> Plan"
+  )
+  expect_match(html, "<title>Data &lt;Exchange&gt; Plan - Validation Summary</title>", fixed = TRUE)
+  expect_match(html, "so this Data &lt;Exchange&gt; Plan cannot be reported as passed", fixed = TRUE)
+  expect_no_match(html, "DTA", fixed = TRUE, ignore.case = FALSE)
+})

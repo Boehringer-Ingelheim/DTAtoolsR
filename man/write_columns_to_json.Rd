@@ -25,6 +25,18 @@ or a range bound that has no more digits than that (\code{0.123456789012345}) is
 read back unchanged. A specification holding a number above
 \code{1.797693134862315e308} (the largest finite double included) is written with
 17 digits throughout.
+
+The open side of a range rule (\code{-Inf} or \code{Inf}) is written as the
+text \code{"-Inf"} or \code{"Inf"}, and a member of a condition's \code{in} or
+\code{not_in} list that matches a missing value as \code{null}. A logical
+\code{NA} inside a list (YAML \code{.na}) does not match one on every column:
+on a text column it is compared, and written, as the text \code{"NA"}; on a
+logical, date or time column it matches nothing and is left out. A list
+that JSON cannot write so that it selects the same values is an error of class
+\code{dta_json_export_error}: one that matches nothing at all for that reason,
+or one with an \code{NA} on a column without a type, where what it matches
+depends on the data. Write \code{NULL} (YAML \code{~}) for a missing
+value.
 }
 \examples{
 columns <- create_example_DTAColumnSpecCollection()

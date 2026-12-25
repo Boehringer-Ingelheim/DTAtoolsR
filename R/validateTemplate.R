@@ -433,6 +433,42 @@
   unique(paths[nzchar(paths)])
 }
 
+# What an option can write to the document metadata, over every branch: a list of
+# values named by their top-level metadata field. An option's label, description
+# and choice labels are shown to the author and written nowhere.
+.dta_template_option_metadata <- function(opt) {
+  if (!is.list(opt)) {
+    return(list())
+  }
+  engine <- .dta_template_engine_get
+  op_list <- engine("dta_template_op_list")
+  eff <- opt[["effects"]] %||% list()
+  branches <- if (engine("dta_template_is_op")(eff)) list(eff) else unname(as.list(eff))
+  ops <- unlist(lapply(c(branches, list(opt[["effects_all"]])), op_list), recursive = FALSE)
+  if (engine("dta_template_target_applies")(opt)) {
+    ops <- c(ops, list(list(path = opt[["target"]], value = "__selection__")))
+  }
+  out <- list()
+  for (op in ops) {
+    pairs <- if (!is.list(op)) {
+      list()
+    } else if (is.list(op[["set"]])) {
+      op[["set"]]
+    } else {
+      stats::setNames(list(op[["value"]]), as.character(op[["path"]] %||% "")[1])
+    }
+    for (path in grep("^metadata\\.[^.]", names(pairs), value = TRUE)) {
+      value <- pairs[[path]]
+      if (identical(value, "__selection__")) {
+        value <- c(opt[["default"]], unname(engine("dta_template_choices")(opt)))
+      }
+      field <- strsplit(path, ".", fixed = TRUE)[[1]][[2]]
+      out <- c(out, stats::setNames(list(value), field))
+    }
+  }
+  out
+}
+
 # The path(s) named by one branch of an `effects:`/`effects_all:` list -- each
 # entry is either `{path:, value:}` or `{set: {<path>: <value>, ...}}`, the
 # same two shapes collect_option_effects() (template_core.R) reads.
@@ -611,19 +647,25 @@
       )
     }
     # Known is not the same as known everywhere: ${version} is filled in only
-    # in the document metadata, never in a dataset body.
+    # in the document metadata, never in a dataset body nor in the study
+    # identity.
     bodies <- if (identical(kind, "dta_dataset_template")) {
       def[["dataset"]]
     } else {
       list(
         def[["datasets"]], def[["base"]][["datasets"]],
-        lapply(def[["variants"]][["choices"]] %||% list(), function(ch) ch[["datasets"]])
+        lapply(def[["variants"]][["choices"]] %||% list(), function(ch) ch[["datasets"]]),
+        def[["base"]][["metadata"]][["study"]],
+        lapply(def[["options"]] %||% list(), function(opt) {
+          written <- .dta_template_option_metadata(opt)
+          written[names(written) == "study"]
+        })
       )
     }
     if ("${version}" %in% .dta_template_unknown_tokens(bodies, setdiff(known, "${version}"))) {
       add(
         kind, id, version, "warning", "token_unknown",
-        "Placeholder ${version} is filled in only in the document metadata, so in a dataset it stays literal text."
+        "Placeholder ${version} is filled in only in the document metadata outside `study:`, so in a dataset or in the study identity it stays literal text."
       )
     }
   }
@@ -716,6 +758,11 @@
       if (is.list(choice)) .dta_template_own_entries(choice[["options"]]) else list()
     }), recursive = FALSE))
   }
+  rows <- c(rows, .dta_template_check_entry_ids(path, "dta_creation_template", id, version, list(
+    option = opts,
+    `party slot` = .dta_template_own_entries(def[["party_slots"]]),
+    `vocabulary slot` = .dta_template_own_entries(def[["vocabulary_slots"]])
+  )))
   if (is.list(opts)) {
     for (opt in opts) {
       for (p in .dta_template_option_targets(opt)) {
@@ -1174,6 +1221,12 @@
       )
     )
   }
+  if (.dta_template_version_unanswered(def)) {
+    found[[length(found) + 1L]] <- c(
+      "warning", "version_token_unanswered",
+      "The document metadata uses ${version}, but no option and no base metadata of this template sets the version of the document, so the placeholder is replaced with nothing. Set `base.metadata.version`, or add an option with `target: metadata.version`."
+    )
+  }
   # Lint only what built: a failed build is already instantiate_failed.
   # The class invariant keeps errors out of a built DTA, so in practice
   # these are the linter's warnings.
@@ -1294,6 +1347,19 @@
   out
 }
 
+# Whether the metadata a resolved definition writes holds ${version} while nothing
+# in it sets the version. A dataset is left out: the token is not filled in there.
+.dta_template_version_unanswered <- function(def) {
+  metadata <- def[["base"]][["metadata"]]
+  options <- def[["options"]] %||% list()
+  written <- c(metadata, unlist(lapply(options, .dta_template_option_metadata), recursive = FALSE))
+  # The study identity is the source of tokens; none is filled in there.
+  used <- any(grepl("${version}", unlist(written[names(written) != "study"], use.names = FALSE), fixed = TRUE))
+  version <- as.character(metadata[["version"]] %||% "")
+  targets <- unlist(lapply(options, .dta_template_option_targets), use.names = FALSE)
+  used && !any(nzchar(version)) && !"metadata.version" %in% targets
+}
+
 # The one wording for a dataset that declares no files, shared by the dataset
 # template check and the creation template's dry-run so the two cannot drift.
 .dta_template_no_files_message <- function(dataset_id) {
@@ -1331,6 +1397,25 @@
     collapse = " "
   )
   paste0(prefix, where, ": ", row$message)
+}
+
+# An option or a slot without a usable `id` is dropped when the template is
+# used: what it writes is never written, and a slot marked `required:` is never
+# asked for. `entries` is a list of entries per noun.
+.dta_template_check_entry_ids <- function(path, kind, id, version, entries) {
+  rows <- list()
+  for (noun in names(entries)) {
+    no_id <- vapply(entries[[noun]], function(entry) {
+      !is.list(entry) || length(entry[["id"]]) != 1L || !nzchar(as.character(entry[["id"]]))
+    }, logical(1))
+    for (i in which(no_id)) {
+      rows[[length(rows) + 1L]] <- .dta_template_row(
+        path, kind, id, version, "error", "entry_id_missing",
+        sprintf("The %s at position %d of those this file writes has no 'id', so it is dropped when the template is used.", noun, i)
+      )
+    }
+  }
+  rows
 }
 
 # The entries a file itself writes in a keyed collection section (`options:`,
@@ -1730,6 +1815,7 @@
   rows <- c(rows, .dta_template_check_bindings(path, id, version, ds_body, index_df))
   opts <- def[["options"]] %||% list()
   if (is.list(opts)) {
+    rows <- c(rows, .dta_template_check_entry_ids(path, "dta_dataset_template", id, version, list(option = opts)))
     for (opt in opts) {
       for (p in .dta_template_option_targets(opt)) {
         root <- strsplit(p, "\\.")[[1]][[1]]
@@ -1833,11 +1919,22 @@
   # Resolution itself can still abort -- a cycle, or a chain past the depth
   # limit -- and those are errors, not warnings: neither produces a usable
   # term list.
+  own_key <- paste0(vocab[["id"]], "@", vocab[["version"]])
   err <- tryCatch(
-    {
-      .dta_template_engine_get("resolve_vocabulary_inheritance")(vocab, resolver)
-      NULL
-    },
+    withCallingHandlers(
+      {
+        .dta_template_engine_get("resolve_vocabulary_inheritance")(vocab, resolver)
+        NULL
+      },
+      # A code `remove_terms:` misspells stays permitted. The app only warns;
+      # here it is an error, of the file that wrote it and not of its children.
+      dta_vocabulary_remove_unknown = function(w) {
+        if (identical(w$vocabulary, own_key)) {
+          add("error", "vocabulary_extends_failed", conditionMessage(w))
+        }
+        invokeRestart("muffleWarning")
+      }
+    ),
     error = function(e) e
   )
   if (!is.null(err)) {
@@ -2186,10 +2283,14 @@
 #' `parse_failed`, `version_unquoted`, `target_machine_owned`,
 #' `vocab_slot_invalid`, `instantiate_failed`, `values_from_pattern`,
 #' `values_from_invalid`, `values_from_terms_invalid`, `dataset_missing`,
-#' `dataset_id_missing`, `dataset_field_invalid`, `column_spec_invalid` (a
+#' `dataset_id_missing`, `dataset_field_invalid`, `entry_id_missing` (an option,
+#' a party slot or a vocabulary slot without an `id`, which is dropped when the
+#' template is used), `column_spec_invalid` (a
 #' column of a dataset template that `DTAColumnSpec()` rejects, such as an
 #' example longer than its declared length), `vocabulary_invalid`,
-#' `vocabulary_extends_failed`, `no_templates`, `template_misplaced` (a
+#' `vocabulary_extends_failed` (an inheritance cycle or a chain that is too long,
+#' or a `remove_terms:` code the parent does not have, reported on the file that
+#' wrote it), `no_templates`, `template_misplaced` (a
 #' template file outside the folder of its kind), `library_subfolder_given`
 #' (`path` is itself one of the kind folders),
 #' `dataset_entry_unknown_key` (a creation template's `datasets:` entry writes
@@ -2257,11 +2358,14 @@
 #' `token_unknown` (a `${...}` placeholder in a creation or dataset template
 #' other than `${today}`, `${version}`, `${study.id}`, `${study.protocol_id}`
 #' and their file-name forms `${study.id_underscore}` and
-#' `${study.protocol_id_underscore}`, or a `${version}` inside a dataset, either
-#' of which is left in the document as literal text), `study_token_unanswered`
+#' `${study.protocol_id_underscore}`, or a `${version}` inside a dataset or in
+#' `metadata.study`, either of which is left in the document as literal text),
+#' `study_token_unanswered`
 #' (a dataset or metadata value uses one of the study tokens but no option and
 #' no base metadata of the template supplies that study field, so a new
-#' document cannot be created),
+#' document cannot be created), `version_token_unanswered` (the metadata uses
+#' `${version}` but nothing in the template sets the version of the document, so
+#' the placeholder is replaced with nothing),
 #' `extends_unresolved`, `extends_cycle`, `mixin_unresolved` (a `mixins:`
 #' reference that does not resolve within the directory; a warning for the
 #' same reason as `extends_unresolved`), `sealed_violation`,

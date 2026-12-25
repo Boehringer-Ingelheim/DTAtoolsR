@@ -487,6 +487,15 @@ test_that("dta_template_choices() expands value/label list entries", {
   expect_equal(fn(opt), c(Alpha = "a", Beta = "b"))
 })
 
+test_that("dta_template_choices() takes numbers and booleans, and skips an entry without a value", {
+  fn <- app_fn("dta_template_choices")
+  expect_equal(fn(list(choices = c(1L, 2L))), c("1" = "1", "2" = "2"))
+  expect_equal(fn(list(choices = c(100000, 0.5))), c("100000" = "100000", "0.5" = "0.5"))
+  expect_equal(fn(list(choices = c(TRUE, FALSE))), c("TRUE" = "TRUE", "FALSE" = "FALSE"))
+  mixed <- list("a", 2L, TRUE, NULL, NA, list(1), list(label = "none"), list(value = 3L, label = "Three"))
+  expect_equal(fn(list(choices = mixed)), c(a = "a", "2" = "2", "TRUE" = "TRUE", Three = "3"))
+})
+
 test_that("dta_template_choices() returns an empty named vector when choices is absent", {
   fn <- app_fn("dta_template_choices")
   result <- fn(list())
