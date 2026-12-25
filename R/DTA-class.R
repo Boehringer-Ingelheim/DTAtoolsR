@@ -499,9 +499,9 @@ method(`[`, DTA) <- function(x, i) {
 #' refused, each with a condition of its own class:
 #' \describe{
 #'   \item{\code{dta_quote_malformed}}{A quoted value that is never closed, or
-#'     one whose closing quote is followed by more text (\code{"5" pipe}; a
+#'     one whose closing quote is followed by more text (\verb{"5" pipe}; a
 #'     quote inside a quoted value is written twice). A quote inside an unquoted
-#'     value (\code{5" pipe}) is text.}
+#'     value (\verb{5" pipe}) is text.}
 #'   \item{\code{dta_nul_byte}}{A \code{0x00} byte.}
 #'   \item{\code{dta_archive_truncated}}{A gzip file that is cut short, damaged,
 #'     or followed by further bytes.}
