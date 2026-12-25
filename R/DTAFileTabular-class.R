@@ -1314,17 +1314,18 @@ dta_refresh_transcoded_dataset <- function(table) {
 }
 
 # The dataset opened again on what its delivery holds now. A matrix keeps the
-# labels of the header it was loaded with, so another header means loading again.
+# labels of the header it was loaded with: under another header the table stays
+# as it is, which check() reports and no other reader accepts.
 dta_reopen_dataset <- function(table, args) {
-  # Compared before the opening, which would fail first on another width.
   before <- attr(table, dta_dataset_read_key, exact = TRUE)$header
-  if (!is.null(before) &&
-    !identical(before, dta_head_records(args$path, 1L, args$quote, args$delim)$records)) {
-    delivered <- basename(args$path)
-    cli::cli_abort(
-      "The header of {.file {delivered}} changed after it was loaded; load it again.",
-      class = "dta_delivery_changed"
+  if (!is.null(before)) {
+    now <- tryCatch(
+      dta_head_records(args$path, 1L, args$quote, args$delim)$records,
+      error = function(e) NULL
     )
+    if (!identical(before, now)) {
+      return(table)
+    }
   }
   do.call(dta_open_normalized_dataset, args)
 }

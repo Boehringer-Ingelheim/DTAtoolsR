@@ -140,8 +140,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `validate_table()` does.
 - `check()` on a lazily loaded file that was delivered again with its columns in
   another order judged them under the old names. The changed file is now opened
-  again; a matrix whose header changed has to be loaded again, and an export of a
-  file changed and not yet checked again is refused (`dta_delivery_changed`).
+  again; a matrix whose header changed fails and has to be loaded again. An export
+  of a file changed and not yet checked again is refused
+  (`dta_delivery_changed`).
 
 - `{DTA_DATE}` in a Word template is no longer blank for a DTA without a date
   whose version history dates its current version; it reads the date the

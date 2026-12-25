@@ -129,5 +129,5 @@ test_that("OQ-STREAM-045 | a file delivered again is judged under its own header
   )
   matrix <- load_file(matrix, file = matrix_path, stream = "always")
   writeBin(charToRaw("ID\tother\nr1\t1\n"), matrix_path)
-  qa_step("a matrix whose header changed is not judged", "dta_delivery_changed", sc_class(ok(matrix)))
+  qa_check("a matrix whose header changed fails", !ok(matrix))
 })

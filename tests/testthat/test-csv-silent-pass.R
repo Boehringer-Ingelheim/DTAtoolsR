@@ -401,11 +401,26 @@ test_that("a matrix delivered again with other labels is not judged under the ol
   # The same labels over other cells: read as it now is.
   writeBin(charToRaw("ID\tS1\nr1\t1\nr2\tx\n"), path)
   expect_false(csp_ok(ds))
+  reloaded <- function(now) {
+    res <- check(now, quiet = TRUE, persist = FALSE)
+    !validation_status(res)$ok &&
+      any(grepl("changed (since load_file|after it was loaded)", as.data.frame(messages(res))$message))
+  }
   # Another label, a sample more, and none at all.
   for (other in c("ID\tother\nr1\t1\n", "ID\tS1\tS2\nr1\t1\t1\n", "ID\nr1\n")) {
     writeBin(charToRaw(other), path)
-    expect_error(csp_ok(ds), class = "dta_delivery_changed")
+    expect_true(reloaded(ds))
   }
+  # The same in another encoding, where the table is read from a converted copy.
+  latin <- DTADataSetMatrix(
+    id = "l", specs = specs, matrix = matrix,
+    files = list(DTAFileTSV(filename = "m.tsv", encoding = "latin1"))
+  )
+  writeBin(charToRaw("ID\tS1\nr1\t1\n"), path)
+  latin <- load_file(latin, file = path, stream = "always")
+  expect_true(csp_ok(latin))
+  writeBin(charToRaw("ID\tother\nr1\t1\n"), path)
+  expect_true(reloaded(latin))
 })
 
 test_that("a changed file is not exported under the old names", {

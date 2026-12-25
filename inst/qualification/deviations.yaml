@@ -1178,7 +1178,7 @@ deviations:
       Load a file again after it was delivered again.
     resolution: >
       Closed by opening a changed file again before it is scanned, and by
-      refusing a matrix whose header changed. OQ-STREAM-045 asserts both.
+      failing a matrix whose header changed. OQ-STREAM-045 asserts both.
     reference: >
       R/DTAFileTabular-class.R (dta_refresh_transcoded_dataset)
     opened: 2026-12-25
