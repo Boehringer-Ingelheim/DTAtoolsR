@@ -1318,16 +1318,28 @@ dta_refresh_transcoded_dataset <- function(table) {
 # as it is, which check() reports and no other reader accepts.
 dta_reopen_dataset <- function(table, args) {
   before <- attr(table, dta_dataset_read_key, exact = TRUE)$header
-  if (!is.null(before)) {
-    now <- tryCatch(
-      dta_head_records(args$path, 1L, args$quote, args$delim)$records,
-      error = function(e) NULL
-    )
-    if (!identical(before, now)) {
-      return(table)
-    }
+  if (!is.null(before) && !dta_same_header(before, args)) {
+    return(table)
   }
   do.call(dta_open_normalized_dataset, args)
+}
+
+# Whether the header line holds the labels it did, compared as check() compares
+# them: one that is only quoted differently is the same header.
+dta_same_header <- function(before, args) {
+  labels <- function(record) {
+    file <- tempfile()
+    on.exit(unlink(file))
+    writeBin(c(unlist(record), as.raw(0x0a)), file)
+    dta_matrix_read_head(args$handler, file)$fields
+  }
+  tryCatch(
+    {
+      now <- dta_head_records(args$path, 1L, args$quote, args$delim)$records
+      identical(before, now) || identical(labels(before), labels(now))
+    },
+    error = function(e) FALSE
+  )
 }
 
 #' @title The First Records of a Delimited File, as Raw Bytes

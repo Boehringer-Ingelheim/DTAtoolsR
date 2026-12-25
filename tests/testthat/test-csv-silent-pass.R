@@ -401,6 +401,11 @@ test_that("a matrix delivered again with other labels is not judged under the ol
   # The same labels over other cells: read as it now is.
   writeBin(charToRaw("ID\tS1\nr1\t1\nr2\tx\n"), path)
   expect_false(csp_ok(ds))
+  # Only quoted differently: the same header, and the cells are read as they are.
+  writeBin(charToRaw("\"ID\"\t\"S1\"\nr1\t1\n"), path)
+  expect_true(csp_ok(ds))
+  writeBin(charToRaw("\"ID\"\t\"S1\"\nr1\tx\n"), path)
+  expect_false(csp_ok(ds))
   reloaded <- function(now) {
     res <- check(now, quiet = TRUE, persist = FALSE)
     !validation_status(res)$ok &&

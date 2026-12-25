@@ -508,7 +508,7 @@ requirements:
       dataset, whose labels are those of the header it was loaded with, shall
       be reported as failed when the header changed.
       An export of such a table that was not checked again shall raise
-      dta_delivery_changed too.
+      dta_delivery_changed.
     risk: high
     category: integrity
     covers: [check, load_file, write_table_to_file]
