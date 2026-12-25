@@ -505,9 +505,11 @@
       }
     }
     if (inherits(ds, "DTAtools::DTADataSetFile")) {
+      checked <- unname(Filter(function(e) !is.na(e$path), ds@validation_index))
+      checked <- stats::setNames(lapply(checked, `[[`, "file_hash"), vapply(checked, `[[`, character(1), "path"))
       for (path in ds@file_paths) {
-        checked <- Filter(function(e) identical(e$path, path), ds@validation_index)
-        changed <- length(checked) > 0 && !identical(checked[[1]]$file_hash, dta_file_fingerprint(path))
+        hash <- checked[[path]]
+        changed <- !is.null(hash) && !identical(hash, dta_file_fingerprint(path))
         rows[[length(rows) + 1L]] <- input_row(id, NA_character_, "file", path, container = chain_of(path), changed = changed)
       }
       next

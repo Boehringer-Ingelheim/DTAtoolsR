@@ -245,8 +245,31 @@ dta_file_id_to_names <- function(all_names, tables = NULL) {
 # targets whose report should say something other than "Expected file ... was
 # not delivered": count failures, a pattern that matched nothing, whose regex
 # is not a file name, and a literal entry that lists several names.
+#
+# Every entry is matched with every path, and validation_status() asks each
+# time, so the answer is kept for the same entries and paths.
+#' @keywords internal
+`__DTAtools_file_targets__` <- new.env(parent = emptyenv())
+
 #' @keywords internal
 dta_file_dataset_targets <- function(x, container_globs = NULL) {
+  key <- dta_hash_object(list(
+    lapply(x@files, dta_checked_parts), x@file_paths, x@file_handlers, container_globs
+  ))
+  known <- `__DTAtools_file_targets__`[[key]]
+  if (is.null(known)) {
+    known <- dta_find_file_dataset_targets(x, container_globs)
+    # ponytail: emptied when full; one entry for each dataset in use is enough.
+    if (length(`__DTAtools_file_targets__`) >= 100) {
+      rm(list = ls(`__DTAtools_file_targets__`), envir = `__DTAtools_file_targets__`)
+    }
+    assign(key, known, envir = `__DTAtools_file_targets__`)
+  }
+  known
+}
+
+#' @keywords internal
+dta_find_file_dataset_targets <- function(x, container_globs) {
   paths <- x@file_paths
   delivered <- stats::setNames(paths, dta_file_target_keys(paths))
 
@@ -254,7 +277,16 @@ dta_file_dataset_targets <- function(x, container_globs = NULL) {
   # alternatives, joined; for one name, that name.
   entry_label <- function(handler) paste(handler@filename, collapse = " | ")
 
-  declared_names <- unlist(lapply(x@files, function(handler) {
+  # For each entry: which path (row) matches which of its patterns (column); a
+  # literal entry has one column, whichever of its names it is.
+  hits <- lapply(x@files, function(handler) {
+    n <- if (isTRUE(handler@pattern)) length(handler@filename) else 1L
+    hit <- vapply(basename(paths), function(p) matches_filename(handler, p) %in% TRUE, logical(n))
+    matrix(hit, nrow = length(paths), byrow = TRUE)
+  })
+
+  declared_names <- unlist(lapply(seq_along(x@files), function(h_idx) {
+    handler <- x@files[[h_idx]]
     names_i <- handler@filename
     literal <- !isTRUE(handler@pattern)
 
@@ -269,14 +301,10 @@ dta_file_dataset_targets <- function(x, container_globs = NULL) {
       return(wanted)
     }
 
-    matched <- Reduce(`|`, lapply(paths, function(p) {
-      m <- matches_filename(handler, basename(p))
-      m[is.na(m)] <- FALSE
-      m
-    }))
+    matched <- colSums(hits[[h_idx]]) > 0
 
     if (literal) {
-      if (isTRUE(any(matched))) NULL else wanted
+      if (any(matched)) NULL else wanted
     } else {
       names_i[!matched]
     }
@@ -340,16 +368,13 @@ dta_file_dataset_targets <- function(x, container_globs = NULL) {
       vapply(seq_along(paths), function(i) {
         k <- fh[[i]]
         !is.na(k) && k >= 1L && k <= length(x@files) &&
-          isTRUE(any(matches_filename(x@files[[k]], basename(paths[[i]]))))
+          any(hits[[k]][i, ])
       }, logical(1))
     } else {
       logical(0)
     }
-    literal_hit <- vapply(paths, function(p) {
-      any(vapply(x@files, function(h) {
-        !isTRUE(h@pattern) && isTRUE(any(matches_filename(h, basename(p))))
-      }, logical(1)))
-    }, logical(1))
+    is_literal <- !vapply(x@files, function(h) isTRUE(h@pattern), logical(1))
+    literal_hit <- Reduce(`|`, lapply(hits[is_literal], function(hit) rowSums(hit) > 0), logical(length(paths)))
     for (h_idx in seq_along(x@files)) {
       handler <- x@files[[h_idx]]
       literal <- !isTRUE(handler@pattern)
@@ -368,15 +393,9 @@ dta_file_dataset_targets <- function(x, container_globs = NULL) {
       }, logical(1)))) {
         next
       }
-      hit <- do.call(rbind, lapply(paths, function(p) {
-        m <- matches_filename(handler, basename(p))
-        m[is.na(m)] <- FALSE
-        m
-      }))
-      hit <- matrix(hit, nrow = length(paths))
       # A file a literal entry names is that entry's, so a pattern entry does
       # not count it; a literal entry counts every file under any of its names.
-      by_name <- rowSums(hit) > 0 & (literal | !literal_hit)
+      by_name <- rowSums(hits[[h_idx]]) > 0 & (literal | !literal_hit)
       # Count what was routed here; a path with no record falls back to its name.
       routed <- if (in_step) ifelse(trusted, fh == h_idx, by_name) else by_name
       counts <- sum(routed)
@@ -757,7 +776,7 @@ method(load_file, DTADataSetFile) <- function(
 #' path <- tempfile(fileext = ".txt")
 #' writeLines("content", path)
 #' ds <- check(DTADataSetFile(id = "delivery", paths = path), quiet = TRUE)
-#' nrow(validation_status(clear_validation(ds)))
+#' validation_status(clear_validation(ds))$status
 #' @usage clear_validation(x, ...)
 #' @rdname clear_validation
 #' @export
@@ -767,9 +786,9 @@ S7::method(clear_validation, DTADataSetFile) <- function(
   remove_artifacts = FALSE
 ) {
   # Resolved against the VALIDATED entries rather than the dataset's targets:
-  # there is nothing to clear for a target that was never checked, and asking
-  # for one by index should mean the same thing here as it does in
-  # validation_status() and messages().
+  # there is nothing to clear for a target that was never checked. An index
+  # means the same thing here as in messages() and in validation_status(), which
+  # lists the validated entries first.
   target_tables <- dta_file_id_to_names(names(x@validation_index), tables)
 
   for (table_name in target_tables) {
@@ -1158,17 +1177,19 @@ S7::method(messages, DTADataSetFile) <- function(
 #
 #' @export
 S7::method(validation_status, DTADataSetFile) <- function(x, tables = NULL) {
+  targets <- dta_file_dataset_targets(x)
+  # What was checked, and what check() would judge now and has not.
+  table_names <- union(names(x@validation_index), names(targets))
   target_tables <- if (is.null(tables)) {
-    names(x@validation_index)
+    table_names
   } else {
     if (is.numeric(tables)) {
-      table_names <- names(x@validation_index)
       if (any(tables < 1) || any(tables > length(table_names))) {
         cli::cli_abort("Table index out of bounds.")
       }
       table_names[tables]
     } else if (is.character(tables)) {
-      missing <- setdiff(tables, names(x@validation_index))
+      missing <- setdiff(tables, table_names)
       if (length(missing) > 0) {
         cli::cli_abort("Table{?s} not found: {.field {missing}}")
       }
@@ -1177,8 +1198,6 @@ S7::method(validation_status, DTADataSetFile) <- function(x, tables = NULL) {
       cli::cli_abort("'tables' must be NULL, numeric, or character.")
     }
   }
-
-  targets <- dta_file_dataset_targets(x)
 
   rows <- lapply(target_tables, function(table_name) {
     entry <- x@validation_index[[table_name]]

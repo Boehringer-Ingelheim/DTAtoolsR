@@ -1278,54 +1278,123 @@ dta_load_tabular <- function(x, file, handler, name, stream, column_names = NULL
 #' @keywords internal
 dta_dataset_open_key <- "dta_dataset_open"
 
+# The same record by path, for a dataset that lost its attribute:
+# arrow::open_dataset(list(a, b)) builds the datasets of a union anew. It holds
+# the plan and the column names of the last load, and whether the file had been
+# loaded in another state before. Opening it again for a check is not recorded:
+# the unions and queries made before are still what they were.
+# ponytail: grows by one small entry per streamed path until the session ends.
+#' @keywords internal
+`__DTAtools_opened_files__` <- new.env(parent = emptyenv())
+
 # Opens a delivery lazily and records how. The names and the lines to skip of a
 # `Dataset` are fixed when it is opened, from the header the file has then; a
 # file replaced by one with other columns would be read under the old names.
 # The fingerprint is taken before the header is read, so a file rewritten in
 # between counts as changed. A transcoded dataset carries its own plan.
 #' @keywords internal
-dta_open_delivery <- function(handler, file, specs, column_names = NULL) {
+dta_open_delivery <- function(handler, file, specs, column_names = NULL, record = TRUE) {
   path <- normalizePath(file, winslash = "/", mustWork = FALSE)
   fingerprint <- dta_source_fingerprint(path)
   dataset <- open_file(handler, file, specs = specs, column_names = column_names)
   if (is.null(attr(dataset, dta_dataset_transcode_key, exact = TRUE))) {
-    attr(dataset, dta_dataset_open_key) <- list(
+    plan <- list(
       path = path, fingerprint = fingerprint,
       handler = handler, specs = specs, column_names = column_names
     )
+    attr(dataset, dta_dataset_open_key) <- plan
+    if (record) {
+      before <- `__DTAtools_opened_files__`[[path]]
+      reloaded <- !is.null(before) &&
+        (before$reloaded || !identical(before$plan$fingerprint, fingerprint))
+      assign(
+        path, list(plan = plan, header = names(dataset$schema), reloaded = reloaded),
+        envir = `__DTAtools_opened_files__`
+      )
+    }
   }
   dataset
 }
 
+# What is known of how `source` was opened: list(plan, header, reloaded), or
+# NULL. Its own attribute says so for certain; for a dataset without one the
+# last load of its file does, unless the file was `reloaded`.
+#' @keywords internal
+dta_opening_of <- function(source) {
+  plan <- attr(source, dta_dataset_open_key, exact = TRUE)
+  if (!is.null(plan)) {
+    return(list(plan = plan, header = names(source$schema), reloaded = FALSE))
+  }
+  files <- tryCatch(source$files, error = function(e) character(0))
+  if (length(files) != 1) {
+    return(NULL)
+  }
+  `__DTAtools_opened_files__`[[normalizePath(files, winslash = "/", mustWork = FALSE)]]
+}
+
+#' @keywords internal
+dta_open_again <- function(plan) {
+  dta_open_delivery(plan$handler, plan$path, specs = plan$specs, column_names = plan$column_names, record = FALSE)
+}
+
+# Whether the file has another header now than when it was opened. One that
+# cannot be opened any more has; one that is gone is left to
+# dta_missing_table_files().
+#' @keywords internal
+dta_header_moved <- function(opening) {
+  plan <- opening$plan
+  if (is.null(plan) || !file.exists(plan$path)) {
+    return(FALSE)
+  }
+  if (!dta_plan_outdated(plan)) {
+    return(FALSE)
+  }
+  !identical(tryCatch(names(dta_open_again(plan)$schema), error = function(e) NULL), opening$header)
+}
+
+#' @keywords internal
+dta_plan_outdated <- function(plan) {
+  !identical(dta_source_fingerprint(plan$path), plan$fingerprint)
+}
+
 # `table`, or the dataset opened anew when its delivery was changed since it was
-# opened. A file that is gone is left to dta_missing_table_files().
+# opened. A union is opened anew from its files when one of them was changed, or
+# was loaded in this session in more than one state: which of them the union was
+# built with is not known. A file that is gone is left to dta_missing_table_files().
 #' @keywords internal
 dta_follow_delivery <- function(table) {
+  if (inherits(table, "UnionDataset")) {
+    openings <- lapply(dta_lazy_sources(table), dta_opening_of)
+    known <- !vapply(openings, is.null, logical(1))
+    there <- vapply(openings, function(o) !is.null(o) && file.exists(o$plan$path), logical(1))
+    if (!all(known & there)) {
+      return(table)
+    }
+    if (!any(vapply(openings, function(o) o$reloaded || dta_plan_outdated(o$plan), logical(1)))) {
+      return(table)
+    }
+    return(arrow::open_dataset(lapply(openings, function(o) dta_open_again(o$plan))))
+  }
   plan <- attr(table, dta_dataset_open_key, exact = TRUE)
   if (is.null(plan)) {
     return(dta_refresh_transcoded_dataset(table))
   }
-  if (!file.exists(plan$path) || identical(dta_source_fingerprint(plan$path), plan$fingerprint)) {
+  if (!file.exists(plan$path) || !dta_plan_outdated(plan)) {
     return(table)
   }
-  dta_open_delivery(plan$handler, plan$path, specs = plan$specs, column_names = plan$column_names)
+  dta_open_again(plan)
 }
 
-# The delivered files a query reads under a header they no longer have. A query
+# The delivered files a table reads under a header they no longer have. A query
 # cannot follow its delivery: it is made of the column names it was built over.
+# Nor can a union in which another file was not opened by this package. Asked of
+# a table that dta_follow_delivery() did not open again.
 #' @keywords internal
 dta_header_changed_files <- function(table) {
-  if (inherits(table, "Dataset")) {
+  if (inherits(table, "Dataset") && !inherits(table, "UnionDataset")) {
     return(character(0))
   }
-  changed <- Filter(function(source) {
-    plan <- attr(source, dta_dataset_open_key, exact = TRUE)
-    if (is.null(plan)) {
-      return(FALSE)
-    }
-    now <- tryCatch(names(dta_follow_delivery(source)$schema), error = function(e) NULL)
-    !identical(now, names(source$schema))
-  }, dta_lazy_sources(table))
+  changed <- Filter(function(source) dta_header_moved(dta_opening_of(source)), dta_lazy_sources(table))
   as.character(unlist(lapply(changed, dta_delivered_files)))
 }
 
@@ -1374,20 +1443,27 @@ dta_table_signal_now <- function(table) {
 }
 
 # Whether the verdict recorded in `entry` is about `table` and the specs as they
-# are now. A table without a signal of its own (a query, a reader, another file
-# system) is judged by the local files it reads, where it reads any.
+# are now. A table without a signal of its own (a query, a reader, a dataset in
+# memory or on another file system) has to be the very object that was checked,
+# which the entry holds for this comparison, over unchanged local files.
 #' @keywords internal
 dta_verdict_is_current <- function(table, entry, specs_hash) {
   if (!identical(entry$specs_hash, specs_hash)) {
     return(FALSE)
   }
   recorded <- entry$source_signal
+  same_object <- is.null(entry$table_hash) && identical(entry$checked_table, table)
   if (dta_table_is_lazy(table) && dta_table_is_detached(table)) {
-    return(identical(dta_files_signal(names(recorded)), recorded))
+    return(
+      (same_object || !is.null(entry$table_hash)) &&
+        identical(dta_files_signal(names(recorded)), recorded)
+    )
   }
   now <- dta_table_signal_now(table)
-  identical(entry$table_hash, now) &&
-    (!is.null(now) || identical(dta_table_source_signal(table), recorded))
+  if (is.null(now)) {
+    return(same_object && identical(dta_table_source_signal(table), recorded))
+  }
+  identical(entry$table_hash, now)
 }
 
 # The status row of a verdict that no longer applies: no `ok` and no counts,
@@ -1599,10 +1675,30 @@ dta_unspecified_validation_row <- function(table_name, target_type = "table") {
 dta_table_specs <- S7::new_generic("dta_table_specs", "x", function(x, table, ...) S7_dispatch())
 method(dta_table_specs, DTADataSetTabular) <- function(x, table, ...) x@specs
 
-# What decides that a recorded verdict is out of date as far as the specs go.
+# What decides that a recorded verdict is out of date as far as the specs go:
+# everything but the labels and descriptions, which no check reads.
 #' @keywords internal
 dta_specs_fingerprint <- S7::new_generic("dta_specs_fingerprint", "x", function(x, ...) S7_dispatch())
-method(dta_specs_fingerprint, DTADataSetTabular) <- function(x, ...) as.list(x@specs)
+method(dta_specs_fingerprint, DTADataSetTabular) <- function(x, ...) dta_checked_parts(x@specs)
+
+# An S7 object as the plain list of its properties, at every depth, without
+# `label` and `description`. Read from the attributes, where S7 keeps them:
+# as.list() reads each through `@`, which takes 0.4 s for 1000 columns, and
+# validation_status() asks every time.
+#' @keywords internal
+dta_checked_parts <- function(x) {
+  if (inherits(x, "S7_object")) {
+    # A specification holds no function and no environment; S7 adds its class
+    # as one of them, which is not the same after readRDS().
+    parts <- Filter(function(p) !is.function(p) && !is.environment(p), attributes(x))
+    kept <- setdiff(names(parts), c("label", "description"))
+    return(lapply(parts[sort(kept, method = "radix")], dta_checked_parts))
+  }
+  if (is.list(x)) {
+    x[] <- lapply(x, dta_checked_parts)
+  }
+  x
+}
 
 # NULL, or list(failure, structure): `failure` is a message that makes the table
 # this table's failure (and nothing is validated), `structure` what the engine
@@ -1631,9 +1727,11 @@ method(dta_table_structure, DTADataSetTabular) <- function(x, name, table, ...) 
 #'   verdict no longer applies, so the counts are \code{NA} too, while
 #'   \code{validated_at}, \code{run_id} and \code{validation_run} still name
 #'   the check it came from. \code{\link{check}()} validates the table again.
-#'   A file is compared by its size and modification time. Two queries over the
-#'   same unchanged files are not told apart. A dataset with no tables yields a
-#'   zero-row data.frame with the same columns.
+#'   Labels and descriptions are not part of what is checked. A file is compared
+#'   by its size and modification time. A \code{DTADataSetFile} lists every
+#'   target \code{check()} would judge: each delivered file, each required entry
+#'   without a file, and each entry with too few or too many. A dataset with no
+#'   tables (no targets) yields a zero-row data.frame with the same columns.
 #' @examples
 #' ds <- check(create_example_DTADataSetTabular(2))
 #' validation_status(ds)
@@ -2134,7 +2232,8 @@ S7::method(check, DTADataSetTabular) <- function(
       reopen_failure <<- dta_condition_text(e)
       current_table
     })
-    if (!identical(refreshed, current_table)) {
+    reopened <- !identical(refreshed, current_table)
+    if (reopened) {
       current_table <- refreshed
       x@tables[[table_name]] <- refreshed
       table_hash <- dta_table_change_signal(current_table)
@@ -2157,7 +2256,10 @@ S7::method(check, DTADataSetTabular) <- function(
     absent_files <- dta_missing_table_files(current_table)
     # A query stays on the converted copy it was made over: judging that copy
     # would pass the new delivery without reading it.
-    outdated_files <- c(dta_outdated_copy_files(current_table), dta_header_changed_files(current_table))
+    outdated_files <- c(
+      dta_outdated_copy_files(current_table),
+      if (!reopened) dta_header_changed_files(current_table)
+    )
 
     # What a matrix adds to a table (its header findings, the row bounds) is
     # derived from state recorded at load time, so it can have gone stale. That
@@ -2210,6 +2312,7 @@ S7::method(check, DTADataSetTabular) <- function(
         # Nothing was read, so there is nothing to persist -- exactly as the
         # file dataset does for a target that never arrived.
         artifact_path = NULL,
+        checked_table = if (is.null(table_hash)) current_table,
         partial = FALSE
       )
 
@@ -2330,6 +2433,9 @@ S7::method(check, DTADataSetTabular) <- function(
       run_id = run_id,
       validation_run = validation_run,
       artifact_path = artifact_path,
+      # The object itself where nothing else identifies it; see
+      # dta_verdict_is_current().
+      checked_table = if (is.null(table_hash)) current_table,
       # What the skip gate compares a later cap with.
       max_errors = max_errors_now,
       # Whether this result came from a fail_fast run that stopped at the first

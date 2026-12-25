@@ -65,8 +65,9 @@ file is \code{outside} its container and none is \code{unverified} or
 \code{unrecorded} (see \code{\link{container_findings}()}). When only
 some datasets are checked, a failure on record for another one, as
 \code{\link{validation_status}()} reports it now, makes it
-\code{FALSE} too; another dataset without a current verdict does not,
-and the console line says how many there are. The attribute states what
+\code{FALSE} too, and so does an outdated verdict; another dataset that
+was never checked does not, and the console line says how many there
+are. The attribute states what
 the call found: it does not follow a table or specification changed
 afterwards, \code{validation_status()} does.}
 \item{\code{"benchmark"}}{Present only when \code{benchmark = TRUE}. A

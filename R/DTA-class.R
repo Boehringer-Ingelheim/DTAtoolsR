@@ -763,6 +763,9 @@ dta_dataset_summary_message <- function(n_targets,
 #' @param total_other Integer. Datasets this run was not asked to check for
 #'   which no current verdict is recorded. They leave the severity alone, but
 #'   "all datasets" is then not what passed.
+#' @param total_outdated Integer. Datasets this run was not asked to check in
+#'   which a recorded verdict is outdated: what it said is not known to hold, a
+#'   failure least of all, so the run is incomplete.
 #' @return A list of `severity` (`"danger"`, `"warning"` or `"success"`) and
 #'   `text`.
 #' @keywords internal
@@ -775,7 +778,8 @@ dta_overall_summary_message <- function(total_invalid,
                                         total_container_unverified = 0L,
                                         total_empty = 0L,
                                         total_optional = 0L,
-                                        total_other = 0L) {
+                                        total_other = 0L,
+                                        total_outdated = 0L) {
   unchecked_tail <- if (total_unchecked > 0) {
     paste0("; ", dta_count_noun(total_unchecked, "target", "targets"), " not checked")
   } else {
@@ -839,7 +843,7 @@ dta_overall_summary_message <- function(total_invalid,
     ))
   }
 
-  if (total_unchecked > 0 || total_container_unverified > 0) {
+  if (total_unchecked > 0 || total_container_unverified > 0 || total_outdated > 0) {
     undelivered_tail <- if (total_undelivered > 0) {
       paste0(
         " (", dta_count_noun(total_undelivered, "dataset", "datasets"),
@@ -861,6 +865,12 @@ dta_overall_summary_message <- function(total_invalid,
         paste0(
           dta_count_noun(total_container_unverified, "file", "files"),
           " whose packaging is not verified"
+        )
+      },
+      if (total_outdated > 0) {
+        paste0(
+          dta_count_noun(total_outdated, "other dataset", "other datasets"),
+          " changed after the last check"
         )
       }
     )
@@ -912,21 +922,18 @@ dta_nothing_due <- function(ds) {
 }
 
 # What is on record for a dataset that a check of others leaves alone: its
-# failed targets, its import errors, and whether it has a current verdict on
-# everything it holds.
+# failed targets (import errors fail one), whether a verdict in it is outdated,
+# and whether it has a current verdict on everything it holds.
 #' @keywords internal
 dta_recorded_verdict <- function(ds) {
   if (!inherits(ds, "DTAtools::DTADataSet")) {
-    return(list(n_invalid = 0, n_import_errors = 0, judged = FALSE))
+    return(list(outdated = FALSE, n_invalid = 0, judged = FALSE))
   }
   status <- validation_status(ds)
-  # A file dataset lists the targets it has checked only.
-  complete <- !inherits(ds, "DTAtools::DTADataSetFile") ||
-    all(names(dta_file_dataset_targets(ds)) %in% status$table)
   list(
+    outdated = any(status$status == "outdated"),
     n_invalid = sum(status$ok == FALSE, na.rm = TRUE),
-    n_import_errors = sum(status$n_import_errors, na.rm = TRUE),
-    judged = dta_nothing_due(ds) || (nrow(status) > 0 && complete && !anyNA(status$ok))
+    judged = dta_nothing_due(ds) || (nrow(status) > 0 && !anyNA(status$ok))
   )
 }
 
@@ -1137,8 +1144,9 @@ dta_emit_summary_message <- function(summary_message) {
 #'       \code{unrecorded} (see \code{\link{container_findings}()}). When only
 #'       some datasets are checked, a failure on record for another one, as
 #'       \code{\link{validation_status}()} reports it now, makes it
-#'       \code{FALSE} too; another dataset without a current verdict does not,
-#'       and the console line says how many there are. The attribute states what
+#'       \code{FALSE} too, and so does an outdated verdict; another dataset that
+#'       was never checked does not, and the console line says how many there
+#'       are. The attribute states what
 #'       the call found: it does not follow a table or specification changed
 #'       afterwards, \code{validation_status()} does.}
 #'     \item{\code{"benchmark"}}{Present only when \code{benchmark = TRUE}. A
@@ -1475,7 +1483,8 @@ method(check, DTA) <- function(
   # Overall summary
   # A dataset this run did not check keeps the verdict it has on record: a
   # failure is still in the object this run returns, so the object does not
-  # pass. Without a verdict it is not judged here, as its file count is not.
+  # pass, nor does it when a verdict on record is outdated. A dataset without
+  # one is not judged here, as its file count is not.
   others <- lapply(
     x@datasets[setdiff(names(x@datasets), target_datasets)],
     dta_recorded_verdict
@@ -1486,7 +1495,7 @@ method(check, DTA) <- function(
   # errors count on the same axis and fail the run although no table's `ok`
   # covers them.
   total_import_errors <- sum(summary_df$n_import_errors, na.rm = TRUE) +
-    n_metadata_import_errors + other_sum("n_import_errors")
+    n_metadata_import_errors
   # A target with `ok = NA` was never actually judged pass or fail -- see
   # `n_unchecked` above. Left out of `overall_ok`, a DTA whose datasets declare
   # zero-column specs would satisfy `total_invalid == 0 && total_import_errors
@@ -1527,8 +1536,9 @@ method(check, DTA) <- function(
   }
   total_count_errors <- sum(summary_df$n_file_count_errors, na.rm = TRUE) +
     if (is.null(kept_findings)) 0L else nrow(kept_findings)
+  total_outdated <- other_sum("outdated")
   overall_ok <- total_invalid == 0 && total_import_errors == 0 &&
-    total_unchecked == 0 && total_count_errors == 0 && n_out == 0 && n_unv == 0
+    total_unchecked == 0 && total_outdated == 0 && total_count_errors == 0 && n_out == 0 && n_unv == 0
 
   if (!isTRUE(quiet)) {
     cli::cli_rule("Validation Summary")
@@ -1542,7 +1552,8 @@ method(check, DTA) <- function(
       total_container_unverified = n_unv,
       total_empty = n_empty_tables,
       total_optional = n_optional_datasets,
-      total_other = length(others) - other_sum("judged")
+      total_other = length(others) - other_sum("judged"),
+      total_outdated = total_outdated
     ))
     failed_before <- names(others)[vapply(others, function(o) o$n_invalid > 0, logical(1))]
     if (length(failed_before) > 0) {

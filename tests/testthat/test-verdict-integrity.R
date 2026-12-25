@@ -86,6 +86,49 @@ test_that("a query over a streamed file whose header changed is refused, not rea
   expect_match(messages(ds)$message, "load it again and build the query or union again", fixed = TRUE)
 })
 
+test_that("a union of streamed files is read under the headers the files have now", {
+  dir <- withr::local_tempdir()
+  one <- function(name, lines) vi_streamed(vi_dose(), lines, file.path(dir, name))@tables[[1]]
+  union_of <- function(...) {
+    DTADataSetTabular(id = "D", specs = vi_dose(), tables = list(u = arrow::open_dataset(list(...))))
+  }
+  a <- one("a.csv", c("DOSE,WEIGHT", "10,80"))
+  ds <- vi_check(union_of(a, one("b.csv", c("DOSE,WEIGHT", "20,90"))))
+  expect_true(validation_status(ds)$ok)
+  over_union <- ds
+  over_union@tables$u <- dplyr::select(ds@tables$u, DOSE, WEIGHT)
+
+  # The DOSE of a.csv is 80 now, above 50.
+  writeLines(c("WEIGHT,DOSE", "10,80"), file.path(dir, "a.csv"))
+  swapped <- vi_check(ds)
+  expect_identical(messages(swapped)$rule_id, "dose_range")
+  # A query cannot be opened again.
+  over_union <- vi_check(over_union)
+  expect_false(validation_status(over_union)$ok)
+  expect_match(messages(over_union)$message, "build the query or union again", fixed = TRUE)
+
+  # Loading the file again elsewhere does not mend a union built before.
+  a <- vi_streamed(vi_dose(), c("WEIGHT,DOSE", "10,80"), file.path(dir, "a.csv"))
+  expect_identical(messages(vi_check(ds))$rule_id, "dose_range")
+
+  writeLines(c("X,Y", "10,80"), file.path(dir, "a.csv"))
+  renamed <- messages(vi_check(ds))
+  expect_true(all(c("must NOT have additional property 'X'", "must NOT have additional property 'Y'") %in% renamed$message))
+})
+
+test_that("a union with a file this package did not open is refused once a header changed", {
+  dir <- withr::local_tempdir()
+  a <- vi_streamed(vi_dose(), c("DOSE,WEIGHT", "10,80"), file.path(dir, "a.csv"))@tables[[1]]
+  writeLines(c("DOSE,WEIGHT", "20,90"), file.path(dir, "b.csv"))
+  b <- arrow::open_dataset(file.path(dir, "b.csv"), format = "csv", schema = a$schema, skip = 1)
+  ds <- DTADataSetTabular(id = "D", specs = vi_dose(), tables = list(u = arrow::open_dataset(list(a, b))))
+  expect_true(validation_status(vi_check(ds))$ok)
+  writeLines(c("WEIGHT,DOSE", "10,80"), file.path(dir, "a.csv"))
+  ds <- vi_check(ds)
+  expect_false(validation_status(ds)$ok)
+  expect_match(messages(ds)$message, "build the query or union again", fixed = TRUE)
+})
+
 # ---- a check of some datasets ------------------------------------------------
 
 test_that("a check of one dataset does not pass over the recorded failure of another", {
@@ -100,9 +143,31 @@ test_that("a check of one dataset does not pass over the recorded failure of ano
   # The summary stays about what this call checked.
   expect_identical(attr(dta, "last_validation_summary")$dataset, "D")
 
+  # A failure that no longer applies is not a pass either.
+  dta@datasets$E@specs <- vi_code("q")
+  said <- testthat::capture_messages(dta <- check(dta, datasets = "D", persist = FALSE))
+  expect_false(attr(dta, "last_validation_ok"))
+  expect_match(
+    cli::ansi_strip(paste(said, collapse = "")),
+    "Validation INCOMPLETE: 1 other dataset changed after the last check",
+    fixed = TRUE
+  )
+
   dta@datasets$E <- vi_memory("b", "E")
   dta <- vi_check(dta, datasets = "E")
   expect_true(attr(dta, "last_validation_ok"))
+})
+
+test_that("import errors on record for another dataset fail the run", {
+  # "abc" is no number: one import error.
+  num <- vi_specs(DTAColumnSpec(id = "A", type = "SAS Num", nullable = TRUE))
+  path <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("A", "abc"), path)
+  e <- DTADataSetTabular(id = "E", specs = num, files = list(DTAFileCSV(filename = basename(path))))
+  e <- load_file(e, file = path, handler_index = 1)
+  expect_identical(validation_status(vi_check(e))$n_import_errors, 1L)
+  dta <- suppressWarnings(vi_check(vi_dta(D = vi_memory("a"), E = e)))
+  expect_false(attr(vi_check(dta, datasets = "D"), "last_validation_ok"))
 })
 
 test_that("a check of one dataset does not say all are valid while another has no verdict", {
@@ -142,6 +207,104 @@ test_that("a changed table or specification makes the recorded verdict outdated 
   # Put back, the verdict is about the object again.
   specs_changed@datasets$D@specs <- vi_code()
   expect_identical(results(specs_changed)$status, c("validated", "validated"))
+})
+
+test_that("a changed label or description leaves the verdict and the skip in place", {
+  ds <- vi_check(vi_streamed(vi_dose(), c("DOSE,WEIGHT", "10,80"), withr::local_tempfile(fileext = ".csv")))
+  ds@specs@columns$DOSE@label <- "Dose (mg)"
+  ds@specs@columns$DOSE@description <- "As given"
+  ds@specs@rules[[1]]@description <- "At most 50 mg"
+  expect_identical(validation_status(ds)$status, "validated")
+  expect_identical(attr(vi_check(ds), "last_validation_summary")$status, "skipped")
+  expect_identical(validation_status(vi_reload(ds))$status, "validated")
+
+  # Everything a check reads does count.
+  rule <- ds
+  rule@specs@rules[[1]]@max <- 60
+  nullable <- ds
+  nullable@specs@columns$DOSE@nullable <- FALSE
+  type <- ds
+  type@specs@columns$WEIGHT@structure <- DTAColumnSpec(id = "WEIGHT", type = "SAS Char")@structure
+  for (changed in list(rule, nullable, type)) {
+    expect_identical(validation_status(changed)$status, "outdated")
+  }
+})
+
+test_that("a table checked against no columns has no verdict once columns are declared", {
+  ds <- DTADataSetTabular(
+    id = "D", specs = DTAColumnSpecCollection(columns = list()), tables = list(t = data.frame(A = "a"))
+  )
+  ds <- vi_check(ds)
+  expect_identical(validation_status(ds)$status, "unspecified")
+  ds@specs <- vi_code()
+  expect_identical(validation_status(ds)$status, "not_validated")
+})
+
+test_that("a lazy table without files is outdated once another one takes its place", {
+  query <- function(value) dplyr::filter(arrow::arrow_table(A = value), !is.na(A))
+  in_memory <- function(value) arrow::InMemoryDataset$create(data.frame(A = value))
+  for (make in list(query, in_memory)) {
+    ds <- DTADataSetTabular(id = "D", specs = vi_code(), tables = list(t = make("a")))
+    ds <- vi_check(ds)
+    expect_identical(validation_status(ds)$status, "validated")
+    expect_identical(validation_status(vi_reload(ds))$status, "validated")
+    ds@tables$t <- make("ZZZ")
+    expect_identical(validation_status(ds)$status, "outdated")
+  }
+
+  # Another filter over the same file is another table.
+  ds <- vi_streamed(vi_code(), c("A", "a", "ZZZ"), withr::local_tempfile(fileext = ".csv"))
+  file <- ds@tables[[1]]
+  ds@tables[[1]] <- dplyr::filter(file, A == "a")
+  ds <- vi_check(ds)
+  expect_true(validation_status(ds)$ok)
+  ds@tables[[1]] <- dplyr::filter(file, A == "ZZZ")
+  expect_identical(validation_status(ds)$status, "outdated")
+})
+
+test_that("a file dataset lists what was never checked and what is gone", {
+  dir <- withr::local_tempdir()
+  pdf <- function(name) {
+    path <- file.path(dir, name)
+    writeLines("%PDF-1.4", path)
+    path
+  }
+  entry <- function(pattern, ...) DTAFileAny(pattern, pattern = TRUE, ...)
+  ds <- DTADataSetFile(id = "F", files = list(entry("^x.*pdf$", min_number_of_files = 1)))
+  ds <- vi_check(load_file(ds, file = pdf("x1.pdf"), handler_index = 1))
+  expect_identical(validation_status(ds)$status, "validated")
+
+  added <- load_file(ds, file = pdf("x2.pdf"), handler_index = 1)
+  expect_identical(validation_status(added)[, c("table", "status")], data.frame(
+    table = c("x1.pdf", "x2.pdf"), status = c("validated", "not_validated")
+  ))
+  expect_identical(results(added)$n_not_validated, c(1L, 1L))
+
+  required <- ds
+  required@files <- c(ds@files, list(entry("^y.*pdf$", min_number_of_files = 1)))
+  expect_identical(validation_status(required)$status, c("validated", "not_validated"))
+  more <- ds
+  more@files <- list(entry("^x.*pdf$", min_number_of_files = 2))
+  expect_identical(validation_status(more)$status, c("validated", "not_validated"))
+  for (changed in list(added, required, more)) {
+    expect_false(anyNA(validation_status(vi_check(changed))$ok))
+  }
+
+  gone <- ds
+  gone@file_paths <- character(0)
+  gone@file_handlers <- integer(0)
+  expect_identical(validation_status(gone)$status, c("outdated", "not_validated"))
+})
+
+test_that("the report marks a delivered file that was replaced after the check", {
+  path <- withr::local_tempfile(fileext = ".pdf")
+  other <- withr::local_tempfile(fileext = ".pdf")
+  writeLines("%PDF-1.4", path)
+  writeLines("%PDF-1.4", other)
+  size <- as.character(file.size(other))
+  dta <- vi_check(vi_dta(F = DTADataSetFile(id = "F", paths = c(path, other))))
+  writeLines("%PDF-1.4 replaced", path)
+  expect_identical(.report_inputs_df(dta)$`Size (bytes)`, c("changed since validation", size))
 })
 
 test_that("the report shows an outdated target as pending and says why", {
@@ -225,6 +388,11 @@ test_that("a restored streamed dataset keeps its status and check() says to load
     expect_identical(inputs$`Size (bytes)`, as.character(file.size(path)))
   }
 
+  # One wrong value: inspect() would read its row, from the file or in memory.
+  wrong <- vi_check(vi_streamed(vi_code(), c("A", "ZZZ"), withr::local_tempfile(fileext = ".csv")))
+  expect_error(inspect(vi_reload(wrong), id = 1), class = "dta_table_detached")
+  expect_error(inspect(vi_reload(vi_check(vi_memory("ZZZ"))), id = 1), class = "dta_table_detached")
+
   restored <- vi_reload(ds)
   expect_error(
     write_table_to_file(restored, table = names(tables(restored)), filename = withr::local_tempfile(), quiet = TRUE),
@@ -265,4 +433,18 @@ test_that("a larger max_errors reads an unchanged table again only where detail 
   # Three errors under a cap of three: nothing was cut.
   whole <- vi_check(vi_memory(rep("X", 3)), max_errors = 3)
   expect_identical(call_status(vi_check(whole, max_errors = Inf)), "skipped")
+})
+
+test_that("a larger max_errors also brings back import errors that were cut", {
+  # Five values that are no numbers: five import errors, no column finding.
+  num <- vi_specs(DTAColumnSpec(id = "A", type = "SAS Num", nullable = TRUE))
+  path <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("A", rep("abc", 5)), path)
+  ds <- DTADataSetTabular(id = "D", specs = num, files = list(DTAFileCSV(filename = basename(path))))
+  ds <- vi_check(load_file(ds, file = path, handler_index = 1, stream = "never"), max_errors = 2)
+  expect_identical(validation_status(ds)$n_import_errors, 5L)
+  expect_identical(validation_status(ds)$n_columnspec_errors, 0L)
+  expect_identical(nrow(validation_errors(ds, 1)$import_errors), 2L)
+  ds <- vi_check(ds, max_errors = 10)
+  expect_identical(nrow(validation_errors(ds, 1)$import_errors), 5L)
 })

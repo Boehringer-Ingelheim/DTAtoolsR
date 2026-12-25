@@ -482,7 +482,9 @@ requirements:
       check() on a streamed table whose file was replaced after load_file()
       shall judge the file under the header it has now. A file that cannot be
       opened again, and a query over a streamed table whose file has another
-      header now, shall fail the table with a message that says so.
+      header now, shall fail the table with a message that says so. The files of
+      a union (arrow::open_dataset() over streamed tables) shall be judged under
+      the headers they have now, too.
     risk: high
     category: integrity
     covers: [check, load_file]

@@ -689,7 +689,7 @@ deviations:
     observed: >
       check() read a file replaced after load_file() with the column names
       of the header it had when it was loaded, so a file with two columns
-      swapped or renamed could pass.
+      swapped or renamed could pass, alone or in a union of streamed files.
     expected: >
       The file is judged under the header it has when it is checked.
     impact: >
@@ -788,6 +788,26 @@ deviations:
     reference: inst/qualification/tests/test-OQ-VAL-verdict.R (OQ-VAL-068)
     opened: 2026-12-24
     closed: 2026-12-24
+
+  - id: DEV-066
+    title: A file dataset did not list what had not been checked
+    status: closed
+    severity: major
+    affects: [REQ-VAL-043]
+    observed: >
+      validation_status() and results() of a DTADataSetFile listed the
+      targets of the last check only. A file, a required entry or a higher
+      minimum added after a passed check was not mentioned, and the HTML
+      report showed no pending target.
+    expected: >
+      Each target that was not checked is listed as not validated.
+    impact: >
+      A report could show a complete pass for a delivery that was checked in
+      part.
+    workaround: Run check() immediately before reporting.
+    reference: inst/qualification/tests/test-OQ-VAL-verdict.R (OQ-VAL-065)
+    opened: 2026-12-25
+    closed: 2026-12-25
 
 limitations:
   - id: LIM-001
@@ -1518,11 +1538,12 @@ limitations:
       A streamed file or a file of a file dataset replaced by one of the same
       size with the same modification time is taken for unchanged. A streamed
       table on a file system other than the local one is not looked at for a
-      change, and neither is a one-shot stream. A table replaced by another
-      query over the same unchanged files keeps the status of the first until
-      check() runs, which always reads a query again. A dataset opened with the
-      arrow package and assigned to a table, instead of loaded with
-      load_file(), keeps the column names it was opened with when its file is
-      replaced: load deliveries with load_file(), or open the file again. A
-      query whose file was replaced by one with the same column names keeps the
-      number of lines above the header that was right for the first file.
+      change. A dataset opened with the arrow package and assigned to a table,
+      instead of loaded with load_file(), keeps the column names it was opened
+      with when its file is replaced, alone, in a query and in a union. So does
+      a query over a union when the replaced file was loaded again with
+      load_file() before the query was checked. Load deliveries with
+      load_file(), and build queries and unions again after a delivery was
+      replaced. A query whose file was replaced by one with the same column
+      names keeps the number of lines above the header that was right for the
+      first file.

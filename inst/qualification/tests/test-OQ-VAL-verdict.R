@@ -61,6 +61,24 @@ test_that("OQ-VAL-065 | a verdict is outdated, without a result or counts, once 
   qa_step("a delivered file is validated", "validated", validation_status(files)$status)
   writeLines("%PDF-1.4 another", file)
   qa_step("and outdated once it was replaced", "outdated", validation_status(files)$status)
+  files <- check(files, persist = FALSE, quiet = TRUE)
+  files@files <- c(files@files, list(DTAFileAny("consent.pdf")))
+  qa_step(
+    "an entry required since is listed as not validated",
+    c("validated", "not_validated"), validation_status(files)$status
+  )
+
+  # Two queries with nothing on disk behind them.
+  query <- function(value) dplyr::filter(arrow::arrow_table(A = value), !is.na(A))
+  lazy <- DTADataSetTabular(id = "q", specs = vv_specs(), tables = list(t = query("a")))
+  lazy <- check(lazy, persist = FALSE, quiet = TRUE)
+  qa_step("a checked query is validated", "validated", validation_status(lazy)$status)
+  lazy@tables$t <- query("ZZZ")
+  qa_step("and outdated once another one takes its place", "outdated", validation_status(lazy)$status)
+
+  labelled <- dta
+  labelled@datasets$d@specs@columns$A@label <- "Another label"
+  qa_step("a changed label leaves the verdict in place", "validated", results(labelled)$status)
 })
 
 test_that("OQ-VAL-066 | a check of one dataset does not pass over another one's recorded failure, nor call all datasets valid while one has no verdict | REQ-VAL-044", {
@@ -79,30 +97,47 @@ test_that("OQ-VAL-066 | a check of one dataset does not pass over another one's 
   qa_check("the console does not say that it passed", !grepl("PASSED", again$text, fixed = TRUE))
   qa_check("and names e", grepl("counted with the failures on record: e.", again$text, fixed = TRUE))
 
+  stale <- again$dta
+  stale@datasets$e@specs <- vv_specs("q")
+  stale <- vv_said(stale, datasets = "d")
+  qa_step("with the verdict of e outdated, the run is not valid either", FALSE, attr(stale$dta, "last_validation_ok"))
+  qa_check("but incomplete", grepl("Validation INCOMPLETE", stale$text, fixed = TRUE))
+
   again$dta@datasets$e <- vv_table("e", "b")
   fixed <- vv_said(again$dta, datasets = "e")
   qa_step("with e corrected and checked the run is valid", TRUE, attr(fixed$dta, "last_validation_ok"))
 })
 
-test_that("OQ-VAL-067 | nothing delivered leaves the run incomplete unless every file entry is optional | REQ-VAL-045", {
-  handler <- function(...) DTAFileAny(filename = "^x.*[.]pdf$", pattern = TRUE, ...)
-  run <- function(entries) {
-    vv_said(vv_dta(d = vv_table("d", "a"), f = DTADataSetFile(id = "f", files = entries)))
+test_that("OQ-VAL-067 | a tabular dataset with nothing delivered leaves the run incomplete unless every file entry is optional, and a required file that is missing fails it | REQ-VAL-045 REQ-FILE-031", {
+  run <- function(ds) vv_said(vv_dta(d = vv_table("d", "a"), f = ds))
+  tabular <- function(...) {
+    DTADataSetTabular(id = "f", specs = vv_specs(), files = list(DTAFileCSV(filename = "^x.*[.]csv$", pattern = TRUE, ...)))
   }
-  optional <- run(list(handler(min_number_of_files = 0)))
-  qa_step("an optional entry with nothing delivered: the run is valid", TRUE, attr(optional$dta, "last_validation_ok"))
-  qa_step(
-    "no dataset counts as undelivered", c(0L, 0L),
-    as.integer(attr(optional$dta, "last_validation_summary")$n_undelivered)
-  )
-  qa_check(
-    "the console says that nothing was delivered",
-    grepl("1 dataset with nothing delivered, which is optional", optional$text, fixed = TRUE)
-  )
+  files <- function(...) {
+    DTADataSetFile(id = "f", files = list(DTAFileAny(filename = "^x.*[.]pdf$", pattern = TRUE, ...)))
+  }
+  for (kind in c("tabular", "file")) {
+    make <- if (kind == "tabular") tabular else files
+    optional <- run(make(min_number_of_files = 0))
+    qa_step(paste0(kind, " dataset, optional entry, nothing delivered: the run is valid"), TRUE, attr(optional$dta, "last_validation_ok"))
+    qa_step(
+      "no dataset counts as undelivered", c(0L, 0L),
+      as.integer(attr(optional$dta, "last_validation_summary")$n_undelivered)
+    )
+    qa_check(
+      "the console says that nothing was delivered",
+      grepl("1 dataset with nothing delivered, which is optional", optional$text, fixed = TRUE)
+    )
+  }
 
-  open <- run(list(handler()))
-  qa_step("without a minimum the run is not valid", FALSE, attr(open$dta, "last_validation_ok"))
+  # A tabular dataset has no target for a table that is not there.
+  open <- run(tabular())
+  qa_step("tabular dataset, no minimum: the run is not valid", FALSE, attr(open$dta, "last_validation_ok"))
   qa_check("it is incomplete", grepl("Validation INCOMPLETE", open$text, fixed = TRUE))
+  # A file dataset has one for each required entry, and it fails.
+  missing <- run(files())
+  qa_step("file dataset, required entry: the run is not valid", FALSE, attr(missing$dta, "last_validation_ok"))
+  qa_check("it failed", grepl("Validation FAILED", missing$text, fixed = TRUE))
 })
 
 test_that("OQ-VAL-068 | a larger max_errors validates an unchanged table again when the detail had been cut | REQ-VAL-018 REQ-VAL-015", {

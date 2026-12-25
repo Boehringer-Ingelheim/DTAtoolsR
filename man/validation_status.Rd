@@ -28,9 +28,11 @@ specification (column specs and rules) changed after the check: the
 verdict no longer applies, so the counts are \code{NA} too, while
 \code{validated_at}, \code{run_id} and \code{validation_run} still name
 the check it came from. \code{\link{check}()} validates the table again.
-A file is compared by its size and modification time. Two queries over the
-same unchanged files are not told apart. A dataset with no tables yields a
-zero-row data.frame with the same columns.
+Labels and descriptions are not part of what is checked. A file is compared
+by its size and modification time. A \code{DTADataSetFile} lists every
+target \code{check()} would judge: each delivered file, each required entry
+without a file, and each entry with too few or too many. A dataset with no
+tables (no targets) yields a zero-row data.frame with the same columns.
 }
 \description{
 Returns a compact status table for validated tables.

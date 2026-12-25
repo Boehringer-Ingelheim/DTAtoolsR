@@ -47,6 +47,18 @@ test_that("OQ-STREAM-041 | a streamed file replaced after loading is judged unde
     any(grepl("cannot be opened again", messages(ds)$message, fixed = TRUE))
   )
 
+  path <- file.path(dir, "one.csv")
+  parts <- list(tables(sv_load(path))[[1]], tables(sv_load(file.path(dir, "two.csv")))[[1]])
+  ds <- sv_load(file.path(dir, "union.csv"))
+  ds@tables[[1]] <- arrow::open_dataset(parts)
+  qa_step("a union of two files is valid as delivered", TRUE, validation_status(sv_check(ds))$ok)
+  writeLines(c("WEIGHT,DOSE", "10,80"), path)
+  ds <- sv_check(ds)
+  qa_step(
+    "with the names swapped in one of them it breaks the dose rule",
+    "dose_range", messages(ds)$rule_id
+  )
+
   path <- file.path(dir, "query.csv")
   ds <- sv_load(path)
   ds@tables[[1]] <- dplyr::select(ds@tables[[1]], DOSE, WEIGHT)
@@ -65,6 +77,12 @@ test_that("OQ-STREAM-042 | a streamed table restored with readRDS() keeps its re
   ds <- sv_check(sv_load(file.path(dir, "restored.csv")))
   rds <- file.path(dir, "restored.rds")
   saveRDS(ds, rds)
+  # In a new R process, as after a restart.
+  elsewhere <- withr::with_envvar(c(QA_RDS = rds, QA_LOAD = qa_child_env()[["QA_LOAD"]]), qa_subprocess({
+    eval(parse(text = Sys.getenv("QA_LOAD")))
+    DTAtools::results(readRDS(Sys.getenv("QA_RDS")))$status
+  }))
+  qa_step("in a new R process results() gives the recorded status", "validated", elsewhere)
   restored <- readRDS(rds)
 
   qa_step("results() gives the recorded status", "validated", results(restored)$status)

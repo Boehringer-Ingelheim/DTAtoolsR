@@ -664,10 +664,14 @@ requirements:
   - id: REQ-VAL-043
     text: >
       validation_status() and results() shall give the status "outdated", with
-      no verdict and no error counts, for a target whose table, delivered file
-      or specification (column specifications and rules) changed after the
-      check, and results() shall count it in n_not_validated. A verdict shall be
-      reported again as it was recorded once the change is undone.
+      no verdict and no error counts, for a target whose table, whose file (of a
+      streamed table or of a file dataset) or whose specification changed after
+      the check, and results() shall count it in n_not_validated. Column
+      specifications and rules are the specification here, without their
+      labels and descriptions. A file dataset shall list a delivered file, or an
+      entry whose number of files is out of bounds, that was not checked as
+      "not_validated". A verdict shall be reported again as it was recorded once
+      a change of the specification is undone.
     risk: high
     category: integrity
     covers: [validation_status, results]
@@ -675,14 +679,16 @@ requirements:
     notes: >
       A pass shown for data or a specification it was not reached over is a
       stale verdict presented as a current one. A file is compared by its size
-      and modification time (LIM-080).
+      and modification time (LIM-080). A table read into memory is compared by
+      its contents; the file it was read from is not looked at again.
 
   - id: REQ-VAL-044
     text: >
       When check() is applied to a DTA with the datasets argument naming some of
       its datasets, last_validation_ok shall be FALSE while another dataset has
-      a failure on record that is not outdated, and the console shall not state
-      that all datasets are valid while another dataset has no current verdict.
+      a failure on record or an outdated verdict, and the console shall not
+      state that all datasets are valid while another dataset has no current
+      verdict.
     risk: high
     category: functional
     covers: [check]
@@ -690,11 +696,15 @@ requirements:
 
   - id: REQ-VAL-045
     text: >
-      A dataset for which nothing was delivered shall leave the run of a DTA
-      incomplete (last_validation_ok FALSE), unless each of its file entries has
-      a minimum number of files of 0: it is then optional, shall not count in
-      n_undelivered, and the console shall say that nothing was delivered.
+      A dataset for which nothing was delivered and which has no target to check
+      shall leave the run of a DTA incomplete (last_validation_ok FALSE), unless
+      each of its file entries has a minimum number of files of 0: it is then
+      optional, shall not count in n_undelivered, and the console shall say that
+      nothing was delivered.
     risk: medium
     category: functional
     covers: [check]
     source: "R/DTA-class.R (check), paragraph on datasets with nothing to check"
+    notes: >
+      A tabular dataset without tables has no target. A file dataset has one for
+      each required entry, and a missing file fails it (REQ-FILE-031).
