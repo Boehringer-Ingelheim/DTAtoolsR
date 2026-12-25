@@ -83,7 +83,8 @@ operator on such a column (its values are not text, so it never matches) is a
 On a numeric column, a whole number written as text that a double does not
 hold (past 9007199254740992) is a \code{rule_condition_value_unfit} error in a
 rule and a \code{column_spec_invalid} error in \code{values}: no value read from a file
-can be compared with it.
+can be compared with it. From 9223372036854775808 (2^63) on, a number of up
+to 17 significant digits is read as the nearest double.
 
 Warnings: \code{rules_without_columns}, \code{rule_not_checkable},
 \code{rule_condition_numeric_on_text} when the column is not text (\verb{SAS Char},

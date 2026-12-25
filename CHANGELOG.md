@@ -131,11 +131,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   a number read its bits. A numeric column now refuses a whole number past
   2^53 written as text that a double does not hold, in `values` and in rules
   (`dta_spec_number_inexact`, `rule_condition_value_unfit`): no value read from
-  a file can be compared with it. A rule with such a 64-bit operand, built in R
+  a file can be compared with it (from 2^63 on, up to 17 significant digits
+  are read as the nearest double). A rule that spells such a number with an
+  exponent or in hexadecimal is not run against 64-bit data of that size
+  either. A rule with such a 64-bit operand, built in R
   or on a column without a type, is not run when the data holds a value of 2^53
   or more that was read as a double, instead of passing or failing it on a
   rounded number. A JSON specification's integer past 2^53 is read as
-  written, not as its neighbour. A specification holding such a 64-bit integer is not written
+  written, not as its neighbour, and a range bound that a double does not
+  hold is refused. A specification holding such a 64-bit integer is not written
   to YAML or JSON (`dta_spec_number_not_writable`), where it came out as
   another number. `bit64` is now imported.
 - `{DTA_DATE}` in a Word template is no longer blank for a DTA without a date

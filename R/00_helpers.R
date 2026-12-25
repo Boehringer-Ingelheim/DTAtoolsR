@@ -1481,18 +1481,24 @@ dta_inexact_numbers <- function(values) {
   text[dta_inexact_whole(text)]
 }
 
-# A rule's operand can be a 64-bit integer, built in R or written as text on a
-# column that declares no type. A cell of 2^53 or more read as a double was
-# rounded, so it cannot be told from such an operand or its neighbours: the rule
-# is not run, rather than passed or failed on a guess. Asked of the cells, since
-# a column read as 64-bit integers compares exactly.
+# A rule's operand can be a whole number past 2^53 that the cells cannot be
+# compared with: a double cell of that size was rounded on reading, and against
+# a 64-bit cell, which is exact, an operand spelt with a fraction, an exponent
+# or in hexadecimal is not, since it stayed a double. The rule is then not run,
+# rather than passed or failed on a guess. Asked of the cells.
 dta_refuse_rounded_cells <- function(x, value) {
-  if (is.numeric(x) && !inherits(x, "integer64") &&
+  refuse <- function(text) cli::cli_abort(text, class = "dta_rule_not_applicable")
+  if (inherits(x, "integer64")) {
+    lost <- Filter(
+      function(v) !inherits(dta_exact_number(v), "integer64") && abs(as.numeric(v)) < 2^63,
+      dta_inexact_numbers(value)
+    )
+    if (length(lost) > 0L && any(abs(x) >= bit64::as.integer64("9007199254740992"), na.rm = TRUE)) {
+      refuse("The rule writes a whole number past 9007199254740992 with a fraction, an exponent or in hexadecimal, which is read as another number. Write it in plain digits.")
+    }
+  } else if (is.numeric(x) &&
     (dta_holds_int64(value) || length(dta_inexact_numbers(value)) > 0L) &&
     any(is.finite(x) & abs(x) >= 2^53)) {
-    cli::cli_abort(
-      "A value of the column is 9007199254740992 or more and was read rounded, so it cannot be compared with the rule's whole number. Declare the column as text to compare it as written.",
-      class = "dta_rule_not_applicable"
-    )
+    refuse("A value of the column is 9007199254740992 or more and was read rounded, so it cannot be compared with the rule's whole number. Declare the column as text to compare it as written.")
   }
 }

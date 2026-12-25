@@ -612,14 +612,17 @@ requirements:
       written as text on a column of no declared type, with data holding a
       value of 2^53 or more read as a double -- which may have been rounded --
       shall be neither passed nor failed on it: the rule is reported as not
-      evaluated, by the whole-table and the streamed check alike. "A double
+      evaluated, by the whole-table and the streamed check alike; so shall a
+      rule that spells such a number with a fraction, an exponent or in
+      hexadecimal where 64-bit data holds a value of that size. "A double
       does not hold" is judged on the digits written: a fraction, exponent or
       hexadecimal spelling of such a size counts too, unless it has no more
       than the 15 digits a double keeps and is not hexadecimal. From 2^63 on,
       where no 64-bit integer exists, a number of at most 17 significant
       digits is taken as the double it reads as.
       import_specs_from_json() shall read a JSON integer beyond 2^53 as the
-      digits written.
+      digits written; a range bound that a double holds shall be that number,
+      and one that it does not hold shall be refused.
       write_columns_to_yaml() and write_columns_to_json() shall abort with
       class dta_spec_number_not_writable where a specification holds a 64-bit
       integer beyond 2^53, which neither file is read back from exactly.

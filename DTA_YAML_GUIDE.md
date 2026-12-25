@@ -1011,7 +1011,8 @@ header line or without a row label column; sparse and single-cell formats;
   number in plain digits, a very large one with `.0`.
 - A whole number past 9007199254740992 that a numeric value does not hold
   cannot be compared with a `SAS Num`, `SAS Int`, `R numeric` or `R integer`
-  column, quoted or not, and is refused. Declare an identifier of that size as
+  column, quoted or not, and is refused (from 9223372036854775808 on, only one
+  of more than 17 significant digits). Declare an identifier of that size as
   text. A number of that size that a double does hold is compared with the
   double a data file's cell reads as, which is rounded past 9007199254740992.
 - A number with a decimal point is read as that number, so `1.10` is `1.1`. On a

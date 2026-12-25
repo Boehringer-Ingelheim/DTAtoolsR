@@ -318,6 +318,17 @@ test_that("a number past 2^63, or spelt with a fraction, an exponent or in hexad
   for (written in c("1.0e+30", "9.007199254740994e15", "009007199254740994", "1152921504606846976")) {
     expect_no_error(DTAColumnSpec(id = "V", type = "SAS Num", values = written))
   }
+  # Against 64-bit data, which is exact, such a spelling is not the number
+  # written either: 2^53 + 1 must not pass not_equals as another number.
+  cell <- i64("9007199254740993")
+  for (written in c("9.007199254740993e15", "90071992547409930e-1", "0x20000000000001", "9007199254740993.0e+0")) {
+    for (op in c("equals", "not_equals", "in", "not_in", "less", "greater_equal")) {
+      expect_error(dta_condition_mask("A", op, written, cell), class = "dta_rule_not_applicable", info = paste(op, written))
+    }
+    # A small cell cannot be mistaken for it.
+    expect_identical(dta_condition_mask("A", "not_equals", written, i64("5")), TRUE)
+  }
+  expect_identical(dta_condition_mask("A", "equals", "9007199254740993.0", cell), TRUE)
   # An infinite cell is not a rounded one.
   expect_identical(dta_condition_mask("A", "greater", i64("9007199254740993"), Inf), TRUE)
 })
@@ -328,4 +339,20 @@ test_that("a JSON specification reads an integer past 2^53 as written", {
   expect_error(import_specs_from_json(json), class = "dta_spec_number_inexact")
   writeLines('{"columns": [{"id": "V", "type": "SAS Char", "values": [12345678901234567]}]}', json)
   expect_identical(import_specs_from_json(json)@columns$V@values, "12345678901234567")
+
+  # A range bound is a number: 1e16 is a double, 2^53 + 1 is not.
+  bounds <- function(rule) {
+    writeLines(paste0(
+      '{"columns": [{"id": "V", "type": "SAS Num"}], "rules": [{"id": "r", "type": "col_range", "columns": ["V"], ',
+      rule, "}]}"
+    ), json)
+    import_specs_from_json(json)@rules[[1]]
+  }
+  for (rule in c('"range": [5, 10000000000000000]', '"min": 5, "max": 10000000000000000')) {
+    read <- bounds(rule)
+    expect_identical(c(read@min, read@max), c(5, 1e16), info = rule)
+  }
+  for (rule in c('"range": [9007199254740993, 1e20]', '"min": 9007199254740993, "max": 1e20')) {
+    expect_error(bounds(rule), class = "dta_spec_number_inexact", info = rule)
+  }
 })

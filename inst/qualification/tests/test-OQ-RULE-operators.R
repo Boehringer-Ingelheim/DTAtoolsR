@@ -813,6 +813,49 @@ test_that("OQ-RULE-073 | a 64-bit integer is compared with a number exactly, in 
     )
   }
 
+  # Only the digits written count: 2^53 + 1 spelt with an exponent or in
+  # hexadecimal is read as another number, also against exact 64-bit data.
+  cell <- bit64::as.integer64("9007199254740993")
+  qa_step("written in plain digits it equals the 64-bit cell", TRUE, dta_condition_mask("A", "equals", "9007199254740993", cell))
+  for (written in c("9.007199254740993e15", "0x20000000000001")) {
+    cond <- tryCatch(dta_condition_mask("A", "not_equals", written, cell), error = function(e) e)
+    qa_check(paste("not_equals", written, "is not evaluated"), inherits(cond, "dta_rule_not_applicable"))
+  }
+  # Past 2^63 a number of more than 17 digits is refused; 17 are a double.
+  for (written in c("9007199254740992.5", "12345678901234567890")) {
+    cond <- tryCatch(DTAColumnSpec(id = "ID", type = "SAS Num", values = written), error = function(e) e)
+    qa_check(paste(written, "is refused"), inherits(cond, "dta_spec_number_inexact"))
+  }
+  for (written in c("12345678901234567000", "1.0e+30")) {
+    cond <- tryCatch(DTAColumnSpec(id = "ID", type = "SAS Num", values = written), error = function(e) e)
+    qa_check(paste(written, "loads"), !inherits(cond, "error"))
+  }
+
+  # A JSON integer past 2^53 is read as written.
+  json <- file.path(qa_tempdir(), "specs.json")
+  column <- function(type, extra = "") {
+    writeLines(paste0('{"columns": [{"id": "V", "type": "', type, '"', extra, "}]}"), json)
+    tryCatch(import_specs_from_json(json), error = function(e) e)
+  }
+  qa_check(
+    "the JSON 2^53 + 1 is refused on a numeric column",
+    inherits(column("SAS Num", ', "values": [9007199254740993]'), "dta_spec_number_inexact")
+  )
+  qa_step(
+    "and kept digit for digit on a text column",
+    "12345678901234567",
+    column("SAS Char", ', "values": [12345678901234567]')@columns$V@values
+  )
+  ranged <- function(max) {
+    writeLines(paste0(
+      '{"columns": [{"id": "V", "type": "SAS Num"}], "rules": [{"id": "r", "type": "col_range", "columns": ["V"], "min": 5, "max": ',
+      max, "}]}"
+    ), json)
+    tryCatch(import_specs_from_json(json), error = function(e) e)
+  }
+  qa_step("a JSON bound of 1e16 written as an integer is that number", 1e16, ranged("10000000000000000")@rules[[1]]@max)
+  qa_check("and one of 2^53 + 1 is refused", inherits(ranged("9007199254740993"), "dta_spec_number_inexact"))
+
   # 64-bit data against a fractional bound and a codelist of doubles.
   specs <- DTAColumnSpecCollection(columns = list(
     LOW = DTAColumnSpec(id = "LOW", type = "SAS Num", nullable = FALSE),

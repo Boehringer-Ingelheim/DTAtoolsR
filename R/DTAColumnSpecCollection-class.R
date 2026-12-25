@@ -620,7 +620,36 @@ import_specs_from_json <- function(file) {
   if (is.null(json[["columns"]])) {
     cli::cli_abort("JSON file must contain a 'columns' section.")
   }
-  specs_from_list(json[["columns"]], json[["rules"]])
+  rules <- json[["rules"]]
+  if (!is.null(rules)) {
+    rules <- lapply(rules, dta_json_bounds)
+  }
+  specs_from_list(json[["columns"]], rules)
+}
+
+# A range bound is a number, so one read as text for its size is turned back
+# into the number where a double holds it, and refused where it does not.
+dta_json_bounds <- function(rule) {
+  bound <- function(b) {
+    number <- if (is.character(b) && length(b) == 1L) suppressWarnings(as.numeric(b)) else NA
+    if (!isTRUE(abs(number) >= 2^53)) {
+      return(b)
+    }
+    if (dta_inexact_whole(b)) {
+      cli::cli_abort(
+        "Rule {.val {rule$id}} has the bound {b}, a whole number that a numeric value does not hold exactly.",
+        class = "dta_spec_number_inexact"
+      )
+    }
+    number
+  }
+  for (key in intersect(c("min", "max"), names(rule))) {
+    rule[[key]] <- bound(rule[[key]])
+  }
+  if (!is.null(rule[["range"]])) {
+    rule[["range"]] <- lapply(rule[["range"]], bound)
+  }
+  rule
 }
 
 # Whether the text of a Nullable cell is one of `words` (lower case), alone or

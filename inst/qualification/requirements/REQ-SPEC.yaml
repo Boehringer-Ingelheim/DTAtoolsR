@@ -72,10 +72,11 @@ requirements:
       number that YAML would not read as written -- a whole one with a leading
       zero (read as octal), with 0x (hexadecimal), with a leading plus sign or
       beyond 2147483647 in magnitude (read as missing), one with a comma or
-      beyond the largest double or too small for one (read as missing), and a
-      number of 2^53 or more spelt with a fraction or an exponent and more
-      than 15 digits, and a whole one written with
-      .0 beyond 2^53 whose digits a double does not hold (read as a neighbour)
+      beyond the largest double or too small for one (read as missing), and,
+      each read as a neighbour, a number from 2^53 to 2^63 written with .0
+      whose digits a double does not hold, or spelt with a fraction or an
+      exponent and more than 15 digits it does not hold, and one from 2^63 on
+      with more than 17 digits
       -- shall be reported by lint_dta() with code yaml_value_rewritten at
       severity error, wherever in a YAML file it stands, and shall keep the
       specification from loading; -0, read as 0, is not reported. For equals,

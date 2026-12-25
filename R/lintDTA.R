@@ -628,7 +628,8 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
 #' On a numeric column, a whole number written as text that a double does not
 #' hold (past 9007199254740992) is a `rule_condition_value_unfit` error in a
 #' rule and a `column_spec_invalid` error in `values`: no value read from a file
-#' can be compared with it.
+#' can be compared with it. From 9223372036854775808 (2^63) on, a number of up
+#' to 17 significant digits is read as the nearest double.
 #'
 #' Warnings: `rules_without_columns`, `rule_not_checkable`,
 #' `rule_condition_numeric_on_text` when the column is not text (`SAS Char`,
