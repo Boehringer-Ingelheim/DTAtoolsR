@@ -32,20 +32,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   template's is never delivered in silence.
 - `columns_specs_from_word()` reads the Nullable cell from two fixed lists:
   `yes`, `y` and `true` mean nullable, `no`, `n` and `false` not nullable, in
-  any letter case. The word ends the cell, or is followed by white space (a
-  no-break space too), by one of `( [ , ; : ! ) ]`, by a full stop that ends
-  the cell or is followed by white space, or by a hyphen, en dash or em dash
-  that is followed by white space; what follows is a qualification
-  (`Yes (if consented)`, `Yes!`, `No. Not applicable`). A cell that, after the
-  word and white space, goes on with a slash, a bar or the word `or` or `oder`
-  lists both choices and is no answer (`Y / N`, `Yes or No`, `N / A`): a
-  template whose Nullable cell was never filled in no longer makes every column
-  nullable. Any other text aborts
-  with class `dta_word_import_error` and names the column and the cell: those
-  placeholders, `N/A`, `Y/N`, `1`, and a word that merely begins with a yes or
-  no word and runs on
-  (`N-A`, `N.A.`, `y-axis`, `No-go`, `Nothing`). Before, anything but yes read
-  as not nullable without a word.
+  any letter case, alone or with a remark in brackets or after `,`, `;`, `:`,
+  a full stop or a dash (`Yes (see note)`, `Yes, if consented`, `No. Not
+  applicable`, `Yes!`). A remark is words and plain punctuation and names no `Yes`, `No`, `Y`, `N`, `True` or `False`; one with
+  a slash, a blank line, a box, an ellipsis or a question mark, or that says
+  the answer is still open, is refused. So a template whose Nullable cell was
+  never filled in no longer makes every column nullable. Any other text aborts
+  with class `dta_word_import_error` and names the column and the cell:
+  `Y / N`, `Yes or No`, `N/A`, `1`, `N.A.`, `y-axis`, `No-go`, `Nothing`, and
+  also `Yes mandatory` and `Yes (if DTHFL = N)`. A check box inserted from a
+  symbol font is no longer dropped from a Word cell. Before, anything but yes read as not nullable
+  without a word.
 - CI: the two `test-coverage` jobs stop with an error when `COVERAGE_FLOOR` is
   empty, not a number or outside 0 to 100, where they used to pass without a
   gate. `R-CMD-check`, `r-style` and `test-coverage` run with `contents: read`
@@ -74,7 +71,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - A YAML specification that writes, without quotes, a number YAML reads as
   another value is refused, and `lint_dta()` reports it as
   `yaml_value_rewritten`: `010` was read as 8 and `007` as 7, `0x1F` as 31, `+5`
-  as 5, `2147483648`, `1,000`, `1,234.5` and `1.0e+400` as missing and
+  as 5, `2147483648`, `1,000`, `1,234.5`, `1.0e+400` and `1.0e-400` as missing
+  and
   `9007199254740993.0` as 9007199254740992, so `not_in: [2147483648]` and
   `not_equals: 010` passed the very value they exclude. Quote the value where it
   is text. Other numbers with a decimal point are still read as before; against
@@ -105,13 +103,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - 64-bit integers (`bit64::integer64`) are compared with numbers exactly in
   codelists, bounds and rules. A bound of 64 bits cut the fraction off the data,
   so a maximum of 1 let 1.5 pass, and `c()` or `unlist()` of such a bound beside
-  a number read its bits. A permitted value beyond 2^53, quoted or not, is no
-  longer matched by its neighbour, and a specification holding such a 64-bit
-  integer is not written to YAML or JSON (`dta_spec_number_not_writable`), where
-  it came out as another number. `bit64` is now imported.
-- A Word table's `Nullable` cell that still holds the form's choice (`Yes / No`,
-  `Y or N`, `Yes __ No __`, `Yes No please select one`, `?`, `TBA`, `TBD`,
-  `to be confirmed`) is refused instead of read as yes.
+  a number read its bits. A numeric column now refuses a whole number past
+  2^53 written as text that a double does not hold, in `values` and in rules
+  (`dta_spec_number_inexact`, `rule_condition_value_unfit`): no value read from
+  a file can be compared with it. A rule with such a 64-bit operand, built in R
+  or on a column without a type, is not run when the data holds a value of 2^53
+  or more that was read as a double, instead of passing or failing it on a
+  rounded number. A JSON specification's integer past 2^53 is read as
+  written, not as its neighbour. A specification holding such a 64-bit integer is not written
+  to YAML or JSON (`dta_spec_number_not_writable`), where it came out as
+  another number. `bit64` is now imported.
 - **A SAS transport file with a hole in it is refused instead of read as rows of
   zeros.** Zero bytes appended to an `.xpt` file, or left in it by an
   interrupted copy, were read as rows whose text is missing and whose numbers

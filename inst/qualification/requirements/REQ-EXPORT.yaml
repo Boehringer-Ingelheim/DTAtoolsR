@@ -292,31 +292,31 @@ requirements:
       is deleted rather than read as a space (a cell holding SUB, a line break
       and JID reads as SUBJID). A nullable cell shall be read from two fixed
       lists, without regard to letter case: yes, y and true read as nullable,
-      no, n and false as not nullable. The word shall end the cell, or be
-      followed by white space (a no-break space included), by one of the
-      characters ( [ , ; : ! ) ], by a full stop that ends the cell or is
-      followed by white space, or by a hyphen, en dash or em dash that is
-      followed by white space; whatever follows is a qualification and is
-      ignored ("No (default)", "Yes!" and "Yes. If consented" read as the word
-      says). A cell that, after the word and white space, goes on with a slash,
-      a bar or the word or / oder lists both choices and is no answer ("Y / N",
-      "Yes or No", "N / A"), slash and bar look-alikes included. Nor is it an
-      answer when a word of the other list follows the first word after white
-      space only ("Yes No please select one"), or stands elsewhere without
-      another word after it ("Y, N", "Yes and No", "Yes __ No __", "Yes (Y) /
-      No (N)", but not "Yes (no date if ongoing)"), unless it stands in a
-      bracketed remark of two or more words that does not begin with or and
-      holds no slash, bar, underscore or word of the first word's own list
-      ("Yes (if DTHFL = N)", but not "Yes (Y / N)"); a word that runs on ("N.A." in "Yes, N.A. allowed") is
-      none of the other list, and an underscore is part of no word. Nor when it
-      holds a question mark, TBA, TBC or TBD (also dotted), "to be confirmed",
-      "decided" or "determined", "please select", "choose", "tick" or "delete",
-      or "delete as appropriate" or "applicable". A nullable cell that is empty
-      leaves nullable unset. Any other
-      cell shall abort with class dta_word_import_error naming the column and
-      the cell: those placeholders, "N/A", "Y/N", "1", and every word that
-      merely begins with a yes or no word and runs on ("N-A", "N.A.", "y-axis",
-      "No-go", "Nothing") included. A table
+      no, n and false as not nullable. It shall be read only in these forms:
+      the word alone, or closed by one of . ! ); or the word followed by a
+      remark that stands in brackets ( [ or follows one of , ; :, a full stop
+      and white space, or a hyphen, en dash or em dash and white space. White
+      space alone, a no-break space included, sets off no remark ("Yes
+      mandatory" is refused). A remark shall be accepted only where it has
+      two letters or digits together; holds nothing but letters, digits, white
+      space and the punctuation . , ; : ! ' " ( ) [ ] = < > + % & * # -, the
+      degree sign, typographic quotes and dashes and the signs for at most and
+      at least (so no slash, bar, underscore, question mark, ellipsis, box or
+      tick); has no two dots together and no empty bracket pair; names none of
+      the six words as a word of its own ("N.A." and "No-go" are none); does
+      not begin with or / oder; and holds no TBA, TBC or TBD (also dotted),
+      "undecided", "pending", "not (yet) decided", "to be confirmed",
+      "decided", "determined" or "completed", "please select", "choose",
+      "tick" or "delete", "select", "choose" or "tick one", "delete as",
+      "if" or "where", "Nein", "ankreuzen", or the placeholder of an
+      unfilled Word form field. A symbol inserted from a symbol font, a check
+      box among them, shall count as a symbol of its cell and not be dropped.
+      A nullable cell that is empty leaves nullable unset. Any
+      other cell shall abort with class dta_word_import_error naming the
+      column and the cell and saying what to write instead: among them
+      "Y / N", "Yes or No", "N/A", "1", "N.A.", "y-axis", "No-go",
+      "Nothing", a form with check boxes, blanks or dots still to be filled
+      in, and a remark that names an answer ("Yes (if DTHFL = N)"). A table
       row that has no id but other cells filled shall abort with the same class
       and name the row and the table, rather than be dropped.
     risk: high

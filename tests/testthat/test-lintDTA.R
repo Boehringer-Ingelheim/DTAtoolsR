@@ -1641,9 +1641,9 @@ test_that("a YAML number that is not read as written refuses the specification",
       class = "dta_lint_error"
     )
   }
-  # A decimal with a comma is read as missing, one past the largest double too,
-  # and 2^53 + 1 written with .0 as 2^53.
-  for (written in c("1,234.5", "1.0e+400", "9007199254740993.0")) {
+  # A decimal with a comma is read as missing, one past the largest double or
+  # below the smallest too, and 2^53 + 1 written with .0 as 2^53.
+  for (written in c("1,234.5", "1.0e+400", "1.0e-400", "-1.0E-400", "9007199254740993.0")) {
     file <- tempfile(fileext = ".yaml")
     writeLines(c(
       "columns:", "  - {id: V, type: SAS Num, nullable: false}",
@@ -1661,7 +1661,7 @@ test_that("a YAML number that is not read as written refuses the specification",
   writeLines('{"columns": [{"id": "V", "type": "SAS Num", "values": [2147483648]}]}', json)
   expect_false("yaml_value_rewritten" %in% lint_dta(json)$code)
   # Quoted it is text; plain digits are the number, and -0 is 0.
-  for (written in c("'010'", "\"2147483648\"", "0", "-0", "10", "08", "12:30", "9007199254740992.0")) {
+  for (written in c("'010'", "\"2147483648\"", "0", "-0", "10", "08", "12:30", "9007199254740992.0", "0.0e-400", "1.0e-320")) {
     found <- suppressWarnings(lint_dta(spec_file(written)))
     expect_false("yaml_value_rewritten" %in% found$code, info = written)
   }

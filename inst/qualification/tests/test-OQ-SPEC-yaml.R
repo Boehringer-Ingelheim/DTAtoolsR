@@ -467,10 +467,10 @@ test_that("OQ-SPEC-006 | a code written with leading zeros stays text | REQ-SPEC
   )
 
   # YAML 1.1 would read 007 as seven, 010 as eight (octal), 0x1F as 31, +5 as 5
-  # and the next two as missing; 1,234.5 and 1.0e+400 are missing too, and
+  # and the next two as missing; 1,234.5, 1.0e+400 and 1.0e-400 are missing too, and
   # 2^53 + 1 written with .0 is 2^53. None of them loads, on a text column or on
   # a numeric one.
-  for (written in c("007", "010", "0x1F", "+5", "2147483648", "1,000", "1,234.5", "1.0e+400", "9007199254740993.0")) {
+  for (written in c("007", "010", "0x1F", "+5", "2147483648", "1,000", "1,234.5", "1.0e+400", "1.0e-400", "9007199254740993.0")) {
     for (type in c("SAS Char", "SAS Num")) {
       file <- file.path(dir, "rewritten.yaml")
       writeLines(c(

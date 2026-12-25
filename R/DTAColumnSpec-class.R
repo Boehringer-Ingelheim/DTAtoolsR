@@ -351,6 +351,19 @@ DTAColumnSpec <- S7::new_class(
       }
     }
 
+    if (isTRUE(dta_type_family(self@structure) %in% c("number", "integer"))) {
+      inexact <- dta_inexact_numbers(self@values)
+      if (length(inexact) > 0L) {
+        cli_abort(
+          c(
+            "{self@id}: {.val {inexact}} in 'values' is a whole number that a numeric value does not hold exactly.",
+            i = "No value read from a file can be compared with it. Declare the column as text to compare it as written."
+          ),
+          class = "dta_spec_number_inexact"
+        )
+      }
+    }
+
     # Declared values and examples must themselves fit the column's type,
     # length and format, or the spec contradicts itself. Last, so the cheaper
     # structural checks above report first.
@@ -767,22 +780,10 @@ method(as_json_schema, DTAColumnSpec) <- function(x) {
       values_flat
     } else {
       base_type <- non_null_types[1]
-      # A whole number past 2^53, a 64-bit integer or a quoted one, is another
-      # number as a double: such a set is held in 64 bits, with no fraction
-      # beside it.
-      if (base_type %in% c("integer", "number")) {
-        exact <- lapply(as.list(values_flat), dta_exact_number)
-        if (dta_holds_int64(exact)) {
-          whole <- function(v) inherits(v, "integer64") || (is.numeric(v) && v == trunc(v))
-          if (!all(vapply(exact, whole, logical(1)))) {
-            cli_abort(
-              "{x@id}: a permitted value past 2^53 cannot be listed beside a fraction or a text.",
-              class = "dta_spec_number_inexact"
-            )
-          }
-          values_flat <- do.call(c, lapply(exact, bit64::as.integer64))
-          base_type <- "integer64"
-        }
+      # A 64-bit integer, built in R, stays one: as a double it is another
+      # number. The validator refuses such a number written as text.
+      if (base_type %in% c("integer", "number") && inherits(values_flat, "integer64")) {
+        base_type <- "integer64"
       }
       switch(base_type,
         "integer" = as.integer(values_flat),

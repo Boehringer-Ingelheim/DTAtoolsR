@@ -463,13 +463,11 @@ test_that("a qualifier after the nullable word may follow a bracket, a punctuati
   cells <- c(
     # yes
     "Yes!", "Yes. If consented", "Yes.", "Yes[optional]", "Yes)", "Y, if consented", "True; always",
-    "Yes: see note", "YES- confirmed", "Yes \u2013 confirmed", "Yes\u2014 confirmed", "Yes\u00a0(default)", "y\u2003x",
-    "Yes (see note)",
-    # a "no" another word follows is part of the qualification
-    "Yes (no date if ongoing)", "Yes (empty if no reason given)",
+    "Yes: see note", "YES- confirmed", "Yes \u2013 confirmed", "Yes\u2014 confirmed", "Yes\u00a0(default)",
+    "Yes (see note)", "Yes, N.A. allowed", "Yes (if AGE \u2265 18)",
     # no
-    "No!", "No. Not applicable", "No[none]", "N: none", "False, never", "No\u00a0(default)", "N - A", "no \u2014 never",
-    "No.", "No order"
+    "No!", "No. Not applicable", "No[none]", "N: none", "False, never", "No\u00a0(default)", "no \u2014 never",
+    "No.", "No (order)"
   )
   path <- wd_docx(data.frame(
     id = paste0("C", seq_along(cells)),
@@ -479,7 +477,7 @@ test_that("a qualifier after the nullable word may follow a bracket, a punctuati
   back <- columns_specs_from_word(path)
   expect_identical(
     unname(vapply(back@columns, function(s) s@nullable, NA)),
-    c(rep(TRUE, 16L), rep(FALSE, 10L)),
+    c(rep(TRUE, 15L), rep(FALSE, 9L)),
     info = paste(cells, collapse = " | ")
   )
 })
@@ -500,7 +498,21 @@ test_that("a nullable cell that is neither a yes word nor a no word aborts namin
     "Yes No delete as appropriate", "Yes (TBA)", "Yes (T.B.C.)", "Yes (or No)",
     "Yes (Y) No (N)",
     # the choice in brackets
-    "Yes (Y / N)", "Yes (Yes or No)", "Yes (OR No)", "Y (Y / N)", "Yes (__ No)"
+    "Yes (Y / N)", "Yes (Yes or No)", "Yes (OR No)", "Y (Y / N)", "Yes (__ No)",
+    # boxes, blanks and dots that are still to be filled in, whatever stands for them
+    "Yes \u2610 (No \u2610)", "Yes [ ] (No [ ])", "Yes ... (No ...)", "No \u2610 (Yes \u2610)", "No [ ] (Yes [ ])",
+    "No ... (Yes ...)", "Yes \u2610", "No \u2612", "Yes [ ]", "Yes [x]", "Yes ...", "Yes...", "Yes \u2026", "Yes ____",
+    "Yes \uf0a8", "Yes \uf06f mandatory", "Yes o", "Yes x", "Yes ()", "Yes .. mandatory", "Yes [] mandatory", "N - A",
+    # a remark that names an answer, however it is meant
+    "Yes (if DTHFL = N)", "Yes, if DTHFL = N", "Yes (max. n = 5)", "Yes, no further action", "Yes (no date if ongoing)",
+    "Yes (N/A if not done)", "No (values Y/N)", "No (always true)", "No (required if consent = Yes)",
+    # white space alone sets off no remark
+    "Yes mandatory", "Yes o mandatory", "Yes Nein", "Yes Not", "Yes FORMCHECKBOX", "Yes Choose an item.",
+    "No order", "No decision yet", "No information", "Yes, 'No'",
+    # still open, or an unfilled form field
+    "Yes (tick one)", "Yes (select one)", "Yes (delete if not applicable)", "Yes (undecided)",
+    "Yes (not yet decided)", "Yes (pending)", "Yes (to be completed)", "Yes (bitte ankreuzen)",
+    "Yes ( - ) Nein ( - )", "Yes, FORMCHECKBOX", "Yes, click or tap here to enter text."
   )) {
     path <- wd_docx(wd_fixture(id = "CONSENT", nullable = word))
     err <- tryCatch(columns_specs_from_word(path), error = function(e) e)
@@ -809,14 +821,33 @@ test_that("an undecided answer is refused however it is spaced", {
   expect_error(columns_specs_from_word(path), class = "dta_word_import_error")
 })
 
-test_that("a remark beside the answer does not turn it into a choice", {
-  yes <- c("Yes (if DTHFL = N)", "Yes (max. n = 5)", "Yes, N.A. allowed", "Yes, no further action")
-  no <- c("No (always true)", "No (required if consent = Yes)")
-  rows <- wd_id_rows(paste0("C", 1:6))
-  rows$nullable <- c(yes, no)
-  back <- columns_specs_from_word(wd_docx(rows))
-  expect_identical(
-    unname(vapply(back@columns, function(s) s@nullable, logical(1))),
-    rep(c(TRUE, FALSE), c(4, 2))
-  )
+test_that("a refused Nullable cell says what to write instead", {
+  path <- wd_docx(wd_fixture(id = "CONSENT", nullable = "Yes (if DTHFL = N)"))
+  err <- tryCatch(columns_specs_from_word(path), error = function(e) e)
+  told <- gsub("\\s+", " ", conditionMessage(err))
+  expect_match(told, "Write Yes, Y or True, or No, N or False", fixed = TRUE)
+  expect_match(told, "must not name Yes, No, Y, N, True or False", fixed = TRUE)
+})
+
+test_that("a check box from a symbol font is not lost from a Nullable cell", {
+  # flextable writes no <w:sym/>: put a Wingdings box into the cell's run.
+  with_box <- function(where) {
+    path <- wd_docx(wd_fixture(id = "CONSENT", nullable = "SYMBOL"))
+    dir <- withr::local_tempdir()
+    utils::unzip(path, exdir = dir)
+    xml <- file.path(dir, "word", "document.xml")
+    doc <- xml2::read_xml(xml)
+    text <- xml2::xml_find_first(doc, "//*[local-name()='t'][text()='SYMBOL']")
+    box <- xml2::xml_add_sibling(text, "w:sym", .where = where)
+    xml2::xml_set_attr(box, "w:font", "Wingdings")
+    xml2::xml_set_attr(box, "w:char", "F06F")
+    xml2::xml_text(text) <- "Yes"
+    xml2::write_xml(doc, xml)
+    out <- withr::local_tempfile(fileext = ".docx", .local_envir = parent.frame())
+    zip::zip(out, list.files(dir, recursive = TRUE, all.files = TRUE), root = dir)
+    out
+  }
+  for (where in c("before", "after")) {
+    expect_error(columns_specs_from_word(with_box(where)), class = "dta_word_import_error", info = where)
+  }
 })

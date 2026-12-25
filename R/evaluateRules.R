@@ -300,6 +300,7 @@ dta_numeric_operands <- function(x, value, converted = NULL) {
   }
 
   values <- if (!is.null(converted)) converted$values else dta_as_numeric_strict(x)$values
+  dta_refuse_rounded_cells(values, c(as.list(value), as.list(bound)))
   list(x = values, value = bound)
 }
 
@@ -527,6 +528,8 @@ dta_equality_bound <- function(x, value) {
   # text, is read member by member: unlist() would read its bits, and
   # as.numeric() would round it. A set of one is its one value.
   exact <- lapply(as.list(value), dta_exact_number)
+  # The operand as written too: past 2^63 it is no 64-bit integer.
+  dta_refuse_rounded_cells(x, c(as.list(value), exact))
   if (inherits(x, "integer64") || dta_holds_int64(exact)) {
     return(if (length(exact) == 1L) exact[[1L]] else exact)
   }
@@ -695,6 +698,7 @@ dta_range_violated <- function(rule, df, numeric_cache = NULL) {
   }
 
   converted <- dta_numeric_cache_get(df, col, numeric_cache)
+  dta_refuse_rounded_cells(converted$values, target$range)
   in_range <- dta_compare(converted$values, ">=", target$range[[1]]) &
     dta_compare(converted$values, "<=", target$range[[2]])
 

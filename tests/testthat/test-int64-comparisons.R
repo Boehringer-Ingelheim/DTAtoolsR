@@ -160,11 +160,9 @@ test_that("a list holding only integers past 2^53 is not read as its bits", {
     dta_condition_mask("A", "in", bounds, x),
     c(FALSE, TRUE, FALSE, TRUE, FALSE)
   )
-  # The doubles 2^53 and 2^53 + 4 are not listed.
-  expect_identical(
-    dta_condition_mask("A", "in", bounds, c(2^53, 2^53 + 4)),
-    c(FALSE, FALSE)
-  )
+  # A double of that size may have been rounded: the row is not judged.
+  expect_error(dta_condition_mask("A", "in", bounds, c(2^53, 2^53 + 4)), class = "dta_rule_not_applicable")
+  expect_identical(dta_condition_mask("A", "in", bounds, c(5, 2^52)), c(FALSE, FALSE))
 })
 
 test_that("a list that mixes 64-bit integers, doubles and missing entries is exact", {
@@ -179,10 +177,11 @@ test_that("a list that mixes 64-bit integers, doubles and missing entries is exa
       condition = list(A = list(`in` = list(big, other))),
       then = list(B = list(equals = "y"))
     )
-    # The row of 2^53 is not selected, so its "n" is no violation.
-    expect_true(rule_check_col_condition(rule, data.frame(A = 2^53, B = "n"))$valid)
+    # The double 2^53 may be a rounded 2^53 + 1: the rule is not run on it.
+    expect_error(rule_check_col_condition(rule, data.frame(A = 2^53, B = "n")), class = "dta_rule_not_applicable")
+    expect_true(rule_check_col_condition(rule, data.frame(A = 2^52, B = "n"))$valid)
   }
-  expect_identical(dta_condition_mask("A", "in", list(big, 0.5), c(2^53, 0.5)), c(FALSE, TRUE))
+  expect_identical(dta_condition_mask("A", "in", list(big, 0.5), c(2^52, 0.5)), c(FALSE, TRUE))
   # Both bounds hold their row: 0.5 and 2^53 + 1.
   expect_identical(
     dta_condition_mask("A", "range", list(0.5, big), c(i64("0"), i64("1"), big, big + i64(1))),
@@ -204,20 +203,91 @@ test_that("a specification keeps a permitted value past 2^53 exact, and no file 
   expect_error(write_columns_to_json(specs, tempfile()), class = "dta_spec_number_not_writable")
 })
 
-test_that("a quoted permitted value past 2^53 is exact, and a fraction cannot stand beside one", {
-  check <- function(values, x) {
-    specs <- DTAColumnSpecCollection(columns = list(
-      V = DTAColumnSpec(id = "V", type = "SAS Num", values = values)
-    ))
-    suppressWarnings(validate_table_detailed(specs, data.frame(V = x), verbose = FALSE))
+test_that("a number past 2^53 written as text is refused in the values of a numeric column", {
+  # 2^53 + 1 is no double, and neither is a 20-digit number.
+  for (values in list(
+    "9007199254740993", c("9007199254740993", "0.5"), "12345678901234567890",
+    list(i64("9007199254740993"), 2.5)
+  )) {
+    for (type in c("SAS Num", "SAS Int", "R numeric", "R integer")) {
+      expect_error(DTAColumnSpec(id = "V", type = type, values = values), class = "dta_spec_number_inexact")
+    }
   }
-  # As a double the quoted text would be 2^53.
-  expect_identical(check("9007199254740993", 2^53)$n_columnspec_errors, 1L)
-  expect_identical(check("9007199254740993", i64("9007199254740993"))$n_columnspec_errors, 0L)
-  # A double holds 2^53 + 2, so it can stand beside a fraction.
-  expect_identical(check(c("9007199254740994", "0.5"), 0.5)$n_columnspec_errors, 0L)
-  found <- check(list(i64("9007199254740993"), 2.5), 2^53)
-  expect_identical(found$columnspec_errors$full_error$keyword, "dta_check_not_run")
+  expect_identical(DTAColumnSpec(id = "V", type = "SAS Char", values = "9007199254740993")@values, "9007199254740993")
+  # A double holds 2^53 + 2, so it can be written, also beside a fraction.
+  specs <- DTAColumnSpecCollection(columns = list(
+    V = DTAColumnSpec(id = "V", type = "SAS Num", values = c("9007199254740994", "0.5"))
+  ))
+  errors <- function(x) validate_table_detailed(specs, data.frame(V = x), verbose = FALSE)$n_columnspec_errors
+  expect_identical(errors(c(0.5, 2^53 + 2)), 0L)
+  expect_identical(errors(2^53), 1L)
+})
+
+test_that("a 64-bit operand is compared exactly or the rule is not run, on every operator and both engines", {
+  # 2^53 + 1, which no double holds.
+  text <- "9007199254740993"
+  ops <- c(
+    "equals", "equal", "not_equals", "not_equal", "in", "not_in", "greater", "less",
+    "greater_equal", "less_equal", "min", "max", "range"
+  )
+  specs_for <- function(op, operand, type) {
+    value <- if (op == "range") c(operand, operand) else operand
+    DTAColumnSpecCollection(
+      columns = list(
+        K = DTAColumnSpec(id = "K", type = "SAS Char"),
+        A = if (is.null(type)) DTAColumnSpec(id = "A") else DTAColumnSpec(id = "A", type = type)
+      ),
+      rules = list(DTARuleFactory("r", "col_condition",
+        condition = list(K = list(equals = "y")),
+        then = list(A = stats::setNames(list(value), op))
+      ))
+    )
+  }
+  # "passed", "violated" or "not run", the same from both engines.
+  verdict <- function(specs, cell) {
+    tab <- data.frame(K = "y", A = cell)
+    read <- function(found) {
+      message <- vapply(found$rule_errors, function(e) e$message, character(1))
+      if (length(message) == 0L) {
+        "passed"
+      } else if (grepl("compared with the rule's whole number", message, fixed = TRUE)) {
+        "not run"
+      } else {
+        expect_match(message, "violated", fixed = TRUE)
+        "violated"
+      }
+    }
+    eager <- read(validate_table_detailed(specs, tab, verbose = FALSE))
+    streamed <- read(dta_validate_table_stream(
+      specs, dta_as_batch_reader(arrow::as_arrow_table(tab), batch_rows = 2L),
+      verbose = FALSE, coerce = FALSE
+    ))
+    expect_identical(streamed, eager)
+    eager
+  }
+  # What a value equal to the operand breaks, and one far below it.
+  equal <- ifelse(ops %in% c("not_equals", "not_equal", "not_in", "greater", "less"), "violated", "passed")
+  below <- ifelse(ops %in% c("equals", "equal", "in", "greater", "greater_equal", "min", "range"), "violated", "passed")
+
+  for (operand in list(text, i64(text))) {
+    # A column of no declared type takes the operand written as text too.
+    for (type in if (is.character(operand)) list(NULL) else list(NULL, "SAS Num")) {
+      found <- function(cell) {
+        unname(vapply(ops, function(op) verdict(specs_for(op, operand, type), cell), character(1)))
+      }
+      info <- paste(class(operand), type)
+      expect_identical(found(i64(text)), equal, info = info)
+      expect_identical(found(i64("5")), below, info = info)
+      expect_identical(found(5), below, info = info)
+      # Read as a double the cell is 2^53: neither pass nor fail is known.
+      expect_identical(found(9007199254740993), rep("not run", length(ops)), info = info)
+    }
+  }
+  for (type in c("SAS Num", "SAS Int", "R numeric", "R integer")) {
+    for (op in ops) {
+      expect_error(specs_for(op, text, type), "rule_condition_value_unfit", fixed = TRUE, info = paste(type, op))
+    }
+  }
 })
 
 test_that("cell bounds past 2^53 are ordered exactly", {
@@ -229,4 +299,33 @@ test_that("cell bounds past 2^53 are ordered exactly", {
   # 1e30 is beyond 64 bits, where bit64 has no answer at all.
   cell <- DTAColumnSpecCell(type = "SAS Num", minimum = i64("9007199254740993"), maximum = 1e30)
   expect_identical(cell@maximum, 1e30)
+})
+
+test_that("a number past 2^63, or spelt with a fraction, an exponent or in hexadecimal, is judged by its digits", {
+  # 2^53 + 1 in other spellings, and two numbers past the 64-bit range.
+  inexact <- c(
+    "9.007199254740993e15", "90071992547409930e-1", "9007199254740992.5", "9007199254740993.0e+0",
+    "0x20000000000001", "12345678901234567890", "-9223372036854775809"
+  )
+  for (written in inexact) {
+    expect_error(DTAColumnSpec(id = "V", type = "SAS Num", values = written), class = "dta_spec_number_inexact", info = written)
+    # On a column of no declared type it loads, and a rounded cell decides nothing.
+    cell <- suppressWarnings(as.numeric(written))
+    expect_error(dta_condition_mask("A", "less_equal", written, cell), class = "dta_rule_not_applicable", info = written)
+    expect_error(dta_condition_mask("A", "in", list(written), cell), class = "dta_rule_not_applicable", info = written)
+  }
+  # Held as written, or written with no more digits than a double keeps.
+  for (written in c("1.0e+30", "9.007199254740994e15", "009007199254740994", "1152921504606846976")) {
+    expect_no_error(DTAColumnSpec(id = "V", type = "SAS Num", values = written))
+  }
+  # An infinite cell is not a rounded one.
+  expect_identical(dta_condition_mask("A", "greater", i64("9007199254740993"), Inf), TRUE)
+})
+
+test_that("a JSON specification reads an integer past 2^53 as written", {
+  json <- withr::local_tempfile(fileext = ".json")
+  writeLines('{"columns": [{"id": "V", "type": "SAS Num", "values": [9007199254740993]}]}', json)
+  expect_error(import_specs_from_json(json), class = "dta_spec_number_inexact")
+  writeLines('{"columns": [{"id": "V", "type": "SAS Char", "values": [12345678901234567]}]}', json)
+  expect_identical(import_specs_from_json(json)@columns$V@values, "12345678901234567")
 })

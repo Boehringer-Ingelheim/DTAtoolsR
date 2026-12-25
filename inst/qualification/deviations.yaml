@@ -1465,6 +1465,24 @@ limitations:
       template reader, which this check does not cover. Quote every value that
       is text.
 
+  - id: LIM-060
+    title: A number of 2^53 or more in a data file is compared as the double it reads as
+    affects: [REQ-RULE-045]
+    reference: R/00_helpers.R (dta_refuse_rounded_cells, dta_inexact_whole); tests/test-OQ-RULE-operators.R (OQ-RULE-073)
+    consequence: >
+      A numeric column of a data file is read as doubles, which hold a whole
+      number past 9007199254740992 only approximately: the cell
+      9007199254740993 is read as 9007199254740992. A bound, codelist or rule
+      operand that a double holds is compared with that rounded cell, so the
+      maximum 9007199254740992 passes the cell 9007199254740993, and two such
+      cells can count as duplicates. An operand that a double does not hold is
+      refused or not evaluated (REQ-RULE-045). From 2^63 on an operand of at
+      most 17 digits is taken as the double it reads as, and compared like
+      any other. A permitted value below 2^63
+      that a Word table states as rounded text is refused on import:
+      export_specs_table() writes 2^60 as 1152921504606847000. Declare an
+      identifier of this size as text.
+
   - id: LIM-090
     title: Zero bytes among the numeric values of a transport file read as zeros
     affects: [REQ-CONT-036]

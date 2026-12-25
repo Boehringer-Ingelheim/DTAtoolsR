@@ -1434,9 +1434,65 @@ dta_exact_number <- function(v) {
     return(v)
   }
   whole <- sub("^[+]", "", sub("[.]0*$", "", trimws(v)))
-  if (abs(number) >= 2^53 && abs(number) < 2^63 && grepl("^-?[0-9]+$", whole) &&
-    whole != sprintf("%.0f", number)) {
+  if (dta_inexact_whole(v) && abs(number) < 2^63 && grepl("^-?[0-9]+$", whole)) {
     return(bit64::as.integer64(whole))
   }
   number
+}
+
+# TRUE for a number of 2^53 or more, written as text, that a double does not
+# hold as written: whole digits that differ from the double's, or another
+# spelling (a fraction, an exponent) with more than the 15 digits a double
+# keeps, so that 1.0e+30 stays a number. Hexadecimal is never taken. From 2^63
+# on there is no 64-bit integer to compare as, and the package itself writes a
+# double with up to 17 digits (2^70 as 1180591620717411300000): only more than
+# that is another number.
+dta_inexact_whole <- function(v) {
+  vapply(v, function(text) {
+    number <- suppressWarnings(as.numeric(text))
+    if (!is.finite(number) || abs(number) < 2^53) {
+      return(FALSE)
+    }
+    held <- sprintf("%.0f", abs(number))
+    text <- sub("^[+-]?0*(?=[0-9])", "", trimws(text), perl = TRUE)
+    if (abs(number) < 2^63 && grepl("^[0-9]+([.]0*)?$", text)) {
+      return(sub("[.].*", "", text) != held)
+    }
+    # only zeros may be dropped: 9007199254740992.5 is not the held number
+    if (sub("[.]0*$", "", text) == held) {
+      return(FALSE)
+    }
+    if (grepl("[xX]", text)) {
+      return(TRUE)
+    }
+    digits <- sub("0+$", "", sub("^0+", "", sub(".", "", sub("[eE].*", "", text), fixed = TRUE)))
+    if (abs(number) >= 2^63) {
+      return(nchar(digits) > 17L)
+    }
+    nchar(digits) > 15L && digits != sub("0+$", "", held)
+  }, logical(1), USE.NAMES = FALSE)
+}
+
+# Those among `values`. No value read from a file can be compared with one, so
+# a numeric column refuses them.
+dta_inexact_numbers <- function(values) {
+  text <- lapply(as.list(values), function(m) if (is.character(m) || is.factor(m)) as.character(m))
+  text <- as.character(unlist(text, use.names = FALSE))
+  text[dta_inexact_whole(text)]
+}
+
+# A rule's operand can be a 64-bit integer, built in R or written as text on a
+# column that declares no type. A cell of 2^53 or more read as a double was
+# rounded, so it cannot be told from such an operand or its neighbours: the rule
+# is not run, rather than passed or failed on a guess. Asked of the cells, since
+# a column read as 64-bit integers compares exactly.
+dta_refuse_rounded_cells <- function(x, value) {
+  if (is.numeric(x) && !inherits(x, "integer64") &&
+    (dta_holds_int64(value) || length(dta_inexact_numbers(value)) > 0L) &&
+    any(is.finite(x) & abs(x) >= 2^53)) {
+    cli::cli_abort(
+      "A value of the column is 9007199254740992 or more and was read rounded, so it cannot be compared with the rule's whole number. Declare the column as text to compare it as written.",
+      class = "dta_rule_not_applicable"
+    )
+  }
 }

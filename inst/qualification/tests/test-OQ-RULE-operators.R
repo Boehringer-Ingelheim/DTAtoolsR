@@ -760,9 +760,12 @@ test_that("OQ-RULE-073 | a 64-bit integer is compared with a number exactly, in 
     then = list(B = list(equals = "y"))
   )
   qa_check(
-    "2^53 is not in a list holding 2^53 + 1",
-    isTRUE(rule_check_col_condition(big, data.frame(A = 2^53, B = "n"))$valid)
+    "the 64-bit 2^53 is not in a list holding 2^53 + 1",
+    isTRUE(rule_check_col_condition(big, data.frame(A = bit64::as.integer64("9007199254740992"), B = "n"))$valid)
   )
+  # A double 2^53 may be 2^53 + 1 rounded on reading: no pass and no failure.
+  cond <- tryCatch(rule_check_col_condition(big, data.frame(A = 2^53, B = "n")), error = function(e) e)
+  qa_check("against a double of 2^53 the rule is not evaluated", inherits(cond, "dta_rule_not_applicable"))
 
   # A list of doubles against 64-bit data: 3000000000 is in it, 1 is not.
   listed <- DTARuleColCondition(
@@ -789,17 +792,26 @@ test_that("OQ-RULE-073 | a 64-bit integer is compared with a number exactly, in 
     qa_check("a writer refuses it", inherits(cond, "dta_spec_number_not_writable"))
   }
 
-  # Quoted, such a value is the same value; a fraction cannot stand beside it.
-  checked <- function(values) {
-    specs <- DTAColumnSpecCollection(columns = list(ID = DTAColumnSpec(id = "ID", type = "SAS Num", values = values)))
-    suppressWarnings(validate_table_detailed(specs, data.frame(ID = 2^53), verbose = FALSE))
+  # Quoted, such a number cannot be compared with a value read from a file, so a
+  # numeric column refuses it, among its permitted values and in a rule.
+  cond <- tryCatch(DTAColumnSpec(id = "ID", type = "SAS Num", values = "9007199254740993"), error = function(e) e)
+  qa_check("the quoted 2^53 + 1 is refused as a permitted value", inherits(cond, "dta_spec_number_inexact"))
+  for (op in c("not_in", "not_equals", "less")) {
+    cond <- tryCatch(
+      DTAColumnSpecCollection(
+        columns = list(ID = DTAColumnSpec(id = "ID", type = "SAS Num")),
+        rules = list(DTARuleColCondition(
+          id = "q", condition = list(ID = list(empty = FALSE)),
+          then = list(ID = stats::setNames(list("9007199254740993"), op))
+        ))
+      ),
+      error = function(e) e
+    )
+    qa_check(
+      paste("a specification with the quoted 2^53 + 1 as operand of", op, "does not load"),
+      inherits(cond, "error") && grepl("rule_condition_value_unfit", conditionMessage(cond), fixed = TRUE)
+    )
   }
-  qa_step("2^53 is not the quoted 2^53 + 1", 1L, checked("9007199254740993")$n_columnspec_errors)
-  qa_step(
-    "beside 2.5 the column is reported as not checked",
-    "dta_check_not_run",
-    checked(list(bit64::as.integer64("9007199254740993"), 2.5))$columnspec_errors$full_error$keyword
-  )
 
   # 64-bit data against a fractional bound and a codelist of doubles.
   specs <- DTAColumnSpecCollection(columns = list(

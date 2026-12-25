@@ -381,6 +381,20 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
           vals <- unlist(ops[[op]], use.names = FALSE)
           vals <- vals[!is.na(vals)]
 
+          # Before the branches below, which skip the negated operators: those
+          # are the ones such a number would pass.
+          inexact <- dta_inexact_numbers(ops[[op]])
+          if (op != "pattern" && isTRUE(family_of(col_name) %in% numeric_families) && length(inexact) > 0L) {
+            fb$add(
+              "rule", rid, "error", "rule_condition_value_unfit",
+              sprintf(
+                "%s uses %s, a whole number that a numeric value does not hold exactly, so no value of the column (%s) read from a file can be compared with it. Declare the column as text to compare it as written.",
+                where, paste(sprintf("'%s'", inexact), collapse = ", "), label_of(col_name)
+              )
+            )
+            next
+          }
+
           # YAML reads an unquoted Y/N/yes/no/on/off as a logical, which can
           # never equal the text a column that is not logical holds, one that
           # declares no type included. Asked member by member: in `[N, "U"]`
@@ -566,7 +580,8 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
 #' Errors: `yaml_unreadable`, `yaml_value_rewritten` (a YAML file writes,
 #' without quotes, a whole number that is read as another value: with a leading
 #' zero, as octal; with `0x`, as hexadecimal; with a leading `+`; or beyond the
-#' 32-bit range or with a comma, as missing), `document_field_unknown` (a top-level key other
+#' 32-bit range, with a comma, or too large or too small for a double, as
+#' missing), `document_field_unknown` (a top-level key other
 #' than `metadata`, `containers` and `datasets`), `metadata_invalid`,
 #' `dataset_invalid`, `dataset_field_unknown` (a dataset key no dataset type
 #' has, a misspelt or abbreviated one included), `key_duplicate` (the document,
@@ -609,6 +624,11 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
 #' other operand is a `rule_condition_value_unfit` error, and a `pattern`
 #' operator on such a column (its values are not text, so it never matches) is a
 #' `rule_condition_operator_invalid` error.
+#'
+#' On a numeric column, a whole number written as text that a double does not
+#' hold (past 9007199254740992) is a `rule_condition_value_unfit` error in a
+#' rule and a `column_spec_invalid` error in `values`: no value read from a file
+#' can be compared with it.
 #'
 #' Warnings: `rules_without_columns`, `rule_not_checkable`,
 #' `rule_condition_numeric_on_text` when the column is not text (`SAS Char`,
@@ -699,8 +719,9 @@ dta_lint_row <- function(dataset, object, id, severity, code, message) {
 # The unquoted scalars of a YAML file that are read as another value than the
 # one written: a leading zero makes a whole number octal (010 is 8, and 007
 # loses its zeros), 0x hexadecimal, a leading + is dropped, a whole number
-# beyond 32 bits and a number with a comma are read as missing, and a whole
-# number written with .0 past 2^53 as its neighbour. An error for each, since
+# beyond 32 bits, a number with a comma and one too large or too small for a
+# double are read as missing, and a whole number written with .0 past 2^53 as
+# its neighbour. An error for each, since
 # nothing downstream can tell what was written.
 dta_lint_yaml_rewritten <- function(path) {
   # jsonlite reads a JSON file, with none of these readings.
@@ -719,11 +740,8 @@ dta_lint_yaml_rewritten <- function(path) {
   }
   decimal <- function(x) {
     number <- suppressWarnings(as.numeric(x))
-    digits <- sub("^[+]", "", sub("[.]0*$", "", x))
-    if (!is.finite(number) ||
-      (abs(number) >= 2^53 && grepl("^-?[0-9]+$", digits) && digits != sprintf("%.0f", number))) {
-      note(x)
-    }
+    # A number too small for a double reads as 0 here and as missing in yaml.
+    if (!is.finite(number) || (number == 0 && grepl("^[^eE]*[1-9]", x)) || dta_inexact_whole(x)) note(x)
     x
   }
   tryCatch(

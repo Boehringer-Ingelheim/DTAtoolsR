@@ -616,60 +616,68 @@ dta_warn_numeric_values_on_text_column <- function(spec, written) {
 #' @return A DTAColumnSpecCollection object.
 import_specs_from_json <- function(file) {
   dta_require_spec_file(file, "JSON")
-  json <- jsonlite::fromJSON(file, simplifyVector = FALSE)
+  # An integer past 2^53 is another number as a double: read as its text.
+  json <- jsonlite::fromJSON(file, simplifyVector = FALSE, bigint_as_char = TRUE)
   if (is.null(json$columns)) {
     cli::cli_abort("JSON file must contain a 'columns' section.")
   }
   specs_from_list(json$columns, json$rules)
 }
 
-# Whether the text of a Nullable cell starts with one of `words` (lower case) as
-# a word of its own, and says nothing else that could make it the other answer.
-# The word ends the cell, or white space, a bracket, a comma, a semicolon, a
-# colon or an exclamation mark follows, or a full stop that ends the cell or is
-# followed by white space, or a hyphen / en dash / em dash followed by white
-# space. "N-A", "N.A.", "y-axis" and "No-go" are not "n" or "y" or "no". The cell
-# is no answer when
-# * after the word it goes on with a slash or bar (look-alikes included), "or" or
-#   "oder": it lists both choices ("Y / N", "Yes or No", "N / A");
-# * a word of `others` follows the first after white space only ("Yes No please
-#   select one"), or stands elsewhere with no other word after it ("Y, N",
-#   "Yes and No", "Yes __ No __"), unless in a bracketed remark of two or more
-#   words ("Yes (if DTHFL = N)") that does not start with "or" and holds no
-#   slash, bar, underscore or one of `words` ("Yes (Y / N)" is a choice). A word
-#   of `others` that runs on ("N.A.", "No-go") is none, and an underscore is the
-#   blank of a form, not a letter;
-# * it holds a question mark, TBA, TBC or TBD, "to be confirmed", or what a form
-#   asks of its reader ("please select", "delete as appropriate"): not decided.
+# Whether the text of a Nullable cell is one of `words` (lower case), alone or
+# with a remark. The forms that are read are listed here and every other one is
+# refused, since a refusal is seen and a wrong "yes" is not. After the word:
+# nothing, or one of ". ! )"; or a bracket, ", ; :", a full stop before white
+# space or a dash before white space, and then a remark that
+# * has two letters or digits together,
+# * holds nothing but letters, digits, white space and plain punctuation: no
+#   slash, bar, underscore, question mark, ellipsis, box or other symbol,
+# * has no two dots together and no empty bracket pair,
+# * names none of `words` or `others` as a word of its own ("N.A." and "No-go"
+#   are none),
+# * does not begin with "or" or "oder", does not say that the answer is still
+#   open, and holds no text of an unfilled Word form field.
 dta_word_nullable_word <- function(text, words, others) {
   space <- "[\\s\\p{Z}]"
-  # Written as R escapes: a pattern with \x{...} above 255 needs a UTF-8 subject.
-  bars <- "[/|\\\\\u00a6\u2044\u2215\u29f8\uff0f\uff3c\uff5c]"
   end <- "(?![\\p{L}\\p{N}_])"
-  pattern <- paste0(
+  has <- function(expr, x) grepl(expr, x, ignore.case = TRUE, perl = TRUE)
+  text <- gsub(paste0("^", space, "+|", space, "+$"), "", text, perl = TRUE)
+  answer <- paste0(
     "^(?:", paste(words, collapse = "|"), ")",
-    "(?!", space, "*(?:", bars, "|(?:or|oder)", end, "))",
-    "(?:\\z|", space, "|[(\\[,;:!)\\]]|\\.(?:\\z|", space, ")|[-\u2013\u2014]", space, ")"
+    "(?:\\z|[.!)]\\z|", space, "*(?=[(\\[])|", space, "*[,;:]|\\.", space, "+|",
+    space, "*[-\u2013\u2014]", space, "+)"
   )
-  word <- paste0("(?:", paste(others, collapse = "|"), ")(?![\\p{L}\\p{N}]|[.\\-][\\p{L}\\p{N}])")
-  listed <- paste0("^(?:", paste(words, collapse = "|"), ")", space, "+", word)
-  other <- paste0("(?<![\\p{L}\\p{N}'\u2019])", word, "(?!", space, "*[\\p{L}\\p{N}])")
-  # Not a remark: one that starts with "or", or holds a slash, a bar, a blank or
-  # one of `words`, since it is then the form's choice.
-  remark <- paste0(
-    "\\((?!", space, "*(?:or|oder)", end, ")",
-    "(?![^()]*(?:", bars, "|_|(?<![\\p{L}\\p{N}])(?:", paste(words, collapse = "|"), ")(?![\\p{L}\\p{N}])))",
-    "[^()]*[^()\\s]", space, "+[^()\\s][^()]*\\)"
+  if (!has(answer, text)) {
+    return(FALSE)
+  }
+  remark <- sub(answer, "", text, ignore.case = TRUE, perl = TRUE)
+  if (!nzchar(remark)) {
+    return(TRUE)
+  }
+  # What a remark may hold, not what it may not: a box or a blank still to be
+  # filled in has too many spellings to list. Written as R escapes: a pattern
+  # with \x{...} above 255 needs a UTF-8 subject.
+  plain <- paste0(
+    "^[\\p{L}\\p{M}\\p{N}\\s\\p{Z}.,;:!'\"()\\[\\]=<>+%&*#\\-",
+    "\u00b0\u00ab\u00bb\u2013\u2014\u2018\u2019\u201a\u201c\u201d\u201e\u2264\u2265]+$"
   )
-  undecided <- paste0(
-    "[?\uff1f]|(?<![\\p{L}\\p{N}_])(?:t\\.?b\\.?[acd]",
-    "|to", space, "+be", space, "+(?:confirmed|decided|determined)",
+  choice <- paste0(
+    "(?<![\\p{L}\\p{N}])(?:", paste(c(words, others), collapse = "|"), ")",
+    "(?![\\p{L}\\p{N}]|[.\\-][\\p{L}\\p{N}])"
+  )
+  open <- paste0(
+    "\\.\\.|\\(", space, "*\\)|\\[", space, "*\\]",
+    "|^[(\\[\\s\\p{Z}]*(?:or|oder)", end,
+    "|(?<![\\p{L}\\p{N}_])(?:t\\.?b\\.?[acd]",
+    "|to", space, "+be", space, "+(?:confirmed|decided|determined|completed)",
+    "|undecided|pending|not", space, "+(?:yet", space, "+)?decided",
     "|please", space, "+(?:select|choose|tick|delete)",
-    "|delete", space, "+as", space, "+(?:appropriate|applicable))", end
+    "|(?:select|choose|tick)", space, "+one",
+    "|delete", space, "+(?:as|if|where)",
+    "|nein|ankreuzen|formcheckbox|formtext|formdropdown",
+    "|choose", space, "+an", space, "+item|click", space, "+(?:or", space, "+tap", space, "+)?here)", end
   )
-  has <- function(expr, x = text) grepl(expr, x, ignore.case = TRUE, perl = TRUE)
-  has(pattern) && !has(listed) && !has(undecided) &&
-    !has(other, gsub(remark, " ", text, ignore.case = TRUE, perl = TRUE))
+  has("[\\p{L}\\p{N}]{2}", remark) && has(plain, remark) && !has(choice, remark) && !has(open, remark)
 }
 
 #' @title Create DTAColumnSpecCollection from DTA Word Document
@@ -711,29 +719,36 @@ dta_word_nullable_word <- function(text, words, others) {
 #' limit, to be removed by
 #' a correctly rounded reader of data files, not of the table.
 #'
-#' The Nullable cell reads as yes when it starts with `Yes`, `Y` or `True`, and
-#' as no when it starts with `No`, `N` or `False` (any case), and that word
-#' ends the cell, or is followed by white space (a no-break space included), by
-#' one of `( [ , ; : ! ) ]`, by a full stop that ends the cell or is followed
-#' by white space, or by a hyphen, en dash or em dash that is followed by white
-#' space; whatever comes after is a qualifier and is ignored, as in `Yes (if
-#' consented)`, `Yes!` or `No. Not applicable`. A cell that, after the word and
-#' white space, goes on with a slash, a bar (their look-alikes included) or the
-#' word `or` or `oder` lists both choices and is no answer (`Y / N`, `Yes or No`,
-#' `N / A`). So is one where the other answer follows the first word after white
-#' space only (`Yes No please select one`), or stands elsewhere with no other
-#' word after it (`Y, N`, `Yes and No`, `Yes __ No __`, `Yes (Y) / No (N)`, but
-#' not `Yes (no date if ongoing)`), unless in a bracketed remark of two or more
-#' words that does not begin with `or` and holds no slash, bar, underscore or
-#' word of the first word's own list (`Yes (if DTHFL = N)`, but not
-#' `Yes (Y / N)`), and one that
-#' holds a question mark, `TBA`, `TBC`, `TBD`, `to be confirmed` (`decided`,
-#' `determined`), `please select` (`choose`, `tick`, `delete`) or `delete as
-#' appropriate` (`applicable`). An empty cell
-#' leaves it unset; any other text aborts with a `dta_word_import_error` naming
-#' the column. That includes those placeholders, `N/A`, `Y/N`, `1`, and the
-#' words that merely begin with a yes or a no word and run on: `N-A`, `N.A.`,
-#' `y-axis`, `No-go`, `Nothing`. A row
+#' The Nullable cell reads as yes when it is `Yes`, `Y` or `True`, and as no when
+#' it is `No`, `N` or `False` (any case), alone or followed by a remark, as in
+#' `Yes (see note)`, `Yes, if consented` or `No. Not applicable`. The word may
+#' be closed by `.`, `!` or `)`. A remark stands in brackets or follows `,`,
+#' `;`, `:`, a full stop and white space, or a hyphen or dash and white space;
+#' white space alone does not set one off (`Yes mandatory` is refused). It is
+#' ignored, but it is read for what would leave the answer open, and such a
+#' cell is refused. A remark
+#'
+#' * has at least two letters or digits together;
+#' * holds only letters, digits, white space and the punctuation
+#'   `. , ; : ! ' " ( ) [ ] = < > + % & * # -`, the degree sign, typographic
+#'   quotes and dashes, and the signs for "at most" and "at least". A slash, a
+#'   bar, an underscore, a question mark, an ellipsis, a box or a tick is none
+#'   of them;
+#' * has no two dots together and no empty bracket pair;
+#' * names no `Yes`, `Y`, `True`, `No`, `N` or `False` as a word of its own, so
+#'   `Yes (if DTHFL = N)` is refused: write `Yes (if the death flag is not set)`;
+#' * does not begin with `or` or `oder`;
+#' * holds no `TBA`, `TBC`, `TBD`, `undecided`, `pending`, `not (yet) decided`,
+#'   `to be confirmed` (`decided`, `determined`, `completed`), `please select`
+#'   (`choose`, `tick`, `delete`), `select one` (`choose`, `tick`), `delete as`
+#'   (`if`, `where`), `Nein` or `ankreuzen`, nor the placeholder of an unfilled
+#'   Word form field. A check box or symbol inserted from a symbol font counts
+#'   as a symbol.
+#'
+#' An empty cell leaves it unset; any other text aborts with a
+#' `dta_word_import_error` naming the column. That includes `Y / N`, `Yes or
+#' No`, `N/A`, `1`, and words that merely begin with a yes or a no word, such as
+#' `N.A.`, `y-axis` or `Nothing`. A row
 #' whose id cell is empty but that has other cells filled aborts the same way,
 #' naming its position below the header row; a wholly empty row is skipped.
 #' @importFrom docxtractr docx_extract_all_tbls
@@ -802,8 +817,16 @@ columns_specs_from_word <- function(
     in_tables <- "//*[local-name()='tbl']//"
     breaks <- xml2::xml_find_all(doc$docx, paste0(in_tables, "*[local-name()='br']"))
     tabs <- xml2::xml_find_all(doc$docx, paste0(in_tables, "*[local-name()='r']/*[local-name()='tab']"))
-    for (node in c(as.list(breaks), as.list(tabs))) {
-      text <- if (identical(xml2::xml_name(node), "br")) intToUtf8(10L) else intToUtf8(9L)
+    # A symbol inserted from a symbol font, a check box among them, is a
+    # <w:sym/>, dropped too: it keeps its place as U+FFFD, so that a box before
+    # or after "Yes" is not lost.
+    syms <- xml2::xml_find_all(doc$docx, paste0(in_tables, "*[local-name()='r']/*[local-name()='sym']"))
+    for (node in c(as.list(breaks), as.list(tabs), as.list(syms))) {
+      text <- switch(xml2::xml_name(node),
+        br = intToUtf8(10L),
+        tab = intToUtf8(9L),
+        intToUtf8(0xFFFDL)
+      )
       xml2::xml_add_sibling(node, "w:t", text, .where = "after")
       xml2::xml_remove(node)
     }
@@ -956,7 +979,7 @@ columns_specs_from_word <- function(
       cli::cli_abort(
         c(
           "The Nullable cell of column {.field {ids[[i]]}} is not a yes or a no: {.val {nullable_cell}}.",
-          i = "Write Yes, Y or True, or No, N or False (a qualifier may follow), or leave the cell empty."
+          i = "Write Yes, Y or True, or No, N or False, or leave the cell empty. A remark may follow in brackets or after a comma, colon, full stop or dash, as in 'Yes (see note)', in words and plain punctuation: it must not name Yes, No, Y, N, True or False, and must hold no slash, blank line or box."
         ),
         class = "dta_word_import_error"
       )

@@ -391,7 +391,10 @@ What the reader hands to the validation, and what that means for a spec:
   holds a double, so a whole number passes and a fraction, or a value outside
   the 32-bit integer range, is a type violation.
 - Numeric values under a `w.d` display format are checked as stored, not
-  rounded to how SAS would display them.
+  rounded to how SAS would display them: a value with more than `d` decimals is
+  reported. Floating-point noise does not count as a decimal: up to a thousandth
+  of a unit of the `d`-th decimal, for a small number at most 1e-9 of it, and
+  two units in the last place of a large number.
 - The dataset is always read into memory, with about three times its size as the
   peak. `stream = "auto"` reads it whatever its size and, when the size alone
   would have streamed it, says so in a message (class

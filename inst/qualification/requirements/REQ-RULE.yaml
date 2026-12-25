@@ -600,19 +600,33 @@ requirements:
     text: >
       A 64-bit integer (bit64 integer64) in the data, in the permitted values
       or a bound of a column, or in a rule, also as a member of a list and
-      beside a missing entry, and a whole number beyond 2^53 written as text,
-      shall be compared with a number exactly: no fraction is cut off either
-      side, and a value beyond 2^53 is not rounded to a double, in
-      as_json_schema() too. A column whose permitted values hold a whole number
-      that a double does not hold beside a fraction or a text cannot be checked
-      and shall be reported with the keyword dta_check_not_run. write_columns_to_yaml() and
-      write_columns_to_json() shall abort with class
-      dta_spec_number_not_writable where a specification holds a 64-bit
+      beside a missing entry, shall be compared with a number exactly: no
+      fraction is cut off either side, and a value beyond 2^53 is not rounded
+      to a double, in as_json_schema() too. A whole number written as text
+      that a double does not hold shall be refused for a column declared
+      numeric (SAS Num, SAS Int, R numeric, R integer): in its permitted
+      values with class dta_spec_number_inexact, and as the operand of any
+      rule operator other than pattern with the finding
+      rule_condition_value_unfit, so that the specification does not load. A
+      rule that compares such a whole number, held as a 64-bit integer or
+      written as text on a column of no declared type, with data holding a
+      value of 2^53 or more read as a double -- which may have been rounded --
+      shall be neither passed nor failed on it: the rule is reported as not
+      evaluated, by the whole-table and the streamed check alike. "A double
+      does not hold" is judged on the digits written: a fraction, exponent or
+      hexadecimal spelling of such a size counts too, unless it has no more
+      than the 15 digits a double keeps and is not hexadecimal. From 2^63 on,
+      where no 64-bit integer exists, a number of at most 17 significant
+      digits is taken as the double it reads as.
+      import_specs_from_json() shall read a JSON integer beyond 2^53 as the
+      digits written.
+      write_columns_to_yaml() and write_columns_to_json() shall abort with
+      class dta_spec_number_not_writable where a specification holds a 64-bit
       integer beyond 2^53, which neither file is read back from exactly.
     risk: high
     category: integrity
-    covers: [rule_check_col_condition, rule_check_range, validate_table, check, as_json_schema, write_columns_to_yaml, write_columns_to_json]
-    source: R/00_helpers.R (dta_compare, dta_in, dta_without_int64, dta_exact_number); R/DTAColumnSpec-class.R (as_json_schema); R/DTAColumnSpecCollection-class.R (dta_refuse_unwritable)
+    covers: [rule_check_col_condition, rule_check_range, validate_table, check, as_json_schema, write_columns_to_yaml, write_columns_to_json, DTAColumnSpec, DTAColumnSpecCollection, import_specs_from_json]
+    source: R/00_helpers.R (dta_compare, dta_in, dta_without_int64, dta_exact_number, dta_inexact_whole, dta_refuse_rounded_cells); R/DTAColumnSpec-class.R (validator, as_json_schema); R/lintDTA.R (dta_specs_findings); R/DTAColumnSpecCollection-class.R (dta_refuse_unwritable)
     notes: >
       No file read produces a 64-bit integer; data and rules built in R can
       hold one. bit64 converts the other side of a comparison to 64 bits first,
