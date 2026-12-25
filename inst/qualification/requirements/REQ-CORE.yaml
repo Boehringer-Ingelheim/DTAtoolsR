@@ -34,7 +34,10 @@ requirements:
     text: >
       Every recorded step shall carry the description, the expected value and
       the observed value in its message, and the source file and line of the
-      code that produced it.
+      code that produced it. A warning that a test case raised and did not
+      expect shall be listed in the report with its case, file and line. The
+      evidence the report and summary() show for a case that failed shall be
+      what failed, not a warning raised before it.
     risk: high
     category: integrity
     covers: [run_qualification]
@@ -56,7 +59,8 @@ requirements:
     text: >
       A test file that raises an error outside a test case shall be recorded as
       a file-level failure, and every test case it declared but did not reach
-      shall be reported as not executed rather than omitted.
+      shall be reported as not executed rather than omitted. A skipped test
+      case shall be counted as not executed and never as executed.
     risk: high
     category: functional
     covers: [run_qualification]
@@ -76,11 +80,19 @@ requirements:
       qualification_requirements() shall return every requirement shipped with
       the package, and shall abort rather than return a partial set when any
       requirement file violates the schema, with a message that quotes what the
-      files hold as they hold it.
+      files hold as they hold it. run_qualification() shall likewise abort,
+      naming the entry, on a deviation register that holds a status other than
+      open, pending and closed, a closed entry without the date of its closure
+      (a calendar date written YYYY-MM-DD) or that date on an entry that is not
+      closed, an entry without an id, or a key the register does not define,
+      in an entry or at the top level, where only deviations and limitations
+      are defined.
     risk: medium
     category: interface
-    covers: [qualification_requirements]
-    source: inst/qualification/docs/validation-plan.md
+    covers: [qualification_requirements, run_qualification]
+    source: >
+      inst/qualification/docs/validation-plan.md;
+      inst/qualification/docs/maintaining.md (You found a new defect)
 
   - id: REQ-CORE-008
     text: >
@@ -94,7 +106,8 @@ requirements:
     text: >
       Where the developer test suite is executed as supplementary evidence, the
       report shall name every assertion of it that did not pass, and shall state
-      that those do not contribute to the verdict.
+      that those do not contribute to the verdict, and that a failure to write
+      the suite's result file does (REQ-CORE-010).
     risk: medium
     category: integrity
     covers: [run_qualification]
@@ -272,7 +285,7 @@ requirements:
       id is used twice and each agrees with the name of its file; M3, every
       requirement a test names exists; M4, every requirement is named by a test;
       M5, every exported symbol is covered by a requirement; M6, every covered
-      symbol is exported; M7, every open deviation is bound by a
+      symbol is exported; M7, every open deviation is bound by exactly one
       qa_known_deviation() call, a mention in a comment being none; M8, no
       snapshot expectation exists; M9, no deviation or limitation id is used
       twice; M10, every test case the run selected reported a result; M11, every

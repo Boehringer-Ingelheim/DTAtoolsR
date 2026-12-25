@@ -8,6 +8,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- `write_dta()`, `write_dataset_metadata()` and `export_with_template()` refuse
+  a path whose extension names another output format than the one to be written
+  (`write_dta(dta, "a.docx", format = "md")` wrote Markdown into `a.docx`), with
+  a condition of class `dta_export_extension_mismatch`. A Word document needs
+  the extension `.docx`: a path without one (`v1`, `v1.2`) is refused with the
+  same class, where it stopped with an error of the officer package.
+- A column, rule or row-label id with a control character, or with bytes that
+  are not valid text, is refused. This is a new refusal: a column id with a
+  control character matched a header that held the same one, so a delivery with
+  such a header can no longer be specified. The character cannot be seen in the
+  agreement, and a Word document drops those below U+0020 and so named another
+  column than the one checked. An id that is not valid text could match no
+  header, and hid a tab from the whitespace check.
+- `as_json_schema()` of a collection states `type: object` for a row and
+  `additionalProperties: false`, so a tool that applies the schema reports an
+  undeclared column, as `check()` does for a tabular dataset. A collection
+  without columns still allows any. For the `specs` of a matrix dataset, which
+  declare its row labels and not its data columns, pass the new argument
+  `additional_columns = TRUE`.
+- `run_qualification()` stops on a deviation register with a status other than
+  `open`, `pending` or `closed` (`Open` was read as not open and needed no
+  test), with a closing date that disagrees with the status or is no date, with
+  an entry without an id, or with an unknown key, in an entry or at the top
+  level (`Limitations:` was read as no limitations at all). Meta check M7 fails on an open deviation that is bound more than once.
+  The `resolution` of a closed deviation is part of the evidence files.
 - **`kind_unknown`, `id_missing` and `version_missing` are errors in
   `validate_template()` for a file whose name carries a template suffix.** They
   were warnings, though the app does not offer such a file (it only names it
@@ -100,6 +125,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - "Replace" no longer discards what was loaded while its dialog was open;
     the delivery is refused instead.
   - Editing a container checks the file datasets that had a result again.
+- `{DTA_DATE}` in a Word template is no longer blank for a DTA without a date
+  whose version history dates its current version; it reads the date the
+  built-in documents print.
+- `export_with_template()` no longer turns the characters U+E000 and U+E001 of a
+  template or a value (glyphs of a symbol font) into braces.
+- An agreement clause without text reads "(not specified)" in Word documents as
+  well; it was a heading over nothing there.
+- `import_specs_from_yaml()` and `import_specs_from_json()` no longer read a key
+  that merely begins with `columns` or `rules` (`columns_draft`) as that section.
+- Qualification: section 8.2 of the report and `summary()` show for a failed
+  case what failed; they showed a warning instead when the case had raised one
+  before failing.
+- Qualification: `SUMMARY.txt` no longer counts a skipped case as executed; the
+  report lists the warnings of test cases (section 8.4), shows a missing value
+  as "(not specified)" instead of `NA`, and states that a failure to write the
+  developer suite's result file fails the run; the developer suite runs with
+  `NOT_CRAN` set, so that its `skip_on_cran()` tests run.
 - `write_table_to_file()` writes a line break inside a value as it is. On
   Windows every line feed, inside a value too, was written with a carriage
   return before it, so the file did not read back as the data. Rows still end
