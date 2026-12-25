@@ -5275,10 +5275,13 @@ dta_update_contact <- function(dta, side, index, fields) {
 # handler vanished are unloaded), drop deleted datasets, and clear only the
 # affected dataset's validation when its columns/rules changed.
 
+# In both signatures, what cannot be written out stands as tempfile(), which
+# equals nothing: a failure counts as a change and no verdict is kept over it.
+
 # A stable string signature of a dataset's file handlers (for equality tests).
 dta_handlers_signature <- function(ds) {
   hs <- lapply(dta_handlers(ds), dta_handler_to_list)
-  tryCatch(yaml::as.yaml(hs), error = function(e) paste(utils::capture.output(str(hs)), collapse = "\n"))
+  tryCatch(yaml::as.yaml(hs), error = function(e) tempfile())
 }
 
 # A stable string signature of a dataset's columns + rules (for equality tests).
@@ -5287,23 +5290,18 @@ dta_specs_signature <- function(ds) {
     tryCatch(ds@specs@columns, error = function(e) list()) %||% list(),
     dta_column_to_list
   )
-  rules <- Filter(
-    Negate(is.null),
-    lapply(
-      tryCatch(ds@specs@rules, error = function(e) list()) %||% list(),
-      dta_rule_to_list
-    )
+  rules <- lapply(
+    tryCatch(ds@specs@rules, error = function(e) list()) %||% list(),
+    function(rule) dta_rule_to_list(rule) %||% tempfile()
   )
   mx <- if (identical(tryCatch(ds@type, error = function(e) NULL), "matrix")) {
-    tryCatch(as.list(ds@matrix), error = function(e) NULL)
+    tryCatch(as.list(ds@matrix), error = function(e) tempfile())
   }
   sig <- list(columns = unname(cols), rules = unname(rules))
   if (!is.null(mx)) sig$matrix <- mx
   # Every digit: as.yaml() writes 7 by default, under which a bound changed
   # from 0.12345672 to 0.12345671 compares equal and keeps its verdict.
-  tryCatch(yaml::as.yaml(sig, precision = 17),
-    error = function(e) ""
-  )
+  tryCatch(yaml::as.yaml(sig, precision = 17), error = function(e) tempfile())
 }
 
 # What reading a file converts its values by: the reading options of the file

@@ -489,3 +489,46 @@ test_that("moving a column of a file read by header keeps the loaded table", {
     expect_equal(unname(rv$status[["dm"]]), "pass")
   })
 })
+
+test_that("a signature that cannot be written counts as a changed specification", {
+  stale_clean_session()
+  dir <- withr::local_tempdir()
+  spec <- function(max) {
+    c(
+      "metadata:", "  title: Bound", '  version: "1.0"', "datasets:",
+      "  - id: dm", "    type: tabular",
+      '    files: {filename: "dm.csv", type: csv}',
+      "    columns:", "      - {id: V, type: SAS Num}",
+      "    rules:",
+      sprintf("      - {id: v_range, type: col_range, columns: V, min: 0, max: %s}", max)
+    )
+  }
+  yaml_path <- file.path(dir, "spec.yaml")
+  writeLines(spec("0.5"), yaml_path)
+  data <- file.path(dir, "dm.csv")
+  writeLines(c("V", "0.3"), data)
+  # No specification read from YAML makes the writer fail, so it is made to,
+  # for the columns and rules of a dataset only.
+  write_yaml <- yaml::as.yaml
+  testthat::local_mocked_bindings(
+    as.yaml = function(x, ...) {
+      if (identical(names(x), c("columns", "rules"))) stop("cannot be written")
+      write_yaml(x, ...)
+    },
+    .package = "yaml"
+  )
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(yaml_path, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(data, "dm.csv"))
+    session$setInputs(check_all = 1)
+    testthat::expect_equal(unname(rv$status[["dm"]]), "pass")
+    unlock_editing(session)
+
+    session$setInputs(raw_yaml_editor = paste(spec("0.2"), collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+
+    expect_true(rv$yaml_msg$ok)
+    expect_equal(unname(rv$status[["dm"]]), "fail")
+  })
+})

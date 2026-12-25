@@ -2015,6 +2015,30 @@ test_that("OQ-APP-104 | a rule bound changed in its eighth digit through Raw YAM
     qa_step("under the lower bound it fails, without pressing check", "fail", as_status(rv$status, "dm"))
   })
   qapp_clean_session_files()
+
+  # The comparison made to fail, for the columns and rules of a dataset only:
+  # no specification read from YAML does that by itself.
+  writeLines(spec("0.5"), path)
+  write_yaml <- yaml::as.yaml
+  testthat::local_mocked_bindings(
+    as.yaml = function(x, ...) {
+      if (identical(names(x), c("columns", "rules"))) stop("cannot be written")
+      write_yaml(x, ...)
+    },
+    .package = "yaml"
+  )
+  shiny::testServer(app, {
+    session$setInputs(dta_file = qapp_upload_value(path, "bound.yaml"))
+    session$setInputs(up_1_1 = qapp_upload_value(data, "dm.csv"))
+    session$setInputs(check_all = 1)
+    qa_step("the delivery passes again", "pass", as_status(rv$status, "dm"))
+    qapp_unlock_editing(session)
+
+    session$setInputs(raw_yaml_editor = paste(spec("0.1"), collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+    qa_step("with a bound below the value it fails", "fail", as_status(rv$status, "dm"))
+  })
+  qapp_clean_session_files()
 })
 
 test_that("OQ-APP-105 | a removed file leaves no verdict, and checking another dataset does not bring one back | REQ-APP-084", {

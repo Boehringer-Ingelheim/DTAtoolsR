@@ -1387,7 +1387,8 @@ requirements:
     text: >
       Applying edited Raw YAML shall keep a dataset's verdict only when its
       columns, rules, matrix block and file entries are unchanged. A change of a
-      rule bound in any of its digits is a change.
+      rule bound in any of its digits is a change. Specifications the
+      application cannot compare count as changed.
     risk: high
     category: integrity
     covers: [run_dta_app]
