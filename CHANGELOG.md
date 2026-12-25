@@ -82,6 +82,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the factor. It failed with an error of Arrow.
 - A table with import errors is refused by `write_table_to_file()` also after
   the column with the missing value was renamed to a new name.
+- The count in that refusal adds no more earlier values than were still
+  missing when the table was typed again, and says "At most" where it adds any.
 - `write_table_to_file()` refuses a column that holds a list or a struct in a
   cell (`dta_list_column_unwritable`). It wrote `<int>` for a list, and the
   text inside a struct without quotes. An `arrange_by` that names no column is
@@ -92,8 +94,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `1e+05`). DTAtools now imports hms.
 - A gzip export that fails while compressing keeps the file it was to replace.
   It was removed before the compression started.
-- The count in that refusal adds no more earlier values than were still
-  missing when the table was typed again, and says "At most" where it adds any.
 - `write_table_to_file()` of a lazily held table whose file is gone stops with
   a `dta_file_not_found` error naming the file, on every filesystem.
 - The table of failing rows of the HTML report writes a large round number as
