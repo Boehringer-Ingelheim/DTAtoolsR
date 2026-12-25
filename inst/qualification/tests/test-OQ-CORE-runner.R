@@ -1037,6 +1037,10 @@ test_that("OQ-CORE-036 | a skipped case is not counted as executed, and a warnin
     ),
     file.path(dir, "test-OQ-XX-warn.R")
   )
+  file.copy(
+    file.path(qa_suite_root(), "tests", "helper-00-qa.R"),
+    file.path(dir, "helper-00-qa.R")
+  )
   results <- qa_core_run(dir)
 
   # The frame of a real run, carrying the results of those three cases.

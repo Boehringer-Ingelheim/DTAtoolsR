@@ -16,6 +16,16 @@ et_dta <- function() {
   read_dta_from_yaml(system.file("extdata", "clinical_dta.yaml", package = "DTAtools"))
 }
 
+# The same specification with the named metadata fields replaced.
+et_with_meta <- function(...) {
+  dta <- et_dta()
+  md <- metadata(dta)
+  vals <- list(...)
+  for (nm in names(vals)) S7::prop(md, nm) <- vals[[nm]]
+  dta@metadata <- md
+  dta
+}
+
 # A DTA with no rules and no punctuation outside plain ASCII. The rule
 # translations used elsewhere in this file render operators such as "->" and
 # "!=" as single Unicode glyphs (see R/formattingHelpers.R), which the
@@ -2655,15 +2665,6 @@ et_md_written <- function(dta, name, ...) {
   out <- file.path(qa_tempdir(), name)
   write_dta(dta, file = out, format = "md", quiet = TRUE, overwrite = TRUE, ...)
   readLines(out, warn = FALSE, encoding = "UTF-8")
-}
-
-et_with_meta <- function(...) {
-  dta <- et_dta()
-  md <- metadata(dta)
-  vals <- list(...)
-  for (nm in names(vals)) S7::prop(md, nm) <- vals[[nm]]
-  dta@metadata <- md
-  dta
 }
 
 test_that("OQ-EXPORT-067 | every Markdown-significant character in a title is written escaped | REQ-EXPORT-043", {
