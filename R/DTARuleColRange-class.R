@@ -59,6 +59,13 @@ DTARuleColRange <- S7::new_class(
         class = "dta_rule_range_conflict"
       )
     }
+    # YAML reads an unquoted no as FALSE, which unlist() beside a number makes 0.
+    if (dta_holds_logical(c(as.list(range), as.list(min), as.list(max)))) {
+      cli_abort(
+        "The bounds of rule {.val {id}} must be numbers, not {.code TRUE} or {.code FALSE}.",
+        class = "dta_rule_invalid_range"
+      )
+    }
     min <- dta_without_int64(min)
     max <- dta_without_int64(max)
     if (!is.null(range)) {

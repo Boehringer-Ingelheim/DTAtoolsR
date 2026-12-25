@@ -301,10 +301,16 @@ requirements:
       says). A cell that, after the word and white space, goes on with a slash,
       a bar or the word or / oder lists both choices and is no answer ("Y / N",
       "Yes or No", "N / A"), slash and bar look-alikes included. Nor is it an
-      answer when it holds a word of the other list that no other word follows
-      directly ("Y, N", "Yes No", "Yes and No", "Yes (Y) / No (N)", but not
-      "Yes (no date if ongoing)"), or a question mark, TBD, TBC or "to be
-      confirmed", "decided" or "determined". A nullable cell that is empty
+      answer when a word of the other list follows the first word after white
+      space only ("Yes No please select one"), or stands elsewhere without
+      another word after it ("Y, N", "Yes and No", "Yes __ No __", "Yes (Y) /
+      No (N)", but not "Yes (no date if ongoing)"), unless it stands in a
+      bracketed remark of two or more words that does not begin with or ("Yes
+      (if DTHFL = N)"); a word that runs on ("N.A." in "Yes, N.A. allowed") is
+      none of the other list, and an underscore is part of no word. Nor when it
+      holds a question mark, TBA, TBC or TBD (also dotted), "to be confirmed",
+      "decided" or "determined", "please select", "choose", "tick" or "delete",
+      or "delete as appropriate" or "applicable". A nullable cell that is empty
       leaves nullable unset. Any other
       cell shall abort with class dta_word_import_error naming the column and
       the cell: those placeholders, "N/A", "Y/N", "1", and every word that

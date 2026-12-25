@@ -1641,8 +1641,27 @@ test_that("a YAML number that is not read as written refuses the specification",
       class = "dta_lint_error"
     )
   }
-  # Quoted it is text; plain digits are the number.
-  for (written in c("'010'", "\"2147483648\"", "0", "10", "08", "12:30")) {
+  # A decimal with a comma is read as missing, one past the largest double too,
+  # and 2^53 + 1 written with .0 as 2^53.
+  for (written in c("1,234.5", "1.0e+400", "9007199254740993.0")) {
+    file <- tempfile(fileext = ".yaml")
+    writeLines(c(
+      "columns:", "  - {id: V, type: SAS Num, nullable: false}",
+      "rules:", "  - id: r", "    type: col_condition",
+      "    condition: {V: {empty: false}}",
+      # A block entry: in a flow sequence the comma would separate two.
+      "    then:", "      V:", "        not_in:", paste("        -", written), "        - 7.0"
+    ), file)
+    found <- suppressWarnings(lint_dta(file))
+    expect_identical(found$code, "yaml_value_rewritten", info = written)
+    expect_error(suppressWarnings(import_specs_from_yaml(file)), class = "dta_lint_error")
+  }
+  # A JSON file is read by jsonlite, which reads 2147483648 as written.
+  json <- tempfile(fileext = ".json")
+  writeLines('{"columns": [{"id": "V", "type": "SAS Num", "values": [2147483648]}]}', json)
+  expect_false("yaml_value_rewritten" %in% lint_dta(json)$code)
+  # Quoted it is text; plain digits are the number, and -0 is 0.
+  for (written in c("'010'", "\"2147483648\"", "0", "-0", "10", "08", "12:30", "9007199254740992.0")) {
     found <- suppressWarnings(lint_dta(spec_file(written)))
     expect_false("yaml_value_rewritten" %in% found$code, info = written)
   }
@@ -1676,4 +1695,24 @@ test_that("an unquoted decimal against a text column warns for negated operators
   found <- lint_dta(file)
   expect_identical(found$severity, "warning")
   expect_identical(found$code, "rule_condition_value_unfit")
+})
+
+test_that("a decimal in a list, or one a list of values does not hold, warns too", {
+  lint <- function(operand, values = NULL) {
+    file <- tempfile(fileext = ".yaml")
+    writeLines(c(
+      "columns:", "  - id: V", "    type: SAS Char", "    nullable: false", values,
+      "rules:", "  - id: r", "    type: col_condition",
+      "    condition: {V: {empty: false}}", paste0("    then: {V: {", operand, "}}")
+    ), file)
+    found <- lint_dta(file)
+    paste(found$severity, found$code)
+  }
+  warned <- "warning rule_condition_value_unfit"
+  # 1.10 is read as 1.1, which excludes neither permitted text.
+  expect_identical(lint("not_equals: 1.10", "    values: ['1.10', '1.2']"), warned)
+  expect_identical(lint("not_in: [1.10, 'A']", "    values: ['1.10', 'A']"), warned)
+  expect_identical(lint("not_in: [1.10, 'A']"), warned)
+  # A whole number is read as written, so a list of values answers for it.
+  expect_identical(lint("not_in: [1, 2]", "    values: ['1', '2']"), character(0))
 })

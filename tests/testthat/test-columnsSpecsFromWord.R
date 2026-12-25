@@ -494,7 +494,11 @@ test_that("a nullable cell that is neither a yes word nor a no word aborts namin
     # so does one that names both answers without a slash, or is not decided
     "Y, N", "Yes No", "Yes and No", "Yes (Y) / No (N)", "Yes - No", "Yes [No]", "Yes; no", "Yes vs no",
     "True False", "Yes & No", "Y \uff0f N", "N \uff0f A", "Y \u2215 N", "No, Yes",
-    "Yes \u2610 No \u2610", "Yes (TBD)", "Yes TBC", "Yes (?)", "Yes (to be confirmed)"
+    "Yes \u2610 No \u2610", "Yes (TBD)", "Yes TBC", "Yes (?)", "Yes (to be confirmed)",
+    # an unfilled form: blanks, an instruction to the reader, not yet known
+    "Yes __ No __", "Yes__ No__", "Yes No please select one", "Yes, no please choose",
+    "Yes No delete as appropriate", "Yes (TBA)", "Yes (T.B.C.)", "Yes (or No)",
+    "Yes (Y) No (N)"
   )) {
     path <- wd_docx(wd_fixture(id = "CONSENT", nullable = word))
     err <- tryCatch(columns_specs_from_word(path), error = function(e) e)
@@ -795,5 +799,22 @@ test_that("a length of a thousand or more is written without a big mark and read
   expect_identical(
     vapply(back@columns, function(s) as.numeric(s@structure@length), numeric(1)),
     lengths
+  )
+})
+
+test_that("an undecided answer is refused however it is spaced", {
+  path <- wd_docx(wd_fixture(id = "CONSENT", nullable = "Yes (to  be confirmed)"))
+  expect_error(columns_specs_from_word(path), class = "dta_word_import_error")
+})
+
+test_that("a remark beside the answer does not turn it into a choice", {
+  yes <- c("Yes (if DTHFL = N)", "Yes (max. n = 5)", "Yes, N.A. allowed", "Yes, no further action")
+  no <- c("No (always true)", "No (required if consent = Yes)")
+  rows <- wd_id_rows(paste0("C", 1:6))
+  rows$nullable <- c(yes, no)
+  back <- columns_specs_from_word(wd_docx(rows))
+  expect_identical(
+    unname(vapply(back@columns, function(s) s@nullable, logical(1))),
+    rep(c(TRUE, FALSE), c(4, 2))
   )
 })

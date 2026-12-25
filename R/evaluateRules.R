@@ -293,6 +293,10 @@ dta_numeric_operands <- function(x, value, converted = NULL) {
       }
       return(list(x = rep(NA_real_, length(x)), value = bound))
     }
+    exact <- lapply(as.list(value), dta_exact_number)
+    if (dta_holds_int64(exact)) {
+      bound <- if (length(exact) == 1L) exact[[1L]] else exact
+    }
   }
 
   values <- if (!is.null(converted)) converted$values else dta_as_numeric_strict(x)$values
@@ -375,9 +379,7 @@ dta_temporal_bound <- function(x, bound) {
 # column, read member by member as the bound of a comparison is. A number
 # counts days or seconds.
 dta_date_equality_bound <- function(x, value) {
-  if (inherits(value, "Date") || inherits(value, "POSIXt")) {
-    return(dta_temporal_bound(x, value))
-  }
+  # A vector of dates too: a missing entry of one is a missing member.
   members <- as.list(value)
   if (is.list(value)) {
     # A member may be a vector or a nested sequence: its entries are members.
@@ -521,13 +523,12 @@ dta_equality_bound <- function(x, value) {
     return(value)
   }
 
-  # bit64::integer64 answers TRUE to is.numeric() but its values do not
-  # survive as.numeric() beyond 2^53 -- parsing the bound would round it and
-  # break an equality that bit64's own comparison kept exact
-  # ("9007199254740993" matched its cell before; the parsed double cannot).
-  # Mirrors dta_row_key()'s integer64 guard.
-  if (inherits(x, "integer64")) {
-    return(value)
+  # A 64-bit integer on either side, or a whole number past 2^53 written as
+  # text, is read member by member: unlist() would read its bits, and
+  # as.numeric() would round it. A set of one is its one value.
+  exact <- lapply(as.list(value), dta_exact_number)
+  if (inherits(x, "integer64") || dta_holds_int64(exact)) {
+    return(if (length(exact) == 1L) exact[[1L]] else exact)
   }
   # A list is judged member by member: unlist() would coerce the numbers in
   # `[0.30000000000000004, "5"]` or `[0.30000000000000004, ~]` (the missing
@@ -859,7 +860,7 @@ dta_normalize_conditions <- function(conditions, arg = "condition") {
         cli::cli_abort(c(
           "{.arg {arg}} constrains column {.field {column_name}} more than once.",
           i = "Merge the operators for {.field {column_name}} into a single entry."
-        ))
+        ), class = "dta_condition_duplicate_error")
       }
       out[column_name] <- entry[column_name]
     }
@@ -949,6 +950,15 @@ dta_check_condition_arity <- function(conditions, arg = "condition") {
             hint
           ),
           class = "dta_condition_arity_error"
+        )
+      }
+
+      # YAML reads an unquoted yes, no, on or off as a logical, which a numeric
+      # comparison would take for 1 or 0.
+      if (operator %in% dta_numeric_condition_operators() && dta_holds_logical(value)) {
+        cli::cli_abort(
+          "{.arg {arg}}: operator {.field {operator}} on column {.field {column_name}} needs a number, not {.code TRUE} or {.code FALSE}.",
+          class = "dta_condition_bound_error"
         )
       }
 
@@ -1046,7 +1056,7 @@ dta_condition_mask <- function(column_name, operator, value, x, converted = NULL
     less = dta_compare(x, "<", value),
     greater_equal = dta_compare(x, ">=", value),
     less_equal = dta_compare(x, "<=", value),
-    range = dta_compare(x, ">=", value[1]) & dta_compare(x, "<=", value[2]),
+    range = dta_compare(x, ">=", value[[1]]) & dta_compare(x, "<=", value[[2]]),
     pattern = dta_pattern_mask(x, value),
     empty = {
       empty_mask <- is.na(x)

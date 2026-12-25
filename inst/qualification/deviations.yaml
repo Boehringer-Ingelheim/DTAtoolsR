@@ -1387,15 +1387,17 @@ limitations:
     affects: [REQ-SPEC-006, REQ-RULE-002, REQ-RULE-003, REQ-RULE-010, REQ-MATRIX-040]
     reference: R/lintDTA.R (dta_lint_yaml_rewritten, dta_specs_findings); tests/test-OQ-SPEC-yaml.R (OQ-SPEC-006)
     consequence: >
-      YAML types an unquoted value before the package sees it. A whole number
-      that would be read as another value than the one written is refused
-      (REQ-SPEC-006), but a number with a decimal point or an exponent is read
-      as the number it stands for: 1.10 is 1.1 and 1.0 is 1. On a numeric
-      column that is the number written. On a text column the written text is
-      lost: values: [1.10] permits 1.1 and rejects a delivered 1.10, and the
-      rule not_equals: 1.10 passes a delivered 1.10. The package warns, for the
-      permitted values when the specification is read and for a rule operand on
-      a column without permitted values when it is read or linted, but it
+      YAML types an unquoted value before the package sees it. A number that
+      would be read as another value than the one written is refused
+      (REQ-SPEC-006), but a number with a decimal point or an exponent is
+      otherwise read as the nearest double: 1.10 is 1.1, 1.0 is 1, and
+      123456789012345678901.5 keeps only about 16 digits. On a numeric column
+      1.10 is the number written. On a text column the written text is lost:
+      values: [1.10] permits 1.1 and rejects a delivered 1.10, and the rule
+      not_equals: 1.10 passes a delivered 1.10. The package warns, for the
+      permitted values when the specification is read and for a rule operand
+      when it is read or linted (any number where the column declares no
+      permitted values, one with a decimal point also where it does), but it
       cannot recover the text. A creation or dataset template is read by the
       template reader, which this check does not cover. Quote every value that
       is text.

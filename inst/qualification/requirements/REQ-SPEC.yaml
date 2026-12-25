@@ -69,12 +69,19 @@ requirements:
     text: >
       A quoted value written in a specification shall keep the text it was
       written with, so that a code such as "007" is read as 007. An unquoted
-      whole number that YAML would not read as written -- one with a leading
-      zero (read as octal), with 0x (hexadecimal), with a leading plus sign, or
-      beyond 2147483647 in magnitude or with a comma (read as missing) -- shall
-      be reported by lint_dta() with code yaml_value_rewritten at severity
-      error, wherever in the file it stands, and shall keep the specification
-      from loading. Among the permitted values of a text column, an unquoted
+      number that YAML would not read as written -- a whole one with a leading
+      zero (read as octal), with 0x (hexadecimal), with a leading plus sign or
+      beyond 2147483647 in magnitude (read as missing), one with a comma or
+      beyond the largest double (read as missing), and a whole one written with
+      .0 beyond 2^53 whose digits a double does not hold (read as a neighbour)
+      -- shall be reported by lint_dta() with code yaml_value_rewritten at
+      severity error, wherever in a YAML file it stands, and shall keep the
+      specification from loading; -0, read as 0, is not reported. For equals,
+      not_equals, in and not_in in a rule on a text column, a number YAML made
+      of an unquoted value shall be reported as the warning
+      rule_condition_value_unfit, member by member of a list: any number where
+      the column declares no values, and one that is not of YAML's whole-number
+      type also where it does. Among the permitted values of a text column, an unquoted
       value that YAML reads as a number shall not be taken silently: reading
       the specification shall warn, naming the column. Among those of a numeric
       column, an unquoted decimal number that the column's type admits, whose

@@ -481,7 +481,12 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
           # A number against a text column: YAML has already dropped any
           # trailing zero (`1.10` is 1.1), so the value no longer matches the
           # text the data holds, and `not_equals` then passes it.
-          if (is.null(spec@values) && is.numeric(vals) && identical(fam, "text")) {
+          # Member by member, since unlist() makes text of the number in
+          # `[1.10, A]`. A list of values does not excuse a decimal: with
+          # ["1.10", "1.2"] the operand 1.10 excludes neither.
+          numbers <- Filter(function(m) is.numeric(m) && !all(is.na(m)), as.list(ops[[op]]))
+          decimals <- any(vapply(numbers, is.double, logical(1)))
+          if (identical(fam, "text") && length(numbers) > 0L && (is.null(spec@values) || decimals)) {
             fb$add(
               "rule", rid, "warning", "rule_condition_value_unfit",
               sprintf("%s: a number was written where the column holds text; YAML drops leading and trailing zeros, so quote the value.", where)
@@ -693,23 +698,41 @@ dta_lint_row <- function(dataset, object, id, severity, code, message) {
 
 # The unquoted scalars of a YAML file that are read as another value than the
 # one written: a leading zero makes a whole number octal (010 is 8, and 007
-# loses its zeros), 0x hexadecimal, a leading + is dropped, and a whole number
-# beyond 32 bits, or one with a comma, is read as missing. An error for each,
-# since nothing downstream can tell what was written.
+# loses its zeros), 0x hexadecimal, a leading + is dropped, a whole number
+# beyond 32 bits and a number with a comma are read as missing, and a whole
+# number written with .0 past 2^53 as its neighbour. An error for each, since
+# nothing downstream can tell what was written.
 dta_lint_yaml_rewritten <- function(path) {
+  # jsonlite reads a JSON file, with none of these readings.
+  if (grepl("[.]json$", path, ignore.case = TRUE)) {
+    return(dta_lint_empty())
+  }
   found <- character(0)
   note <- function(x) {
     found <<- c(found, x)
     x
   }
   whole <- function(x) {
-    if (!identical(as.character(suppressWarnings(as.integer(x))), x)) note(x)
+    # -0 is read as 0, which is the same number.
+    if (x != "-0" && !identical(as.character(suppressWarnings(as.integer(x))), x)) note(x)
+    x
+  }
+  decimal <- function(x) {
+    number <- suppressWarnings(as.numeric(x))
+    digits <- sub("^[+]", "", sub("[.]0*$", "", x))
+    if (!is.finite(number) ||
+      (abs(number) >= 2^53 && grepl("^-?[0-9]+$", digits) && digits != sprintf("%.0f", number))) {
+      note(x)
+    }
     x
   }
   tryCatch(
     suppressWarnings(yaml::read_yaml(
       path,
-      handlers = list(int = whole, "int#oct" = note, "int#hex" = note)
+      handlers = list(
+        int = whole, "int#oct" = note, "int#hex" = note,
+        "float#fix" = decimal, "float#exp" = decimal
+      )
     )),
     error = function(e) NULL # lint_dta() reports an unreadable file as such
   )
@@ -719,8 +742,8 @@ dta_lint_yaml_rewritten <- function(path) {
     out <- rbind(out, dta_lint_row(
       "", "document", NA_character_, "error", "yaml_value_rewritten",
       sprintf(
-        "YAML reads the unquoted %s as %s. Quote it ('%s') where it is text; write a number in plain digits, one beyond 2147483647 with '.0'.",
-        text, if (is.na(read)) "a missing value" else format(read), text
+        "YAML reads the unquoted %s as %s. Quote it ('%s') where it is text; write a number in plain digits without a comma, a whole one beyond 2147483647 with '.0' (exact up to 9007199254740992).",
+        text, if (is.na(read)) "a missing value" else format(read, digits = 16, scientific = FALSE), text
       )
     ))
   }

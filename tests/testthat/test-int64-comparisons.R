@@ -166,3 +166,48 @@ test_that("a list holding only integers past 2^53 is not read as its bits", {
     c(FALSE, FALSE)
   )
 })
+
+test_that("a list that mixes 64-bit integers, doubles and missing entries is exact", {
+  # 2^53 + 1 is no double; as one it is 2^53, which the list does not hold.
+  big <- i64("9007199254740993")
+  expect_identical(dta_condition_mask("A", "in", list(3e9, 5), i64(c("3000000000", "1"))), c(TRUE, FALSE))
+  expect_identical(dta_condition_mask("A", "not_in", list(3e9, 5), i64(c("3000000000", "1"))), c(FALSE, TRUE))
+  expect_identical(dta_condition_mask("A", "equals", list(1.5), i64(c(1, 3))), c(FALSE, FALSE))
+  for (other in list(NA, 0.5)) {
+    rule <- DTARuleColCondition(
+      id = "r",
+      condition = list(A = list(`in` = list(big, other))),
+      then = list(B = list(equals = "y"))
+    )
+    # The row of 2^53 is not selected, so its "n" is no violation.
+    expect_true(rule_check_col_condition(rule, data.frame(A = 2^53, B = "n"))$valid)
+  }
+  expect_identical(dta_condition_mask("A", "in", list(big, 0.5), c(2^53, 0.5)), c(FALSE, TRUE))
+  # Both bounds hold their row: 0.5 and 2^53 + 1.
+  expect_identical(
+    dta_condition_mask("A", "range", list(0.5, big), c(i64("0"), i64("1"), big, big + i64(1))),
+    c(FALSE, TRUE, TRUE, FALSE)
+  )
+  # A number written as text means the same against either kind of integer.
+  expect_identical(dta_condition_mask("A", "not_equals", "5.0", i64(c(5, 6))), c(FALSE, TRUE))
+})
+
+test_that("a specification keeps a permitted value past 2^53 exact, and no file is written with it", {
+  specs <- DTAColumnSpecCollection(columns = list(
+    V = DTAColumnSpec(id = "V", type = "SAS Num", values = i64("9007199254740993"))
+  ))
+  errors <- function(x) validate_table_detailed(specs, data.frame(V = x), verbose = FALSE)$n_columnspec_errors
+  expect_identical(errors(i64("9007199254740993")), 0L)
+  expect_identical(errors(2^53), 1L)
+  expect_match(as_json_schema(specs), "\"const\":9007199254740993", fixed = TRUE)
+  expect_error(write_columns_to_yaml(specs, tempfile()), class = "dta_spec_number_not_writable")
+  expect_error(write_columns_to_json(specs, tempfile()), class = "dta_spec_number_not_writable")
+})
+
+test_that("cell bounds past 2^53 are ordered exactly", {
+  # As doubles both are 2^53, and the pair would pass for one point.
+  expect_error(
+    DTAColumnSpecCell(type = "SAS Num", minimum = i64("9007199254740993"), maximum = 2^53),
+    class = "dta_cell_range_invalid"
+  )
+})

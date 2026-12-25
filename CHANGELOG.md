@@ -71,23 +71,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   UTF-8 stopped with base R's "input string 1 is invalid UTF-8" instead of
   saying why. Such bytes are now shown as `<xx>`, and the failure has the class
   `dta_pdf_conversion_failed`.
-- A YAML specification that writes, without quotes, a whole number YAML reads as
+- A YAML specification that writes, without quotes, a number YAML reads as
   another value is refused, and `lint_dta()` reports it as
   `yaml_value_rewritten`: `010` was read as 8 and `007` as 7, `0x1F` as 31, `+5`
-  as 5, and `2147483648` or `1,000` as missing, so `not_in: [2147483648]` and
+  as 5, `2147483648`, `1,000`, `1,234.5` and `1.0e+400` as missing and
+  `9007199254740993.0` as 9007199254740992, so `not_in: [2147483648]` and
   `not_equals: 010` passed the very value they exclude. Quote the value where it
-  is text. A number with a decimal point is still read as before; against a text
-  column it now also warns for `not_equals` and `not_in`.
-- A rule operand that YAML reads as `TRUE` or `FALSE` (an unquoted `Y` or `N`)
-  is refused on a column that declares no type too, in a list that holds text as
-  well, and as a `pattern`. Such a rule never applied, or excluded nothing.
+  is text. Other numbers with a decimal point are still read as before; against
+  a text column they now warn for `not_equals` and `not_in` too, as a member of
+  a list beside text, and also where the column declares `values`.
+- A rule operand that YAML reads as `TRUE` or `FALSE` (an unquoted `Y`, `N`,
+  `yes` or `no`) is refused on a column that declares no type too, in a list
+  that holds text as well, and as a `pattern`: against text such a rule never
+  applied, or excluded nothing. A rule about logical data needs the column
+  declared `R logical`.
+- `TRUE` or `FALSE` as a numeric bound is refused. `range: [no, 5]` was read as
+  0 to 5.
 - A logical column under a numeric type (`SAS Num`, `SAS Int`, `R numeric`,
   `R integer`) fails the type check. It was read as 1 and 0 and passed.
 - A `NaN` in a numeric column that must not be missing is reported also when the
   table is backed by Arrow (a data frame read by Arrow, a Parquet delivery). It
   passed unless the column held another missing value.
 - A `w.d` format reports more decimals than `d` in a large number too:
-  `5000000.129` passed `12.2`.
+  `5000000.129` passed `12.2`. Floating-point noise, up to a thousandth of a
+  unit of the last decimal on a large number, is still no decimal.
 - A rule built in R with a `Date` bound on a date-time column, or a date-time
   bound on a `Date` column, compared days with seconds. A `Date` now means its
   midnight in the column's time zone, and a date-time is a date only at
@@ -98,9 +105,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - 64-bit integers (`bit64::integer64`) are compared with numbers exactly in
   codelists, bounds and rules. A bound of 64 bits cut the fraction off the data,
   so a maximum of 1 let 1.5 pass, and `c()` or `unlist()` of such a bound beside
-  a number read its bits. `bit64` is now imported.
+  a number read its bits. A permitted value beyond 2^53, quoted or not, is no
+  longer matched by its neighbour, and a specification holding such a 64-bit
+  integer is not written to YAML or JSON (`dta_spec_number_not_writable`), where
+  it came out as another number. `bit64` is now imported.
 - A Word table's `Nullable` cell that still holds the form's choice (`Yes / No`,
-  `Y or N`, `?`, `TBD`, `to be confirmed`) is refused instead of read as yes.
+  `Y or N`, `Yes __ No __`, `Yes No please select one`, `?`, `TBA`, `TBD`,
+  `to be confirmed`) is refused instead of read as yes.
 - A specification that lists an unquoted number beside text for a text column,
   such as `values: [007, "A"]`, warns like one that lists only numbers. The
   number was turned into text (`"7"`) without a word.

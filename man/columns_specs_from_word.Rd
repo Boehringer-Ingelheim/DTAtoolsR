@@ -83,10 +83,13 @@ by white space, or by a hyphen, en dash or em dash that is followed by white
 space; whatever comes after is a qualifier and is ignored, as in \verb{Yes (if consented)}, \verb{Yes!} or \verb{No. Not applicable}. A cell that, after the word and
 white space, goes on with a slash, a bar (their look-alikes included) or the
 word \code{or} or \code{oder} lists both choices and is no answer (\code{Y / N}, \verb{Yes or No},
-\code{N / A}). So is a cell that holds the other answer as a word no other word
-follows directly (\verb{Y, N}, \verb{Yes No}, \verb{Yes and No}, \code{Yes (Y) / No (N)}, but not
-\verb{Yes (no date if ongoing)}), and one that holds a question mark, \code{TBD}, \code{TBC}
-or \verb{to be confirmed} (\code{decided}, \code{determined}). An empty cell
+\code{N / A}). So is one where the other answer follows the first word after white
+space only (\verb{Yes No please select one}), or stands elsewhere with no other
+word after it (\verb{Y, N}, \verb{Yes and No}, \verb{Yes __ No __}, \code{Yes (Y) / No (N)}, but
+not \verb{Yes (no date if ongoing)}), unless in a bracketed remark of two or more
+words that does not begin with \code{or} (\verb{Yes (if DTHFL = N)}), and one that
+holds a question mark, \code{TBA}, \code{TBC}, \code{TBD}, \verb{to be confirmed} (\code{decided},
+\code{determined}), \verb{please select} (\code{choose}, \code{tick}, \code{delete}) or \verb{delete as appropriate} (\code{applicable}). An empty cell
 leaves it unset; any other text aborts with a \code{dta_word_import_error} naming
 the column. That includes those placeholders, \code{N/A}, \code{Y/N}, \code{1}, and the
 words that merely begin with a yes or a no word and run on: \code{N-A}, \code{N.A.},

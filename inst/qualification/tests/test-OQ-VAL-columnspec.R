@@ -1140,9 +1140,10 @@ test_that("OQ-VAL-066 | the decimals of a large number are counted against a w.d
   specs <- vs_specs(list(
     DTAColumnSpec(id = "F", type = "SAS Num", format = "SAS 12.2", nullable = TRUE)
   ))
-  # Rows 1 to 3 are written with three decimals, rows 4 and 5 with two.
+  # Rows 1 to 3 are written with three decimals, rows 4 and 5 with two. Row 6
+  # is a fifty-thousandth of the second decimal off, which is noise.
   frame <- data.frame(
-    F = c("5000000.129", "4999999.123", "12345678.129", "5000000.12", "500000.13"),
+    F = c("5000000.129", "4999999.123", "12345678.129", "5000000.12", "500000.13", "5000000.1200002"),
     stringsAsFactors = FALSE
   )
   expected <- rbind(

@@ -747,6 +747,31 @@ test_that("OQ-RULE-073 | a 64-bit integer is compared with a number exactly, in 
     isTRUE(rule_check_col_condition(big, data.frame(A = 2^53, B = "n"))$valid)
   )
 
+  # A list of doubles against 64-bit data: 3000000000 is in it, 1 is not.
+  listed <- DTARuleColCondition(
+    id = "l",
+    condition = list(A = list(not_in = list(3e9, 5))),
+    then = list(B = list(equals = "y"))
+  )
+  data <- data.frame(A = bit64::as.integer64(c("3000000000", "1")), B = "n")
+  qa_step("only the row holding 1 is outside the list", c(FALSE, TRUE), dta_condition_mask("A", "not_in", list(3e9, 5), data$A))
+  qa_step("and the rule fails on it", FALSE, rule_check_col_condition(listed, data)$valid)
+
+  # A permitted value past 2^53 is another number as a double, and no file.
+  exact <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Num", values = bit64::as.integer64("9007199254740993"))
+  ))
+  errors <- function(x) validate_table_detailed(exact, data.frame(ID = x), verbose = FALSE)$n_columnspec_errors
+  qa_step(
+    "2^53 + 1 is permitted and 2^53 is not",
+    c(listed = 0L, neighbour = 1L),
+    c(listed = errors(bit64::as.integer64("9007199254740993")), neighbour = errors(2^53))
+  )
+  for (write in list(write_columns_to_yaml, write_columns_to_json)) {
+    cond <- tryCatch(write(exact, tempfile()), error = function(e) e)
+    qa_check("a writer refuses it", inherits(cond, "dta_spec_number_not_writable"))
+  }
+
   # 64-bit data against a fractional bound and a codelist of doubles.
   specs <- DTAColumnSpecCollection(columns = list(
     LOW = DTAColumnSpec(id = "LOW", type = "SAS Num", nullable = FALSE),

@@ -1327,21 +1327,25 @@ dta_temp_dir <- function() {
 # one 64-bit vector, so that neither as.numeric() nor unlist() can read its bits.
 # A named list maps columns or operators to values and is only walked through.
 dta_without_int64 <- function(x) {
-  if (is.list(x)) {
+  # A list of components to is.list(), which the walk below must not enter.
+  if (inherits(x, "POSIXlt")) {
+    return(as.POSIXct(x))
+  }
+  if (is.list(x) && !is.object(x)) {
     x[] <- lapply(x, dta_without_int64)
     big <- vapply(x, inherits, logical(1), "integer64")
     if (!any(big) || !is.null(names(x)) || !all(lengths(x) == 1L)) {
       return(x)
     }
     whole <- function(v) {
-      inherits(v, "integer64") ||
+      inherits(v, "integer64") || (is.atomic(v) && is.na(v) && !is.nan(v)) ||
         (is.numeric(v) && is.finite(v) && v == trunc(v) && abs(v) < 2^63)
     }
     if (all(vapply(x, whole, logical(1)))) {
       return(do.call(c, unname(lapply(x, bit64::as.integer64))))
     }
-    # ponytail: a fraction, a missing entry or text among them leaves only text
-    # to hold them all, and a numeric column reads a text bound as a double.
+    # A fraction or text among them leaves only text to hold them all;
+    # dta_exact_number() reads a whole number past 2^53 back from it.
     return(lapply(x, function(v) if (is.numeric(v)) dta_numeric_text(v) else v))
   }
   if (!inherits(x, "integer64")) {
@@ -1380,21 +1384,33 @@ dta_int64_order <- function(i, d) {
   order
 }
 
-# `x %in% table`, exact when one side holds 64-bit integers and the other other
+# `x %in% table`, exact when one side holds 64-bit integers and the other
 # numbers. match() compares a 64-bit integer by its text, under which 100000 is
 # not in c(1e+05).
 dta_in <- function(x, table) {
-  x64 <- inherits(x, "integer64")
-  t64 <- inherits(table, "integer64")
-  if (x64 == t64 || !is.numeric(if (x64) table else x)) {
+  if (!dta_holds_int64(x) && !dta_holds_int64(table)) {
     return(x %in% table)
   }
   dta_int64_key(x) %in% dta_int64_key(table)
 }
 
-# The text two equal numbers share, one of them a 64-bit integer.
+# Whether a value, or a member of a list, is a 64-bit integer.
+dta_holds_int64 <- function(x) {
+  inherits(x, "integer64") || (is.list(x) && any(vapply(x, dta_holds_int64, logical(1))))
+}
+
+# Whether a value, or a member of a list, is TRUE or FALSE.
+dta_holds_logical <- function(x) {
+  any(vapply(as.list(x), function(m) isTRUE(m) || isFALSE(m), logical(1)))
+}
+
+# The text two equal numbers share, one of them a 64-bit integer. A list member
+# by member: unlist() would read a 64-bit integer's bits.
 dta_int64_key <- function(v) {
-  if (inherits(v, "integer64")) {
+  if (is.list(v)) {
+    return(unlist(lapply(v, dta_int64_key), use.names = FALSE))
+  }
+  if (inherits(v, "integer64") || is.character(v) || is.factor(v)) {
     return(as.character(v))
   }
   v <- as.double(v)
@@ -1403,4 +1419,23 @@ dta_int64_key <- function(v) {
   key[whole] <- as.character(bit64::as.integer64(v[whole]))
   key[is.na(v)] <- NA_character_
   key
+}
+
+# One number written as text, exactly: a whole number past 2^53 is no double,
+# so it becomes a 64-bit integer. Text that is no number stays text, and
+# anything that is not text is returned as it is.
+dta_exact_number <- function(v) {
+  if (!is.character(v) && !is.factor(v)) {
+    return(v)
+  }
+  v <- as.character(v)
+  number <- suppressWarnings(as.numeric(v))
+  if (length(v) != 1L || is.na(number)) {
+    return(v)
+  }
+  whole <- sub("^[+]", "", sub("[.]0*$", "", trimws(v)))
+  if (abs(number) >= 2^53 && abs(number) < 2^63 && grepl("^-?[0-9]+$", whole)) {
+    return(bit64::as.integer64(whole))
+  }
+  number
 }

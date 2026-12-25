@@ -106,6 +106,10 @@ test_that("OQ-RULE-023 | a range rule reports values outside its inclusive bound
 })
 
 test_that("OQ-RULE-024 | a range rule accepts its bounds either way round | REQ-RULE-014", {
+  # YAML reads an unquoted no as FALSE, which is no bound.
+  cond <- tryCatch(DTARuleColRange(id = "r", columns = "AGE", range = list(FALSE, 70)), error = function(e) e)
+  qa_check("a bound of FALSE is refused", inherits(cond, "dta_rule_invalid_range"))
+
   frame <- rt_frame(AGE = c(17, 30, 71))
   by_range <- rule_check_range(
     DTARuleColRange(id = "r", columns = "AGE", range = c(18, 70)), frame

@@ -2896,3 +2896,47 @@ test_that("a column or an operator given twice in a condition is refused", {
     expect_error(rule(then), class = "dta_condition_duplicate_error")
   }
 })
+
+test_that("a missing member of a set of dates, and a POSIXlt value, are read like any other", {
+  times <- as.POSIXct(c("2024-12-31 23:00", "2025-01-01 00:00", NA), tz = "Europe/Berlin")
+  day <- as.Date("2025-01-01")
+  expect_identical(dta_condition_mask("D", "in", c(day, NA), times), c(FALSE, TRUE, TRUE))
+  expect_identical(dta_condition_mask("D", "not_in", c(day, NA), times), c(TRUE, FALSE, FALSE))
+
+  midnight <- as.POSIXlt("2025-01-01", tz = "UTC")
+  days <- as.Date(c("2024-12-31", "2025-01-02"))
+  expect_identical(dta_condition_mask("D", "less", midnight, days), c(TRUE, FALSE))
+  rule <- DTARuleColCondition(
+    id = "r", condition = list(D = list(`in` = midnight)), then = list(B = list(equals = "y"))
+  )
+  expect_false(rule_check_col_condition(rule, data.frame(D = day, B = "n"))$valid)
+})
+
+test_that("a column given twice in sequence form is refused with the same class", {
+  expect_error(
+    DTARuleColCondition(
+      id = "r",
+      condition = list(list(A = list(greater = 0)), list(A = list(less = 5))),
+      then = list(B = list(equals = "y"))
+    ),
+    class = "dta_condition_duplicate_error"
+  )
+})
+
+test_that("TRUE or FALSE is no numeric bound", {
+  # YAML reads `range: [no, 5]` as FALSE and 5, which would be 0 to 5.
+  rule <- function(clause) {
+    DTARuleColCondition(id = "r", condition = list(A = clause), then = list(B = list(equals = "y")))
+  }
+  for (clause in list(list(range = list(FALSE, 5)), list(greater = FALSE), list(min = 0, max = TRUE))) {
+    expect_error(rule(clause), class = "dta_condition_bound_error")
+  }
+  expect_error(
+    DTARuleColRange(id = "r", columns = "A", range = list(FALSE, 5)),
+    class = "dta_rule_invalid_range"
+  )
+  expect_error(
+    DTARuleColRange(id = "r", columns = "A", min = FALSE, max = 5),
+    class = "dta_rule_invalid_range"
+  )
+})

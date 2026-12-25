@@ -242,7 +242,7 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
     compared <- as_compared(allowed_values)
     bad <- which(!dta_in(compared$x, compared$allowed))
     # A NaN is a missing value, which match() does not take for NA.
-    if (has_na && anyNA(allowed_values)) {
+    if (has_na && any(is.na(allowed_values))) {
       bad <- bad[!na_mask()[bad]]
     }
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
@@ -759,11 +759,12 @@ dta_sas_numeric_format_bad <- function(x, w, d, decimals = TRUE) {
   y <- v[idx]
   scaled <- y * 10^d
   # Floating-point noise is forgiven, counted in units of the last declared
-  # decimal: a relative 1e-9, never more than 1e-6 of a unit, or the two ulps a
-  # large number cannot do without.
+  # decimal: a relative 1e-9, never more than a thousandth of a unit, or the two
+  # ulps a large number cannot do without. A difference of two larger numbers
+  # carries noise of their size, not of its own, hence a thousandth and no less.
   noise <- pmax(
     2 * .Machine$double.eps * abs(scaled),
-    pmin(1e-9 * pmax(1, abs(scaled)), 1e-6)
+    pmin(1e-9 * pmax(1, abs(scaled)), 1e-3)
   )
   too_precise <- decimals & is.finite(scaled) & abs(scaled - round(scaled)) > noise
 

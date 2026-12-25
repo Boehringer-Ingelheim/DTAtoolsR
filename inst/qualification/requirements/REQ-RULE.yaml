@@ -165,8 +165,10 @@ requirements:
       shall accept its bounds either as a range of two values or as separate
       min and max values. The two bounds may be equal; a lower bound greater
       than the upper bound shall be refused with a condition of class
-      dta_rule_invalid_range. Giving a range together with min or max shall
-      be refused with a condition of class dta_rule_range_conflict.
+      dta_rule_invalid_range, and so shall a bound of TRUE or FALSE, which
+      YAML reads from an unquoted yes or no. Giving a range together with min
+      or max shall be refused with a condition of class
+      dta_rule_range_conflict.
     risk: high
     category: functional
     covers: [DTARuleColRange, rule_check_range]
@@ -374,7 +376,10 @@ requirements:
       missing member. A rule that names a column twice in a condition or
       consequent, or an operator twice for one column, shall be rejected when
       it is constructed, with a condition of class
-      dta_condition_duplicate_error.
+      dta_condition_duplicate_error, also where the column is named by two
+      entries of the sequence form. A TRUE or FALSE as the operand of greater,
+      less, greater_equal, less_equal, min, max or range shall be rejected when
+      it is constructed, with a condition of class dta_condition_bound_error.
     risk: high
     category: functional
     covers: [DTARuleColCondition, DTARuleGroupCondition]
@@ -594,13 +599,20 @@ requirements:
   - id: REQ-RULE-045
     text: >
       A 64-bit integer (bit64 integer64) in the data, in the permitted values
-      or a bound of a column, or in a rule shall be compared with a number
-      exactly: no fraction is cut off either side, and a value beyond 2^53 is
-      not rounded to a double.
+      or a bound of a column, or in a rule, also as a member of a list and
+      beside a missing entry, and a whole number beyond 2^53 written as text,
+      shall be compared with a number exactly: no fraction is cut off either
+      side, and a value beyond 2^53 is not rounded to a double, in
+      as_json_schema() too. A column whose permitted values hold such a number
+      beside a fraction or a text cannot be checked and shall be reported with
+      the keyword dta_check_not_run. write_columns_to_yaml() and
+      write_columns_to_json() shall abort with class
+      dta_spec_number_not_writable where a specification holds a 64-bit
+      integer beyond 2^53, which neither file is read back from exactly.
     risk: high
     category: integrity
-    covers: [rule_check_col_condition, rule_check_range, validate_table, check]
-    source: R/00_helpers.R (dta_compare, dta_in, dta_without_int64)
+    covers: [rule_check_col_condition, rule_check_range, validate_table, check, as_json_schema, write_columns_to_yaml, write_columns_to_json]
+    source: R/00_helpers.R (dta_compare, dta_in, dta_without_int64, dta_exact_number); R/DTAColumnSpec-class.R (as_json_schema); R/DTAColumnSpecCollection-class.R (dta_refuse_unwritable)
     notes: >
       No file read produces a 64-bit integer; data and rules built in R can
       hold one. bit64 converts the other side of a comparison to 64 bits first,

@@ -412,3 +412,21 @@ test_that("a logical column is no number", {
     expect_identical(sort(as.integer(found$row)), 1:2, info = type)
   }
 })
+
+test_that("the noise a subtraction of larger numbers leaves is no extra decimal", {
+  # Both differences carry the noise of operands far larger than their last
+  # declared decimal; more than a thousandth of that decimal is a real digit.
+  cf_expect(
+    cf_col(type = "SAS Num", format = "SAS 16.6", nullable = FALSE),
+    c(8983.896850 - 6811.237240, 2172.65961001), "2 format"
+  )
+  cf_expect(
+    cf_col(type = "SAS Num", format = "SAS 16.4", nullable = FALSE),
+    c(746999.1767 - 692751.8799, 54247.296801), "2 format"
+  )
+  # 1234567890123.09 times 100 is a 64th off a whole number: two ulps of it.
+  cf_expect(
+    cf_col(type = "SAS Num", format = "SAS 20.2", nullable = FALSE),
+    c(1234567890123.09, 1), character(0)
+  )
+})

@@ -632,10 +632,13 @@ import_specs_from_json <- function(file) {
 # is no answer when
 # * after the word it goes on with a slash or bar (look-alikes included), "or" or
 #   "oder": it lists both choices ("Y / N", "Yes or No", "N / A");
-# * it holds a word of `others` that no other word follows directly: a choice
-#   ("Y, N", "Yes No", "Yes and No", "Yes (Y) / No (N)"), unlike the "no" of
-#   "Yes (no date if ongoing)";
-# * it holds a question mark, TBD or TBC, or "to be confirmed": not decided.
+# * a word of `others` follows the first after white space only ("Yes No please
+#   select one"), or stands elsewhere with no other word after it ("Y, N",
+#   "Yes and No", "Yes __ No __"), unless in a bracketed remark of two or more
+#   words ("Yes (if DTHFL = N)"). A word of `others` that runs on ("N.A.",
+#   "No-go") is none, and an underscore is the blank of a form, not a letter;
+# * it holds a question mark, TBA, TBC or TBD, "to be confirmed", or what a form
+#   asks of its reader ("please select", "delete as appropriate"): not decided.
 dta_word_nullable_word <- function(text, words, others) {
   space <- "[\\s\\p{Z}]"
   # Written as R escapes: a pattern with \x{...} above 255 needs a UTF-8 subject.
@@ -646,16 +649,21 @@ dta_word_nullable_word <- function(text, words, others) {
     "(?!", space, "*(?:", bars, "|(?:or|oder)", end, "))",
     "(?:\\z|", space, "|[(\\[,;:!)\\]]|\\.(?:\\z|", space, ")|[-\u2013\u2014]", space, ")"
   )
-  other <- paste0(
-    "(?<![\\p{L}\\p{N}_'\u2019])(?:", paste(others, collapse = "|"), ")", end,
-    "(?!", space, "*[\\p{L}\\p{N}_])"
+  word <- paste0("(?:", paste(others, collapse = "|"), ")(?![\\p{L}\\p{N}]|[.\\-][\\p{L}\\p{N}])")
+  listed <- paste0("^(?:", paste(words, collapse = "|"), ")", space, "+", word)
+  other <- paste0("(?<![\\p{L}\\p{N}'\u2019])", word, "(?!", space, "*[\\p{L}\\p{N}])")
+  remark <- paste0(
+    "\\((?!", space, "*(?:or|oder)", end, ")[^()]*[^()\\s]", space, "+[^()\\s][^()]*\\)"
   )
   undecided <- paste0(
-    "[?\uff1f]|(?<![\\p{L}\\p{N}_])(?:tbd|tbc|to be (?:confirmed|decided|determined))", end
+    "[?\uff1f]|(?<![\\p{L}\\p{N}_])(?:t\\.?b\\.?[acd]",
+    "|to", space, "+be", space, "+(?:confirmed|decided|determined)",
+    "|please", space, "+(?:select|choose|tick|delete)",
+    "|delete", space, "+as", space, "+(?:appropriate|applicable))", end
   )
-  grepl(pattern, text, ignore.case = TRUE, perl = TRUE) &&
-    !grepl(other, text, ignore.case = TRUE, perl = TRUE) &&
-    !grepl(undecided, text, ignore.case = TRUE, perl = TRUE)
+  has <- function(expr, x = text) grepl(expr, x, ignore.case = TRUE, perl = TRUE)
+  has(pattern) && !has(listed) && !has(undecided) &&
+    !has(other, gsub(remark, " ", text, perl = TRUE))
 }
 
 #' @title Create DTAColumnSpecCollection from DTA Word Document
@@ -706,10 +714,14 @@ dta_word_nullable_word <- function(text, words, others) {
 #' consented)`, `Yes!` or `No. Not applicable`. A cell that, after the word and
 #' white space, goes on with a slash, a bar (their look-alikes included) or the
 #' word `or` or `oder` lists both choices and is no answer (`Y / N`, `Yes or No`,
-#' `N / A`). So is a cell that holds the other answer as a word no other word
-#' follows directly (`Y, N`, `Yes No`, `Yes and No`, `Yes (Y) / No (N)`, but not
-#' `Yes (no date if ongoing)`), and one that holds a question mark, `TBD`, `TBC`
-#' or `to be confirmed` (`decided`, `determined`). An empty cell
+#' `N / A`). So is one where the other answer follows the first word after white
+#' space only (`Yes No please select one`), or stands elsewhere with no other
+#' word after it (`Y, N`, `Yes and No`, `Yes __ No __`, `Yes (Y) / No (N)`, but
+#' not `Yes (no date if ongoing)`), unless in a bracketed remark of two or more
+#' words that does not begin with `or` (`Yes (if DTHFL = N)`), and one that
+#' holds a question mark, `TBA`, `TBC`, `TBD`, `to be confirmed` (`decided`,
+#' `determined`), `please select` (`choose`, `tick`, `delete`) or `delete as
+#' appropriate` (`applicable`). An empty cell
 #' leaves it unset; any other text aborts with a `dta_word_import_error` naming
 #' the column. That includes those placeholders, `N/A`, `Y/N`, `1`, and the
 #' words that merely begin with a yes or a no word and run on: `N-A`, `N.A.`,
@@ -1085,7 +1097,8 @@ dta_json_digits <- function(x) {
     if (is.list(v)) {
       any(vapply(v, big, logical(1)))
     } else {
-      is.numeric(v) && any(abs(v) > dta_double_max_digits15 & is.finite(v))
+      # abs() of a 64-bit integer compared with a double is NA.
+      is.numeric(v) && !inherits(v, "integer64") && any(abs(v) > dta_double_max_digits15 & is.finite(v))
     }
   }
   if (big(x)) I(17) else NA
@@ -1126,6 +1139,19 @@ dta_yaml_number <- function(x) {
   structure(text, class = "verbatim")
 }
 
+# A 64-bit integer a specification still holds is past 2^53
+# (dta_without_int64()). YAML reads such a number as missing and jsonlite rounds
+# it, so a specification file cannot carry it and none is written.
+dta_refuse_unwritable <- function(spec) {
+  if (dta_holds_int64(spec)) {
+    cli::cli_abort(
+      "The specification holds a 64-bit integer past 2^53, which a specification file cannot carry exactly.",
+      class = "dta_spec_number_not_writable"
+    )
+  }
+  invisible(spec)
+}
+
 #' @title Write DTAColumnSpecCollection to YAML File
 #' @description
 #' This function writes a DTAColumnSpecCollection object to a YAML file.
@@ -1149,8 +1175,10 @@ write_columns_to_yaml <- function(
   columns,
   file
 ) {
+  spec <- as.list(columns)
+  dta_refuse_unwritable(spec)
   yaml::write_yaml(
-    as.list(columns),
+    spec,
     file,
     handlers = list(numeric = dta_yaml_number)
   )
@@ -1193,6 +1221,7 @@ write_columns_to_json <- function(
     lapply(x[!vapply(x, is.null, logical(1))], drop_unset)
   }
   spec <- drop_unset(as.list(columns))
+  dta_refuse_unwritable(spec)
   jsonlite::write_json(
     spec,
     path = file,
