@@ -825,9 +825,12 @@ dta_xpt_check_observations <- function(con, path, obs_bytes, widths, is_text, st
   zero <- as.raw(0x00)
   row_length <- sum(widths)
   variable <- rep(seq_along(widths), widths) # of each byte of a row
+  text_bytes <- which(is_text[variable])
   rows <- if (believed) stated else obs_bytes %/% row_length
   # Where the stated rows end; what a count too small leaves over is judged as a
-  # whole below: zero bytes there are not rows.
+  # whole below: zero bytes there are not rows. With other data among them they
+  # may be rows of zeros in a file that states too few, and a count of 0 may mean
+  # that the writer did not know it: both are read (LIM-090).
   stated_end <- if (is.na(stated) || stated == 0) Inf else stated * row_length
   surplus_zero <- surplus_data <- FALSE
   step <- row_length * max(1, `__DTAtools_container_chunk__` %/% row_length)
@@ -842,11 +845,19 @@ dta_xpt_check_observations <- function(con, path, obs_bytes, widths, is_text, st
       surplus_data <- surplus_data || any(surplus != zero & surplus != blank)
     }
     whole <- min(n, max(rows * row_length - done, 0))
-    holes <- which(b[seq_len(whole)] == zero)
-    holes <- holes[is_text[variable[(holes - 1) %% row_length + 1]]]
-    if (length(holes)) {
-      row <- (done + holes[[1]] - 1) %/% row_length + 1
-      number <- variable[(holes[[1]] - 1) %% row_length + 1]
+    # The text bytes alone, one column per row: numbers are full of zero bytes,
+    # and grepRaw() stops at the first one without a vector of the chunk's length.
+    text <- if (all(is_text) && whole == n) {
+      b
+    } else if (whole > 0 && length(text_bytes)) {
+      matrix(b[seq_len(whole)], nrow = row_length)[text_bytes, ]
+    } else {
+      raw(0)
+    }
+    hole <- grepRaw(zero, text, fixed = TRUE)
+    if (length(hole)) {
+      row <- done / row_length + (hole - 1) %/% length(text_bytes) + 1
+      number <- variable[text_bytes[(hole - 1) %% length(text_bytes) + 1]]
       refuse("Variable number {number}, a character variable, holds a zero byte in row {row}.")
     }
     if (whole < n && any(b[(whole + 1):n] != blank)) {

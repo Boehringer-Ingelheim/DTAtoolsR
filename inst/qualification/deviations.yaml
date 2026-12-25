@@ -716,7 +716,8 @@ deviations:
       With haven before 2.6.0 a datetime under DATEAMPMw.d was read as a date:
       2025-08-15 14:30:00 became the text 5671857-02-14. Columns under MONYY,
       YYMM, YEAR, JULIAN, WORDDATE, DTDATE, NLDATM, TOD and other SAS formats
-      stayed raw numbers.
+      stayed raw numbers. A datetime under TIMEAMPM was read as a time of
+      575246 hours.
     expected: >
       REQ-FILE-037: a column with a SAS date, datetime or time format is read as
       the declared text, or as ISO 8601 text.
@@ -1475,16 +1476,20 @@ limitations:
       reads as zeros in place of the delivered numbers. Zero bytes appended to a
       version 5 file with numeric variables only read as further rows of zeros;
       a version 8 file is refused then, because its header announces the number
-      of rows. Compare the checksum or the number of rows with the sender's.
+      of rows. Two version 8 files with numeric variables only are read all the
+      same. When other data follow the zero bytes, all of it is read as rows,
+      because the header may announce too few. When the header announces 0 rows,
+      the zero bytes are read as rows of zeros, because 0 also stands for a
+      number the writer did not know. Compare the checksum or the number of rows with the sender's.
 
   - id: LIM-091
-    title: A SAS datetime under the format TOD is read as a time when the whole column lies on 1960-01-01
+    title: A SAS datetime under TOD, TIMEAMPM, NLTIME or NLTIMAP is read as a time when the whole column lies on 1960-01-01
     affects: [REQ-FILE-037]
     reference: R/DTAFileSAS7BDAT-class.R (dta_sas_temporal_kind); tests/test-OQ-FILE-sas7bdat.R (OQ-FILE-076)
     consequence: >
-      SAS shows a time and the time part of a datetime alike under TODw.d, and
-      the file does not say which of the two a column holds. A column with a
+      SAS shows a time and the time part of a datetime alike under the formats
+      TOD, TIMEAMPM, NLTIME and NLTIMAP, and the file does not say which of the two a column holds. A column with a
       value of 86400 seconds or more, or -86400 or less, is read as datetimes,
       any other as times. Datetimes that all lie within a day of 1960-01-01
       00:00:00 are therefore read as times, and durations of a day or more
-      under this format as datetimes.
+      under these formats as datetimes; under TIME they stay durations.

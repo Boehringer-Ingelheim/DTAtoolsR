@@ -135,32 +135,37 @@ An \code{x} stands for the separator letter of the format name: none or one
 of \code{B}, \code{C}, \code{D}, \code{N}, \code{P} and \code{S}.
 \describe{
 \item{Date}{\code{DATE}, \code{DAY}, \code{DDMMYYx}, \code{DOWNAME},
-\code{HDATE}, \code{HEBDATE}, \code{JULDAY}, \code{JULIAN}, \code{MINGUO}, \code{MMDDYYx},
+\code{HDATE}, \code{HEBDATE}, \code{JNENGO}, \code{JNENGOW},
+\code{JULDAY}, \code{JULIAN}, \code{MINGUO}, \code{MMDDYYx},
 \code{MMYYx}, \code{MONNAME}, \code{MONTH}, \code{MONYY},
 \code{NENGO}, \code{PDJULG}, \code{PDJULI}, \code{QTR}, \code{QTRR},
 \code{WEEKDATE}, \code{WEEKDATX}, \code{WEEKDAY}, \code{WEEKU},
 \code{WEEKV}, \code{WEEKW}, \code{WORDDATE}, \code{WORDDATX},
 \code{YEAR}, \code{YYMMx}, \code{YYMMDDx}, \code{YYMON},
-\code{YYQx}, \code{YYQRx}, \code{B8601DA}, \code{E8601DA},
+\code{YYQx}, \code{YYQZ}, \code{YYQRx}, \code{YYWEEKU},
+\code{YYWEEKV}, \code{YYWEEKW}, \code{B8601DA}, \code{E8601DA},
 \code{IS8601DA}, every name that starts with \code{NLDATE}, and the
 language formats \code{EURDFDD}, \code{EURDFDE}, \code{EURDFDN},
 \code{EURDFDWN}, \code{EURDFMN}, \code{EURDFMY}, \code{EURDFWDX} and
 \code{EURDFWKX}.}
 \item{Datetime}{\code{DATETIME}, \code{DATEAMPM}, \code{MDYAMPM},
-\code{DTDATE}, \code{DTMONYY}, \code{DTWKDATX}, \code{DTYEAR},
-\code{DTYYQC}, \code{DN}, \code{DT}, \code{DX}, \code{DZ} and
-\code{LX} after \code{B8601}, \code{E8601} or \code{IS8601}, every
+\code{DTDATE}, \code{DTMONYY}, \code{DTWEEKV}, \code{DTWKDATX},
+\code{DTYEAR}, \code{DTYYQC}, \code{JNENGOT}, \code{JNENGOTW},
+\code{DN}, \code{DT}, \code{DX}, \code{DZ} and \code{LX} after \code{B8601}, \code{E8601} or \code{IS8601}, every
 name that starts with \code{NLDATM}, and the language format
 \code{EURDFDT}.}
 \item{Time}{\code{TIME}, \code{TIMEAMPM}, \code{TOD}, \code{HHMM},
 \code{HOUR}, \code{MMSS}, \code{TM}, \code{TX}, \code{TZ} and
-\code{LZ} after \code{B8601}, \code{E8601} or \code{IS8601}, and
-every name that starts with \code{NLTIM}.}
+\code{LZ} after \code{B8601}, \code{E8601} or \code{IS8601},
+\code{NLTIME}, \code{NLTIMEL}, \code{NLTIMEM}, \code{NLTIMES} and
+\code{NLTIMAP}.}
 }
 In a language format any three letters may stand for \code{EUR}, as the
 language prefixes of SAS do (\code{DEU}, \code{FRA}, \code{ITA}).
-SAS writes both times and datetimes with \code{TOD}: such a column is read as
-times when all its values lie within one day, and as datetimes otherwise.
+SAS writes both times and datetimes with \code{TOD}, \code{TIMEAMPM},
+\code{NLTIME} and \code{NLTIMAP}: such a column is read as times when all its
+values are shorter than one day, and as datetimes otherwise, so a duration of a
+day or more needs another format, such as \code{TIME}.
 }
 
 \section{Held in memory}{

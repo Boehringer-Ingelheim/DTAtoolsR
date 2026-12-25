@@ -590,6 +590,30 @@ test_that("a hole is found in any chunk of a file read in several", {
   expect_match(xb_refusal(xb_file(xb_vars(), hole)), "in row 150", fixed = TRUE)
 })
 
+test_that("the message names the first damaged text variable and its row", {
+  # Rows of 16 bytes, text and numbers in turn: A (3), N (8), B (5).
+  vars <- list(
+    list(name = "A", type = 2, length = 3, format = "", width = 0),
+    list(name = "N", type = 1, length = 8, format = "", width = 0),
+    list(name = "B", type = 2, length = 5, format = "", width = 0)
+  )
+  obs <- rep(c(xb_text("abc", 3), raw(8), xb_text("defgh", 5)), 10)
+  read <- xb_read(xb_file(vars, obs))
+  expect_identical(read, data.frame(A = rep("abc", 10), N = 0, B = "defgh"))
+  # Row 4 starts at byte 49; its B is bytes 60 to 64. The hole in row 7 is later.
+  hole <- replace(obs, c(62, 97), as.raw(0))
+  expect_match(
+    xb_refusal(xb_file(vars, hole)), "Variable number 3, a character variable, holds a zero byte in row 4",
+    fixed = TRUE
+  )
+  # Text alone: the last byte of row 2.
+  expect_match(
+    xb_refusal(xb_file(vars[c(1, 3)], replace(rep(xb_text("abcdefgh", 8), 10), 16, as.raw(0)))),
+    "Variable number 2, a character variable, holds a zero byte in row 2",
+    fixed = TRUE
+  )
+})
+
 test_that("zero bytes after the rows a V8 header announces are refused in a numeric file", {
   # Ten numbers are 80 bytes; the zero bytes would read as further rows of 0.
   obs <- rep(xb_ibm("1"), 10)
@@ -605,6 +629,12 @@ test_that("zero bytes after the rows a V8 header announces are refused in a nume
     "announces 9 rows, but more data follow the last one",
     fixed = TRUE
   )
+  # LIM-090: zeros between further rows, and zeros under a count of 0, which
+  # writers also use for "not known", may be rows. They are read.
+  expect_identical(
+    xb_read(xb_file(xb_number, c(obs, raw(80), obs), 8, xb_count("10")))$N, rep(c(1, 0, 1), each = 10)
+  )
+  expect_identical(xb_read(xb_file(xb_number, raw(80), 8, xb_count("0")))$N, rep(0, 10))
   # LIM-090: a V5 file states no count, and eight zero bytes are the number 0.
   expect_identical(xb_read(xb_file(xb_number, c(obs, raw(80))))$N, rep(c(1, 0), each = 10))
 })
@@ -657,6 +687,16 @@ test_that("the stored format decides what a transport number is", {
   )
   expect_identical(read1("MONYY", 7, "5DA0", DTAColumnSpec(id = "D", type = "SAS Num")), 23968)
   expect_identical(read1("BEST", 12, "5DA0"), 23968)
+  # SAS documents these for datetime values as well as for times.
+  for (format in c("TIMEAMPM", "NLTIME", "NLTIMAP", "TOD")) {
+    expect_identical(read1(format, 11, "7B6F3BE8"), "2025-08-15T14:30:00", info = format)
+    expect_identical(read1(format, 11, "CBE8"), "14:30:00", info = format) # 52200
+  }
+  expect_identical(read1("DTWEEKV", 18, "7B6F3BE8"), "2025-08-15T14:30:00")
+  expect_identical(read1("JNENGOTW", 52, "7B6F3BE8"), "2025-08-15T14:30:00")
+  for (format in c("YYQZ", "YYWEEKU", "YYWEEKV", "YYWEEKW", "JNENGO", "JNENGOW")) {
+    expect_identical(read1(format, 7, "5DA0"), "2025-08-15", info = format)
+  }
   # haven 2.6.0 takes the first for a datetime, earlier versions the second for a date.
   expect_identical(read1("DTYPE", 5, "5DA0"), 23968)
   expect_identical(read1("DATEFLAG", 8, "5DA0"), 23968)

@@ -72,8 +72,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   interrupted copy, were read as rows whose text is missing and whose numbers
   are 0, and passed `check()` when the text columns were nullable. A zero byte
   in a character variable, anything but blanks after the last row (a file cut
-  inside a row), and zero bytes after the rows a version 8 header announces now
-  stop with `dta_xpt_read_error`. A zero byte inside a text value, which cut the
+  inside a row), and nothing but zero bytes after the rows a version 8 header
+  announces now stop with `dta_xpt_read_error`. A zero byte inside a text value, which cut the
   value short, is refused too. A hole that touches numeric values only still
   reads as zeros, because that is how SAS stores the number 0.
 - **SAS date, datetime and time columns are recognised by their stored format,
@@ -82,7 +82,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `5671857-02-14`) and passed a `SAS Date` or `SAS DateTime` declaration
   without a format; columns under `MONYY`, `YYMM`, `YEAR`, `JULIAN`,
   `WORDDATE`, `DTDATE`, `NLDATM`, `TOD` and other SAS formats stayed raw numbers,
-  so a true date failed its `SAS Date` declaration. `?DTAFileSAS7BDAT` lists the
+  so a true date failed its `SAS Date` declaration. A datetime under
+  `TIMEAMPMw.d`, which SAS writes for times and datetimes alike, was read as a
+  time (`575246:30:00`). `?DTAFileSAS7BDAT` lists the
   recognised formats. A number under a user-defined format stays a number, also
   when the format's name starts like a SAS one (`DATEFLAG.`).
 - The row count of a version 8 transport file is read from its own 15

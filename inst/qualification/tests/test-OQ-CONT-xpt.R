@@ -698,6 +698,18 @@ test_that("OQ-CONT-072 | numeric zeros and blank padding are read, and zero byte
     "announces 10 rows, and zero bytes follow the last one"
   )
 
+  # LIM-090: zeros among further rows, and zeros under a count of 0, are read.
+  qa_step(
+    "LIM-090: ten ones, ten zeros and ten ones under a header that announces 10 rows are 30 rows", rep(c(1, 0, 1), each = 10),
+    xp_read(xp_built(list(XP_NUMBER), c(ones, raw(80), ones), 8, xp_count("10")))$N,
+    tolerance = 0
+  )
+  qa_step(
+    "LIM-090: 80 zero bytes under a header that announces 0 rows are ten zeros", rep(0, 10),
+    xp_read(xp_built(list(XP_NUMBER), raw(80), 8, xp_count("0")))$N,
+    tolerance = 0
+  )
+
   # LIM-090: a version 5 file announces nothing, so ten more zeros are read.
   qa_step(
     "LIM-090: a version 5 file of numbers with 80 zero bytes appended reads ten further zeros", rep(c(1, 0), each = 10),

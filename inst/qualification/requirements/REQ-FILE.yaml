@@ -509,8 +509,10 @@ requirements:
       A date stored with no SAS date format arrives as a plain number and stays
       one, so declaring it SAS Date fails with a type violation. Which formats
       are date, datetime and time formats, and which kind of value each expects,
-      is taken from SAS, "Formats by Category" (Date and Time), and the SAS
-      National Language Support reference; the help page of DTAFileSAS7BDAT
+      is taken from the entries of the categories Date, Date and Time, Time and
+      ISO 8601 in "SAS 9.4 Formats and Informats: Reference" and of the
+      "Dictionary of Formats for NLS" in "SAS 9.4 National Language Support
+      (NLS): Reference Guide"; the help page of DTAFileSAS7BDAT
       lists them. The kind does not depend on the version of haven, whose own
       list differs between versions.
 

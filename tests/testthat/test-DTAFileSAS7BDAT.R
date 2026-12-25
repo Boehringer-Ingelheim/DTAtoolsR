@@ -418,16 +418,18 @@ test_that("the stored format, not haven's class, decides what a number is", {
     "E8601DA10.", "EURDFWDX18.", "HDATE17.", "JULDAY3.", "JULIAN7.", "MINGUO8.", "MMDDYYS8.",
     "MMYYD7.", "MONNAME3.", "MONTH2.", "MONYY7", "NENGO10.", "NLDATE20.", "NLDATEYQ6.",
     "PDJULG4.", "QTR1.", "QTRR3.", "WEEKDATX29.", "WEEKDAY1.", "WEEKV5.", "WORDDATE18.",
-    "WORDDATX18.", "YEAR4.", "YYMM7.", "YYMMDDN8.", "YYMMN6.", "YYMON7.", "YYQ6.", "YYQRS8."
+    "WORDDATX18.", "YEAR4.", "YYMM7.", "YYMMDDN8.", "YYMMN6.", "YYMON7.", "YYQ6.", "YYQRS8.",
+    "YYQZ4.", "YYWEEKU7.", "YYWEEKV7.", "YYWEEKW7.", "JNENGO21.", "JNENGOW33.1"
   )
   datetimes <- c(
     "DATETIME20.", "DATETIME22.3", "DATEAMPM22.", "DATEAMPM", "MDYAMPM25.", "DTDATE9.",
     "DTMONYY7.", "DTWKDATX29.", "DTYEAR4.", "DTYYQC6.", "B8601DN8.", "E8601DN10.",
-    "E8601DT19.", "E8601DZ20.", "E8601LX26.", "IS8601DT19.", "NLDATM30.", "NLDATMTM8.", "EURDFDT18."
+    "E8601DT19.", "E8601DZ20.", "E8601LX26.", "IS8601DT19.", "NLDATM30.", "NLDATMTM8.", "EURDFDT18.",
+    "DTWEEKV18.", "JNENGOT32.", "JNENGOTW52."
   )
   times <- c(
     "TIME8.", "TIME11.2", "TIMEAMPM11.", "TOD8.", "HHMM5.", "HOUR2.", "MMSS5.",
-    "E8601TM8.", "B8601TZ11.", "E8601LZ14.", "NLTIME20.", "NLTIMAP10."
+    "E8601TM8.", "B8601TZ11.", "E8601LZ14.", "NLTIME20.", "NLTIMAP10.", "NLTIMEL30.", "NLTIMEM14.", "NLTIMES11."
   )
   cases <- list(
     list(formats = dates, n = 23968, iso = "2025-08-15"),
@@ -435,7 +437,11 @@ test_that("the stored format, not haven's class, decides what a number is", {
     list(formats = times, n = 52200, iso = "14:30:00"),
     # A user-defined name that starts like a SAS one, and numeric formats.
     list(
-      formats = c("DTYPE.", "DATEFLAG.", "DAYSV2.", "YYES.", "TIMEPT.", "BEST12.", "F8.2", "8.2", "COMMA9."),
+      formats = c(
+        "DTYPE.", "DATEFLAG.", "DAYSV2.", "YYES.", "TIMEPT.", "NLTIMPT.",
+        # SAS writes the names of 1 to 12, 1 to 4 and 1 to 7 with these.
+        "NLSTRMON20.", "NLSTRQTR20.", "NLSTRWK20.", "BEST12.", "F8.2", "8.2", "COMMA9."
+      ),
       n = 23968, iso = 23968
     )
   )
@@ -471,16 +477,21 @@ test_that("the stored format is found where any version of haven keeps it", {
   expect_identical(held(NULL), "06:39:28")
 })
 
-test_that("TOD holds datetimes when a value lies beyond one day", {
-  # SAS shows only the time of day of either under TOD.
-  expect_identical(
-    dta_sas7bdat_normalise(sas_formatted(c(52200, NA, 0), "TOD8."))$X,
-    c("14:30:00", NA, "00:00:00")
-  )
-  expect_identical(
-    dta_sas7bdat_normalise(sas_formatted(c(2070887400, NA, 0), "TOD8."))$X,
-    c("2025-08-15T14:30:00", NA, "1960-01-01T00:00:00")
-  )
+test_that("a format SAS writes times and datetimes with holds datetimes when a value lies beyond one day", {
+  # SAS shows only the time of day of either under these. A day is 86400 seconds.
+  for (format in c("TOD8.", "TIMEAMPM11.", "NLTIME20.", "NLTIMAP10.")) {
+    shown <- function(n) dta_sas7bdat_normalise(sas_formatted(n, format))$X
+    expect_identical(shown(c(52200, NA, 0)), c("14:30:00", NA, "00:00:00"), info = format)
+    expect_identical(shown(c(86399, -86399)), c("23:59:59", "-23:59:59"), info = format)
+    expect_identical(
+      shown(c(2070887400, NA, 0)), c("2025-08-15T14:30:00", NA, "1960-01-01T00:00:00"),
+      info = format
+    )
+    expect_identical(shown(86400), "1960-01-02T00:00:00", info = format)
+    expect_identical(shown(-86400), "1959-12-31T00:00:00", info = format)
+  }
+  # TIME shows durations: 90000 seconds are 25 hours.
+  expect_identical(dta_sas7bdat_normalise(sas_formatted(90000, "TIME8."))$X, "25:00:00")
 })
 
 test_that("a column only the format table knows is rendered under an R declaration too", {

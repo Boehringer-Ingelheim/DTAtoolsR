@@ -773,10 +773,13 @@ test_that("OQ-FILE-076 | the stored SAS format decides whether a number is a dat
   )
   times <- c("00:00:00", "14:30:00", NA, "23:59:59", "12:00:00", "01:00:00")
 
-  for (f in c("MONYY", "YEAR4", "YYQ6", "QTR1", "DAY2")) {
+  for (f in c("MONYY", "YEAR4", "YYQ6", "YYQZ4", "QTR1", "DAY2")) {
     qa_step(sprintf("a date under %s. is that date", f), dates, read_under("DATE9", f, "VISDT"))
   }
-  for (f in c("DATEAMPM20", "DTDATE9", "DTWKDATX29", "E8601DN10", "NLDATMAP20", "TOD8")) {
+  for (f in c(
+    "DATEAMPM20", "DTDATE9", "DTWEEKV18", "DTWKDATX29", "E8601DN10", "JNENGOT32", "NLDATMAP20",
+    "TOD8", "TIMEAMPM11", "NLTIME20", "NLTIMAP10"
+  )) {
     qa_step(sprintf("a datetime under %s. is that datetime", f), datetimes, read_under("DATETIME20", f, "VISDTM"))
   }
   # LIM-091: under TOD, values that all lie within one day are taken for times.

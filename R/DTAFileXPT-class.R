@@ -30,8 +30,9 @@
 #' byte in a character variable, or with anything but blanks after its last
 #' row, is therefore damaged and is refused with class
 #' \code{dta_xpt_read_error}. Damage the reader cannot see: zero bytes that
-#' fall on numeric variables only (they are the number 0, and in a V5 file
-#' appended ones read as further rows), and a file cut where a row and an
+#' fall on numeric variables only (they are the number 0; appended ones read as
+#' further rows in a V5 file, and in a V8 file that announces 0 rows or has
+#' further data after them), and a file cut where a row and an
 #' 80-byte record both end. The latter goes unreported also when a V8 header
 #' announces more rows than the file holds: the count is then ignored, because
 #' the \code{\%LOC2XPT} macro of SAS counts observations marked for deletion,
