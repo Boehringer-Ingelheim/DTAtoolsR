@@ -7,16 +7,7 @@
 # wkhtmltopdf); pandoc on its own is not sufficient and otherwise fails with a
 # "pdflatex not found" / "PDF program not found" error.
 has_pdf_engine <- function() {
-  engines <- c(
-    "pdflatex", "xelatex", "lualatex", "tectonic", "wkhtmltopdf", "context"
-  )
-  if (any(nzchar(Sys.which(engines)))) {
-    return(TRUE)
-  }
-  isTRUE(tryCatch(
-    requireNamespace("tinytex", quietly = TRUE) && tinytex::is_tinytex(),
-    error = function(e) FALSE
-  ))
+  nzchar(dta_pandoc_pdf_engine())
 }
 
 # Locate a Chrome/Edge/Chromium executable usable for headless HTML -> PDF
@@ -241,7 +232,8 @@ template_has_placeholders <- function(path) {
 
   # A library-supplied archive is untrusted: utils::unzip() only neutralises
   # '..' members from R 4.5.1 on, so refuse such names before extracting. This
-  # mirrors DTAtools:::.dta_unzip_docx_checked(); the app reaches no internals.
+  # mirrors DTAtools:::.dta_unzip_docx_checked(), which aborts where a scan of the
+  # library has to go on to the next file.
   members <- tryCatch(
     utils::unzip(path, list = TRUE)$Name,
     warning = function(w) character(0),

@@ -485,7 +485,8 @@ requirements:
       vocabulary_unresolved at severity "warning"; a vocabulary extends chain
       that revisits a vocabulary it has already visited shall be reported
       vocabulary_extends_failed at severity "error" on every file
-      participating in the cycle.
+      participating in the cycle. (A remove_terms code the parent does not have
+      is REQ-TMPL-087.)
     risk: high
     category: functional
     covers: [validate_template]
@@ -1522,8 +1523,11 @@ requirements:
       in a file, the message containing the placeholder as written (a
       mistyped ${studyid} stays in the document as literal text and makes a
       file name pattern match nothing). The six known placeholders shall
-      give no row, except ${version} inside a dataset, where it is not filled
-      in and shall be reported as token_unknown too. A creation template that
+      give no row, except ${version} inside a dataset or in the study identity
+      (metadata.study), where it is not filled in and shall be reported as
+      token_unknown too, and a placeholder that
+      nothing in the template gives a value: ${version} in the metadata
+      (REQ-TMPL-087) and the study placeholders as follows. A creation template that
       uses ${study.id} or ${study.id_underscore} (study id), or
       ${study.protocol_id} or ${study.protocol_id_underscore} (protocol id), in
       its own definition or in a
@@ -2061,3 +2065,44 @@ requirements:
       without it; before this finding the validator muffled that warning and
       the author learned of the loss only when a contact was missing from a
       document.
+
+  - id: REQ-TMPL-087
+    text: >
+      validate_template() shall report what a misspelling would otherwise leave
+      out of the document: a values_from mapping with a key other than
+      vocabulary, field, include and exclude as values_from_invalid, a vocabulary
+      slot with a key it does not have as vocab_slot_invalid, a remove_terms code
+      that the parent vocabulary does not have as vocabulary_extends_failed on
+      the file that wrote it and on no vocabulary that extends it, and an option,
+      a party slot or a vocabulary slot without an id as entry_id_missing, each
+      at severity "error" and with the key, the code or the kind of entry in the
+      message. ${version} in the base metadata outside the study identity, or in
+      a value an option can write to such metadata, shall be reported as
+      version_token_unanswered at severity "warning" when neither the base
+      metadata nor an option sets the version; in a label or a description of an
+      option it shall give no row. The key remove shall be accepted on a
+      vocabulary slot: true drops the slot, also when no parent has it, and
+      false changes nothing. An option whose choices are numbers or booleans is
+      sound and shall give no row, and no shape of an option's choices, effects,
+      effects_all or default shall keep the findings of the other files from
+      being reported.
+    risk: high
+    category: integrity
+    covers: [validate_template]
+    source: >
+      R/validateTemplate.R (.dta_template_check_vocabulary,
+      .dta_template_check_entry_ids, .dta_template_version_unanswered);
+      inst/shiny/dta_app/R/vocabulary.R (normalise_values_from,
+      normalise_vocabulary_slots)
+
+  - id: REQ-TMPL-088
+    text: >
+      An option of a dataset template whose default lists several values shall,
+      when nothing answers it, write all of them, in their order, to its target,
+      and apply the effects written for each of them.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: >
+      inst/shiny/dta_app/R/dataset_template.R (dataset_template_selection_values);
+      inst/shiny/dta_app/R/template_core.R (collect_option_effects)

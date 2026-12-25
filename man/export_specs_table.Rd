@@ -41,6 +41,18 @@ with R's \code{as.numeric()}, the reader of a data file, so a number typed into 
 table and the same text in a data file are the same number; see there for
 what that reader gets wrong and for the readers of the other inputs. The
 Length cell is written in plain digits (\code{1000}, not \verb{1,000}).
+
+The table holds the columns only: the rules of the collection are not written,
+and \code{\link[=columns_specs_from_word]{columns_specs_from_word()}} returns a collection without rules. Write the
+specification with \code{\link[=write_columns_to_yaml]{write_columns_to_yaml()}} or \code{\link[=write_columns_to_json]{write_columns_to_json()}} to
+keep them, or the whole agreement with \code{\link[=write_dta]{write_dta()}}, which lists them.
+
+The permitted values and the pattern stand in the Description cell, on lines
+that start with \verb{#@values:} and \verb{#@pattern:}. A value or pattern that the
+reader would otherwise change (a quote or a space at an end, a semicolon in a
+value) is written in double quotes. One that holds a line break or a character
+Word cannot hold, and a description, value or pattern that holds the text
+\verb{#@values:} or \verb{#@pattern:}, is an error of class \code{dta_word_export_error}.
 }
 \examples{
 specs <- create_example_DTAColumnSpecCollection()

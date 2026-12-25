@@ -15,6 +15,11 @@ An object of class DTAColumnSpecCollection.
 }
 \description{
 This function parses a YAML file to extract column specifications and create a DTAColumnSpecCollection object.
+
+The top level holds \code{columns} and, optionally, \code{rules}. The other
+keys of a tabular dataset are accepted and not read, so a standalone dataset
+file can be given; any other key is an error of class
+\code{dta_dataset_unknown_key} that names it.
 }
 \examples{
 # Sample YAML file content

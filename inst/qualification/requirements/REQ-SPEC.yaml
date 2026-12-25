@@ -814,3 +814,28 @@ requirements:
     category: functional
     covers: [DTAColumnSpec, DTAColumnSpecStructure]
     source: R/DTAColumnSpec-class.R; R/DTAColumnSpecStructure-class.R
+
+  - id: REQ-SPEC-046
+    text: >
+      import_specs_from_yaml() and import_specs_from_json() shall refuse a file
+      with a key at its top level that a tabular dataset does not have, with a
+      condition of class dta_dataset_unknown_key that names the key, and
+      import_specs_from_json() one with a key given twice there, with class
+      dta_duplicate_key. The other keys of a standalone dataset file (id, type,
+      files) shall be accepted. A condition that names a column twice shall be
+      refused by both rule constructors and by the import. A rule with an in or
+      not_in list that holds a missing member (NULL, or an NA of any kind, in a
+      vector or a list) shall, written by write_columns_to_json() and read back
+      by import_specs_from_json(), select the same rows as before, or be refused
+      by the writer with class dta_json_export_error when no JSON list does so:
+      a list that matches no value at all because its only members are such NA,
+      and one with an NA that, on a column without a type, stands for a missing
+      value in numbers and for the text NA in text. The open side of a range
+      rule shall be read back as open.
+    risk: high
+    category: integrity
+    covers: [import_specs_from_yaml, import_specs_from_json, write_columns_to_json, DTARuleColCondition, DTARuleGroupCondition]
+    source: >
+      R/DTAColumnSpecCollection-class.R (dta_check_specs_keys,
+      dta_json_open_sides, dta_json_members, write_columns_to_json);
+      R/evaluateRules.R (dta_normalize_conditions)
