@@ -1639,8 +1639,8 @@
       "with a number type does, and every listed value reads as a number;",
       "otherwise they compare text. A number in a rule that is compared with",
       "text is written in plain digits, without an exponent (100000, not",
-      "1e+05; a fraction to at most 15 significant digits), so it matches only",
-      "text written that way. A number in a column of numbers that is compared",
+      "1e+05; a fraction is usually rounded to 15 significant digits), so it",
+      "matches only text written that way. A number in a column of numbers that is compared",
       "as text, because a listed value does not read as a number, is written",
       "out by the software, sometimes in a short scientific form such as 1e+05."
     ),
@@ -1670,7 +1670,8 @@
     paste(
       "A pattern is a Perl-compatible regular expression, checked against the",
       "value as text: a number is written in plain digits, without an exponent",
-      "(100000, not 1e+05; a fraction to at most 15 significant digits), and a",
+      "(100000, not 1e+05; a fraction is usually rounded to 15 significant",
+      "digits, and a number of 10^15 or more to a whole number), and a",
       "true or false value reads as TRUE or FALSE.",
       "A missing value and an empty text never match a pattern, whatever the",
       "pattern says; text of spaces only is matched like any other text, and",

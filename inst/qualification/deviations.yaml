@@ -1252,7 +1252,7 @@ limitations:
 
   - id: LIM-039
     title: A number that R's parser misread is written as the text of the double it holds, and the readers of text can disagree
-    affects: [REQ-EXPORT-052, REQ-EXPORT-019, REQ-REPORT-020]
+    affects: [REQ-EXPORT-052, REQ-EXPORT-019, REQ-REPORT-020, REQ-RULE-002, REQ-RULE-003, REQ-RULE-004]
     reference: >
       R/columnSpecChecks.R (dta_display_number); R/DTAColumnSpecCollection-class.R
       (columns_specs_from_word); tests/test-OQ-EXPORT-documents.R (OQ-EXPORT-088);
@@ -1289,8 +1289,11 @@ limitations:
       specification permitting 8.590808 reports a finding for a CSV cell
       8.590808 on Windows (also before this change), a Word table permitting it
       does not, and the Word table reports one for an XPT file holding the
-      correctly rounded double. The steps pin the writer's half of the first
-      effect only: they build the neighbour by arithmetic (the correctly
+      correctly rounded double. In a rule the disagreement can pass wrong data:
+      on Windows, a YAML condition equals: 8.590808 or in: [8.590808] does not
+      select the CSV cell 8.590808, so its then is not checked for that row,
+      and min or greater_equal 8.590808 treats the cell as below the bound.
+      The steps pin the writer's half of the first effect only: they build the neighbour by arithmetic (the correctly
       rounded double minus 2^-49), so they hold on every platform, and no step
       observes the parser. The second effect depends on the machine's parser
       and is not pinned. The package has no switch for the reader. When a

@@ -1061,6 +1061,18 @@ dta_pdf_backend <- function() {
   shQuote(paste0("-env:UserInstallation=file:///", enc))
 }
 
+#' What a converter printed, as valid text
+#'
+#' A converter writes in whatever code page it likes, and a byte that is not
+#' valid text stops `trimws()` and `gsub()` with base R's error, which loses the
+#' failure being reported. Such a byte is shown as `<xx>`.
+#' @param out Character. The lines `system2()` returned.
+#' @return `out` as UTF-8.
+#' @keywords internal
+.converter_output <- function(out) {
+  iconv(as.character(out), "", "UTF-8", sub = "byte")
+}
+
 #' Run the LibreOffice DOCX -> PDF conversion
 #'
 #' Converts in a private profile directory (`-env:UserInstallation`) so a
@@ -1102,7 +1114,7 @@ dta_pdf_backend <- function() {
     # What the converter said, a line to a bullet (a line break inside one
     # bullet is re-wrapped into a single paragraph), and only the last of it:
     # a converter that is chatty before it fails can run to hundreds of lines.
-    said <- trimws(as.character(out), which = "right")
+    said <- trimws(.converter_output(out), which = "right")
     said <- said[nzchar(said)]
     shown <- utils::tail(said, 20L)
     left_out <- length(said) - length(shown)
@@ -1115,7 +1127,7 @@ dta_pdf_backend <- function() {
       if (!is.null(status)) c(x = paste0("It exited with status ", status, ".")),
       if (left_out > 0L) c(i = paste0(left_out, " earlier line", if (left_out > 1L) "s", " of its output left out.")),
       stats::setNames(.cli_escape(shown), rep("x", length(shown)))
-    ))
+    ), class = "dta_pdf_conversion_failed")
   }
   if (!file.copy(produced, pdf_file, overwrite = TRUE)) {
     cli::cli_abort("Could not move the converted PDF to {.file {pdf_file}}.")
@@ -1202,8 +1214,8 @@ dta_pdf_backend <- function() {
   if ((!is.null(status) && status != 0) || !file.exists(tmp_pdf)) {
     cli::cli_abort(c(
       "Microsoft Word did not write a PDF for {.file {docx_file}}.",
-      x = paste(.cli_escape(out), collapse = "\n")
-    ))
+      x = paste(.cli_escape(.converter_output(out)), collapse = "\n")
+    ), class = "dta_pdf_conversion_failed")
   }
   if (!file.copy(tmp_pdf, pdf_file, overwrite = TRUE)) {
     cli::cli_abort("Could not move the converted PDF to {.file {pdf_file}}.")

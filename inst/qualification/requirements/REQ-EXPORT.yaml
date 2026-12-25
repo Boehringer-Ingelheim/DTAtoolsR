@@ -1102,7 +1102,10 @@ requirements:
       what the converter printed, one line to a bullet and the last twenty
       lines at most (the earlier ones counted), each line cut at 300
       characters with "..." where it was cut, so that the cause can be found
-      without running the converter again.
+      without running the converter again. The failure shall have the class
+      dta_pdf_conversion_failed, also when the converter printed a byte that is
+      not valid text, which is shown as its hexadecimal value in angle
+      brackets.
     risk: low
     category: functional
     covers: [write_dta, write_dataset_metadata]

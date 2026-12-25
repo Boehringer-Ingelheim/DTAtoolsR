@@ -1374,8 +1374,9 @@ Supported operators in both `condition` and `then`:
 - `empty`: Boolean
 - `pattern`: Regex string. A missing value and an empty string never match
   (not even `^$` or `.*`; use `empty` to test for them), and a number is matched
-  as its plain decimal text, `100000` and not `1e+05` (a fraction keeps at most
-  15 significant digits)
+  as its plain decimal text, `100000` and not `1e+05` (a fraction below 1e15 is
+  rounded to 15 significant digits, 16 where 15 would round it up to 1e15; a
+  number of 1e15 or more is a whole number)
 
 The app's rule editor shows one row per column and operator, keeps the value of
 a row you did not touch, and refuses to open a rule it cannot show faithfully;

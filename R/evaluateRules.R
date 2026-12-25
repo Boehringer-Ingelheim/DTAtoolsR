@@ -1471,9 +1471,12 @@ evaluate_conditions <- function(conditions, df, numeric_cache = NULL) {
 #'   out of scope. Text of spaces only is not empty here, and is matched like
 #'   any other text. Use `empty` to test for missing or empty values. A number
 #'   is matched as its plain decimal text, never in scientific notation (`100000`
-#'   is matched as `"100000"`, not `"1e+05"`; a fraction keeps at most 15
-#'   significant digits), so a whole number gets the same
-#'   verdict whether it is stored as an integer or as a double. Any other value
+#'   is matched as `"100000"`, not `"1e+05"`), so a whole number below `1e15`
+#'   gets the same verdict whether it is stored as an integer or as a double. A
+#'   fraction below `1e15` is matched rounded to 15 significant digits (16 where
+#'   15 would round it up to `1e15`), so `1/3` is `"0.333333333333333"`. A
+#'   number of `1e15` or more is matched as a whole number; `dta_numeric_text()`
+#'   says which. Any other value
 #'   is matched as `as.character()` writes it, so a logical is `"TRUE"` or
 #'   `"FALSE"`.
 #' - Emptiness: `empty` (TRUE means empty: `NA`, `NaN`, `""`, or a text value

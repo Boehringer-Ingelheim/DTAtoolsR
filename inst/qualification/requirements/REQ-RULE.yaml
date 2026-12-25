@@ -455,9 +455,10 @@ requirements:
       read as SAS Int a verdict that the same numbers read as SAS Num did not
       get, because the first is held as integers and the second as doubles
       (DEV-020). The text is the one a column's own pattern is matched against
-      (REQ-VAL-009): a whole number in full, a fraction to at most 15
-      significant digits, so a fraction that needs more can read as a whole
-      number. A value that is not a number (a logical, a date, a factor) is
+      (REQ-VAL-009): a whole number below 1e15 in full, a fraction below 1e15
+      rounded to 15 significant digits (16 where 15 would round it up to 1e15),
+      so a fraction that needs more can read as a whole number, and a number of
+      1e15 or more as a whole number. A value that is not a number (a logical, a date, a factor) is
       matched as the text R writes for it.
 
   - id: REQ-RULE-038

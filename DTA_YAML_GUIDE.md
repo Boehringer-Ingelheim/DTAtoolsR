@@ -716,9 +716,11 @@ that makes them violations, as a missing value is under most operators
 ordinary text for `pattern` (it is `empty` that counts blanks), so use `empty`
 to ask whether a value is missing or empty. A number is matched as its plain
 decimal text, never in scientific notation: `100000` is matched as `100000`, not
-`1e+05`, and `0.00001` as `0.00001` (a fraction keeps at most 15 significant
-digits). A whole number is therefore matched the same way whether the column is
-declared as an integer or as a number. A column's own
+`1e+05`, and `0.00001` as `0.00001`. A whole number below 1e15 is therefore
+matched the same way whether the column is declared as an integer or as a
+number. A fraction below 1e15 is matched rounded to 15 significant digits (16
+where 15 would round it up to 1e15), so `1/3` is `0.333333333333333`; a number
+of 1e15 or more is matched as a whole number. A column's own
 `pattern` (in `columns:`) is a different check, whether a value may stand in the
 column, and judges an empty string like any other text; a file never delivers
 one, because an empty field is read as missing.

@@ -67,6 +67,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- A failed PDF conversion by LibreOffice or Word whose output is not valid
+  UTF-8 stopped with base R's "input string 1 is invalid UTF-8" instead of
+  saying why. Such bytes are now shown as `<xx>`, and the failure has the class
+  `dta_pdf_conversion_failed`.
 - A YAML specification that writes, without quotes, a whole number YAML reads as
   another value is refused, and `lint_dta()` reports it as
   `yaml_value_rewritten`: `010` was read as 8 and `007` as 7, `0x1F` as 31, `+5`

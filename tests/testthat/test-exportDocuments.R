@@ -2488,3 +2488,31 @@ test_that("a LibreOffice conversion that writes no PDF says what the converter r
   expect_match(conditionMessage(err), "status 3", fixed = TRUE)
   expect_false(file.exists(pdf))
 })
+
+test_that("a converter's output that is not valid UTF-8 keeps the failure and its class", {
+  dir <- withr::local_tempdir()
+  # Byte 0xFC is a u umlaut in Latin-1 and no character in UTF-8.
+  writeBin(c(charToRaw("Fehler: "), as.raw(0xfc), charToRaw(" kaputt\n")), file.path(dir, "said.bin"))
+  windows <- .Platform$OS.type == "windows"
+  soffice <- file.path(dir, if (windows) "soffice.bat" else "soffice.sh")
+  writeLines(
+    if (windows) {
+      c("@echo off", paste0("type \"", normalizePath(file.path(dir, "said.bin")), "\""), "exit /b 3")
+    } else {
+      c("#!/bin/sh", paste0("cat '", file.path(dir, "said.bin"), "'"), "exit 3")
+    },
+    soffice
+  )
+  Sys.chmod(soffice, "755")
+  docx <- file.path(dir, "in.docx")
+  writeLines("not a real document", docx)
+  testthat::local_mocked_bindings(.find_soffice = function() soffice, .package = "DTAtools")
+
+  err <- expect_error(
+    .soffice_docx_to_pdf(docx, file.path(dir, "out.pdf")),
+    class = "dta_pdf_conversion_failed"
+  )
+  expect_identical(unname(err$body[[1]]), "It exited with status 3.")
+  expect_true(all(validUTF8(err$body)))
+  expect_match(err$body[[2]], "kaputt", fixed = TRUE)
+})

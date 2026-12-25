@@ -125,8 +125,10 @@ requirements:
       shall refuse the column. An expression that sets a limit of its own shall
       be refused. The expression applies to numeric values as well as to text, and is
       matched against the number's plain decimal text: an integer as written,
-      a non-integer at up to 15 significant digits, and never in scientific
-      notation, so 1000000000 is matched as "1000000000" and not as "1e+09".
+      a non-integer below 1e15 rounded to 15 significant digits (16 where 15
+      would round it up to 1e15), a number of 1e15 or more as a whole number,
+      and never in scientific notation, so 1000000000 is matched as
+      "1000000000" and not as "1e+09".
     risk: high
     category: functional
     covers: [check, messages]
