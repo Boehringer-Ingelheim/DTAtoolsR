@@ -1264,3 +1264,102 @@ test_that("the Inputs section names a lazy query and a one-shot stream for what 
   expect_true(is.na(inputs$`Source file`[[2]]))
   expect_true(all(is.na(inputs$`Content hash`)))
 })
+
+test_that("the table of failing rows writes large round numbers and durations in plain digits", {
+  rows <- data.frame(
+    Row = c(100000, 2),
+    N = c(100000, 0.00001),
+    WAIT = as.difftime(c(100000, 1.5), units = "secs"),
+    CLOCK = structure(c(100000, 61), class = c("hms", "difftime"), units = "secs")
+  )
+  html <- .report_kv_table_html(rows)
+  cells <- xml2::xml_text(xml2::xml_find_all(xml2::read_html(html), ".//td"))
+  # An hms is a time and stays one.
+  expect_identical(cells, c("100000", "100000", "100000", "27:46:40", "2", "0.00001", "1.5", "00:01:01"))
+  panel <- .report_inspect_panel_html(data.frame(
+    id = 1, type = "rule", message = "m",
+    failing_wait = as.difftime(100000, units = "secs")
+  ))
+  technical <- xml2::xml_find_all(xml2::read_html(panel), ".//table[contains(@class, 'inspect-kv-table')]//tr")
+  cells <- lapply(technical, function(tr) xml2::xml_text(xml2::xml_find_all(tr, ".//td")))
+  expect_identical(Filter(function(x) x[[1]] == "failing_wait", cells), list(c("failing_wait", "100000")))
+})
+
+test_that("a date or a time of day stays one in inspect() when an earlier finding has no such column", {
+  # The first finding is on A alone, so it has no value in D or CLOCK.
+  specs <- DTAColumnSpecCollection(
+    columns = list(
+      A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = TRUE),
+      D = DTAColumnSpec(id = "D", type = "SAS Date", nullable = TRUE),
+      CLOCK = DTAColumnSpec(id = "CLOCK", type = "SAS Time", nullable = TRUE)
+    ),
+    rules = list(
+      DTARuleFactory("r_a", "col_range", columns = "A", min = 1, max = 10),
+      DTARuleFactory("r_d", "col_unique", columns = "D"),
+      DTARuleFactory("r_clock", "col_unique", columns = "CLOCK")
+    )
+  )
+  frame <- data.frame(
+    A = c(99, 5), D = as.Date(c("2026-01-02", "2026-01-02")), CLOCK = structure(c(100000, 100000), class = c("hms", "difftime"), units = "secs")
+  )
+  ds <- DTADataSetTabular(id = "d", specs = specs, tables = list(t1 = frame))
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  found <- inspect(ds)
+  expect_identical(format(found$failing_D[!is.na(found$failing_D)]), c("2026-01-02", "2026-01-02"))
+  expect_identical(format(found$failing_CLOCK[!is.na(found$failing_CLOCK)]), c("27:46:40", "27:46:40"))
+})
+
+test_that("a column that is a date in one dataset and text in another is shown as text by inspect()", {
+  dataset <- function(id, type, value) {
+    specs <- DTAColumnSpecCollection(
+      columns = list(D = DTAColumnSpec(id = "D", type = type, nullable = TRUE)),
+      rules = list(DTARuleFactory("r_d", "col_unique", columns = "D"))
+    )
+    ds <- DTADataSetTabular(id = id, specs = specs, tables = list(t1 = data.frame(D = c(value, value))))
+    check(ds, persist = FALSE, quiet = TRUE)
+  }
+  other <- DTAColumnSpecCollection(
+    columns = list(A = DTAColumnSpec(id = "A", type = "SAS Num", nullable = TRUE)),
+    rules = list(DTARuleFactory("r_a", "col_range", columns = "A", min = 1, max = 10))
+  )
+  without <- check(
+    DTADataSetTabular(id = "n", specs = other, tables = list(t1 = data.frame(A = 99))),
+    persist = FALSE, quiet = TRUE
+  )
+  dta <- DTA(
+    datasets = list(
+      n = without,
+      a = dataset("a", "SAS Date", as.Date("2026-01-02")),
+      b = dataset("b", "SAS Char", "unknown"),
+      c = dataset("c", "SAS Num", 100000)
+    ),
+    metadata = DTAMetaData(title = "T")
+  )
+  found <- inspect(dta)
+  expect_identical(
+    found$failing_D[!is.na(found$failing_D)],
+    c("2026-01-02", "2026-01-02", "unknown", "unknown", "100000", "100000")
+  )
+})
+
+test_that("a number in a column that is text in another dataset reads in plain digits in inspect()", {
+  dataset <- function(id, type, values) {
+    specs <- DTAColumnSpecCollection(
+      columns = list(D = DTAColumnSpec(id = "D", type = type, nullable = TRUE)),
+      rules = list(DTARuleFactory("r_d", "col_unique", columns = "D"))
+    )
+    check(DTADataSetTabular(id = id, specs = specs, tables = list(t1 = data.frame(D = values))), persist = FALSE, quiet = TRUE)
+  }
+  dta <- DTA(
+    datasets = list(
+      a = dataset("a", "SAS Num", c(100000, 100000, 0.1 + 0.2, 0.1 + 0.2)),
+      b = dataset("b", "SAS Char", c("unknown", "unknown"))
+    ),
+    metadata = DTAMetaData(title = "T")
+  )
+  found <- inspect(dta)
+  expect_identical(
+    found$failing_D[!is.na(found$failing_D)],
+    c("100000", "100000", "0.30000000000000004", "0.30000000000000004", "unknown", "unknown")
+  )
+})

@@ -35,7 +35,9 @@ the issues attached and -- for an Arrow table -- the content stamp) and
 carrying the exact error count in its \code{"n_import_errors"} attribute).
 A table with issues also carries a \code{"dta_import_lost"} attribute for
 \code{\link[=write_table_to_file]{write_table_to_file()}}: one row per column that this or an earlier typing
-of it could not read, with the number of such values and one of them.
+of it could not read, with the number of such values and one of them,
+whether that number is only an upper \code{bound}, and which of the sets of
+column names in the attribute \code{known} the table had then (\code{seen}).
 }
 \description{
 The typed import choke point. The declared type of every column is applied to

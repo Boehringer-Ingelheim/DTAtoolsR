@@ -3474,7 +3474,7 @@ test_that("OQ-EXPORT-088 | a number is written as the first of its roundings to 
   )
 })
 
-test_that("OQ-EXPORT-094 | a pattern comes back from the Word table unchanged or is refused, and rules are not in the table | REQ-EXPORT-055", {
+test_that("OQ-EXPORT-095 | a pattern comes back from the Word table unchanged or is refused, and rules are not in the table | REQ-EXPORT-056", {
   dir <- qa_tempdir()
   specs <- function(pattern, ...) {
     DTAColumnSpecCollection(columns = list(A = DTAColumnSpec(id = "A", type = "SAS Char", pattern = pattern, ...)))
