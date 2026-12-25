@@ -264,3 +264,21 @@ test_that("the JSON Schema of a collection describes a row as an object that hol
   expect_identical(none$items$type, "object")
   expect_false("additionalProperties" %in% names(none$items))
 })
+
+test_that("the JSON Schema of a matrix's row labels admits its data columns when asked to", {
+  dta <- suppressMessages(read_dta_from_yaml(system.file("extdata", "matrix_dta.yaml", package = "DTAtools")))
+  header <- strsplit(
+    readLines(system.file("extdata", "matrix_gene_counts.tsv", package = "DTAtools"), n = 1), "\t"
+  )[[1]]
+  specs <- dta[["gene_counts"]]@specs
+  # The premise: the file has columns that the collection does not declare.
+  expect_gt(length(header), length(names(specs)))
+
+  items <- function(...) jsonlite::fromJSON(as_json_schema(specs, ...), simplifyVector = FALSE)$items
+  expect_identical(items(additional_columns = TRUE)$additionalProperties, TRUE)
+  expect_identical(items(additional_columns = TRUE)$required, as.list(names(specs)))
+  expect_identical(items()$additionalProperties, FALSE)
+  for (bad in list(NA, "yes", c(TRUE, FALSE), NULL)) {
+    expect_error(as_json_schema(specs, additional_columns = bad), "must be .*TRUE.* or .*FALSE")
+  }
+})

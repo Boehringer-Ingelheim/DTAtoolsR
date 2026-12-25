@@ -644,7 +644,7 @@ test_that("OQ-EXPORT-011 | format = \"pdf\" produces a genuine PDF when a backen
   )
 })
 
-test_that("OQ-EXPORT-012 | write_dta refuses to overwrite an existing file and leaves it untouched, and every document writer refuses the extension of another format | REQ-EXPORT-009", {
+test_that("OQ-EXPORT-012 | write_dta refuses to overwrite an existing file and leaves it untouched, and every document writer refuses the extension of another format, or a Word document without its own | REQ-EXPORT-009", {
   dir <- qa_tempdir()
   out <- file.path(dir, "existing.docx")
   writeLines("not a real document, just a marker of the original content", out)
@@ -660,7 +660,8 @@ test_that("OQ-EXPORT-012 | write_dta refuses to overwrite an existing file and l
     "Clinical Data Specification" %in% officer::docx_summary(officer::read_docx(out))$text
   )
 
-  # REQ-EXPORT-009, last sentence: the extension of another format.
+  # REQ-EXPORT-009, last sentence: the extension of another format, and a Word
+  # document without the extension docx.
   empty <- qa_tempdir()
   ds <- et_dta()[["clinical_data"]]
   template <- et_write_template("{DTA_TITLE}", dir)
@@ -668,7 +669,10 @@ test_that("OQ-EXPORT-012 | write_dta refuses to overwrite an existing file and l
     "write_dta() md into .docx" = function() write_dta(et_dta(), file.path(empty, "a.docx"), format = "md", quiet = TRUE),
     "write_dta() docx into .PDF" = function() write_dta(et_dta(), file.path(empty, "a.PDF"), format = "docx", quiet = TRUE),
     "write_dataset_metadata() pdf into .md" = function() write_dataset_metadata(ds, file.path(empty, "a.md"), format = "pdf", quiet = TRUE),
-    "export_with_template() into .md" = function() export_with_template(et_dta(), template, file.path(empty, "a.md"), quiet = TRUE)
+    "export_with_template() into .md" = function() export_with_template(et_dta(), template, file.path(empty, "a.md"), quiet = TRUE),
+    "write_dta() docx without an extension" = function() write_dta(et_dta(), file.path(empty, "a"), format = "docx", quiet = TRUE),
+    "write_dataset_metadata() docx into .2" = function() write_dataset_metadata(ds, file.path(empty, "v1.2"), format = "docx", quiet = TRUE),
+    "export_with_template() without an extension" = function() export_with_template(et_dta(), template, file.path(empty, "a"), quiet = TRUE)
   )
   for (nm in names(attempts)) {
     err <- tryCatch(attempts[[nm]](), error = function(e) e)

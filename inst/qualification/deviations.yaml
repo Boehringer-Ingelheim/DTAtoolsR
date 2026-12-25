@@ -19,8 +19,9 @@
 # and it is promoted to `open` with its binding as soon as a test here observes
 # it. `closed` means it was fixed: the entry stays for history and carries the
 # date (`closed:`) and, where that needs saying, how it was closed
-# (`resolution:`). Any other status, and a key the register does not know, stops
-# a run.
+# (`resolution:`). Any other status, a closing date that is no YYYY-MM-DD date,
+# an entry without an id, and a key the register does not know, in an entry or
+# beside `deviations` and `limitations`, stop a run.
 
 deviations:
   - id: DEV-001

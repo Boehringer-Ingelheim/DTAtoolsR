@@ -1020,7 +1020,7 @@ test_that("OQ-CORE-035 | the HTML and Word reports show recorded text as written
   )
 })
 
-test_that("OQ-CORE-036 | a skipped case is not counted as executed, and a warning no case expected is listed in the report | REQ-CORE-003 REQ-CORE-005 | tags: white-box", {
+test_that("OQ-CORE-036 | a skipped case is not counted as executed, and a warning no case expected is listed in the report and never stands for a failure | REQ-CORE-003 REQ-CORE-005 | tags: white-box", {
   dir <- qa_tempdir()
   writeLines(
     c(
@@ -1033,6 +1033,10 @@ test_that("OQ-CORE-036 | a skipped case is not counted as executed, and a warnin
       "})",
       "test_that(\"OQ-XX-003 | skips | REQ-XX-001\", {",
       "  testthat::skip(\"a planted reason\")",
+      "})",
+      "test_that(\"OQ-XX-004 | warns and fails | REQ-XX-001\", {",
+      "  warning(\"an earlier warning\")",
+      "  qa_step(\"three is four\", 4L, 3L)",
       "})"
     ),
     file.path(dir, "test-OQ-XX-warn.R")
@@ -1043,7 +1047,7 @@ test_that("OQ-CORE-036 | a skipped case is not counted as executed, and a warnin
   )
   results <- qa_core_run(dir)
 
-  # The frame of a real run, carrying the results of those three cases.
+  # The frame of a real run, carrying the results of those four cases.
   run <- run_qualification(
     qa_tempdir(),
     stages = character(0), scale = "quick", formats = "md", quiet = TRUE
@@ -1053,8 +1057,8 @@ test_that("OQ-CORE-036 | a skipped case is not counted as executed, and a warnin
 
   summary <- readLines(qual_write_summary_txt(run, qa_tempdir()))
   qa_step(
-    "three cases, one skipped: two executed, one not",
-    "Test cases       : 2 executed, 2 passed, 0 failed, 0 errored, 1 not executed",
+    "four cases, one skipped: three executed, one not",
+    "Test cases       : 3 executed, 2 passed, 1 failed, 0 errored, 1 not executed",
     grep("^Test cases", summary, value = TRUE)
   )
 
@@ -1063,19 +1067,32 @@ test_that("OQ-CORE-036 | a skipped case is not counted as executed, and a warnin
   qa_step("the report has one section for warnings", 1L, length(from))
   section <- report[seq(from, grep("^## 9", report))]
   rows <- grep("^[|] OQ", section, value = TRUE)
-  # The warning() call stands on line 5 of the file written above.
+  # The warning() calls stand on lines 5 and 12 of the file written above.
+  qa_step("it has one row for each of the two warnings", 2L, length(rows))
   qa_step(
-    "its one row names the case, the file and line, and the warning",
-    c(rows = 1L, case = 1L, place = 1L, text = 1L),
+    "a row names the case, the file and line, and the warning",
+    c(TRUE, TRUE),
     c(
-      rows = length(rows), case = sum(grepl("OQ-XX-002", rows, fixed = TRUE)),
-      place = sum(grepl("test-OQ-XX-warn.R:5", rows, fixed = TRUE)),
-      text = sum(grepl("a planted warning", rows, fixed = TRUE))
+      any(grepl("OQ-XX-002.*test-OQ-XX-warn.R:5 .*a planted warning", rows)),
+      any(grepl("OQ-XX-004.*test-OQ-XX-warn.R:12 .*an earlier warning", rows))
+    )
+  )
+
+  # The failing step stands on line 13.
+  failures <- report[seq(grep("^### 8.2", report), grep("^### 8.3", report))]
+  failures <- grep("^[|] OQ", failures, value = TRUE)
+  qa_step("one case failed", 1L, length(failures))
+  qa_step(
+    "its evidence is the step that failed, not the warning before it",
+    c(step = TRUE, warning = FALSE),
+    c(
+      step = any(grepl("OQ-XX-004.*test-OQ-XX-warn.R:13 .*three is four", failures)),
+      warning = any(grepl("an earlier warning", failures, fixed = TRUE))
     )
   )
 })
 
-test_that("OQ-CORE-037 | a deviation register with an unknown status, a missing closing date or an unknown key aborts the read | REQ-CORE-007 | tags: white-box", {
+test_that("OQ-CORE-037 | a deviation register with an unknown status, a closing date that is missing or no date, an entry without an id or an unknown key aborts the read | REQ-CORE-007 | tags: white-box", {
   read_with <- function(...) {
     dir <- qa_tempdir()
     writeLines(c(...), file.path(dir, "deviations.yaml"))
@@ -1097,7 +1114,17 @@ test_that("OQ-CORE-037 | a deviation register with an unknown status, a missing 
     list("deviations: [{id: DEV-901, status: closed}]", "DEV-901: the date closed belongs to"),
     list("deviations: [{id: DEV-901, status: open, closed: 2026-01-02}]", "DEV-901: the date closed belongs to"),
     list("deviations: [{id: DEV-901, status: open, imapct: high}]", "DEV-901: unknown key imapct"),
-    list("limitations: [{id: LIM-901, status: open}]", "LIM-901: unknown key status")
+    list("deviations: [{id: DEV-901, status: closed, closed: soon}]", "DEV-901: closed must be a date YYYY-MM-DD, not 'soon'"),
+    list("deviations: [{id: DEV-901, status: closed, closed: ''}]", "DEV-901: closed must be a date YYYY-MM-DD, not ''"),
+    list("deviations: [{id: DEV-901, status: closed, closed: 2026-13-45}]", "DEV-901: closed must be a date YYYY-MM-DD, not '2026-13-45'"),
+    list("deviations: [{status: open}]", "(no id): id is absent"),
+    list("limitations: [{id: LIM-901, status: open}]", "LIM-901: unknown key status"),
+    # The top level: a section under another name would be read as an empty one.
+    list("Limitations: [{id: LIM-901}]", "the register: unknown key Limitations"),
+    list("Deviations: [{id: DEV-901, status: open}]", "the register: unknown key Deviations"),
+    list("deviations_old: [{id: DEV-901, status: open}]", "the register: unknown key deviations_old"),
+    list("- {id: DEV-901, status: open}", "the register must be a mapping"),
+    list("# nothing but a comment", "the register must be a mapping")
   )
   for (fault in faults) {
     err <- read_with(fault[[1]])

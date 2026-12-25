@@ -416,7 +416,7 @@ qual_report_failures <- function(x) {
     return(NULL)
   }
   first <- vapply(bad$tc_id, function(id) {
-    e <- x$expectations[x$expectations$tc_id == id & x$expectations$type != "success", , drop = FALSE]
+    e <- qual_case_evidence(x$expectations, id, "fail")
     if (nrow(e)) sprintf("%s:%s %s", e$file[[1]], e$line[[1]], qual_truncate(e$message[[1]], 140)) else ""
   }, character(1))
   data.frame(

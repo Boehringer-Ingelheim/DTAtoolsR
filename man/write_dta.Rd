@@ -26,8 +26,9 @@ write_dta(
 \item{x}{A DTA object to export}
 
 \item{file}{Character. Output file path (with .docx, .pdf, or .md extension).
-A path whose extension is that of another of these formats than \code{format} is
-refused, with a condition of class \code{dta_export_extension_mismatch}.}
+A path whose extension is that of another of these formats than \code{format},
+and for a Word document any path without the extension .docx, is refused,
+with a condition of class \code{dta_export_extension_mismatch}.}
 
 \item{format}{Character. Output format: "docx" (default), "pdf", or "md"
 (GitHub-flavoured Markdown, see Details). If NULL, inferred from file

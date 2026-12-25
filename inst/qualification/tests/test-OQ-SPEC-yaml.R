@@ -624,6 +624,15 @@ test_that("OQ-SPEC-022 | a column renders as a JSON Schema fragment, and a colle
   qa_step("a collection is an array of objects", c("array", "object"), c(whole$type, whole$items$type))
   qa_step("each requires the declared columns", list("ID", "SEX"), whole$items$required)
   qa_step("and holds no other", FALSE, whole$items$additionalProperties)
+
+  # matrix_dta.yaml declares two row labels for gene_counts; the samples of the
+  # delivery are data columns, which the labels do not declare.
+  matrix_specs <- read_dta_from_yaml(
+    system.file("extdata", "matrix_dta.yaml", package = "DTAtools")
+  )[["gene_counts"]]@specs
+  open <- jsonlite::fromJSON(as_json_schema(matrix_specs, additional_columns = TRUE), simplifyVector = FALSE)
+  qa_step("additional_columns = TRUE leaves room for the data columns of a matrix", TRUE, open$items$additionalProperties)
+  qa_step("and still requires its row labels", list("GENE_ID", "GENE_NAME"), open$items$required)
 })
 
 test_that("OQ-SPEC-046 | a dataset entry without an id is refused | REQ-SPEC-025", {

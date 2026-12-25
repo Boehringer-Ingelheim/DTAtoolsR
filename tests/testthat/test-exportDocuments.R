@@ -2498,7 +2498,9 @@ test_that("a file extension that names another output format is refused before a
   target <- function(name) file.path(dir, name)
   refused <- list(
     list("a.docx", "md"), list("a.docx", "pdf"), list("a.pdf", "docx"),
-    list("a.pdf", "md"), list("a.md", "docx"), list("a.MD", "pdf")
+    list("a.pdf", "md"), list("a.md", "docx"), list("a.MD", "pdf"),
+    # officer writes a Word document only under its own extension.
+    list("a", "docx"), list("v1.2", "docx"), list("a.txt", "docx")
   )
   for (case in refused) {
     info <- paste(case, collapse = " as ")
@@ -2511,8 +2513,15 @@ test_that("a file extension that names another output format is refused before a
       )
     }
   }
+  for (name in c("a.md", "a", "v1.2")) {
+    expect_error(
+      export_with_template(dta, template, target(name), quiet = TRUE),
+      class = "dta_export_extension_mismatch", info = name
+    )
+  }
+  # Without `format` a file without an extension is taken for docx.
   expect_error(
-    export_with_template(dta, template, target("a.md"), quiet = TRUE),
+    write_dataset_metadata(ds, target("a"), quiet = TRUE),
     class = "dta_export_extension_mismatch"
   )
   expect_identical(list.files(dir), "template.docx")

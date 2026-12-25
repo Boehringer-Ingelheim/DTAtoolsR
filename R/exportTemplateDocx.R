@@ -95,8 +95,8 @@
 #'
 #' @param dta A [DTA] object.
 #' @param template Character. Path to the template `.docx` file.
-#' @param output Character. Path to the `.docx` file to create. A path with the
-#'   extension `.pdf` or `.md` is refused, with a condition of class
+#' @param output Character. Path to the `.docx` file to create. A path without
+#'   that extension is refused, with a condition of class
 #'   `dta_export_extension_mismatch`.
 #' @param variables Optional named list of additional or overriding placeholder
 #'   values. Names may include or omit the surrounding braces. Default: `NULL`.

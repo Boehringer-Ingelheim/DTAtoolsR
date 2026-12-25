@@ -974,6 +974,57 @@ test_that("the report lists a warning no case expected, without its passing neig
   expect_identical(qual_md_table(qual_report_warnings(x)), "_No entries._")
 })
 
+test_that("the report's evidence of a failed case is its failure, not an earlier warning or skip", {
+  x <- list(
+    tests = data.frame(
+      tc_id = c("OQ-X-001", "OQ-X-002", "OQ-X-003"), req_ids = "REQ-X-001", status = c("fail", "error", "pass")
+    ),
+    expectations = data.frame(
+      tc_id = c("OQ-X-001", "OQ-X-001", "OQ-X-001", "OQ-X-002", "OQ-X-002", "OQ-X-003"),
+      type = c("success", "warning", "failure", "skip", "error", "warning"),
+      message = c("fine", "odd", "wrong", "left out", "broken", "odd"),
+      file = "a.R", line = 1:6
+    )
+  )
+  expect_identical(qual_report_failures(x)$Evidence, c("a.R:3 wrong", "a.R:5 broken"))
+
+  # summary() names the same evidence, and for a skipped case the reason.
+  x$tests$status[[3]] <- "skip"
+  x$expectations <- rbind(
+    x$expectations,
+    data.frame(tc_id = "OQ-X-003", type = "skip", message = "no browser", file = "a.R", line = 7L)
+  )
+  x$summary <- list(per_stage = "none")
+  said <- cli::ansi_strip(cli::cli_fmt(utils::capture.output(summary(structure(x, class = "dta_qualification")))))
+  expect_match(said, "OQ-X-001 [fail] wrong", fixed = TRUE, all = FALSE)
+  expect_match(said, "OQ-X-002 [error] broken", fixed = TRUE, all = FALSE)
+  expect_match(said, "OQ-X-003 [skip] no browser", fixed = TRUE, all = FALSE)
+})
+
+test_that("a section of the deviation register under another name stops the read", {
+  read_with <- function(line) {
+    dir <- withr::local_tempdir()
+    writeLines(line, file.path(dir, "deviations.yaml"))
+    qual_deviations_df(dir)
+  }
+  expect_error(read_with("Limitations: [{id: LIM-901}]"), "unknown key Limitations")
+  expect_error(read_with("Deviations: [{id: DEV-901, status: open}]"), "unknown key Deviations")
+  expect_error(read_with("deviations_old: []"), "unknown key deviations_old")
+  expect_error(read_with("nothing"), "must be a mapping")
+  expect_error(read_with("deviations: [DEV-901]"), "an entry must be a mapping")
+  expect_error(read_with("deviations: [{status: open}]"), "id is absent")
+  # Both sections written and empty is a register that says it is empty.
+  expect_identical(nrow(read_with(c("deviations:", "limitations:"))$limitations), 0L)
+
+  closed_on <- function(date) {
+    read_with(sprintf("deviations: [{id: DEV-901, status: closed, closed: %s}]", date))$deviations$closed
+  }
+  expect_identical(closed_on("2028-02-29"), "2028-02-29")
+  for (bad in c("soon", "''", "2026-13-45", "2026-02-29", "2026", "2026-01-02x")) {
+    expect_error(closed_on(bad), "closed must be a date YYYY-MM-DD")
+  }
+})
+
 test_that("a missing value in the report's key tables is shown as one, not as NA", {
   got <- qual_md_kv(list(
     text = "x", none = NA_character_, flag = NA, empty = NULL, some = c("a", NA), n = 3L

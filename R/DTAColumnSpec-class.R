@@ -68,7 +68,9 @@ dta_normalise_spec_values <- function(values) {
 # What every id has in common: a single, non-missing, non-empty string of valid
 # text without control characters (U+0000-U+001F, U+007F-U+009F). Text that is
 # not valid cannot be compared with a header, which the readers hand over as
-# valid UTF-8. The five control characters that are ASCII whitespace (tab to
+# valid UTF-8. A control character could match a header that holds it, but
+# nobody reviewing the agreement can see it, and a Word document drops those
+# below U+0020, so it would name another column than the one checked. The five control characters that are ASCII whitespace (tab to
 # carriage return) are left to the whitespace check of each kind of id.
 # Returns NULL when it is one, else the reason (for validators).
 dta_id_shape_problem <- function(id) {
@@ -703,7 +705,10 @@ method(as_json_schema_length, DTAColumnSpec) <- function(x) {
 #' @param x A \code{\link{DTAColumnSpec}},
 #'   \code{\link{DTAColumnSpecCollection}} or
 #'   \code{\link{DTAColumnSpecStructure}} object.
-#' @param ... Not used by current methods; reserved for future extensions.
+#' @param ... For a \code{\link{DTAColumnSpecCollection}},
+#'   \code{additional_columns}: \code{TRUE} or \code{FALSE} (the default),
+#'   whether a row may hold columns the collection does not declare. The other
+#'   methods take no further argument.
 #' @name as_json_schema
 #' @title JSON Schema for a Column Specification
 #' @description
@@ -727,10 +732,16 @@ method(as_json_schema_length, DTAColumnSpec) <- function(x) {
 #'   Schema fragment. For a \code{\link{DTAColumnSpecCollection}}, the finished
 #'   schema already serialised: a length-1 character vector of class
 #'   \code{"json"}, describing an array whose \code{items} are objects with one
-#'   property per column, all of them required and, as \code{\link{check}()}
-#'   reports a column that is not declared, no other property allowed. A
-#'   collection without columns declares nothing, so its schema allows any
-#'   property.
+#'   property per column, all of them required. Another property is allowed only
+#'   with \code{additional_columns = TRUE}. A collection without columns
+#'   declares nothing, so its schema allows any property.
+#'
+#'   The default suits a tabular dataset, where \code{\link{check}()} reports a
+#'   column that is not declared. The \code{specs} of a
+#'   \code{\link{DTADataSetMatrix}} hold its row labels only; its data columns
+#'   are declared by the dataset, which the collection does not know. Pass
+#'   \code{additional_columns = TRUE} for it: the schema then describes the row
+#'   labels and leaves the data columns unchecked.
 #' @examples
 #' as_json_schema(DTAColumnSpec(id = "AGE", type = "SAS Num"))
 #'
@@ -738,6 +749,12 @@ method(as_json_schema_length, DTAColumnSpec) <- function(x) {
 #' schema <- as_json_schema(create_example_DTAColumnSpecCollection())
 #' class(schema)
 #' substr(schema, 1, 60)
+#'
+#' # The specs of a matrix dataset declare its row labels, not its data columns.
+#' matrix_dta <- read_dta_from_yaml(
+#'   system.file("extdata", "matrix_dta.yaml", package = "DTAtools")
+#' )
+#' as_json_schema(matrix_dta[["gene_counts"]]@specs, additional_columns = TRUE)
 #' @seealso \code{\link{as_json_schema_type}()},
 #'   \code{\link{write_columns_to_json}()}
 #' @usage as_json_schema(x, ...)

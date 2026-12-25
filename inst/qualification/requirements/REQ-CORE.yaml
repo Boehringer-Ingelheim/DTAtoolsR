@@ -35,7 +35,9 @@ requirements:
       Every recorded step shall carry the description, the expected value and
       the observed value in its message, and the source file and line of the
       code that produced it. A warning that a test case raised and did not
-      expect shall be listed in the report with its case, file and line.
+      expect shall be listed in the report with its case, file and line. The
+      evidence the report and summary() show for a case that failed shall be
+      what failed, not a warning raised before it.
     risk: high
     category: integrity
     covers: [run_qualification]
@@ -81,8 +83,10 @@ requirements:
       files hold as they hold it. run_qualification() shall likewise abort,
       naming the entry, on a deviation register that holds a status other than
       open, pending and closed, a closed entry without the date of its closure
-      or that date on an entry that is not closed, or a key the register does
-      not define.
+      (a calendar date written YYYY-MM-DD) or that date on an entry that is not
+      closed, an entry without an id, or a key the register does not define,
+      in an entry or at the top level, where only deviations and limitations
+      are defined.
     risk: medium
     category: interface
     covers: [qualification_requirements, run_qualification]

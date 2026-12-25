@@ -945,7 +945,10 @@ if (!exists("as_json_schema", mode = "function", inherits = FALSE)) {
   as_json_schema <- new_generic("as_json_schema", "DTAColumnSpecCollection")
 }
 #' @export
-method(as_json_schema, DTAColumnSpecCollection) <- function(x) {
+method(as_json_schema, DTAColumnSpecCollection) <- function(x, additional_columns = FALSE) {
+  if (!isTRUE(additional_columns) && !isFALSE(additional_columns)) {
+    cli::cli_abort("{.arg additional_columns} must be {.code TRUE} or {.code FALSE}.")
+  }
   properties <- lapply(x@columns, as_json_schema)
 
   names(properties) <- names(x)
@@ -961,7 +964,9 @@ method(as_json_schema, DTAColumnSpecCollection) <- function(x) {
     items = list(type = "object", properties = properties, required = required)
   )
   if (length(properties) > 0) {
-    schema$items$additionalProperties <- FALSE
+    # A collection cannot tell that it holds the row labels of a matrix: the data
+    # columns are declared by the dataset, so the caller has to say it.
+    schema$items$additionalProperties <- additional_columns
   }
 
   # `digits = NA` is jsonlite's "as many as a double holds" (15 significant

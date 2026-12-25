@@ -149,9 +149,9 @@ requirements:
       that file with the new document. They shall also refuse, with a
       condition of class dta_export_extension_mismatch and before anything is
       written, a file whose extension (docx, pdf or md, in any letter case) is
-      that of another format than the one to be written, as shall
-      export_with_template(), which writes docx only, for an extension pdf or
-      md.
+      that of another format than the one to be written, or a Word document to
+      a file without the extension docx, as shall export_with_template(), which
+      writes docx only.
     risk: high
     category: integrity
     covers: [write_dta, write_dataset_metadata, export_with_template]

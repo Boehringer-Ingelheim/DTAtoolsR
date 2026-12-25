@@ -26,8 +26,9 @@
 #'
 #' @param x A DTA object to export
 #' @param file Character. Output file path (with .docx, .pdf, or .md extension).
-#'   A path whose extension is that of another of these formats than `format` is
-#'   refused, with a condition of class `dta_export_extension_mismatch`.
+#'   A path whose extension is that of another of these formats than `format`,
+#'   and for a Word document any path without the extension .docx, is refused,
+#'   with a condition of class `dta_export_extension_mismatch`.
 #' @param format Character. Output format: "docx" (default), "pdf", or "md"
 #'   (GitHub-flavoured Markdown, see Details). If NULL, inferred from file
 #'   extension. A PDF is made from the Word document by the backend that
@@ -234,8 +235,9 @@ write_dta <- function(
 #'
 #' `.docx`, `.pdf` and `.md` each name one of the formats the document writers
 #' produce. A file of one format under the extension of another does not open,
-#' so it is refused before anything is written. A path without an extension, or
-#' with any other one, is accepted.
+#' so it is refused before anything is written. A Word document needs the
+#' extension `.docx`, which officer insists on. A PDF or Markdown document may
+#' have no extension, or one that names none of these formats.
 #'
 #' @param file Character. The output path.
 #' @param format Character. The format that would be written there: `"docx"`,
@@ -246,10 +248,10 @@ write_dta <- function(
 #' @keywords internal
 .refuse_contradicting_extension <- function(file, format, arg = "file") {
   ext <- tolower(tools::file_ext(file))
-  if (ext %in% setdiff(c("docx", "pdf", "md"), format)) {
+  if (format == "docx" && ext != "docx" || ext %in% setdiff(c("docx", "pdf", "md"), format)) {
     cli::cli_abort(
       c(
-        "{.arg {arg}} {.file {file}} has the extension of another format than {.val {format}}, the format to be written.",
+        "{.arg {arg}} {.file {file}} does not have the extension of {.val {format}}, the format to be written.",
         i = "Give the file the extension {.val {paste0('.', format)}}, or ask for the format its extension names."
       ),
       class = "dta_export_extension_mismatch"
@@ -1589,11 +1591,12 @@ dta_pdf_backend <- function() {
 #'
 #' @param x A DTADataSet, DTADataSetTabular, or DTADataSetFile object
 #' @param file Character. Output file path. A path whose extension is that of
-#'   another of these formats than `format` is refused, with a condition of
-#'   class `dta_export_extension_mismatch`.
+#'   another output format than `format`, and for a Word document any path
+#'   without the extension .docx, is refused, with a condition of class
+#'   `dta_export_extension_mismatch`.
 #' @param format Character. Output format: "docx", "pdf", or "md". If NULL
-#'   (the default), inferred from the file extension, falling back to "docx"
-#'   when the file has none. A PDF that a fallback backend made warns with class
+#'   (the default), inferred from the file extension; a file without one is
+#'   taken for "docx", and refused as `file` describes. A PDF that a fallback backend made warns with class
 #'   `dta_pdf_backend_fallback`, as for [write_dta()].
 #' @param overwrite Logical. Whether to overwrite existing files. Default: FALSE.
 #' @param include_signatures Logical. Whether to include the signature section.

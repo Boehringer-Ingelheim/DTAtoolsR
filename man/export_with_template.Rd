@@ -19,8 +19,8 @@ export_with_template(
 
 \item{template}{Character. Path to the template \code{.docx} file.}
 
-\item{output}{Character. Path to the \code{.docx} file to create. A path with the
-extension \code{.pdf} or \code{.md} is refused, with a condition of class
+\item{output}{Character. Path to the \code{.docx} file to create. A path without
+that extension is refused, with a condition of class
 \code{dta_export_extension_mismatch}.}
 
 \item{variables}{Optional named list of additional or overriding placeholder

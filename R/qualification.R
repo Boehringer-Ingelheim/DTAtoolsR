@@ -595,20 +595,29 @@ qual_requirements_df <- function(root, api = NULL) {
 # the entry would need no binding (M7) and no reproduction (the verdict). A key
 # the register does not know would be dropped, and with it what it says.
 qual_register_problems <- function(entry, known, deviation) {
-  id <- entry$id %||% "(no id)"
-  bad <- character(0)
+  if (!is.list(entry)) {
+    return("(no id): an entry must be a mapping")
+  }
+  id <- entry[["id"]] %||% "(no id)"
+  bad <- if (is.null(entry[["id"]])) "id is absent" else character(0)
   unknown <- setdiff(names(entry), known)
   if (length(unknown)) {
     bad <- c(bad, sprintf("unknown key %s", paste(unknown, collapse = ", ")))
   }
   if (deviation) {
-    if (!isTRUE(entry$status %in% c("open", "pending", "closed"))) {
+    status <- entry[["status"]]
+    closed <- entry[["closed"]]
+    if (!isTRUE(status %in% c("open", "pending", "closed"))) {
       bad <- c(bad, sprintf(
         "status must be open, pending or closed, not %s",
-        if (is.null(entry$status)) "absent" else paste(entry$status, collapse = ", ")
+        if (is.null(status)) "absent" else paste(status, collapse = ", ")
       ))
-    } else if (identical(entry$status, "closed") != !is.null(entry$closed)) {
+    } else if (identical(status, "closed") != !is.null(closed)) {
       bad <- c(bad, "the date closed belongs to an entry with status closed, and to no other")
+    } else if (!is.null(closed) && !isTRUE(
+      grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", closed) & !is.na(as.Date(as.character(closed), "%Y-%m-%d"))
+    )) {
+      bad <- c(bad, sprintf("closed must be a date YYYY-MM-DD, not '%s'", paste(closed, collapse = ", ")))
     }
   }
   if (length(bad)) sprintf("%s: %s", id, paste(bad, collapse = "; "))
@@ -631,9 +640,18 @@ qual_deviations_df <- function(root) {
     return(list(deviations = empty_dev, limitations = empty_lim))
   }
   doc <- yaml::read_yaml(path)
+  unknown <- setdiff(names(doc), c("deviations", "limitations"))
   problems <- c(
-    unlist(lapply(doc$deviations, qual_register_problems, known = names(empty_dev), deviation = TRUE)),
-    unlist(lapply(doc$limitations, qual_register_problems, known = names(empty_lim), deviation = FALSE))
+    # A misspelt section would read as an empty one, and every entry under it
+    # would be missing from the run without a word.
+    if (is.null(names(doc))) "the register must be a mapping of deviations and limitations",
+    if (length(unknown)) sprintf("the register: unknown key %s", paste(unknown, collapse = ", "))
+  )
+  if (!is.list(doc)) doc <- list()
+  problems <- c(
+    problems,
+    unlist(lapply(doc[["deviations"]], qual_register_problems, known = names(empty_dev), deviation = TRUE)),
+    unlist(lapply(doc[["limitations"]], qual_register_problems, known = names(empty_lim), deviation = FALSE))
   )
   if (length(problems)) {
     cli::cli_abort(c(
@@ -1742,6 +1760,13 @@ print.dta_qualification <- function(x, ...) {
   invisible(x)
 }
 
+# The expectations that explain why a case did not pass. A warning never does,
+# and for a case that failed neither does a skip: either may have come first.
+qual_case_evidence <- function(expectations, tc_id, status) {
+  aside <- c("success", "warning", if (!identical(status, "skip")) "skip")
+  expectations[expectations$tc_id == tc_id & !expectations$type %in% aside, , drop = FALSE]
+}
+
 #' @export
 summary.dta_qualification <- function(object, ...) {
   per_stage <- object$summary$per_stage
@@ -1750,11 +1775,7 @@ summary.dta_qualification <- function(object, ...) {
   if (nrow(bad) > 0) {
     cli::cli_h2("Test cases not passing")
     for (i in seq_len(nrow(bad))) {
-      first <- object$expectations[
-        object$expectations$tc_id == bad$tc_id[[i]] &
-          object$expectations$type != "success", ,
-        drop = FALSE
-      ]
+      first <- qual_case_evidence(object$expectations, bad$tc_id[[i]], bad$status[[i]])
       cli::cli_li(.cli_escape(sprintf(
         "%s [%s] %s", bad$tc_id[[i]], bad$status[[i]],
         if (nrow(first)) substr(first$message[[1]], 1, 120) else ""

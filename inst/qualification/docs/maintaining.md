@@ -149,8 +149,9 @@ Every deviation needs the full schema: `title`, `status`, `severity`, `affects`
 this cost the person relying on the software? A limitation has `title`,
 `affects`, `consequence` and `reference`. A run stops on a deviation whose
 `status` is not `open`, `pending` or `closed`, on one whose `closed:` date and
-status disagree, and on any key other than these, `id`, `closed` and
-`resolution`.
+status disagree or whose date is not written `YYYY-MM-DD`, on an entry without
+an `id`, on any key other than these, `id`, `closed` and `resolution`, and on any
+key at the top level other than `deviations` and `limitations`.
 
 ### You changed anything under `inst/`
 

@@ -59,6 +59,8 @@ test_that("OQ-SPEC-059 | a column id may hold spaces between characters and is c
   refused <- list(
     " Subject ID", "Subject ID ", " ", "\tSubject", "Subject\tID", "Subject\nID",
     "Subject\rID", "Subject\vID", "Subject\fID", "Subject ID\n", "Subject\001ID", "Subject\037ID", "Subject\177ID",
+    # The ends of U+0080 to U+009F.
+    "Subject\u0080ID", "Subject\u009fID",
     # Two bytes that begin no UTF-8 character, before a tab.
     `Encoding<-`(rawToChar(as.raw(c(0x61, 0xff, 0x09, 0x62))), "UTF-8"), "", NA_character_, c("A", "B")
   )

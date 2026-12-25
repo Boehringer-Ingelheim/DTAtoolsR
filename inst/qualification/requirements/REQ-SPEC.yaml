@@ -186,7 +186,9 @@ requirements:
       fragment, with as_json_schema_type() and as_json_schema_length()
       contributing the declared type and length. For a collection it shall
       render a schema of an array whose items are of type object, require every
-      declared column and, where a column is declared, allow no other property.
+      declared column and, where a column is declared, allow no other property
+      unless additional_columns = TRUE is given, which the specifications of a
+      matrix dataset need: they declare its row labels, not its data columns.
     risk: medium
     category: interface
     covers: [as_json_schema, as_json_schema_type, as_json_schema_length]
@@ -514,7 +516,9 @@ requirements:
       written in a header or in a YAML key. Which non-ASCII characters count as whitespace (a thin or an
       ideographic space) is the platform's, so only the ASCII ones are
       asserted. The readers hand a header over as valid UTF-8, so an id that
-      is not valid text could never match one. Rule ids and matrix
+      is not valid text could never match one. A control character could match
+      a header that holds it; it is refused because it cannot be seen in the
+      agreement and a Word document drops those below U+0020. Rule ids and matrix
       row-label ids are not column ids and keep their ban on whitespace (a rule
       built from a YAML file has a space in its id written as an underscore;
       REQ-SPEC-035 for a row label). A dataset id was never restricted this

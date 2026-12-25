@@ -21,7 +21,8 @@ Invisibly, \code{NULL}; aborts with class
 \description{
 \code{.docx}, \code{.pdf} and \code{.md} each name one of the formats the document writers
 produce. A file of one format under the extension of another does not open,
-so it is refused before anything is written. A path without an extension, or
-with any other one, is accepted.
+so it is refused before anything is written. A Word document needs the
+extension \code{.docx}, which officer insists on. A PDF or Markdown document may
+have no extension, or one that names none of these formats.
 }
 \keyword{internal}
