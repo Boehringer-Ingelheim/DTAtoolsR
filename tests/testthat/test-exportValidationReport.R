@@ -1270,7 +1270,7 @@ test_that("the table of failing rows writes large round numbers and durations in
     Row = c(100000, 2),
     N = c(100000, 0.00001),
     WAIT = as.difftime(c(100000, 1.5), units = "secs"),
-    CLOCK = hms::as_hms(c(100000, 61))
+    CLOCK = structure(c(100000, 61), class = c("hms", "difftime"), units = "secs")
   )
   html <- .report_kv_table_html(rows)
   cells <- xml2::xml_text(xml2::xml_find_all(xml2::read_html(html), ".//td"))
@@ -1300,7 +1300,7 @@ test_that("a date or a time of day stays one in inspect() when an earlier findin
     )
   )
   frame <- data.frame(
-    A = c(99, 5), D = as.Date(c("2026-01-02", "2026-01-02")), CLOCK = hms::as_hms(c(100000, 100000))
+    A = c(99, 5), D = as.Date(c("2026-01-02", "2026-01-02")), CLOCK = structure(c(100000, 100000), class = c("hms", "difftime"), units = "secs")
   )
   ds <- DTADataSetTabular(id = "d", specs = specs, tables = list(t1 = frame))
   ds <- check(ds, persist = FALSE, quiet = TRUE)
@@ -1339,5 +1339,27 @@ test_that("a column that is a date in one dataset and text in another is shown a
   expect_identical(
     found$failing_D[!is.na(found$failing_D)],
     c("2026-01-02", "2026-01-02", "unknown", "unknown", "100000", "100000")
+  )
+})
+
+test_that("a number in a column that is text in another dataset reads in plain digits in inspect()", {
+  dataset <- function(id, type, values) {
+    specs <- DTAColumnSpecCollection(
+      columns = list(D = DTAColumnSpec(id = "D", type = type, nullable = TRUE)),
+      rules = list(DTARuleFactory("r_d", "col_unique", columns = "D"))
+    )
+    check(DTADataSetTabular(id = id, specs = specs, tables = list(t1 = data.frame(D = values))), persist = FALSE, quiet = TRUE)
+  }
+  dta <- DTA(
+    datasets = list(
+      a = dataset("a", "SAS Num", c(100000, 100000, 0.1 + 0.2, 0.1 + 0.2)),
+      b = dataset("b", "SAS Char", c("unknown", "unknown"))
+    ),
+    metadata = DTAMetaData(title = "T")
+  )
+  found <- inspect(dta)
+  expect_identical(
+    found$failing_D[!is.na(found$failing_D)],
+    c("100000", "100000", "0.30000000000000004", "0.30000000000000004", "unknown", "unknown")
   )
 })

@@ -899,6 +899,12 @@ test_that("write_table_to_file() refuses to append and leaves the file as it was
     }
   }
   # By a prefix of the name and by position, as write.table() would take it.
+  expect_error(
+    do.call(write_table_to_file, list(
+      ds, "t1", out, "all", FALSE, "\t", "", FALSE, FALSE, TRUE, "none", FALSE, FALSE, TRUE, "UTF-8", TRUE
+    )),
+    class = "dta_append_unsupported"
+  )
   expect_error(write_table_to_file(ds, "t1", out, app = TRUE, overwrite = TRUE, quiet = TRUE), class = "dta_append_unsupported")
   expect_identical(readLines(out), "EARLIER")
   expect_identical(list.files(dir, all.files = TRUE, no.. = TRUE), "out.tsv")
@@ -936,7 +942,7 @@ test_that("write_table_to_file() arranges every column type it can hold", {
     lgl = c(TRUE, FALSE, NA),
     int64 = bit64::as.integer64(c("2", "10", "1")),
     wait = as.difftime(c(10, 2, 1), units = "secs"),
-    clock = hms::as_hms(c(30, 20, 10)),
+    clock = structure(c(30, 20, 10), class = c("hms", "difftime"), units = "secs"),
     none = NA_character_
   )
   ds <- DTADataSetTabular(id = "d", specs = specs_from_list(NULL), files = list(DTAFileCSV(filename = "x.csv")), tables = list(t1 = frame))
@@ -1118,8 +1124,11 @@ test_that("write_table_to_file() refuses a column of lists and writes nothing", 
   nested <- data.frame(a = 1)
   nested$s <- data.frame(n = 1)
   nested$s$inner <- list(1:2)
+  # The text inside a struct would be written without quotes.
+  struct <- data.frame(a = 1)
+  struct$s <- data.frame(txt = "x\ty")
   specs <- DTAColumnSpecCollection(columns = list(a = DTAColumnSpec(id = "a", type = "SAS Num")))
-  for (given in list(frame, nested)) {
+  for (given in list(frame, nested, struct)) {
     ds <- DTADataSetTabular(id = "d", specs = specs, tables = list(t1 = arrow::as_arrow_table(given)))
     for (arrange_by in list("all", "a", NULL)) {
       expect_error(
@@ -1177,4 +1186,81 @@ test_that("write_table_to_file() names the delivery whose converted copy is gone
   expect_match(message, "delivery.csv", fixed = TRUE)
   # Arrow's own error, kept beneath, is the one place that names the copy.
   expect_no_match(cli::ansi_strip(condition$message), basename(copy), fixed = TRUE)
+})
+
+test_that("write_table_to_file() writes and arranges a POSIXlt column, which is a list too", {
+  frame <- data.frame(a = c("b", "a"))
+  frame$t <- strptime(c("2026-01-02 10:00:00", "2026-01-01 09:00:00"), "%Y-%m-%d %H:%M:%S", tz = "UTC")
+  specs <- DTAColumnSpecCollection(columns = list(a = DTAColumnSpec(id = "a", type = "SAS Char")))
+  ds <- DTADataSetTabular(id = "d", specs = specs, tables = list(t1 = frame))
+  out <- file.path(withr::local_tempdir(), "out.tsv")
+  written <- function(arrange_by) {
+    write_table_to_file(ds, "t1", out, arrange_by = arrange_by, overwrite = TRUE, quiet = TRUE, get_md5sum = FALSE)
+    readLines(out)
+  }
+  later <- "b\t2026-01-02 10:00:00"
+  earlier <- "a\t2026-01-01 09:00:00"
+  expect_identical(written(NULL), c("a\tt", later, earlier))
+  expect_identical(written("t"), c("a\tt", earlier, later))
+  expect_identical(written("all"), c("a\tt", earlier, later))
+})
+
+test_that("write_table_to_file() writes an hms value as a time of day, hms being loaded with the package", {
+  # Without the import nothing loads hms, and the value is written as 1e+05.
+  expect_true("hms" %in% names(getNamespaceImports("DTAtools")))
+  frame <- data.frame(t = structure(100000, class = c("hms", "difftime"), units = "secs"))
+  specs <- DTAColumnSpecCollection(columns = list(t = DTAColumnSpec(id = "t", type = "SAS Time")))
+  ds <- DTADataSetTabular(id = "d", specs = specs, tables = list(t1 = frame))
+  out <- file.path(withr::local_tempdir(), "out.tsv")
+  write_table_to_file(ds, "t1", out, quiet = TRUE, get_md5sum = FALSE)
+  expect_identical(readLines(out), c("t", "27:46:40"))
+})
+
+test_that("write_table_to_file() keeps the file it was to replace when compressing fails", {
+  dir <- withr::local_tempdir()
+  out <- file.path(dir, "out.tsv.gz")
+  writeLines("OLD", out)
+  # As gzip() does: a destination it is to overwrite is removed first.
+  testthat::local_mocked_bindings(
+    gzip = function(filename, destname, overwrite = FALSE, ...) {
+      if (overwrite) unlink(destname)
+      stop("no space left")
+    },
+    .package = "R.utils"
+  )
+  expect_error(
+    write_table_to_file(wt_text("x")$ds, "t1", out, compression = "gzip", overwrite = TRUE, quiet = TRUE),
+    "no space left"
+  )
+  expect_identical(readLines(out), "OLD")
+  expect_identical(list.files(dir, all.files = TRUE, no.. = TRUE), "out.tsv.gz")
+})
+
+test_that("the refusal of lost values looks at each column once, and the column names are kept once", {
+  n <- 20L
+  old <- sprintf("C%02d", seq_len(n))
+  new <- sprintf("N%02d", seq_len(n))
+  specs <- DTAColumnSpecCollection(columns = stats::setNames(
+    lapply(c(old, new), function(id) DTAColumnSpec(id = id, type = "SAS Num", nullable = TRUE)), c(old, new)
+  ))
+  make <- function(frame) DTADataSetTabular(id = "d", specs = specs, tables = list(t1 = frame))
+  typed <- as.data.frame(tables(make(as.data.frame(stats::setNames(rep(list("x"), n), old))))[["t1"]])
+  lost <- attr(typed, "dta_import_lost", exact = TRUE)
+  expect_identical(nrow(lost), n)
+  expect_identical(attr(lost, "known"), list(old))
+
+  # Every column renamed and repaired, beside none with a blank: written.
+  names(typed) <- new
+  typed[] <- 1
+  ds <- make(typed)
+  looks <- 0L
+  blank <- dta_is_blank_cell
+  testthat::local_mocked_bindings(dta_is_blank_cell = function(x) {
+    looks <<- looks + 1L
+    blank(x)
+  }, .package = "DTAtools")
+  out <- file.path(withr::local_tempdir(), "out.tsv")
+  write_table_to_file(ds, "t1", out, quiet = TRUE, get_md5sum = FALSE)
+  expect_true(file.exists(out))
+  expect_identical(looks, n)
 })

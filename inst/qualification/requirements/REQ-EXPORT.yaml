@@ -465,7 +465,8 @@ requirements:
     text: >
       write_table_to_file() shall not leave a file at the destination path
       that is neither absent nor the complete table when the write does not
-      complete.
+      complete, and shall leave a file it was to replace unchanged, a failure
+      of the compression included.
     risk: medium
     category: integrity
     covers: [write_table_to_file]
@@ -481,7 +482,8 @@ requirements:
       temp file first and only gzips that to the destination on success. Both
       branches now convert the whole table into a staging file beside the
       destination first -- the plain branch then renames it into place, the
-      gzip branch compresses it there -- so a conversion failure never reaches
+      gzip branch compresses it into a second staging file and renames that
+      -- so a conversion failure never reaches
       the destination, closing the exposure on the compression = "none" branch
       too.
 
@@ -533,11 +535,21 @@ requirements:
 
   - id: REQ-EXPORT-054
     text: >
-      write_table_to_file() of a table with a column that holds a list in a
-      cell, an Arrow list or binary column, shall abort with class
+      write_table_to_file() of a table with a column that holds a list or a
+      struct in a cell, an Arrow list, binary or struct column, shall abort
+      with class
       dta_list_column_unwritable, write no file and leave a file it was to
       replace unchanged.
     risk: medium
+    category: integrity
+    covers: [write_table_to_file]
+    source: R/DTADataSetTabular-class.R
+
+  - id: REQ-EXPORT-055
+    text: >
+      write_table_to_file() shall write a value of class hms as a time of day,
+      HH:MM:SS, also where nothing but DTAtools has loaded the hms package.
+    risk: high
     category: integrity
     covers: [write_table_to_file]
     source: R/DTADataSetTabular-class.R

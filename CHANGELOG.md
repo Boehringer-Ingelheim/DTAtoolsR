@@ -82,9 +82,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the factor. It failed with an error of Arrow.
 - A table with import errors is refused by `write_table_to_file()` also after
   the column with the missing value was renamed to a new name.
-- `write_table_to_file()` refuses a column that holds a list in a cell
-  (`dta_list_column_unwritable`); it wrote `<int>` for it. An `arrange_by` that
-  names no column is refused with `dta_arrange_column_unknown`.
+- `write_table_to_file()` refuses a column that holds a list or a struct in a
+  cell (`dta_list_column_unwritable`). It wrote `<int>` for a list, and the
+  text inside a struct without quotes. An `arrange_by` that names no column is
+  refused with `dta_arrange_column_unknown`.
+- A time of day held as `hms` (from R, or a time column of Parquet or Arrow
+  data) is written, and shown in the report, as `HH:MM:SS`. Where the hms
+  package had not been loaded, it appeared as its number of seconds (100000 as
+  `1e+05`). DTAtools now imports hms.
+- A gzip export that fails while compressing keeps the file it was to replace.
+  It was removed before the compression started.
 - The count in that refusal adds no more earlier values than were still
   missing when the table was typed again, and says "At most" where it adds any.
 - `write_table_to_file()` of a lazily held table whose file is gone stops with

@@ -107,8 +107,9 @@ file system, the call stops with a \code{dta_file_not_found} error that names
 it.
 }
 \details{
-A column that holds a list in a cell (an Arrow list or binary column) cannot
-be written and is refused with a \code{dta_list_column_unwritable} error.
+A column that holds a list or a struct in a cell (an Arrow list, binary or
+struct column) cannot be written and is refused with a
+\code{dta_list_column_unwritable} error.
 
 A typed table is refused with a \code{dta_import_values_lost} error when a
 column in which typing it left values unread (they could not be read as
@@ -130,12 +131,12 @@ loading the delivery again starts a new one. Until then
 \code{\link{check}()} can go on reporting repaired values as import errors.
 A column that is no longer in the table counts as renamed: the export is
 refused while a column the table did not have when it was typed holds a
-missing value. Building a new table from this one loses the record or part
-of it, and the refusal with it: for example \code{subset()},
-\code{transform()}, \code{merge()}, \code{cbind()},
-\code{dplyr::group_by()}, \code{dplyr::distinct()},
-\code{dplyr::summarise()}, selecting columns of a data frame with \code{[},
-building one anew from its columns, or \code{names<-} on an Arrow Table.
+missing value. Building a new table from this one can lose the record or
+part of it, and the refusal with it: for a data frame, for example with
+\code{subset()}, \code{transform()}, \code{merge()}, \code{cbind()},
+\code{dplyr::summarise()}, selecting columns with \code{[} or building one
+anew from its columns; for an Arrow Table, with \code{dplyr::group_by()},
+\code{dplyr::distinct()}, \code{dplyr::summarise()} or \code{names<-}.
 \code{rbind()} keeps the record of its first table only. A renamed column is
 not noticed when its new name is that of another column the table had, or
 when its old name is given to another column.

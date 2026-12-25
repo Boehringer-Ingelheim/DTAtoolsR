@@ -780,14 +780,16 @@ deviations:
     closed: 2026-12-24
 
   - id: DEV-034
-    title: The table of failing rows wrote a large round number with an exponent
+    title: A large round number, and a time of day, read with an exponent
     status: closed
     severity: minor
-    affects: [REQ-REPORT-020]
+    affects: [REQ-REPORT-020, REQ-EXPORT-055]
     observed: >
       The HTML report wrote the values of the failing rows of a finding with
       as.character(), so the number 100000, or a duration of 100000 seconds,
-      read 1e+05.
+      read 1e+05. Nothing loaded the hms package, so an hms time held from R or
+      from Parquet or Arrow data read so too, in the report and in a file
+      written by write_table_to_file().
     expected: >
       REQ-REPORT-020: plain digits.
     impact: >
@@ -795,7 +797,7 @@ deviations:
     workaround: Read the row in the data.
     resolution: >
       Closed by writing the cells with the number rendering of the rest of the
-      report. OQ-REPORT-023 asserts it.
+      report, and by importing hms. OQ-REPORT-023 and OQ-EXPORT-094 assert it.
     reference: >
       R/reportRendering.R (.report_cell_text);
       inst/qualification/tests/test-OQ-REPORT-html.R (OQ-REPORT-023)
@@ -881,7 +883,7 @@ deviations:
     closed: 2026-12-24
 
   - id: DEV-038
-    title: A column of lists was written as placeholder text
+    title: A column of lists or structs was not written as what it holds
     status: closed
     severity: major
     affects: [REQ-EXPORT-054]
@@ -889,19 +891,46 @@ deviations:
       write_table_to_file() wrote each cell of an Arrow list column as <int> and
       the like, with arrange_by = NULL or an arrange_by that left the column
       out. With the default arranging the call failed with an error of Arrow.
+      The text inside a struct column was written without quotes, also with
+      quote = TRUE.
     expected: >
       REQ-EXPORT-054: the table is refused and no file is written.
     impact: >
-      The file held none of the data of the column, with no error.
+      The file held none of the data of a list column, or could not be read
+      back, with no error.
     workaround: Turn the column into text before writing.
     resolution: >
-      Closed by refusing a column that holds a list in a cell. OQ-EXPORT-093
-      asserts it.
+      Closed by refusing a column that holds a list or a struct in a cell.
+      OQ-EXPORT-093 asserts it.
     reference: >
       R/DTADataSetTabular-class.R (dta_refuse_list_columns);
       inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-093)
     opened: 2026-12-24
     closed: 2026-12-24
+
+  - id: DEV-039
+    title: A gzip export that failed while compressing removed the file it was to replace
+    status: closed
+    severity: major
+    affects: [REQ-EXPORT-025]
+    observed: >
+      write_table_to_file(compression = "gzip", overwrite = TRUE) compressed
+      onto the destination, and gzip() removes a file it is to overwrite before
+      it compresses.
+    expected: >
+      REQ-EXPORT-025: the file it was to replace is unchanged.
+    impact: >
+      A failure while compressing, a full disk for one, left no file at all
+      where a good export had been.
+    workaround: Export to a new file name.
+    resolution: >
+      Closed by compressing beside the destination and renaming the finished
+      file into place. OQ-EXPORT-034 asserts it.
+    reference: >
+      R/DTADataSetTabular-class.R (write_table_to_file);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-034)
+    opened: 2026-12-25
+    closed: 2026-12-25
 
 limitations:
   - id: LIM-001
@@ -1597,9 +1626,10 @@ limitations:
       the table did not have when it was typed has one, which covers a renamed
       column. rbind() keeps the record of its first table only, so a table
       bound under another one loses it. A table built anew from the typed one
-      (subset(), transform(), merge(), cbind(), dplyr::group_by(), distinct()
-      or summarise(), selecting columns of a data frame with [) loses it too, as
-      does names<- on an Arrow Table. A renamed column is not noticed when its
+      can lose it too: a data frame with subset(), transform(), merge(),
+      cbind(), dplyr::summarise() or a selection of columns with [, an Arrow
+      Table with dplyr::group_by(), distinct(), summarise() or names<-. A
+      renamed column is not noticed when its
       new name is that of another column the table had, or when its old name is
       given to another column. The missing value is then written as an empty
       cell, and the file can validate where the delivery did not. The export is

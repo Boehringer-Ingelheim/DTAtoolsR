@@ -440,6 +440,7 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' @importFrom dplyr arrange across everything
 #' @importFrom magrittr %>%
 #' @importFrom utils write.table
+#' @importFrom hms as_hms
 #' @importFrom R.utils gzip
 #' @importFrom cli cli_alert_info cli_alert_success format_message cli_abort
 #' @importFrom tools md5sum
@@ -493,8 +494,9 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #'   given. Name both in full. \code{append = TRUE} is refused with a
 #'   \code{dta_append_unsupported} error: the call writes a whole file.
 #' @details
-#' A column that holds a list in a cell (an Arrow list or binary column) cannot
-#' be written and is refused with a \code{dta_list_column_unwritable} error.
+#' A column that holds a list or a struct in a cell (an Arrow list, binary or
+#' struct column) cannot be written and is refused with a
+#' \code{dta_list_column_unwritable} error.
 #'
 #' A typed table is refused with a \code{dta_import_values_lost} error when a
 #' column in which typing it left values unread (they could not be read as
@@ -516,12 +518,12 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' \code{\link{check}()} can go on reporting repaired values as import errors.
 #' A column that is no longer in the table counts as renamed: the export is
 #' refused while a column the table did not have when it was typed holds a
-#' missing value. Building a new table from this one loses the record or part
-#' of it, and the refusal with it: for example \code{subset()},
-#' \code{transform()}, \code{merge()}, \code{cbind()},
-#' \code{dplyr::group_by()}, \code{dplyr::distinct()},
-#' \code{dplyr::summarise()}, selecting columns of a data frame with \code{[},
-#' building one anew from its columns, or \code{names<-} on an Arrow Table.
+#' missing value. Building a new table from this one can lose the record or
+#' part of it, and the refusal with it: for a data frame, for example with
+#' \code{subset()}, \code{transform()}, \code{merge()}, \code{cbind()},
+#' \code{dplyr::summarise()}, selecting columns with \code{[} or building one
+#' anew from its columns; for an Arrow Table, with \code{dplyr::group_by()},
+#' \code{dplyr::distinct()}, \code{dplyr::summarise()} or \code{names<-}.
 #' \code{rbind()} keeps the record of its first table only. A renamed column is
 #' not noticed when its new name is that of another column the table had, or
 #' when its old name is given to another column.
@@ -674,35 +676,33 @@ write_table_to_file <- function(
   # `table_data` itself stays as it is, for the return value and the checksum.
   utf8_data <- dta_for_utf8_write(table_data)
 
-  if (compression == "gzip") {
-    if (!isTRUE(quiet)) {
+  if (!isTRUE(quiet)) {
+    if (compression == "gzip") {
       cli::cli_alert_info("Write table in gzip format to {filename}.")
-    }
-    dta_write_delimited(
-      sep = sep, na = na, row.names = row.names, quote = quote, ...,
-      dta_data = utf8_data, dta_path = temp_file
-    )
-    if (!encoding$utf8) {
-      dta_transcode_file(temp_file, encoding$name)
-    }
-    R.utils::gzip(temp_file, destname = filename, overwrite = overwrite)
-  } else {
-    if (!isTRUE(quiet)) {
+    } else {
       cli::cli_alert_info("Write table to {filename}.")
     }
-    dta_write_delimited(
-      sep = sep, na = na, row.names = row.names, quote = quote, ...,
-      dta_data = utf8_data, dta_path = temp_file
-    )
-    if (!encoding$utf8) {
-      dta_transcode_file(temp_file, encoding$name)
-    }
-    if (!file.rename(temp_file, filename)) {
-      cli::cli_abort(c(
-        "Could not move the finished export into place at {.path {filename}}.",
-        i = "The previous contents of {.path {filename}}, if any, are unchanged."
-      ))
-    }
+  }
+  dta_write_delimited(
+    sep = sep, na = na, row.names = row.names, quote = quote, ...,
+    dta_data = utf8_data, dta_path = temp_file
+  )
+  if (!encoding$utf8) {
+    dta_transcode_file(temp_file, encoding$name)
+  }
+  finished <- temp_file
+  if (compression == "gzip") {
+    # gzip() removes a file it is to overwrite before it compresses: it writes
+    # beside the destination, and the rename below puts the finished file there.
+    finished <- tempfile(tmpdir = dirname(filename), fileext = ".part")
+    on.exit(unlink(finished), add = TRUE)
+    R.utils::gzip(temp_file, destname = finished)
+  }
+  if (!file.rename(finished, filename)) {
+    cli::cli_abort(c(
+      "Could not move the finished export into place at {.path {filename}}.",
+      i = "The previous contents of {.path {filename}}, if any, are unchanged."
+    ))
   }
 
   # Print a success message
@@ -760,6 +760,10 @@ dta_refuse_append <- function(...) {
 # inside a value as "\r\n" on Windows. Rows end as they did there, and a quote
 # inside a value is doubled (RFC 4180), which the readers expect; write.table()'s
 # own backslash escape is a file they cannot read.
+# hms is imported (see the roxygen block above write_table_to_file()) so that
+# its methods are there whenever DTAtools is loaded: without them an hms value,
+# a time column of Parquet or Arrow data, is written and shown as its seconds.
+
 # `...` carries the caller's arguments for write.table(), so this function's own
 # come after it: there only the exact name matches, and no argument of the
 # caller's, `path` or `x` say, can stand in for the table or the file written to.
@@ -820,11 +824,15 @@ dta_with_gone_file_refusal <- function(expr, sources) {
 # puts it.
 dta_refuse_lost_values <- function(table) {
   lost <- attr(table, "dta_import_lost", exact = TRUE)
-  holding <- lapply(seq_len(NROW(lost)), function(i) {
+  known <- attr(lost, "known")
+  candidates <- lapply(seq_len(NROW(lost)), function(i) {
     column <- lost$column[[i]]
-    candidates <- if (column %in% names(table)) column else setdiff(names(table), lost$known[[i]])
-    candidates[vapply(candidates, function(name) any(dta_is_blank_cell(table[[name]])), logical(1))]
+    if (column %in% names(table)) column else setdiff(names(table), known[[lost$seen[[i]]]])
   })
+  # Each column is looked at once, however many records point to it.
+  looked <- unique(as.character(unlist(candidates)))
+  blank <- vapply(looked, function(name) any(dta_is_blank_cell(table[[name]])), logical(1))
+  holding <- lapply(candidates, function(x) x[blank[x]])
   affected <- lengths(holding) > 0
   if (!any(affected)) {
     return(invisible(NULL))
@@ -850,14 +858,15 @@ dta_refuse_lost_values <- function(table) {
 }
 
 # write.table() writes a cell of a list column, which is what Arrow's list and
-# binary columns are in R, as "<int>" and the like, not as what it holds.
+# binary columns are in R, as "<int>" and the like, not as what it holds, and
+# the text inside a struct column (a data.frame) without quotes. A POSIXlt
+# column is a list too, and is written as its dates and times.
 dta_refuse_list_columns <- function(table) {
-  holds_list <- function(x) if (is.data.frame(x)) any(vapply(x, holds_list, logical(1))) else is.list(x)
-  listed <- names(table)[vapply(table, holds_list, logical(1))]
+  listed <- names(table)[vapply(table, function(x) is.list(x) && !inherits(x, "POSIXlt"), logical(1))]
   if (length(listed) > 0) {
     cli::cli_abort(
       c(
-        "{cli::qty(listed)}Column{?s} {.field {listed}} cannot be written: a delimited file holds a value in a cell, not a list.",
+        "{cli::qty(listed)}Column{?s} {.field {listed}} cannot be written: a delimited file holds a value in a cell, not a list or a struct.",
         "i" = "{cli::qty(listed)}Drop {?it/them}, or turn {?it/them} into text first."
       ),
       class = "dta_list_column_unwritable"

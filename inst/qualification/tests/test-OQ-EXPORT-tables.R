@@ -300,6 +300,29 @@ test_that("OQ-EXPORT-034 | a write that fails leaves the destination exactly as 
     # added, neither the destination nor a staging file nor a checksum.
     qa_step(paste(attempt[[1]], "- the folder is exactly as it was"), before, contents())
   }
+
+  # A compression that fails after removing what it was to overwrite, as
+  # gzip() does: the export before it must still be there.
+  testthat::with_mocked_bindings(
+    condition <- tryCatch(
+      write_table_to_file(
+        et_dataset(),
+        table = "t1", filename = gzipped, compression = "gzip", sep = ",", overwrite = TRUE,
+        quiet = TRUE, arrange_by = NULL
+      ),
+      error = function(e) conditionMessage(e)
+    ),
+    gzip = function(filename, destname, overwrite = FALSE, ...) {
+      if (overwrite) unlink(destname)
+      stop("simulated compression failure")
+    },
+    .package = "R.utils"
+  )
+  qa_check(
+    "a failing compression fails the write",
+    is.character(condition) && grepl("simulated compression failure", condition, fixed = TRUE)
+  )
+  qa_step("and every file in the folder is as it was", before, contents())
 })
 
 # ---- write_table_to_file(): verdict round trip -----------------------------
@@ -592,13 +615,22 @@ test_that("OQ-EXPORT-092 | write_table_to_file of a lazily held table whose file
   qa_step("and nothing is added", c("local", "out.tsv", "subtree"), sort(list.files(dir), method = "radix"))
 })
 
-test_that("OQ-EXPORT-093 | write_table_to_file refuses a column that holds a list in a cell, and writes no file | REQ-EXPORT-054", {
+test_that("OQ-EXPORT-093 | write_table_to_file refuses a column that holds a list or a struct in a cell, and writes no file | REQ-EXPORT-054", {
   specs <- DTAColumnSpecCollection(columns = list(ID = DTAColumnSpec(id = "ID", type = "SAS Char", nullable = FALSE)))
   frame <- data.frame(ID = c("a", "b"))
   frame$PARTS <- list(1:2, 3L)
   ds <- DTADataSetTabular(id = "li", specs = specs, tables = list(t1 = arrow::as_arrow_table(frame)))
   dir <- qa_tempdir()
   out <- file.path(dir, "list.tsv")
+  # A struct column too: the text inside it would be written without quotes.
+  frame <- data.frame(ID = "a")
+  frame$S <- data.frame(TXT = "x\ty")
+  struct <- DTADataSetTabular(id = "st", specs = specs, tables = list(t1 = arrow::as_arrow_table(frame)))
+  condition <- tryCatch(
+    write_table_to_file(struct, table = "t1", filename = out, quote = TRUE, quiet = TRUE),
+    error = function(e) e
+  )
+  qa_check("a struct column is refused", inherits(condition, "dta_list_column_unwritable"))
   for (arrange_by in list("all", "ID", NULL)) {
     condition <- tryCatch(
       write_table_to_file(ds, table = "t1", filename = out, arrange_by = arrange_by, quiet = TRUE),
@@ -608,6 +640,20 @@ test_that("OQ-EXPORT-093 | write_table_to_file refuses a column that holds a lis
     qa_check(paste("refused, arranged by", label), inherits(condition, "dta_list_column_unwritable"))
   }
   qa_step("no file is written", character(0), list.files(dir, all.files = TRUE, no.. = TRUE))
+})
+
+test_that("OQ-EXPORT-094 | write_table_to_file writes an hms value as a time of day | REQ-EXPORT-055", {
+  # 100000 seconds are 27 hours, 46 minutes and 40 seconds. The value is made
+  # without the hms package, which the package under test has to load itself.
+  # Earlier tests of a run may have loaded it through haven, so the import that
+  # loads it is checked as well.
+  qa_check("DTAtools imports hms", "hms" %in% names(getNamespaceImports("DTAtools")))
+  frame <- data.frame(T = structure(100000, class = c("hms", "difftime"), units = "secs"))
+  specs <- DTAColumnSpecCollection(columns = list(T = DTAColumnSpec(id = "T", type = "SAS Time", nullable = FALSE)))
+  ds <- DTADataSetTabular(id = "tm", specs = specs, tables = list(t1 = frame))
+  out <- file.path(qa_tempdir(), "time.tsv")
+  write_table_to_file(ds, table = "t1", filename = out, quiet = TRUE)
+  qa_step("the time is written as hours, minutes and seconds", c("T", "27:46:40"), readLines(out))
 })
 
 # ---- write_columns_to_yaml() ------------------------------------------------

@@ -586,8 +586,8 @@ dta_coerce_column <- function(values, target) {
 #'   A table with issues also carries a `"dta_import_lost"` attribute for
 #'   [write_table_to_file()]: one row per column that this or an earlier typing
 #'   of it could not read, with the number of such values and one of them,
-#'   whether that number is only an upper `bound`, and the column names the
-#'   table had when it was `known` to hold them.
+#'   whether that number is only an upper `bound`, and which of the sets of
+#'   column names in the attribute `known` the table had then (`seen`).
 #' @keywords internal
 dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_per_column = dta_import_max_rows_per_column) {
   was_arrow <- inherits(table, "Table") || inherits(table, "ArrowTabular")
@@ -682,8 +682,8 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
       n = as.double(n_offending) + carried,
       raw = parts[[length(parts)]]$raw[[1]],
       bound = carried > 0,
-      # The columns the table had, to know a renamed one by.
-      known = I(list(col_names)),
+      # Which set of column names the table had then, to know a renamed one by.
+      seen = length(attr(earlier, "known")) + 1L,
       stringsAsFactors = FALSE
     )
   }
@@ -719,7 +719,13 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
     # One row per column. The issues describe this typing only; a column an
     # earlier one could not read stays guarded in write_table_to_file().
     new <- do.call(rbind, lost)
-    attr(df, "dta_import_lost") <- rbind(earlier[!earlier$column %in% new$column, ], new)
+    kept <- rbind(earlier[!earlier$column %in% new$column, ], new)
+    # The names are stored once for all the records of one typing, not with each.
+    known <- c(attr(earlier, "known"), list(col_names))
+    used <- sort(unique(kept$seen))
+    kept$seen <- match(kept$seen, used)
+    attr(kept, "known") <- known[used]
+    attr(df, "dta_import_lost") <- kept
   }
 
   # Stamped AFTER the issues are attached, so the digest covers them. `check()`

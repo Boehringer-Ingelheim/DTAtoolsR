@@ -1040,7 +1040,7 @@ test_that("OQ-REPORT-023 | the table of failing rows writes a number past 99999 
   # 100000 seconds are 27 hours, 46 minutes and 40 seconds.
   frame <- data.frame(
     X = c(100000, 5),
-    CLOCK = hms::as_hms(c(100000, 100000)),
+    CLOCK = structure(c(100000, 100000), class = c("hms", "difftime"), units = "secs"),
     DAY = as.Date(c("2026-01-02", "2026-01-02"))
   )
   ds <- DTADataSetTabular(id = "rows", specs = specs, tables = list(t1 = frame))

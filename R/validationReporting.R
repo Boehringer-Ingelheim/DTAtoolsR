@@ -1037,13 +1037,13 @@ dta_rbind_fill <- function(dfs) {
   all_names <- unique(unlist(lapply(dfs, names), use.names = FALSE))
   # rbind() takes a column's class from the first frame. A frame that lacks a
   # column gets an NA of the type the column has elsewhere, or a later date or
-  # time of day turns into a number. Where a date, a time or a factor meets
-  # another type, the column is text.
+  # time of day turns into a number. Where text, a date, a time or a factor
+  # meets another type, the column is text.
   fill <- lapply(stats::setNames(all_names, all_names), function(nm) {
     held <- Filter(Negate(is.null), lapply(dfs, .subset2, nm))
     if (length(unique(lapply(held, class))) == 1L) {
       held[[1]][NA_integer_]
-    } else if (any(vapply(held, is.object, logical(1)))) {
+    } else if (any(vapply(held, function(x) is.object(x) || is.character(x), logical(1)))) {
       NA_character_
     } else {
       NA
