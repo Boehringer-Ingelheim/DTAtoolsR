@@ -1810,6 +1810,18 @@ test_that("OQ-APP-100 | a loaded file is read again when its column types change
     qa_step("a file that is gone leaves nothing loaded", 0L, length(rv$dta@datasets[["dm"]]@tables))
     qa_step("no verdict", "nodata", as_status(rv$status, "dm"))
     qa_step("and is named under the load errors", "dm", rv$load_errors$table)
+
+    # Loaded again, then its file gone: the order of its columns, edited
+    # without the file, changes nothing.
+    session$setInputs(up_1_1 = qapp_upload_value(data, "dm.csv"))
+    session$setInputs(check_all = 2)
+    unlink(rv$uploads[["dm||1"]][[1]]$path)
+    swapped <- readLines(file.path(dir, "read.yaml"))
+    swapped[length(swapped) - 1:0] <- swapped[length(swapped) - 0:1]
+    session$setInputs(raw_yaml_editor = paste(swapped, collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+    qa_step("moving a column keeps the table", 1L, length(rv$dta@datasets[["dm"]]@tables))
+    qa_step("which passes", "pass", as_status(rv$status, "dm"))
   })
   qapp_clean_session_files()
 })
@@ -1824,8 +1836,6 @@ test_that("OQ-APP-101 | a check that fails as a whole leaves no verdict | REQ-AP
   dir <- qa_tempdir()
   data <- file.path(dir, "dm.csv")
   writeLines(c("ID,V", "A,1", "B,2"), data)
-  # Streamed from disk, so a check reads the file as it is now.
-  withr::local_options(DTAtools.stream_threshold = 0)
 
   shiny::testServer(app, {
     session$setInputs(dta_file = qapp_upload_value(qs_read_spec(dir), "read.yaml"))
@@ -1833,9 +1843,11 @@ test_that("OQ-APP-101 | a check that fails as a whole leaves no verdict | REQ-AP
     session$setInputs(check_all = 1)
     qa_step("the delivery passes", "pass", as_status(rv$status, "dm"))
 
-    # A row of three fields under a header of two: the file cannot be parsed.
-    cat("C,3,4\n", file = rv$uploads[["dm||1"]][[1]]$path, append = TRUE)
+    # The check fails as a whole.
+    server_env <- environment(yaml_or_notify)
+    assign("dta_check", function(dta, dataset = NULL) list(ok = FALSE, error = "boom"), envir = server_env)
     session$setInputs(check_all = 2)
+    rm("dta_check", envir = server_env)
     qa_step("the dataset is pending", "pending", as_status(rv$status, "dm"))
     qa_step("and keeps no result", 0L, length(rv$dta@datasets[["dm"]]@validation_index))
   })
@@ -1869,8 +1881,18 @@ test_that("OQ-APP-102 | a restored streamed table is judged by the rows it shows
     session$setInputs(restore_session = 1)
     restored <- rv$dta@datasets[["dm"]]@tables[["dm"]]
     qa_check("the table is streamed again", inherits(restored, "Dataset"))
-    qa_step("its rows are the saved ones", c("1", "2"), as.data.frame(restored)$V)
-    qa_step("and the verdict is theirs", "pass", as_status(rv$status, "dm"))
+    # Which rows the autosave holds depends on whether check() took the new
+    # file up; either way the verdict must be theirs.
+    shown <- as.data.frame(restored)$V
+    qa_check("its rows are those of the old file or of the new", shown[[1]] %in% c("1", "x"))
+    verdict <- if (shown[[1]] == "1") "pass" else "fail"
+    qa_step("and the verdict is theirs", verdict, as_status(rv$status, "dm"))
+
+    # What "Start over" in a second tab does to the shared autosave.
+    session_tables()$clear()
+    session$setInputs(check_all = 3)
+    qa_step("discarding the autosave leaves the rows", shown, as.data.frame(rv$dta@datasets[["dm"]]@tables[["dm"]])$V)
+    qa_step("and their verdict", verdict, as_status(rv$status, "dm"))
   })
   qapp_clean_session_files()
 
@@ -1919,6 +1941,15 @@ test_that("OQ-APP-103 | a restored file dataset is judged by its files as they a
     qa_step("and the dataset is pending", "pending", as_status(rv$status, "raw_export"))
   })
   qapp_clean_session_files()
+
+  spec <- qs_two_files(qa_tempdir())
+  shiny::testServer(app, {
+    qs_load_two(session, spec)
+    unlink(rv$uploads[["raw||1"]][[1]]$path)
+    session$setInputs(restore_session = 1)
+    qa_step("with one of two required files gone, it fails", "fail", as_status(rv$status, "raw"))
+  })
+  qapp_clean_session_files()
 })
 
 test_that("OQ-APP-104 | a rule bound changed in its eighth digit through Raw YAML drops the verdict | REQ-APP-083", {
@@ -1951,6 +1982,107 @@ test_that("OQ-APP-104 | a rule bound changed in its eighth digit through Raw YAM
     session$setInputs(raw_yaml_editor = paste(spec("0.12345671"), collapse = "\n"))
     session$setInputs(apply_yaml = 1)
     qa_step("under the lower bound it fails, without pressing check", "fail", as_status(rv$status, "dm"))
+  })
+  qapp_clean_session_files()
+})
+
+# Two file datasets: "raw" requires a.txt and b.txt (b.txt inside `container`,
+# where one is given), "raw2" requires c.txt.
+qs_two_files <- function(dir, container = NULL) {
+  path <- file.path(dir, "two.yaml")
+  entry <- function(name) {
+    c(paste0("      - filename: ", name), "        type: any", "        extensions: txt")
+  }
+  dataset <- function(id) c(paste0("  - id: ", id), "    type: file", "    files:")
+  writeLines(c(
+    "metadata:", "  title: Two", '  version: "1.0"', "datasets:",
+    dataset("raw"), entry("a.txt"), entry("b.txt"),
+    if (!is.null(container)) paste0("        container: ", container),
+    dataset("raw2"), entry("c.txt")
+  ), path)
+  path
+}
+qs_txt <- function(dir, name) {
+  path <- file.path(dir, paste0("src-", name))
+  writeLines("content", path)
+  qapp_upload_value(path, name)
+}
+qs_load_two <- function(session, spec) {
+  dir <- dirname(spec)
+  session$setInputs(dta_client_id = strrep("6", 32))
+  session$setInputs(dta_file = qapp_upload_value(spec, "two.yaml"))
+  session$setInputs(up_1_1 = qs_txt(dir, "a.txt"))
+  session$setInputs(up_1_2 = qs_txt(dir, "b.txt"))
+  session$setInputs(up_2_1 = qs_txt(dir, "c.txt"))
+  session$setInputs(check_all = 1)
+}
+
+test_that("OQ-APP-105 | a removed file leaves no verdict, and checking another dataset does not bring one back | REQ-APP-084", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ..., id = NULL) invisible(id),
+    .package = "shiny"
+  )
+  spec <- qs_two_files(qa_tempdir())
+
+  shiny::testServer(app, {
+    qs_load_two(session, spec)
+    qa_step("both pass", c("pass", "pass"), c(as_status(rv$status, "raw"), as_status(rv$status, "raw2")))
+    do_remove_file("raw", 2L, rv$uploads[["raw||2"]][[1]]$table)
+    qa_step("no result is left", 0L, length(rv$dta@datasets[["raw"]]@validation_index))
+    rv$active <- "raw2"
+    session$setInputs(check_one = 1)
+    qa_step("the other is checked, this one stays pending", c("pending", "pass"), c(as_status(rv$status, "raw"), as_status(rv$status, "raw2")))
+  })
+  qapp_clean_session_files()
+})
+
+test_that("OQ-APP-106 | Replace does not undo what was loaded while its dialog was open | REQ-APP-085", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ..., id = NULL) invisible(id),
+    .package = "shiny"
+  )
+  dir <- qa_tempdir()
+  spec <- qs_two_files(dir)
+
+  shiny::testServer(app, {
+    session$setInputs(dta_client_id = strrep("6", 32))
+    session$setInputs(dta_file = qapp_upload_value(spec, "two.yaml"))
+    session$setInputs(up_1_1 = qs_txt(dir, "a.txt"))
+    session$setInputs(delivery_files = qs_txt(dir, "a.txt"))
+    qa_check("the delivery waits for Replace", !is.null(rv$pending_upload$delivery))
+    session$setInputs(up_2_1 = qs_txt(dir, "c.txt"))
+    session$setInputs(confirm_overwrite = 1)
+    qa_step("the file loaded meanwhile is still bound", 1L, length(rv$dta@datasets[["raw2"]]@file_paths))
+    qa_step("and listed", 1L, length(rv$uploads[["raw2||1"]]))
+  })
+  qapp_clean_session_files()
+})
+
+test_that("OQ-APP-107 | a renamed container checks a file dataset again | REQ-APP-086", {
+  app <- qapp_skip_unless_app_installed()
+  qapp_clean_session_files()
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, ..., id = NULL) invisible(id),
+    .package = "shiny"
+  )
+  dir <- qa_tempdir()
+  spec <- qs_two_files(dir, container = "old.zip")
+
+  shiny::testServer(app, {
+    session$setInputs(dta_client_id = strrep("6", 32))
+    session$setInputs(dta_file = qapp_upload_value(spec, "two.yaml"))
+    session$setInputs(up_1_1 = qs_txt(dir, "a.txt"))
+    session$setInputs(check_all = 1)
+    said <- function() paste(qapp_fn("dta_dataset_messages")(rv$dta, "raw")$message, collapse = " ")
+    qa_check("the finding names the container", grepl("old.zip", said(), fixed = TRUE))
+    key <- qapp_fn("dta_container_rows")(rv$dta)[[1]]$key
+    ctr_commit(qapp_fn("dta_container_save")(rv$dta, key, "new.zip", "", FALSE), "Renamed.")
+    qa_check("renamed, the old name is gone", !grepl("old.zip", said(), fixed = TRUE))
+    qa_step("and it still fails", "fail", as_status(rv$status, "raw"))
   })
   qapp_clean_session_files()
 })

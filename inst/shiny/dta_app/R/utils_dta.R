@@ -5325,6 +5325,11 @@ dta_read_signature <- function(ds, hi) {
     x <- dta_column_to_list(col)
     x[intersect(names(x), c("id", "header", "type", "format"))]
   })
+  # A file with a header line is read by name, so the order of the columns
+  # changes nothing; without one, and in a matrix, it is the layout.
+  if (!dta_is_matrix_ds(ds) && !isFALSE(entry$has_header)) {
+    columns <- columns[order(vapply(columns, function(x) x$id, character(1)), method = "radix")]
+  }
   yaml::as.yaml(list(
     entry = entry, columns = unname(columns),
     matrix = if (dta_is_matrix_ds(ds)) as.list(ds@matrix)

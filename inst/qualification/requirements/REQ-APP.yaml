@@ -1338,7 +1338,8 @@ requirements:
       file or to the layout of a matrix, made in an editor or by applying Raw
       YAML, shall read every loaded table it affects again from its uploaded
       file before it is checked. A table that cannot be read again shall be
-      unloaded, and the application shall say so.
+      unloaded, and the application shall say so. Moving a column of a file read
+      by its header names is not such a change.
     risk: high
     category: integrity
     covers: [run_dta_app]
@@ -1360,8 +1361,10 @@ requirements:
     text: >
       A table streamed from its file shall be restored as a table streamed from
       the saved copy of its rows, and its dataset checked again if it had a
-      result. A streamed matrix table shall not be restored: its uploaded file
-      shall not be listed as loaded and its dataset shall be pending.
+      result. The restored table shall keep its rows when the autosave is
+      discarded afterwards. A streamed matrix table shall not be restored: its
+      uploaded file shall not be listed as loaded and its dataset shall be
+      pending.
     risk: high
     category: integrity
     covers: [run_dta_app]
@@ -1373,8 +1376,8 @@ requirements:
   - id: REQ-APP-082
     text: >
       After a restore, a file of a file dataset that no longer exists shall be
-      unloaded and its dataset pending, and a file dataset with a verdict shall
-      be checked again against its files as they are.
+      unloaded, and a file dataset with a verdict shall be checked again against
+      its files as they are. A dataset left without a file shall be pending.
     risk: high
     category: integrity
     covers: [run_dta_app]
@@ -1391,3 +1394,34 @@ requirements:
     source: inst/shiny/dta_app/R/utils_dta.R (dta_specs_signature)
     notes: >
       The signature compared wrote numbers to seven significant digits.
+
+  - id: REQ-APP-084
+    text: >
+      Removing a loaded file shall drop the results of its dataset. A check of
+      some datasets shall change the status of those datasets only.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (do_remove_file, run_check)
+    notes: >
+      A check of one dataset recomputed every status, and turned one that was
+      missing a required file back to passed.
+
+  - id: REQ-APP-085
+    text: >
+      Confirming Replace shall not undo what was loaded or edited after the
+      dialog was opened: the delivery shall not be loaded, and the application
+      shall say so.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (confirm_overwrite)
+
+  - id: REQ-APP-086
+    text: >
+      A change of the document's containers shall check a file dataset that has
+      a result again.
+    risk: medium
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (recheck_file_datasets)

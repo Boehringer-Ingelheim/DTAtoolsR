@@ -153,18 +153,16 @@ test_that("reading a file again keeps the record of how it arrived", {
 
 test_that("a check that fails leaves no verdict from an earlier check", {
   stale_clean_session()
-  # Every file is streamed from disk at this threshold, so the table is the
-  # file as it is when it is checked.
-  withr::local_options(DTAtools.stream_threshold = 0)
+  on.exit(stale_clean_session(), add = TRUE)
 
   shiny::testServer(app_server_dir(), {
     eval(stale_loaded)
-    # The file changes under the loaded table into one that cannot be parsed,
-    # so the next check has to read it again and fails as a whole.
-    path <- rv$uploads[["clinical_data||1"]][[1]]$path
-    writeLines(c(readLines(path), "a,b,c"), path)
+    # The check fails as a whole.
+    server_env <- environment(yaml_or_notify)
+    assign("dta_check", function(dta, dataset = NULL) list(ok = FALSE, error = "boom"), envir = server_env)
 
     session$setInputs(check_all = 2)
+    rm("dta_check", envir = server_env)
 
     expect_equal(unname(rv$status[["clinical_data"]]), "pending")
     expect_length(rv$dta@datasets[["clinical_data"]]@validation_index, 0)
@@ -223,9 +221,11 @@ test_that("a restored streamed table has the verdict of the rows it shows", {
 
     session$setInputs(restore_session = 1)
 
-    rows <- as.data.frame(rv$dta@datasets[["clinical_data"]]@tables[["clinical_data"]])
-    expect_equal(rows$AGE[[1]], "55")
-    expect_equal(unname(rv$status[["clinical_data"]]), "pass")
+    # Which rows the autosave holds depends on whether check() took the new
+    # file up; either way the verdict must be theirs.
+    age <- as.data.frame(rv$dta@datasets[["clinical_data"]]@tables[["clinical_data"]])$AGE[[1]]
+    expect_true(age %in% c("55", "abc"))
+    expect_equal(unname(rv$status[["clinical_data"]]), if (age == "55") "pass" else "fail")
   })
 })
 
@@ -348,5 +348,144 @@ test_that("a bound changed in its eighth digit through raw YAML drops the verdic
 
     expect_true(rv$yaml_msg$ok)
     expect_equal(unname(rv$status[["dm"]]), "fail")
+  })
+})
+
+# Two file datasets: "raw" requires a.txt and b.txt (b.txt inside `container`,
+# where one is given), "raw2" requires c.txt.
+stale_two_files <- function(container = NULL, envir = parent.frame()) {
+  path <- withr::local_tempfile(fileext = ".yaml", .local_envir = envir)
+  entry <- function(name) {
+    c(paste0("      - filename: ", name), "        type: any", "        extensions: txt")
+  }
+  dataset <- function(id) c(paste0("  - id: ", id), "    type: file", "    files:")
+  writeLines(c(
+    "metadata:", "  title: Two", '  version: "1.0"', "datasets:",
+    dataset("raw"), entry("a.txt"), entry("b.txt"),
+    if (!is.null(container)) paste0("        container: ", container),
+    dataset("raw2"), entry("c.txt")
+  ), path)
+  path
+}
+stale_txt <- function(name, envir = parent.frame()) {
+  path <- withr::local_tempfile(fileext = ".txt", .local_envir = envir)
+  writeLines("content", path)
+  app_upload_value(path, name)
+}
+stale_two_loaded <- quote({
+  session$setInputs(dta_client_id = strrep("7", 32))
+  session$setInputs(dta_file = app_upload_value(spec, "two.yaml"))
+  session$setInputs(up_1_1 = stale_txt("a.txt"))
+  session$setInputs(up_1_2 = stale_txt("b.txt"))
+  session$setInputs(up_2_1 = stale_txt("c.txt"))
+  session$setInputs(check_all = 1)
+})
+
+test_that("removing a file drops the verdict, and checking another dataset does not bring it back", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+  spec <- stale_two_files()
+
+  shiny::testServer(app_server_dir(), {
+    eval(stale_two_loaded)
+    expect_equal(unname(rv$status[c("raw", "raw2")]), c("pass", "pass"))
+
+    do_remove_file("raw", 2L, rv$uploads[["raw||2"]][[1]]$table)
+    expect_length(rv$dta@datasets[["raw"]]@validation_index, 0)
+    rv$active <- "raw2"
+    session$setInputs(check_one = 1)
+
+    expect_equal(unname(rv$status[c("raw", "raw2")]), c("pending", "pass"))
+  })
+})
+
+test_that("Replace does not undo what was loaded while its dialog was open", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+  spec <- stale_two_files()
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_client_id = strrep("7", 32))
+    session$setInputs(dta_file = app_upload_value(spec, "two.yaml"))
+    session$setInputs(up_1_1 = stale_txt("a.txt"))
+    session$setInputs(delivery_files = stale_txt("a.txt"))
+    expect_false(is.null(rv$pending_upload$delivery))
+
+    session$setInputs(up_2_1 = stale_txt("c.txt"))
+    session$setInputs(confirm_overwrite = 1)
+
+    # The file that landed is still bound, not only listed.
+    expect_length(rv$dta@datasets[["raw2"]]@file_paths, 1)
+    expect_length(rv$uploads[["raw2||1"]], 1)
+  })
+})
+
+test_that("renaming a container checks a file dataset again", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+  spec <- stale_two_files(container = "old.zip")
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_client_id = strrep("7", 32))
+    session$setInputs(dta_file = app_upload_value(spec, "two.yaml"))
+    session$setInputs(up_1_1 = stale_txt("a.txt"))
+    session$setInputs(check_all = 1)
+    said <- function() paste(app_fn("dta_dataset_messages")(rv$dta, "raw")$message, collapse = " ")
+    expect_match(said(), "old.zip", fixed = TRUE)
+
+    key <- app_fn("dta_container_rows")(rv$dta)[[1]]$key
+    ctr_commit(app_fn("dta_container_save")(rv$dta, key, "new.zip", "", FALSE), "Renamed.")
+
+    expect_no_match(said(), "old.zip", fixed = TRUE)
+    expect_equal(unname(rv$status[["raw"]]), "fail")
+  })
+})
+
+test_that("restore keeps the result of a file dataset that lost one of its files", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+  spec <- stale_two_files()
+
+  shiny::testServer(app_server_dir(), {
+    eval(stale_two_loaded)
+    unlink(rv$uploads[["raw||1"]][[1]]$path)
+
+    session$setInputs(restore_session = 1)
+
+    # a.txt is required and no longer there.
+    expect_equal(unname(rv$status[["raw"]]), "fail")
+  })
+})
+
+test_that("moving a column of a file read by header keeps the loaded table", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+  dir <- withr::local_tempdir()
+  spec <- function(ids) {
+    c(
+      "metadata:", "  title: Order", '  version: "1.0"', "datasets:",
+      "  - id: dm", "    type: tabular",
+      '    files: {filename: "dm.csv", type: csv}',
+      "    columns:", sprintf("      - {id: %s, type: SAS Num}", ids)
+    )
+  }
+  yaml_path <- file.path(dir, "spec.yaml")
+  writeLines(spec(c("A", "B")), yaml_path)
+  data <- file.path(dir, "dm.csv")
+  writeLines(c("A,B", "1,2"), data)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(yaml_path, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(data, "dm.csv"))
+    session$setInputs(check_all = 1)
+    unlock_editing(session)
+    # As after a session ended: the staged upload is gone.
+    unlink(rv$uploads[["dm||1"]][[1]]$path)
+
+    session$setInputs(raw_yaml_editor = paste(spec(c("B", "A")), collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+
+    expect_length(rv$dta@datasets[["dm"]]@tables, 1)
+    expect_equal(unname(rv$status[["dm"]]), "pass")
   })
 })

@@ -84,6 +84,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     that is no longer there.
   - Applying Raw YAML that changes a number only after its seventh digit no
     longer keeps the verdict reached under the old number.
+  - A check of one dataset no longer changes the status of another: one that
+    was pending after a file was removed turned back to passed. Removing a file
+    now drops the dataset's results.
+  - "Replace" no longer discards what was loaded while its dialog was open;
+    the delivery is refused instead.
+  - Editing a container checks the file datasets that had a result again.
 - A specification that lists an unquoted number beside text for a text column,
   such as `values: [007, "A"]`, warns like one that lists only numbers. The
   number was turned into text (`"7"`) without a word.

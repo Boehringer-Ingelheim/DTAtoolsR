@@ -3906,7 +3906,7 @@ server <- function(input, output, session) {
       return(invisible())
     }
     d <- list(
-      value = res$value, plan = attr(res$value, "last_delivery"), exdir = exdir,
+      base = rv$dta, value = res$value, plan = attr(res$value, "last_delivery"), exdir = exdir,
       missing = res$missing, copies = copies, budget_limited = isTRUE(res$budget_limited),
       origin = origin, datasets = datasets,
       loose_names = as.character(fileinfo$name[!dta_is_container_name(fileinfo$name)])
@@ -4140,7 +4140,19 @@ server <- function(input, output, session) {
     if (is.null(pu)) {
       return()
     }
-    if (!is.null(pu$delivery)) commit_delivery(pu$delivery) else handle_upload(pu$ds_idx, pu$hi, pu$fileinfo, overwrite = TRUE)
+    if (is.null(pu$delivery)) {
+      handle_upload(pu$ds_idx, pu$hi, pu$fileinfo, overwrite = TRUE)
+    } else if (identical(pu$delivery$base, rv$dta)) {
+      commit_delivery(pu$delivery)
+    } else {
+      # The delivery holds a copy of the document: committing it would drop
+      # what was loaded or edited since.
+      unlink(c(pu$delivery$exdir, dirname(pu$delivery$copies)), recursive = TRUE)
+      showNotification(
+        "Files or the specification changed while this dialog was open, so the delivery was not loaded. Drop it again.",
+        type = "warning", duration = NULL
+      )
+    }
   })
   observeEvent(input$cancel_overwrite, {
     pu <- rv$pending_upload
@@ -4299,6 +4311,7 @@ server <- function(input, output, session) {
     rv$dta <- r$value
     rv$structure <- build_structure(rv$dta)
     sync_yaml_text()
+    recheck_file_datasets()
     rv$ctr_msg <- NULL
     rv$ctr_confirm <- NULL
     rv$ctr_edit_key <- NULL
@@ -4745,10 +4758,7 @@ server <- function(input, output, session) {
     up[[key]] <- Filter(function(x) !identical(x$table, table), up[[key]] %||% list())
     rv$uploads <- up
     dta_delivery_cleanup(owned$upload, rv$uploads, session$token)
-    cnt <- dta_dataset_content_count(dta_get_dataset(rv$dta, dsname))
-    st <- rv$status
-    st[[dsname]] <- if (cnt == 0) "nodata" else "pending"
-    rv$status <- st
+    invalidate_dataset(dsname)
     autosave()
     showNotification(sprintf("Removed '%s' from '%s'.", table, dsname), type = "message")
   }
@@ -4877,7 +4887,8 @@ server <- function(input, output, session) {
       setProgress(0.8)
       if (res$ok) {
         rv$dta <- res$value
-        rv$status <- dta_status_map(rv$dta)
+        # Only what was checked: a dataset that is pending stays so.
+        rv$status[ready] <- dta_status_map(rv$dta)[ready]
         ok <- TRUE
       } else {
         err <- res$error
@@ -5053,6 +5064,16 @@ server <- function(input, output, session) {
     if (isTRUE(dta_dataset_readiness(isolate(rv$dta), ed)$has_data)) {
       run_check(ed, quiet = TRUE)
     }
+  }
+
+  # A file dataset's findings name the document's containers: one that has a
+  # verdict is checked again when those may have changed.
+  recheck_file_datasets <- function() {
+    files <- Filter(function(nm) {
+      identical(dta_get_dataset(isolate(rv$dta), nm)@type, "file") &&
+        isTRUE(dta_lookup(isolate(rv$status), nm, "pending") %in% c("pass", "fail"))
+    }, dta_dataset_names(isolate(rv$dta)))
+    if (length(files) > 0) run_check(files, quiet = TRUE)
   }
 
   # Re-key a dataset's upload records after its file handlers were added,
@@ -10172,6 +10193,7 @@ server <- function(input, output, session) {
     notify_spec_check(new_dta)
     # Data kept under a changed spec is re-validated against it, once.
     if (length(recheck) > 0) run_check(recheck)
+    recheck_file_datasets()
   })
 
   # --- export -------------------------------------------------------------
@@ -11605,10 +11627,7 @@ server <- function(input, output, session) {
       length(ds@validation_index) > 0 &&
         (identical(ds@type, "file") || length(saved$dump$streamed[[nm]]) > 0)
     }, restored_names)
-    if (length(judged) > 0) {
-      run_check(judged, quiet = TRUE)
-      rv$status[lost] <- "pending" # run_check() recomputed every status
-    }
+    if (length(judged) > 0) run_check(judged, quiet = TRUE)
   })
 }
 
