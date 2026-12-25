@@ -272,3 +272,17 @@ test_that("a short read of a lazy table is not stored by the app's autosave", {
   expect_error(store$dump(dta), class = "dta_read_incomplete")
   expect_identical(list.files(dir), character(0))
 })
+
+test_that("the scan finds every block size that would start on a quoted CR LF", {
+  path <- tempfile(fileext = ".csv")
+  on.exit(unlink(path))
+  blocks <- 1:4096
+  # A short file takes one lookup for all multiples, a long one a pass per block.
+  for (rows in c(200, 12000)) {
+    writeBin(charToRaw(paste0("A,B\r\n", strrep("\"x\r\ny\",z\r\n", rows))), path)
+    # The quoted LF of each row, counted from 0: a 5-byte header, rows of 10.
+    lf <- 5 + 10 * (seq_len(rows) - 1) + 3
+    expected <- vapply(blocks, function(b) any(lf %% b == 0), logical(1))
+    expect_identical(dta_scan_delim(path, blocks = blocks)$cut, expected)
+  }
+})

@@ -156,14 +156,18 @@ dta_scan_delim <- function(path, delim = ",", quote = "\"", blocks = integer(0),
 
   # Which candidate block sizes divide one of these 0-based positions.
   mark_cuts <- function(positions, from, to) {
-    if ((to - from) / blocks[[1L]] <= 100) {
-      for (i in which(!cut)) {
-        b <- blocks[[i]]
-        first <- ceiling(from / b) * b
-        if (first < to && any(seq(first, to - 1, by = b) %in% positions)) cut[[i]] <<- TRUE
-      }
+    open <- which(!cut)
+    b <- blocks[open]
+    first <- ceiling(from / b) * b
+    n <- pmax(0, ceiling((to - first) / b))
+    if (sum(n) <= 1e6) {
+      # One lookup for every multiple of every candidate in the piece: a lookup
+      # per candidate hashes `positions` again each time.
+      hit <- (rep(first, n) + (sequence(n) - 1) * rep(b, n)) %in% positions
+      cut[rep(open, n)[hit]] <<- TRUE
     } else {
-      for (i in which(!cut)) {
+      # Tiny blocks, so many multiples.
+      for (i in open) {
         if (any(positions %% blocks[[i]] == 0)) cut[[i]] <<- TRUE
       }
     }
