@@ -51,7 +51,7 @@ The permitted values and the pattern stand in the Description cell, on lines
 that start with \verb{#@values:} and \verb{#@pattern:}. A value or pattern that the
 reader would otherwise change (a quote or a space at an end, a semicolon in a
 value) is written in double quotes. One that holds a line break or a character
-Word cannot hold, and a column with a value or a pattern whose own texts hold
+Word cannot hold, and a description, value or pattern that holds the text
 \verb{#@values:} or \verb{#@pattern:}, is an error of class \code{dta_word_export_error}.
 }
 \examples{

@@ -152,6 +152,11 @@ test_that("a pattern or text that a Word cell cannot carry is refused", {
   )))
   f <- withr::local_tempfile(fileext = ".docx")
   expect_error(export_specs_table(marked, f, quiet = TRUE), class = "dta_word_export_error")
+  # A description alone would add a constraint the column does not have.
+  described <- DTAColumnSpecCollection(columns = list(A = DTAColumnSpec(
+    id = "A", type = "SAS Char", description = "See #@values: A;B"
+  )))
+  expect_error(export_specs_table(described, f, quiet = TRUE), class = "dta_word_export_error")
   expect_false(file.exists(f))
 })
 

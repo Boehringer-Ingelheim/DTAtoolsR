@@ -3486,7 +3486,9 @@ test_that("OQ-EXPORT-094 | a pattern comes back from the Word table unchanged or
   }
 
   refused <- file.path(dir, "refused.docx")
-  for (case in list(specs("^a\nb$"), specs("^a$", description = "not a #@values: line"))) {
+  for (case in list(
+    specs("^a\nb$"), specs("^a$", description = "not a #@values: line"), specs(NULL, description = "See #@values: A;B")
+  )) {
     cond <- tryCatch(export_specs_table(case, refused, quiet = TRUE), error = function(e) e)
     qa_check("a text the cell cannot carry is refused by class", inherits(cond, "dta_word_export_error"))
     qa_check("and no file is written", !file.exists(refused))

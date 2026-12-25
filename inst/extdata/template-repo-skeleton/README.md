@@ -1830,7 +1830,7 @@ It also passes on the `lint_dta()` codes of the columns and rules it builds (`?v
 | `dataset_option_unknown` | error | An entry's `options:` names an option its dataset template does not have. | Use the dataset template's option ids. |
 | `dataset_missing` | error | A dataset template lacks its required singular `dataset:` body. | Add a dataset body; do not use creation-template `datasets:` here. |
 | `dataset_id_missing` | error | A dataset template's body, or an inline dataset in a creation template, has no `id` (absent, null or empty). | Add an `id`; `as:` on an import does not replace it. |
-| `entry_id_missing` | error | An option, a party slot or a vocabulary slot of a creation template has no `id`, so it is dropped when the template is used. | Add an `id`. |
+| `entry_id_missing` | error | An option, a party slot or a vocabulary slot has no `id`, so it is dropped when the template is used. | Add an `id`. |
 | `dataset_field_invalid` | error | A dataset's `id`, `name` or `description` is a list, a sequence or a missing value. | Write a single text value. |
 | `dataset_no_files` | warning | A dataset template's body, or a dataset a non-abstract creation template builds, declares no files (no `files:` entry, or an empty one), so nothing can be loaded into it. A dataset template's own body is judged before any patch, which may still supply the files; a creation template is judged on the dataset it builds, after patching, so a patch there clears the finding. | Add a `files:` entry with a `filename` and a `type`. |
 | `column_spec_invalid` | error | A column of a dataset template is rejected by the column specification, for example an example longer than its declared length. | Correct the column as the message says. |

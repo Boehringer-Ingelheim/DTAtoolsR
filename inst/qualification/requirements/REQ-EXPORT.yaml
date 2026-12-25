@@ -1169,9 +1169,10 @@ requirements:
       by columns_specs_from_word() as the same text, a quote or a space at
       either end and a semicolon included. export_specs_table() shall abort with
       class dta_word_export_error, and write no file, for a pattern that holds a
-      line break, and for a column with a value or a pattern whose description,
-      values or pattern hold the text #@values: or #@pattern:. The table shall
-      hold no rule: the collection read back shall have none.
+      line break, and for a column whose description, values or pattern hold the
+      text #@values: or #@pattern:, a column that has only the description
+      included. The table shall hold no rule: the collection read back shall have
+      none.
     risk: high
     category: integrity
     covers: [export_specs_table, columns_specs_from_word]

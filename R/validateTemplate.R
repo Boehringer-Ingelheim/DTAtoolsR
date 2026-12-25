@@ -1771,6 +1771,7 @@
   rows <- c(rows, .dta_template_check_bindings(path, id, version, ds_body, index_df))
   opts <- def[["options"]] %||% list()
   if (is.list(opts)) {
+    rows <- c(rows, .dta_template_check_entry_ids(path, "dta_dataset_template", id, version, list(option = opts)))
     for (opt in opts) {
       for (p in .dta_template_option_targets(opt)) {
         root <- strsplit(p, "\\.")[[1]][[1]]
@@ -2239,8 +2240,8 @@
 #' `vocab_slot_invalid`, `instantiate_failed`, `values_from_pattern`,
 #' `values_from_invalid`, `values_from_terms_invalid`, `dataset_missing`,
 #' `dataset_id_missing`, `dataset_field_invalid`, `entry_id_missing` (an option,
-#' a party slot or a vocabulary slot of a creation template without an `id`,
-#' which is dropped when the template is used), `column_spec_invalid` (a
+#' a party slot or a vocabulary slot without an `id`, which is dropped when the
+#' template is used), `column_spec_invalid` (a
 #' column of a dataset template that `DTAColumnSpec()` rejects, such as an
 #' example longer than its declared length), `vocabulary_invalid`,
 #' `vocabulary_extends_failed` (an inheritance cycle or a chain that is too long,

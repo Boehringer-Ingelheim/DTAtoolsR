@@ -1460,15 +1460,15 @@ test_that("OQ-TMPL-135 | token_unknown is a warning once per file and distinct p
     '    - {id: C, type: SAS Char, values: "${study.id}"}',
     '    - {id: D, type: SAS Char, values: "${study.protocol_id_underscore}"}'
   ))
-  # Both creation templates set the study identity in base metadata, so the
-  # study placeholders in their titles have a value (see OQ-TMPL-137 for one
-  # that has none).
+  # Both creation templates set the study identity and the version in base
+  # metadata, so the placeholders in their titles have a value (see OQ-TMPL-137
+  # and OQ-TMPL-193 for templates that set none).
   tmpl_put(root, "templates/typo_ct.dta-template.yaml", c(
     "kind: dta_creation_template", "id: typo_ct", 'version: "1.0"',
     "base:", "  metadata:",
     '    title: "${today} ${version} ${study.id} ${study.protocol_id}"',
     '    header: "${studyid}"',
-    "    study: {id: S-1, protocol_id: P-1}",
+    "    study: {id: S-1, protocol_id: P-1}", '    version: "2.0"',
     "datasets:", "  - id: ds1", "    type: tabular",
     "    files: {filename: x.csv, type: csv}",
     "    columns:", "      - {id: COL1, type: SAS Char}"
@@ -1478,7 +1478,7 @@ test_that("OQ-TMPL-135 | token_unknown is a warning once per file and distinct p
     "base:", "  metadata:",
     '    title: "${today} ${version} ${study.id} ${study.protocol_id}"',
     '    header: "${study.id_underscore} ${study.protocol_id_underscore}"',
-    "    study: {id: S-1, protocol_id: P-1}",
+    "    study: {id: S-1, protocol_id: P-1}", '    version: "2.0"',
     "datasets:", "  - id: ds1", "    type: tabular",
     "    files: {filename: x.csv, type: csv}",
     "    columns:", "      - {id: COL1, type: SAS Char}"

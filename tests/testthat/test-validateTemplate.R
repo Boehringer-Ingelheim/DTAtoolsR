@@ -3599,3 +3599,18 @@ test_that("${version} in the metadata of a template that sets no version is vers
     write(c("options:", "  - {id: v, type: text, target: metadata.version}")), "version_token_unanswered"
   )
 })
+
+test_that("an option of a dataset template without an id is an entry_id_missing error", {
+  dir <- withr::local_tempdir()
+  writeLines(
+    c(
+      "kind: dta_dataset_template", "id: no_option_id", "version: \"1.0\"",
+      "options:", "  - {type: text, target: dataset.columns.A.values, default: X}",
+      "dataset:", "  id: ds1", "  type: tabular", "  files: {filename: x.csv, type: csv}",
+      "  columns:", "    - {id: A, type: SAS Char}"
+    ),
+    lib_file(dir, "no_option_id.dta-dataset-template.yaml")
+  )
+  rows <- expect_code_row(validate_template(dir), "entry_id_missing", "error")
+  expect_equal(nrow(rows), 1L)
+})

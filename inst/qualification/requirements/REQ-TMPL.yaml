@@ -1524,7 +1524,9 @@ requirements:
       mistyped ${studyid} stays in the document as literal text and makes a
       file name pattern match nothing). The six known placeholders shall
       give no row, except ${version} inside a dataset, where it is not filled
-      in and shall be reported as token_unknown too. A creation template that
+      in and shall be reported as token_unknown too, and a placeholder that
+      nothing in the template gives a value: ${version} in the metadata
+      (REQ-TMPL-087) and the study placeholders as follows. A creation template that
       uses ${study.id} or ${study.id_underscore} (study id), or
       ${study.protocol_id} or ${study.protocol_id_underscore} (protocol id), in
       its own definition or in a
