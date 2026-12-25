@@ -413,13 +413,13 @@ test_that("OQ-CONT-031 | trailing all-blank text rows are counted from the file'
   }
 
   # A V8 count the bytes cannot hold is ignored: three one-character rows are
-  # written and the header's count (bytes 49-64 of the OBSV8 record) is replaced
+  # written and the header's count (bytes 49-63 of the OBSV8 record) is replaced
   # by 100 000 000, and by a placeholder 0. Expected: the three rows written.
   for (cnt in c("100000000", "0")) {
     p <- xp_file(data.frame(A = c("x", "y", "z"), stringsAsFactors = FALSE), version = 8)
     b <- readBin(p, "raw", file.size(p))
     at <- grepRaw("OBSV8   HEADER RECORD!!!!!!!", b, fixed = TRUE)
-    b[(at + 28L):(at + 43L)] <- charToRaw(formatC(cnt, width = 16))
+    b[(at + 28L):(at + 42L)] <- charToRaw(formatC(cnt, width = 15))
     writeBin(b, p)
     qa_step(
       sprintf("a V8 header that states %s rows for three written is ignored: the three rows are read", cnt),
@@ -441,6 +441,20 @@ test_that("OQ-CONT-031 | trailing all-blank text rows are counted from the file'
     "a V8 header that states 1 row for three rows of 100 characters written is ignored: the three rows are read",
     long,
     as.data.frame(DTAtools::read_file(DTAtools::DTAFileXPT("ae.xpt"), p))$A
+  )
+
+  # The count is 15 characters long: the zeros some writers put after it are not
+  # part of it. Four rows of 7 bytes, the last two blank, of a file whose count
+  # is written "4", 14 blanks, 15 zeros.
+  p <- xp_file(written(5), version = 8)
+  b <- readBin(p, "raw", file.size(p))
+  at <- grepRaw("OBSV8   HEADER RECORD!!!!!!!", b, fixed = TRUE)
+  b[(at + 28L):(at + 57L)] <- charToRaw(paste0(formatC("4", width = -15), strrep("0", 15)))
+  writeBin(b, p)
+  qa_step(
+    "a V8 count written left-justified with zeros after it is read as 4: the two blank rows are kept",
+    c("S1", "S2", NA, NA),
+    as.data.frame(DTAtools::read_file(DTAtools::DTAFileXPT("ae.xpt"), p))$SUBJID
   )
 
   # LIM-017: a V5 row of 4 bytes cannot be told from the padding of the last 80-byte
@@ -532,5 +546,174 @@ test_that("OQ-CONT-063 | a transport member's date variable declared R Date read
   qa_check(
     "the date text satisfies the format it was written in",
     isTRUE(validation_status(datasets(checked, "vs"))$ok)
+  )
+})
+
+# ---- transport files built byte by byte ------------------------------------------
+#
+# From "Record Layout of a SAS Version 5 or 6 Data Set in SAS Transport (XPORT)
+# Format" (SAS TS-140) and its version 8 counterpart; no writer is involved.
+# Every record is 80 bytes. An IBM number is a byte 0x40 + the count of hex
+# digits before the point, then the digits: 1 is 41 10 00.., 24000 = 0x5DC0 is
+# 44 5D C0 00..
+
+# A whole number given by its hex digits, as the 8 bytes of an IBM double.
+xp_ibm <- function(hex) {
+  digits <- substr(paste0(hex, strrep("0", 14)), 1, 14)
+  if (!nzchar(hex)) {
+    return(raw(8)) # zero is eight zero bytes
+  }
+  at <- seq(1, 13, by = 2)
+  as.raw(c(0x40 + nchar(hex), strtoi(substring(digits, at, at + 1), 16L)))
+}
+
+xp_text <- function(x, width) charToRaw(formatC(x, width = -width))
+
+# `vars`: a list of list(name, type (1 number, 2 text), length, format, width).
+# `obs`: the raw observation bytes, padded here with blanks to 80. `count`: the
+# V8 count field with what follows it, 32 characters.
+xp_build <- function(path, vars, obs, version = 5, count = strrep("0", 30), pad = TRUE) {
+  v8 <- version == 8
+  u2 <- function(n) as.raw(c(n %/% 256, n %% 256))
+  header <- function(v5, v8_name, tail) {
+    xp_text(sprintf("HEADER RECORD*******%-8sHEADER RECORD!!!!!!!%s", if (v8) v8_name else v5, tail), 80)
+  }
+  stamp <- "01JAN26:00:00:00"
+  zeros <- strrep("0", 30)
+  namestr <- function(v) {
+    out <- c(
+      u2(v$type), u2(0), u2(v$length), u2(1),
+      xp_text(v$name, 8), xp_text("", 40), xp_text(v$format, 8), u2(v$width), u2(0),
+      raw(4), xp_text("", 8), raw(8),
+      if (v8) c(xp_text(v$name, 32), raw(20)) else raw(52)
+    )
+    stopifnot(length(out) == 140)
+    out
+  }
+  blanks <- function(n) rep(as.raw(0x20), -n %% 80)
+  names <- unlist(lapply(vars, namestr))
+  bytes <- c(
+    header("LIBRARY", "LIBV8", zeros),
+    xp_text(paste0("SAS     SAS     SASLIB  9.4     X64_10HO", strrep(" ", 24), stamp), 80),
+    xp_text(stamp, 80),
+    header("MEMBER", "MEMBV8", "000000000000000001600000000140"),
+    header("DSCRPTR", "DSCPTV8", zeros),
+    if (v8) {
+      xp_text(paste0("SAS     ", formatC("X", width = -32), "SASDATA 9.4     X64_10HO", stamp), 80)
+    } else {
+      xp_text(paste0("SAS     X       SASDATA 9.4     X64_10HO", strrep(" ", 24), stamp), 80)
+    },
+    xp_text(stamp, 80),
+    header("NAMESTR", "NAMSTV8", sprintf("000000%04d%s", length(vars), strrep("0", 20))),
+    names, blanks(length(names)),
+    header("OBS", "OBSV8", count),
+    obs, if (pad) blanks(length(obs))
+  )
+  writeBin(bytes, path)
+  path
+}
+
+# One observation of ID (text, 4 characters) and N (a number given in hex).
+xp_row <- function(id, hex) c(xp_text(id, 4), xp_ibm(hex))
+XP_NUMBER <- list(name = "N", type = 1, length = 8, format = "", width = 0)
+XP_ID_N <- list(list(name = "ID", type = 2, length = 4, format = "", width = 0), XP_NUMBER)
+# The V8 count: 15 characters, right-justified, then blanks.
+xp_count <- function(n) paste0(formatC(n, width = 15), strrep(" ", 17))
+xp_built <- function(..., env = parent.frame()) xp_build(file.path(qa_tempdir(env), "ae.xpt"), ...)
+xp_read <- function(p) as.data.frame(DTAtools::read_file(DTAtools::DTAFileXPT("ae.xpt"), p))
+# The refusal of a file: its class and text, or what was read instead.
+xp_refused <- function(p) {
+  e <- tryCatch(
+    {
+      n <- nrow(xp_read(p))
+      sprintf("read as %d rows", n)
+    },
+    error = function(e) e
+  )
+  list(
+    class = inherits(e, "dta_xpt_read_error"),
+    text = if (inherits(e, "condition")) gsub("\\s+", " ", conditionMessage(e)) else e
+  )
+}
+xp_expect_refused <- function(what, p, text) {
+  r <- xp_refused(p)
+  qa_check(sprintf("%s: refused with class dta_xpt_read_error", what), r$class, r$text)
+  qa_check(sprintf("%s: the message says '%s'", what, text), grepl(text, r$text, fixed = TRUE), r$text)
+}
+
+test_that("OQ-CONT-071 | a transport file with zero bytes in its text, or a rest that is not blank, is refused instead of read as rows | REQ-CONT-036", {
+  # 20 observations of 12 bytes are 240 bytes, three whole 80-byte records:
+  # observation 11 starts at byte 121, and what is appended starts observation 21.
+  ids <- sprintf("S%03d", 1:20)
+  obs <- unlist(lapply(ids, xp_row, hex = "1"))
+  specs <- DTAtools::DTAColumnSpecCollection(columns = list(
+    ID = DTAtools::DTAColumnSpec(id = "ID", type = "SAS Char", nullable = TRUE),
+    N = DTAtools::DTAColumnSpec(id = "N", type = "SAS Num", nullable = TRUE)
+  ))
+  dta <- cont_of(cont_tab("ae", list(DTAtools::DTAFileXPT("ae.xpt")), specs))
+  for (v in list(list(5, strrep("0", 30)), list(8, xp_count("20")))) {
+    label <- function(x) sprintf("version %d, %s", v[[1]], x)
+    whole <- xp_read(xp_built(XP_ID_N, obs, v[[1]], v[[2]]))
+    qa_step(label("the whole file: the 20 identifiers"), ids, whole$ID)
+    qa_step(label("the whole file: 20 ones"), rep(1, 20), whole$N, tolerance = 0)
+    appended <- xp_built(XP_ID_N, c(obs, raw(800)), v[[1]], v[[2]])
+    xp_expect_refused(label("800 zero bytes appended"), appended, "zero byte in row 21")
+    r <- cont_run(dta, appended, exdir = cont_exdir("OQ-CONT-071"))
+    qa_check(label("a delivery of that file, all columns nullable, loads nothing"), is.null(r$result))
+    xp_expect_refused(
+      label("the second half overwritten with zero bytes"),
+      xp_built(XP_ID_N, replace(obs, 121:240, as.raw(0)), v[[1]], v[[2]]), "zero byte in row 11"
+    )
+    xp_expect_refused(
+      label("one zero byte inside the identifier of row 2"),
+      xp_built(XP_ID_N, replace(obs, 14, as.raw(0)), v[[1]], v[[2]]), "Variable number 1, a character variable, holds a zero byte in row 2"
+    )
+  }
+
+  # Cut after two records: 160 bytes are 13 observations and 4 bytes of the next.
+  xp_expect_refused(
+    "a version 5 file cut inside a row", xp_built(XP_ID_N, obs[1:160]),
+    "4 bytes that are not all blank follow row 13"
+  )
+})
+
+test_that("OQ-CONT-072 | numeric zeros and blank padding are read, and zero bytes past the rows a version 8 header announces are refused | REQ-CONT-036", {
+  # The number 0 is stored as eight zero bytes; 24000 is 0x5DC0.
+  obs <- c(xp_row("S1", "1"), xp_row("", ""), xp_row("S3", "5DC0"))
+  for (extra in c(0, 800)) {
+    t <- xp_read(xp_built(XP_ID_N, c(obs, rep(as.raw(0x20), extra))))
+    qa_step(sprintf("%d blanks appended: the identifiers", extra), c("S1", NA, "S3"), t$ID)
+    qa_step(sprintf("%d blanks appended: the numbers, the zero included", extra), c(1, 0, 24000), t$N, tolerance = 0)
+  }
+
+  # Ten numbers fill one record of 80 bytes.
+  ones <- rep(xp_ibm("1"), 10)
+  qa_step(
+    "a version 8 file of ten numbers reads as ten ones", rep(1, 10),
+    xp_read(xp_built(list(XP_NUMBER), ones, 8, xp_count("10")))$N,
+    tolerance = 0
+  )
+  xp_expect_refused(
+    "160 zero bytes after them", xp_built(list(XP_NUMBER), c(ones, raw(160)), 8, xp_count("10")),
+    "announces 10 rows, and zero bytes follow the last one"
+  )
+
+  # LIM-090: zeros among further rows, and zeros under a count of 0, are read.
+  qa_step(
+    "LIM-090: ten ones, ten zeros and ten ones under a header that announces 10 rows are 30 rows", rep(c(1, 0, 1), each = 10),
+    xp_read(xp_built(list(XP_NUMBER), c(ones, raw(80), ones), 8, xp_count("10")))$N,
+    tolerance = 0
+  )
+  qa_step(
+    "LIM-090: 80 zero bytes under a header that announces 0 rows are ten zeros", rep(0, 10),
+    xp_read(xp_built(list(XP_NUMBER), raw(80), 8, xp_count("0")))$N,
+    tolerance = 0
+  )
+
+  # LIM-090: a version 5 file announces nothing, so ten more zeros are read.
+  qa_step(
+    "LIM-090: a version 5 file of numbers with 80 zero bytes appended reads ten further zeros", rep(c(1, 0), each = 10),
+    xp_read(xp_built(list(XP_NUMBER), c(ones, raw(80))))$N,
+    tolerance = 0
   )
 })

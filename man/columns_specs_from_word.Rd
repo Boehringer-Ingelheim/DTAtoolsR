@@ -87,7 +87,9 @@ word \code{or} or \code{oder} lists both choices and is no answer (\code{Y / N},
 space only (\verb{Yes No please select one}), or stands elsewhere with no other
 word after it (\verb{Y, N}, \verb{Yes and No}, \verb{Yes __ No __}, \code{Yes (Y) / No (N)}, but
 not \verb{Yes (no date if ongoing)}), unless in a bracketed remark of two or more
-words that does not begin with \code{or} (\verb{Yes (if DTHFL = N)}), and one that
+words that does not begin with \code{or} and holds no slash, bar, underscore or
+word of the first word's own list (\verb{Yes (if DTHFL = N)}, but not
+\code{Yes (Y / N)}), and one that
 holds a question mark, \code{TBA}, \code{TBC}, \code{TBD}, \verb{to be confirmed} (\code{decided},
 \code{determined}), \verb{please select} (\code{choose}, \code{tick}, \code{delete}) or \verb{delete as appropriate} (\code{applicable}). An empty cell
 leaves it unset; any other text aborts with a \code{dta_word_import_error} naming
