@@ -471,3 +471,16 @@ test_that("an lz4 file is scanned as what it holds, on both routes", {
     expect_identical(csp_values(csp_load(path, c("ID", "V"), stream))$ID, c("A1", "A2"))
   }
 })
+
+test_that("a fault in the first line is also a header that cannot be read", {
+  refusal <- function(bytes, stream) {
+    tryCatch(csp_load(csp_file("h.csv", bytes), c("ID", "V"), stream), error = function(e) e)
+  }
+  header <- list(c(as.raw(0), charToRaw("ID,V\nA1,x\n")), charToRaw("ID,\"V\"y\nA1,x\n"), charToRaw("ID,\"V\nA1,x\n"))
+  body <- list(c(charToRaw("ID,V\nA1,x"), as.raw(0), charToRaw("\n")), charToRaw("ID,V\nA1,\"x\"y\n"), charToRaw("ID,V\nA1,\"x\n"))
+  for (stream in csp_routes) {
+    for (bytes in header) expect_s3_class(refusal(bytes, stream), "dta_header_unreadable")
+    for (bytes in body) expect_false(inherits(refusal(bytes, stream), "dta_header_unreadable"))
+    for (bytes in body) expect_s3_class(refusal(bytes, stream), "error")
+  }
+})

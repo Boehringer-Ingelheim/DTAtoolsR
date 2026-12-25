@@ -78,8 +78,9 @@ dta_byte_source <- function(path) {
 #' @return A list with `records` (header included), `open` (the last record has
 #'   no line end), `unterminated`, `after_quote` and `nul` (byte position of the
 #'   first closing quote that is followed by more text, and of the first 0x00
-#'   byte; `NA` when there is none) and `cut` (for each of `blocks`, whether a
-#'   block of that size would start on a quoted CR LF's LF).
+#'   byte; `NA` when there is none), `cut` (for each of `blocks`, whether a
+#'   block of that size would start on a quoted CR LF's LF) and `head_end`
+#'   (byte position of the first line end outside quotes, `NA` without one).
 #' @keywords internal
 dta_scan_delim <- function(path, delim = ",", quote = "\"", blocks = integer(0), chunk = 8 * 1048576,
                            source = path, max_line = max(`__DTAtools_max_line__`, 2 * blocks)) {
@@ -97,6 +98,7 @@ dta_scan_delim <- function(path, delim = ",", quote = "\"", blocks = integer(0),
   open <- FALSE
   after_quote <- NA_real_
   nul <- NA_real_
+  head_end <- NA_real_ # where the first line ends
   cut <- logical(length(blocks))
   base <- 0 # position of the piece's first byte in the stream
 
@@ -197,6 +199,7 @@ dta_scan_delim <- function(path, delim = ",", quote = "\"", blocks = integer(0),
       if (length(inner)) mark_cuts(base + inner - 1, base, base + n)
     }
     ends <- nl[!is_in]
+    if (is.na(head_end) && length(ends)) head_end <<- base + ends[[1L]]
     # A line end closes a record unless the byte before it is a line end too.
     before <- ends - 1L
     before <- before[before > 0L]
@@ -254,7 +257,7 @@ dta_scan_delim <- function(path, delim = ",", quote = "\"", blocks = integer(0),
   }
   list(
     records = records, open = open, unterminated = inside,
-    after_quote = after_quote, nul = nul, cut = cut
+    after_quote = after_quote, nul = nul, cut = cut, head_end = head_end
   )
 }
 
@@ -277,6 +280,10 @@ dta_block_candidates <- function() {
 dta_scan_file <- function(path, delim = ",", quote = "\"", source = path, blocks = dta_block_candidates()) {
   scan <- dta_scan_delim(path, delim = delim, quote = quote, blocks = blocks, source = source)
 
+  # A fault in the first line is also a header that cannot be read.
+  in_header <- function(at) {
+    if (is.na(scan$head_end) || isTRUE(at <= scan$head_end)) "dta_header_unreadable"
+  }
   if (!is.na(scan$nul)) {
     at <- dta_format_count(scan$nul)
     cli::cli_abort(
@@ -285,7 +292,7 @@ dta_scan_file <- function(path, delim = ",", quote = "\"", source = path, blocks
         "x" = "The first one is at byte {at}.",
         "i" = "This is usually a damaged or binary file, or a wide encoding declared as a narrow one."
       ),
-      class = "dta_nul_byte", path = source
+      class = c("dta_nul_byte", in_header(scan$nul)), path = source
     )
   }
   if (!is.na(scan$after_quote) || scan$unterminated) {
@@ -300,7 +307,7 @@ dta_scan_file <- function(path, delim = ",", quote = "\"", source = path, blocks
         "x" = "{why}",
         "i" = "A quote inside a quoted value is written twice; a value that holds one is quoted as a whole."
       ),
-      class = "dta_quote_malformed", path = source
+      class = c("dta_quote_malformed", in_header(scan$after_quote)), path = source
     )
   }
 

@@ -32,8 +32,9 @@ quoting.}
 A list with \code{records} (header included), \code{open} (the last record has
 no line end), \code{unterminated}, \code{after_quote} and \code{nul} (byte position of the
 first closing quote that is followed by more text, and of the first 0x00
-byte; \code{NA} when there is none) and \code{cut} (for each of \code{blocks}, whether a
-block of that size would start on a quoted CR LF's LF).
+byte; \code{NA} when there is none), \code{cut} (for each of \code{blocks}, whether a
+block of that size would start on a quoted CR LF's LF) and \code{head_end}
+(byte position of the first line end outside quotes, \code{NA} without one).
 }
 \description{
 Reads the decompressed bytes once, in bounded memory, and follows the quoting

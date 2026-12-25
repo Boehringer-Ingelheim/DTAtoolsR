@@ -530,10 +530,11 @@ method(`[`, DTA) <- function(x, i) {
 #' A file that does not exist is refused with a condition of class
 #' \code{dta_file_not_found}; a delimited file whose first lines hold no usable
 #' header (a binary file, an empty one, a row of the wrong width among the first
-#' rows, repeated names) with \code{dta_header_unreadable}; and a compressed
+#' rows, repeated names) with \code{dta_header_unreadable}, which a \code{0x00}
+#' byte or a malformed quote in the first line carries as well; and a compressed
 #' archive that ends before its data does with \code{dta_archive_truncated}, by
-#' \code{load_file()} when it reads the file into memory and by
-#' \code{\link{check}()} when the scan of a lazy table reaches the cut. Arrow's
+#' \code{load_file()} on both routes, and by \code{\link{check}()} when the file
+#' of a lazy table was delivered again cut short. Where Arrow refused the file, its
 #' message is the condition's \code{parent}. Match on the class, not on the
 #' message. A row of the wrong width further down a file is refused without a
 #' class of its own.

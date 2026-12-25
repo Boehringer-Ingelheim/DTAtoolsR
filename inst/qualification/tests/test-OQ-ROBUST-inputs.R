@@ -577,11 +577,15 @@ test_that("OQ-ROBUST-015 | an error raised for a user carries a package class a 
       "dta_archive_truncated" %in% classes_of(run)
     )
   }
-  # The streamed archive opens on its first block, which is whole: it is check()
-  # that meets the cut, and the class is the same there.
-  qa_step(
-    "a streamed archive cut short is refused by check()",
-    "check()", ri_run(cut, "always")$refused_at
+  # A load scans the whole file, streamed too. check() meets a cut when the
+  # archive is delivered again cut short after it was loaded.
+  later <- ri_archive(qa_tempdir(), 20000L)
+  loaded <- ri_load(later$whole, "always")
+  file.copy(later$truncated, later$whole, overwrite = TRUE)
+  cut_later <- tryCatch(check(loaded, persist = FALSE, quiet = TRUE), error = function(e) e)
+  qa_check(
+    "a streamed archive cut short after it was loaded is refused by check()",
+    inherits(cut_later, "dta_archive_truncated")
   )
 
   qa_check(

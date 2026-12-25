@@ -599,12 +599,12 @@ test_that("OQ-VAL-065 | validate_table() refuses a lazy table instead of passing
     )
   }
   other_rules <- list(
-    rule_check_range = DTARuleFactory("r", "col_range", columns = "V", min = 1, max = 2),
-    rule_check_col_condition = DTARuleFactory(
+    range = DTARuleFactory("r", "col_range", columns = "V", min = 1, max = 2),
+    condition = DTARuleFactory(
       "c", "col_condition",
       condition = list(ID = list(equals = "A1")), then = list(V = list(empty = FALSE))
     ),
-    rule_check_group_condition = DTARuleGroupCondition(
+    group = DTARuleGroupCondition(
       id = "g", group_by = "ID",
       conditions = list(a = list(V = list(equals = "x")), b = list(V = list(equals = "y"))),
       constraints = list(list(type = "mutually_exclusive", left = "a", right = "b"))
@@ -612,9 +612,9 @@ test_that("OQ-VAL-065 | validate_table() refuses a lazy table instead of passing
   )
   for (case in names(tables)[1:2]) {
     table <- tables[[case]]
-    for (name in names(other_rules)) {
-      qa_step(paste0(name, "(): ", case), "dta_lazy_table_refused", refused(match.fun(name)(other_rules[[name]], table)))
-    }
+    qa_step(paste("rule_check_range():", case), "dta_lazy_table_refused", refused(rule_check_range(other_rules$range, table)))
+    qa_step(paste("rule_check_col_condition():", case), "dta_lazy_table_refused", refused(rule_check_col_condition(other_rules$condition, table)))
+    qa_step(paste("rule_check_group_condition():", case), "dta_lazy_table_refused", refused(rule_check_group_condition(other_rules$group, table)))
     qa_step(paste("apply_rules():", case), "dta_lazy_table_refused", refused(apply_rules(list(unique_id), table, verbose = FALSE)))
     qa_step(paste("validate_rules():", case), "dta_lazy_table_refused", refused(validate_rules(with_rule, table)))
     qa_step(paste("rule_check_unique():", case), "dta_lazy_table_refused", refused(rule_check_unique(unique_id, table)))
