@@ -1,8 +1,4 @@
-utils::globalVariables(c(
-  "Format", "nullable", "description", "id",
-  "instancePath", "keyword", "columnspec", "data", ".", ".n",
-  "Name", "Role"
-))
+utils::globalVariables(c(".n", "Name", "Role"))
 
 .onLoad <- function(...) {
   S7::S7_on_load()

@@ -4,18 +4,22 @@
 \alias{.tv_protect_braces}
 \title{Write a value's braces as private-use stand-ins, and put them back}
 \usage{
-.tv_protect_braces(x)
+.tv_protect_braces(x, nonce)
 }
 \arguments{
 \item{x}{A placeholder value.}
+
+\item{nonce}{Character. This export's nonce, from \code{\link[=.tv_block_nonce]{.tv_block_nonce()}}.}
 }
 \value{
 \code{x}, with its braces replaced (or restored).
 }
 \description{
-\code{.tv_protect_braces()} replaces \verb{\{} and \verb{\}} in a character value with U+E000
-and U+E001, two code points from the Unicode Private Use Area that no
-placeholder grammar matches and no real document text uses.
+\code{.tv_protect_braces()} replaces \verb{\{} and \verb{\}} in a character value with the two
+stand-ins of \code{\link[=.tv_brace_stand_ins]{.tv_brace_stand_ins()}}, which no placeholder grammar matches.
+Each holds this export's nonce, so a private-use character that the template
+or a value itself holds (a symbol font's glyph, say) is not a stand-in and
+stays as it is.
 \code{\link[=.tv_expand_regions]{.tv_expand_regions()}} protects every dataset value it substitutes into a
 region copy, and \code{\link[=.tv_restore_braces_in_xml]{.tv_restore_braces_in_xml()}} restores them once every
 later pass has run. Non-character values are returned unchanged.

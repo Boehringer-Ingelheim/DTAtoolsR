@@ -410,7 +410,7 @@ column and an undeclared extra column are both errors. Declare every column.
 
 | Key | Notes |
 | --- | --- |
-| `id` | **required**, exact header text, unique. Spaces and punctuation are allowed between characters (`Subject ID`, `Visit Date (UTC)`, `Dose mg/kg`); no space at the start or end, and no whitespace other than spaces between characters (tabs, line breaks and other whitespace such as an ideographic space are refused). See *Column ids* below. |
+| `id` | **required**, exact header text, unique. Spaces and punctuation are allowed between characters (`Subject ID`, `Visit Date (UTC)`, `Dose mg/kg`); no space at the start or end, and no whitespace other than spaces between characters (tabs, line breaks and other whitespace such as an ideographic space are refused, and so are control characters and bytes that are not valid text). See *Column ids* below. |
 | `label` | Short human label (≤ 40 chars, SAS-label style). |
 | `description` | What the value means, its unit, origin, derivation, and when it may be blank. |
 | `type` | Always prefixed with its type system, `SAS ` or `R `. **`SAS`**: `SAS Char`, `SAS Num` (decimal), `SAS Int` (whole number), `SAS Date`, `SAS Time`, `SAS DateTime`. **`R`**: `R character`, `R numeric` (`R double` is accepted), `R integer`, `R logical`, `R Date`, `R POSIXct`, `R hms` — see *The `R` type system* below. A bare `Char` or `character` is refused. A dataset may mix the two. |

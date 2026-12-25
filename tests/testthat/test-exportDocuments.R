@@ -2516,3 +2516,48 @@ test_that("a converter's output that is not valid UTF-8 keeps the failure and it
   expect_true(all(validUTF8(err$body)))
   expect_match(err$body[[2]], "kaputt", fixed = TRUE)
 })
+
+test_that("a file extension that names another output format is refused before anything is written", {
+  dta <- create_example_DTA()
+  ds <- create_example_DTADataSetTabular(2)
+  dir <- withr::local_tempdir()
+  template <- file.path(dir, "template.docx")
+  print(officer::body_add_par(officer::read_docx(), "{DTA_TITLE}"), target = template)
+  target <- function(name) file.path(dir, name)
+  refused <- list(
+    list("a.docx", "md"), list("a.docx", "pdf"), list("a.pdf", "docx"),
+    list("a.pdf", "md"), list("a.md", "docx"), list("a.MD", "pdf"),
+    # officer writes a Word document only under its own extension.
+    list("a", "docx"), list("v1.2", "docx"), list("a.txt", "docx")
+  )
+  for (case in refused) {
+    info <- paste(case, collapse = " as ")
+    for (write in list(
+      function(...) write_dta(dta, ...), function(...) write_dataset_metadata(ds, ...)
+    )) {
+      expect_error(
+        write(target(case[[1]]), format = case[[2]], quiet = TRUE),
+        class = "dta_export_extension_mismatch", info = info
+      )
+    }
+  }
+  for (name in c("a.md", "a", "v1.2")) {
+    expect_error(
+      export_with_template(dta, template, target(name), quiet = TRUE),
+      class = "dta_export_extension_mismatch", info = name
+    )
+  }
+  # Without `format` a file without an extension is taken for docx.
+  expect_error(
+    write_dataset_metadata(ds, target("a"), quiet = TRUE),
+    class = "dta_export_extension_mismatch"
+  )
+  expect_identical(list.files(dir), "template.docx")
+
+  # The matching extension in another letter case, one that names no output
+  # format, and none at all are accepted.
+  for (name in c("b.MD", "b.txt", "b")) {
+    write_dta(dta, target(name), format = "md", quiet = TRUE)
+    expect_identical(readLines(target(name), n = 1), "# Data Transfer Agreement", info = name)
+  }
+})

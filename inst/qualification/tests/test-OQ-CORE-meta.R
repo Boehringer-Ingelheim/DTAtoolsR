@@ -20,7 +20,7 @@ qa_meta_files <- function() {
       "areas: [{area: XX, min_tests: 2}]"
     ),
     "deviations.yaml" = c(
-      "deviations: [{id: DEV-901, status: open}, {id: DEV-902, status: closed}, {id: DEV-903, status: pending}]",
+      "deviations: [{id: DEV-901, status: open}, {id: DEV-902, status: closed, closed: 2026-01-01}, {id: DEV-903, status: pending}]",
       "limitations: [{id: LIM-901}]"
     ),
     "tests/test-OQ-XX-a.R" = c(
@@ -129,10 +129,18 @@ test_that("OQ-CORE-025 | M6 fails on a covered symbol that is not exported | REQ
   qa_meta_red(qa_meta(files), "M6", "beta")
 })
 
-test_that("OQ-CORE-026 | M7 fails on an open deviation that is only mentioned, not bound | REQ-CORE-019 | tags: white-box", {
+test_that("OQ-CORE-026 | M7 fails on an open deviation that is only mentioned, not bound, or bound twice | REQ-CORE-019 | tags: white-box", {
   files <- qa_meta_files()
   files[["tests/test-OQ-XX-a.R"]][[2]] <- "  # qa_known_deviation(\"DEV-901\", TRUE)"
-  qa_meta_red(qa_meta(files), "M7", "DEV-901")
+  qa_meta_red(qa_meta(files), "M7", "DEV-901 is bound 0 times")
+
+  files <- qa_meta_files()
+  files[["tests/test-OQ-XX-b.R"]] <- c(
+    "test_that(\"OQ-XX-003 | a second binding | REQ-XX-001\", {",
+    "  qa_known_deviation(\"DEV-901\", TRUE)",
+    "})"
+  )
+  qa_meta_red(qa_meta(files), "M7", "DEV-901 is bound 2 times")
 })
 
 test_that("OQ-CORE-027 | M8 fails on a snapshot expectation anywhere in the suite | REQ-CORE-019 | tags: white-box", {
@@ -151,7 +159,7 @@ test_that("OQ-CORE-028 | M9 fails on an id used by both a deviation and a limita
 
   files <- qa_meta_files()
   files[["deviations.yaml"]][[1]] <-
-    "deviations: [{id: DEV-901, status: open}, {id: DEV-901, status: closed}]"
+    "deviations: [{id: DEV-901, status: open}, {id: DEV-901, status: closed, closed: 2026-01-01}]"
   qa_meta_red(qa_meta(files), "M9", "DEV-901")
 })
 

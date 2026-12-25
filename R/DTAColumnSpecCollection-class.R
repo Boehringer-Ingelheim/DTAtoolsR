@@ -353,26 +353,25 @@ method(rules, DTAColumnSpecCollection) <- function(x, ...) {
 import_specs_from_yaml <- function(file) {
   dta_require_spec_file(file, "YAML")
   yaml <- yaml::read_yaml(file)
+  # `[[`, not `$`: `$` would read a key `columns_draft` as `columns`.
+  columns <- yaml[["columns"]]
+  rules <- yaml[["rules"]]
 
-  if (is.null(yaml$columns)) {
+  if (is.null(columns)) {
     cli::cli_abort("YAML file must contain a 'columns' section.")
   }
 
   # Every problem at once, before any constructor stops at the first.
   dta_lint_enforce(rbind(
     dta_lint_yaml_rewritten(file),
-    lint_dta(list(columns = yaml$columns, rules = yaml$rules))
+    lint_dta(list(columns = columns, rules = rules))
   ))
 
-  columns <- yaml$columns
-
-  if (is.null(yaml$rules)) {
+  if (is.null(rules)) {
     rules <- list()
     cli::cli_alert(
       "No 'rules' section found in YAML. Proceeding without rules."
     )
-  } else {
-    rules <- yaml$rules
   }
 
   return(specs_from_list(columns, rules))
@@ -618,10 +617,10 @@ import_specs_from_json <- function(file) {
   dta_require_spec_file(file, "JSON")
   # An integer past 2^53 is another number as a double: read as its text.
   json <- jsonlite::fromJSON(file, simplifyVector = FALSE, bigint_as_char = TRUE)
-  if (is.null(json$columns)) {
+  if (is.null(json[["columns"]])) {
     cli::cli_abort("JSON file must contain a 'columns' section.")
   }
-  specs_from_list(json$columns, json$rules)
+  specs_from_list(json[["columns"]], json[["rules"]])
 }
 
 # Whether the text of a Nullable cell is one of `words` (lower case), alone or
@@ -1015,7 +1014,10 @@ if (!exists("as_json_schema", mode = "function", inherits = FALSE)) {
   as_json_schema <- new_generic("as_json_schema", "DTAColumnSpecCollection")
 }
 #' @export
-method(as_json_schema, DTAColumnSpecCollection) <- function(x) {
+method(as_json_schema, DTAColumnSpecCollection) <- function(x, additional_columns = FALSE) {
+  if (!isTRUE(additional_columns) && !isFALSE(additional_columns)) {
+    cli::cli_abort("{.arg additional_columns} must be {.code TRUE} or {.code FALSE}.")
+  }
   properties <- lapply(x@columns, as_json_schema)
 
   names(properties) <- names(x)
@@ -1028,8 +1030,13 @@ method(as_json_schema, DTAColumnSpecCollection) <- function(x) {
 
   schema <- list(
     type = "array",
-    items = list(properties = properties, required = required)
+    items = list(type = "object", properties = properties, required = required)
   )
+  if (length(properties) > 0) {
+    # A collection cannot tell that it holds the row labels of a matrix: the data
+    # columns are declared by the dataset, so the caller has to say it.
+    schema$items$additionalProperties <- additional_columns
+  }
 
   # `digits = NA` is jsonlite's "as many as a double holds" (15 significant
   # digits); its default of 4 decimal places turned a permitted value of

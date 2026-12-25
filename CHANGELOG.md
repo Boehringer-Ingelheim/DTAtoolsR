@@ -8,6 +8,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- `write_dta()`, `write_dataset_metadata()` and `export_with_template()` refuse
+  a path whose extension names another output format than the one to be written
+  (`write_dta(dta, "a.docx", format = "md")` wrote Markdown into `a.docx`), with
+  a condition of class `dta_export_extension_mismatch`. A Word document needs
+  the extension `.docx`: a path without one (`v1`, `v1.2`) is refused with the
+  same class, where it stopped with an error of the officer package.
+- A column, rule or row-label id with a control character, or with bytes that
+  are not valid text, is refused. This is a new refusal: a column id with a
+  control character matched a header that held the same one, so a delivery with
+  such a header can no longer be specified. The character cannot be seen in the
+  agreement, and a Word document drops those below U+0020 and so named another
+  column than the one checked. An id that is not valid text could match no
+  header, and hid a tab from the whitespace check.
+- `as_json_schema()` of a collection states `type: object` for a row and
+  `additionalProperties: false`, so a tool that applies the schema reports an
+  undeclared column, as `check()` does for a tabular dataset. A collection
+  without columns still allows any. For the `specs` of a matrix dataset, which
+  declare its row labels and not its data columns, pass the new argument
+  `additional_columns = TRUE`.
+- `run_qualification()` stops on a deviation register with a status other than
+  `open`, `pending` or `closed` (`Open` was read as not open and needed no
+  test), with a closing date that disagrees with the status or is no date, with
+  an entry without an id, or with an unknown key, in an entry or at the top
+  level (`Limitations:` was read as no limitations at all). Meta check M7 fails on an open deviation that is bound more than once.
+  The `resolution` of a closed deviation is part of the evidence files.
 - **`kind_unknown`, `id_missing` and `version_missing` are errors in
   `validate_template()` for a file whose name carries a template suffix.** They
   were warnings, though the app does not offer such a file (it only names it
@@ -113,6 +138,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   written, not as its neighbour. A specification holding such a 64-bit integer is not written
   to YAML or JSON (`dta_spec_number_not_writable`), where it came out as
   another number. `bit64` is now imported.
+- `{DTA_DATE}` in a Word template is no longer blank for a DTA without a date
+  whose version history dates its current version; it reads the date the
+  built-in documents print.
+- `export_with_template()` no longer turns the characters U+E000 and U+E001 of a
+  template or a value (glyphs of a symbol font) into braces.
+- An agreement clause without text reads "(not specified)" in Word documents as
+  well; it was a heading over nothing there.
+- `import_specs_from_yaml()` and `import_specs_from_json()` no longer read a key
+  that merely begins with `columns` or `rules` (`columns_draft`) as that section.
+- Qualification: section 8.2 of the report and `summary()` show for a failed
+  case what failed; they showed a warning instead when the case had raised one
+  before failing.
+- Qualification: `SUMMARY.txt` no longer counts a skipped case as executed; the
+  report lists the warnings of test cases (section 8.4), shows a missing value
+  as "(not specified)" instead of `NA`, and states that a failure to write the
+  developer suite's result file fails the run; the developer suite runs with
+  `NOT_CRAN` set, so that its `skip_on_cran()` tests run.
+- `write_table_to_file()` writes a line break inside a value as it is. On
+  Windows every line feed, inside a value too, was written with a carriage
+  return before it, so the file did not read back as the data. Rows still end
+  with a carriage return and a line feed on Windows. The message downloads of
+  the app are fixed the same way.
+- `write_table_to_file(quote = TRUE)` writes a double quote inside a value
+  twice. It was escaped with a backslash, which the readers of the package do
+  not know.
+- `write_table_to_file(append = TRUE)` is refused with a
+  `dta_append_unsupported` error. With `overwrite = TRUE` it replaced the file
+  by the appended rows alone.
+- `write_table_to_file()` arranges a table with a factor column, by the text of
+  the factor. It failed with an error of Arrow.
+- A table with import errors is refused by `write_table_to_file()` also after
+  the column with the missing value was renamed to a new name.
+- The count in that refusal adds no more earlier values than were still
+  missing when the table was typed again, and says "At most" where it adds any.
+- `write_table_to_file()` refuses a column that holds a list or a struct in a
+  cell (`dta_list_column_unwritable`). It wrote `<int>` for a list, and the
+  text inside a struct without quotes. An `arrange_by` that names no column is
+  refused with `dta_arrange_column_unknown`.
+- A time of day held as `hms` (from R, or a time column of Parquet or Arrow
+  data) is written, and shown in the report, as `HH:MM:SS`. Where the hms
+  package had not been loaded, it appeared as its number of seconds (100000 as
+  `1e+05`). DTAtools now imports hms.
+- A gzip export that fails while compressing keeps the file it was to replace.
+  It was removed before the compression started.
+- `write_table_to_file()` of a lazily held table whose file is gone stops with
+  a `dta_file_not_found` error naming the file, on every filesystem.
+- The table of failing rows of the HTML report writes a large round number as
+  `100000`, not `1e+05`.
+- `inspect()` and that table keep a date a date and a time of day a time of
+  day. Where the first finding had no such column, they showed the number of
+  days since 1970 or of seconds.
 - **A SAS transport file with a hole in it is refused instead of read as rows of
   zeros.** Zero bytes appended to an `.xpt` file, or left in it by an
   interrupted copy, were read as rows whose text is missing and whose numbers

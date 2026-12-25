@@ -16,15 +16,27 @@ as_json_schema(x, ...)
 \code{\link{DTAColumnSpecCollection}} or
 \code{\link{DTAColumnSpecStructure}} object.}
 
-\item{...}{Not used by current methods; reserved for future extensions.}
+\item{...}{For a \code{\link{DTAColumnSpecCollection}},
+\code{additional_columns}: \code{TRUE} or \code{FALSE} (the default),
+whether a row may hold columns the collection does not declare. The other
+methods take no further argument.}
 }
 \value{
 For a \code{\link{DTAColumnSpec}} or
 \code{\link{DTAColumnSpecStructure}}, a list holding that column's JSON
 Schema fragment. For a \code{\link{DTAColumnSpecCollection}}, the finished
 schema already serialised: a length-1 character vector of class
-\code{"json"}, describing an array whose \code{items} carry one property
-per column.
+\code{"json"}, describing an array whose \code{items} are objects with one
+property per column, all of them required. Another property is allowed only
+with \code{additional_columns = TRUE}. A collection without columns
+declares nothing, so its schema allows any property.
+
+The default suits a tabular dataset, where \code{\link{check}()} reports a
+column that is not declared. The \code{specs} of a
+\code{\link{DTADataSetMatrix}} hold its row labels only; its data columns
+are declared by the dataset, which the collection does not know. Pass
+\code{additional_columns = TRUE} for it: the schema then describes the row
+labels and leaves the data columns unchecked.
 }
 \description{
 Renders a column specification as JSON Schema: the type, and the length,
@@ -50,6 +62,12 @@ as_json_schema(DTAColumnSpec(id = "AGE", type = "SAS Num"))
 schema <- as_json_schema(create_example_DTAColumnSpecCollection())
 class(schema)
 substr(schema, 1, 60)
+
+# The specs of a matrix dataset declare its row labels, not its data columns.
+matrix_dta <- read_dta_from_yaml(
+  system.file("extdata", "matrix_dta.yaml", package = "DTAtools")
+)
+as_json_schema(matrix_dta[["gene_counts"]]@specs, additional_columns = TRUE)
 }
 \seealso{
 \code{\link{as_json_schema_type}()},

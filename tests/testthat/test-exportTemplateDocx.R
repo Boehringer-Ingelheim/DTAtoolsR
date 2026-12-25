@@ -108,6 +108,31 @@ test_that(".extract_template_variables is robust to empty metadata", {
   expect_equal(vars[["{PROCESS_INFORMATION}"]], "")
 })
 
+test_that("{DTA_DATE} falls back to the version-history date of the current version", {
+  # The DTA has no `date`. Its version 2.0 is dated in the history, in an entry
+  # that is not the last one, so taking simply the last entry would show.
+  meta <- DTAMetaData(
+    title = "Undated", version = "2.0",
+    version_history = list(
+      list(version = "2.0", date = as.Date("2026-11-05"), changes = "Second"),
+      list(version = "1.0", date = as.Date("2026-01-03"), changes = "First")
+    )
+  )
+  dta <- DTA(datasets = list(create_example_DTADataSetTabular(2)), metadata = meta)
+  template <- .make_template("Dated {DTA_DATE}")
+  out <- tempfile(fileext = ".docx")
+  on.exit(unlink(c(template, out), force = TRUE), add = TRUE)
+  export_with_template(dta, template, out, quiet = TRUE)
+  expect_identical(.docx_paragraphs(out), "Dated 2026-11-05")
+
+  # The agreement's own date wins, and without either there is none.
+  meta@date <- as.Date("2026-12-24")
+  dta@metadata <- meta
+  expect_identical(.extract_template_variables(dta)[["{DTA_DATE}"]], "2026-12-24")
+  dta@metadata <- DTAMetaData(title = "Undated", version = "2.0")
+  expect_identical(.extract_template_variables(dta)[["{DTA_DATE}"]], "")
+})
+
 test_that("date placeholders render in ISO 8601, not a localized month name", {
   # OWNER'S DECISION: every date in an exported document is YYYY-MM-DD.
   # .tv_scalar() used to format Date values with "%B %d, %Y", whose month name
