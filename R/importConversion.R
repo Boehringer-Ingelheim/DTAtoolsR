@@ -585,7 +585,9 @@ dta_coerce_column <- function(values, target) {
 #'   carrying the exact error count in its `"n_import_errors"` attribute).
 #'   A table with issues also carries a `"dta_import_lost"` attribute for
 #'   [write_table_to_file()]: one row per column that this or an earlier typing
-#'   of it could not read, with the number of such values and one of them.
+#'   of it could not read, with the number of such values and one of them,
+#'   whether that number is only an upper `bound`, and which of the sets of
+#'   column names in the attribute `known` the table had then (`seen`).
 #' @keywords internal
 dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_per_column = dta_import_max_rows_per_column) {
   was_arrow <- inherits(table, "Table") || inherits(table, "ArrowTabular")
@@ -627,6 +629,11 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
     column <- col_names[[i]]
     target <- targets[[i]]
 
+    # Missing before this typing, as the export refusal counts it: the values an
+    # earlier typing could not read and that are still missing are among these,
+    # and cannot be told from blanks. Counted only where there was such a value.
+    lost_before <- sum(earlier$n[earlier$column == column])
+    missing_before <- if (lost_before > 0) sum(dta_is_blank_cell(.subset2(cols, column))) else 0
     coerced <- dta_coerce_column(.subset2(cols, column), target)
 
     if (is.null(coerced)) {
@@ -667,13 +674,16 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
       reason = kept_reason,
       stringsAsFactors = FALSE
     )
+    # What an earlier typing lost in this column counts only as far as values
+    # were still missing; where some were, the count is an upper bound.
+    carried <- min(lost_before, missing_before)
     lost[[length(lost) + 1L]] <- data.frame(
       column = column,
-      # What an earlier typing lost in this column counts only as far as values
-      # are still missing. That is an upper bound where the column also holds
-      # other blanks: they cannot be told from the values lost earlier.
-      n = as.double(min(n_offending + sum(earlier$n[earlier$column == column]), sum(is.na(coerced$values)))),
+      n = as.double(n_offending) + carried,
       raw = parts[[length(parts)]]$raw[[1]],
+      bound = carried > 0,
+      # Which set of column names the table had then, to know a renamed one by.
+      seen = length(attr(earlier, "known")) + 1L,
       stringsAsFactors = FALSE
     )
   }
@@ -709,7 +719,13 @@ dta_coerce_table_to_specs <- function(table, specs, type_map = NULL, max_rows_pe
     # One row per column. The issues describe this typing only; a column an
     # earlier one could not read stays guarded in write_table_to_file().
     new <- do.call(rbind, lost)
-    attr(df, "dta_import_lost") <- rbind(earlier[!earlier$column %in% new$column, ], new)
+    kept <- rbind(earlier[!earlier$column %in% new$column, ], new)
+    # The names are stored once for all the records of one typing, not with each.
+    known <- c(attr(earlier, "known"), list(col_names))
+    used <- sort(unique(kept$seen))
+    kept$seen <- match(kept$seen, used)
+    attr(kept, "known") <- known[used]
+    attr(df, "dta_import_lost") <- kept
   }
 
   # Stamped AFTER the issues are attached, so the digest covers them. `check()`

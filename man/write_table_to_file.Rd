@@ -30,7 +30,11 @@ write_table_to_file(
 
 \item{filename}{Character. The name of the file to write to.}
 
-\item{arrange_by}{Character vector. Columns to arrange the table by. NULL, Table won't be arranged. "all" (Default) -> Table will be arranged by all columns.}
+\item{arrange_by}{Character vector. Columns to arrange the table by.
+\code{"all"} (default) arranges by all columns, \code{NULL} keeps the order
+of the rows. A factor column is sorted by its text, and text by its bytes,
+whatever the locale. A name that is not a column of the table is refused
+with a \code{dta_arrange_column_unknown} error.}
 
 \item{arrange_desc}{Logical. Whether to arrange the table in descending order. Default is FALSE.}
 
@@ -47,7 +51,9 @@ is FALSE, so a call against an existing path aborts unless \code{overwrite = TRU
 \item{quote}{Logical. Quote character and factor fields. With the default
 \code{FALSE}, a table holding a value (or column name) that contains the
 separator, a line break or a leading quote character is refused rather than
-written as a file that cannot be read back; use \code{quote = TRUE}.}
+written as a file that cannot be read back; use \code{quote = TRUE}. A
+quoted value is written as it is, its line breaks included, with a double
+quote inside it written twice.}
 
 \item{compression}{Character. Compression method, either "none" or "gzip". Default is "none".}
 
@@ -75,7 +81,11 @@ is left unchanged, and no new one is written. An encoding that writes a
 byte order mark (\code{"UTF-16"}, \code{"UTF-32"}) writes it once, at the
 start of the file.}
 
-\item{...}{Additional arguments passed to write.table.}
+\item{...}{Additional arguments passed to write.table. Rows end with a
+carriage return and a line feed on Windows and with a line feed elsewhere;
+\code{eol} sets another end. \code{qmethod} is \code{"double"} unless
+given. Name both in full. \code{append = TRUE} is refused with a
+\code{dta_append_unsupported} error: the call writes a whole file.}
 }
 \value{
 Invisibly, a list with \code{tables} (the data as written),
@@ -92,9 +102,15 @@ files for this. When \code{check()} has judged it and a file has been
 changed or removed since (its size or modification time differs), nothing is
 written and the call stops with a \code{dta_delivery_changed} error; run
 \code{check()} again. This is noticed for files on the local file system
-only.
+only. When a file of such a table cannot be read because it is gone, on any
+file system, the call stops with a \code{dta_file_not_found} error that names
+it.
 }
 \details{
+A column that holds a list or a struct in a cell (an Arrow list, binary or
+struct column) cannot be written and is refused with a
+\code{dta_list_column_unwritable} error.
+
 A typed table is refused with a \code{dta_import_values_lost} error when a
 column in which typing it left values unread (they could not be read as
 their declared type) is still in the table and still holds a missing value
@@ -103,20 +119,27 @@ would reach a different validation verdict. No file is written, and a file
 the call was to replace is left unchanged. The record does not say which
 missing value is which once a table has been edited, so a column that was
 repaired but holds another blank is refused too: remove its missing values,
-or correct the delivery and load it again. A CSV or TSV delivery loaded with
-\code{stream = "always"} keeps the delivered text of such a value, and that
-text is what is written.
+or correct the delivery and load it again. The message says how many values
+were not read; where a table was typed more than once and it cannot tell
+whether values were counted before, it says "At most". A CSV or TSV delivery
+loaded with \code{stream = "always"} keeps the delivered text of such a
+value, and that text is what is written.
 
 The record travels with the table as an attribute and names the columns, so
 it stays when values are repaired in R and when the table is typed again;
 loading the delivery again starts a new one. Until then
 \code{\link{check}()} can go on reporting repaired values as import errors.
-Renaming a column, or building a new data frame from the table, loses the
-record or part of it, and the refusal with it: for example
-\code{subset()}, \code{transform()}, \code{merge()},
-\code{dplyr::group_by()}, selecting columns of a data frame with \code{[},
-building one anew from its columns, or combining tables (at most the first
-one's record is kept).
+A column that is no longer in the table counts as renamed: the export is
+refused while a column the table did not have when it was typed holds a
+missing value. Building a new table from this one can lose the record or
+part of it, and the refusal with it: for a data frame, for example with
+\code{subset()}, \code{transform()}, \code{merge()}, \code{cbind()},
+\code{dplyr::summarise()}, selecting columns with \code{[} or building one
+anew from its columns; for an Arrow Table, with \code{dplyr::group_by()},
+\code{dplyr::distinct()}, \code{dplyr::summarise()} or \code{names<-}.
+\code{rbind()} keeps the record of its first table only. A renamed column is
+not noticed when its new name is that of another column the table had, or
+when its old name is given to another column.
 }
 \examples{
 ds <- create_example_DTADataSetTabular(2)

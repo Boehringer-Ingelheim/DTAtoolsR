@@ -64,8 +64,8 @@ values and examples), in the table \code{export_specs_table()} writes (a
 permitted value that is a number, and the Length), and in the technical
 detail of a finding in the validation report (the offending data value, the
 other values of the row, the permitted values, the constant and the bounds
-of the specification, the row numbers and the counts there). The table of
-failing rows of that report is not written by it. \code{\link[=dta_numeric_text]{dta_numeric_text()}} is the
+of the specification, the row numbers and the counts there, and the numbers in
+its table of failing rows). \code{\link[=dta_numeric_text]{dta_numeric_text()}} is the
 text a value is \emph{matched} as and keeps its own rules: a \code{pattern} of a number
 column is matched against it and not against the text a finding shows, so a
 finding that shows \code{0.3333333333333333} was matched as \code{0.333333333333333}.

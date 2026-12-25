@@ -600,10 +600,7 @@ test_that("an hms-classed vector is rendered by its units attribute, in seconds 
 })
 
 test_that("the hms namespace being loaded changes nothing", {
-  skip_if_not_installed("hms")
-  # getExportedValue(), not `hms::hms`: hms is not a declared dependency, and
-  # R CMD check flags a `::` call on an undeclared package even behind a skip.
-  value <- getExportedValue("hms", "hms")(hours = 1, minutes = 30)
+  value <- hms::hms(hours = 1, minutes = 30)
   expect_identical(dta_r_render_temporal(value, "%H:%M:%S"), "01:30:00")
   hours <- structure(1.5, class = c("hms", "difftime"), units = "hours")
   expect_identical(dta_r_render_temporal(hours, "%H:%M"), "01:30")
