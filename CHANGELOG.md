@@ -191,7 +191,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - `check()` of a query over a streamed file that had been removed, or whose
   converted copy had been cleaned up, aborted with an Arrow error; the table now
-  fails and names the file, as a streamed table does. A query over, or a union
+  fails and names the delivered file, also where only its converted copy is
+  gone. A query over, or a union
   of, deliveries in another encoding of which one had changed was judged on the
   converted copy of the old file; it now fails. Load that file again and build
   the query or union from the new table.

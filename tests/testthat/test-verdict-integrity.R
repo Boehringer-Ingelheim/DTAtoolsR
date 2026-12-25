@@ -94,7 +94,7 @@ vi_refused_union <- function(ds) {
   expect_false(validation_status(ds)$ok)
   expect_match(
     messages(ds)$message,
-    "load it under another file name, or in a new R session, and build the query or union again",
+    "load it from another folder, or in a new R session, and build the query or union again",
     fixed = TRUE
   )
 }
@@ -123,8 +123,9 @@ test_that("a union of streamed files is refused once a header changed", {
   vi_refused_union(ds)
   vi_refused_union(query)
 
-  # What the message says does help.
-  a <- vi_streamed(vi_dose(), c("WEIGHT,DOSE", "10,80"), file.path(dir, "a2.csv"))@tables[[1]]
+  # What the message says does help, under the name the specification asks for.
+  dir.create(file.path(dir, "again"))
+  a <- vi_streamed(vi_dose(), c("WEIGHT,DOSE", "10,80"), file.path(dir, "again", "a.csv"))@tables[[1]]
   expect_identical(messages(vi_check(vi_union(a, b)))$rule_id, "dose_range")
 })
 
@@ -159,6 +160,27 @@ test_that("a union keeps the settings its files were loaded with", {
   expect_false(validation_status(vi_check(ds))$ok)
 })
 
+test_that("a union is refused although the same file was also loaded without a header line", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "a.csv")
+  # Arrow names the columns of a file without a header line f0 and f1, so here
+  # both ways to open the file give the same names. Only one follows line 1.
+  specs <- vi_specs(
+    DTAColumnSpec(id = "f0", type = "SAS Num"), DTAColumnSpec(id = "f1", type = "SAS Num"),
+    rules = list(DTARuleColRange(id = "range", column = "f0", min = 0, max = 50))
+  )
+  a <- vi_streamed(specs, c("f0,f1", "10,80"), path)@tables[[1]]
+  b <- vi_streamed(specs, c("f0,f1", "20,90"), file.path(dir, "b.csv"))@tables[[1]]
+  ds <- DTADataSetTabular(id = "D", specs = specs, tables = list(u = arrow::open_dataset(list(a, b))))
+  plain <- DTADataSetTabular(id = "D", specs = specs, files = list(DTAFileCSV(filename = "a.csv", has_header = FALSE)))
+  plain <- load_file(plain, file = path, handler_index = 1, stream = "always")@tables[[1]]
+  expect_identical(names(plain), c("f0", "f1"))
+  expect_true(validation_status(vi_check(ds))$ok)
+  # f0 is 80 now; under the old names it would be 10.
+  writeLines(c("f1,f0", "10,80"), path)
+  vi_refused_union(ds)
+})
+
 test_that("a union with a converted copy is refused once the header of the other file changed", {
   dir <- withr::local_tempdir()
   path <- file.path(dir, "a.csv")
@@ -176,6 +198,32 @@ test_that("a union with a converted copy is refused once the header of the other
   expect_true(validation_status(vi_check(ds))$ok)
   a <- vi_streamed(specs, c("WEIGHT,DOSE,SITE", "10,80,x"), path)
   vi_refused_union(ds)
+})
+
+test_that("a union whose converted copy is gone names the delivered file and what helps", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "b.csv")
+  specs <- vi_specs(DTAColumnSpec(id = "SITE", type = "SAS Char"))
+  load <- function(city) {
+    writeBin(c(charToRaw(paste0("SITE\n", city)), as.raw(0xF6), charToRaw("ln\n")), path)
+    ds <- DTADataSetTabular(id = "D", specs = specs, files = list(DTAFileCSV(filename = "b.csv", encoding = "latin1")))
+    load_file(ds, file = path, handler_index = 1, stream = "always")@tables[[1]]
+  }
+  other <- vi_streamed(specs, c("SITE", "Bonn"), file.path(dir, "a.csv"))@tables[[1]]
+  union <- function(x) DTADataSetTabular(id = "D", specs = specs, tables = list(u = arrow::open_dataset(list(x, other))))
+  old <- union(load("K"))
+  expect_true(validation_status(vi_check(old))$ok)
+  # Longer, so the file is another one whatever the clock says.
+  new <- union(load("Neu-K"))
+
+  said <- messages(vi_check(old))$message
+  expect_match(said, "the converted copy of file '.*/b[.]csv' it was built over is gone")
+  expect_match(said, "load the file again and build the query or union again", fixed = TRUE)
+  expect_no_match(said, "dta_transcode", fixed = TRUE)
+  expect_true(validation_status(vi_check(new))$ok)
+
+  unlink(path)
+  expect_match(messages(vi_check(old))$message, "file '.*/b[.]csv' not found")
 })
 
 test_that("a union with a file this package did not open is refused once a header changed", {

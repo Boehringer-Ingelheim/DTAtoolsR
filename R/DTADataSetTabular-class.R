@@ -1430,6 +1430,23 @@ dta_dataset_open_key <- "dta_dataset_open"
 #' @keywords internal
 `__DTAtools_opened_files__` <- new.env(parent = emptyenv())
 
+# The delivery each converted copy was made from, by the name of the copy. The
+# transcode cache forgets a copy when the delivery is loaded again, and a union
+# built over it would then name a file the user never saw.
+#' @keywords internal
+`__DTAtools_converted_copies__` <- new.env(parent = emptyenv())
+
+#' @keywords internal
+dta_remember_copy <- function(dataset) {
+  plan <- attr(dataset, dta_dataset_transcode_key, exact = TRUE)
+  if (!is.null(plan)) {
+    for (copy in basename(dataset$files)) {
+      assign(copy, plan$path, envir = `__DTAtools_converted_copies__`)
+    }
+  }
+  dataset
+}
+
 # Opens a delivery lazily and records how. The names and the lines to skip of a
 # `Dataset` are fixed when it is opened, from the header the file has then; a
 # file replaced by one with other columns would be read under the old names.
@@ -1452,7 +1469,7 @@ dta_open_delivery <- function(handler, file, specs, column_names = NULL) {
       list(plan = plan, header = header)
     assign(path, openings, envir = `__DTAtools_opened_files__`)
   }
-  dataset
+  dta_remember_copy(dataset)
 }
 
 # The ways `source` may have been opened, each a list(plan, header): the one it
@@ -1492,7 +1509,7 @@ dta_header_moved <- function(opening) {
 dta_follow_delivery <- function(table) {
   plan <- attr(table, dta_dataset_open_key, exact = TRUE)
   if (is.null(plan)) {
-    return(dta_refresh_transcoded_dataset(table))
+    return(dta_remember_copy(dta_refresh_transcoded_dataset(table)))
   }
   if (!file.exists(plan$path) || identical(dta_source_fingerprint(plan$path), plan$fingerprint)) {
     return(table)
@@ -1504,7 +1521,7 @@ dta_follow_delivery <- function(table) {
 # have, each named by what helps. Neither can follow its delivery: a query is
 # made of the column names it was built over, and which opening of a file is in
 # a union is not known, so any that is out of date refuses it. Such an opening
-# stays on record for the session; a file with another name has none. A plain
+# stays on record for the session; the file in another folder has none. A plain
 # dataset is dealt with by dta_follow_delivery().
 #' @keywords internal
 dta_header_changed_files <- function(table) {
@@ -1516,7 +1533,7 @@ dta_header_changed_files <- function(table) {
   }, dta_lazy_sources(table))
   remedy <- vapply(changed, function(source) {
     if (is.null(attr(source, dta_dataset_open_key, exact = TRUE))) {
-      "load it under another file name, or in a new R session, and build the query or union again"
+      "load it from another folder, or in a new R session, and build the query or union again"
     } else {
       "load it again and build the query again"
     }
@@ -2400,6 +2417,12 @@ S7::method(check, DTADataSetTabular) <- function(
     # a query or a union has no signal: it is checked, and the absence reported,
     # every time.
     absent_files <- dta_missing_table_files(current_table)
+    # Of a converted copy that is gone, the delivery is what the user knows.
+    from <- vapply(basename(absent_files), function(copy) {
+      `__DTAtools_converted_copies__`[[copy]] %||% NA_character_
+    }, character(1))
+    gone_copies <- from[!is.na(from) & file.exists(from)]
+    absent_files <- ifelse(is.na(from), absent_files, from)[is.na(from) | !file.exists(from)]
     # A query stays on the converted copy it was made over: judging that copy
     # would pass the new delivery without reading it.
     outdated_copies <- dta_outdated_copy_files(current_table)
@@ -2421,6 +2444,14 @@ S7::method(check, DTADataSetTabular) <- function(
       sprintf(
         "Table '%s' cannot be read: file '%s' not found.",
         table_name, absent_files[[1]]
+      )
+    } else if (length(gone_copies) > 0) {
+      sprintf(
+        paste0(
+          "Table '%s' cannot be read: the converted copy of file '%s' it was built over is gone; ",
+          "load the file again and build the query or union again."
+        ),
+        table_name, gone_copies[[1]]
       )
     } else if (length(outdated_files) > 0) {
       sprintf(

@@ -1867,7 +1867,9 @@ limitations:
       dataset opened with the arrow package, is refused when one of its files
       was opened by load_file() or check() in this R session under a header it
       no longer has, even if the union was built from the present file: load the
-      file under another name, or in a new R session, and build the union again.
+      file from another folder, or in a new R session, and build the union again.
+      (A file under another name in the same folder does as well, unless the
+      specification names the file exactly: load_file() then refuses it.)
       A query or union whose file was replaced by one with the same column names
       keeps the number of lines above the header that was right for the first
       file.
