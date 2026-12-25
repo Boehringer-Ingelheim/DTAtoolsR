@@ -1149,6 +1149,22 @@
 }
 
 #' @keywords internal
+#' @title The Text of One Value in a Detail Panel
+#' @description
+#' A number, and the number of a `difftime`, as [dta_display_number()] writes it
+#' (`as.character()` writes the double 100000 as `1e+05`); an `hms` stays a time
+#' of day, and anything else is what `as.character()` gives.
+#' @param x One value.
+#' @return A length-1 character string.
+.report_cell_text <- function(x) {
+  # is.numeric() is FALSE for a difftime; an hms is one too.
+  if (inherits(x, "difftime") && !inherits(x, "hms")) {
+    x <- as.numeric(x)
+  }
+  if (is.numeric(x)) dta_display_number(x) else as.character(x)
+}
+
+#' @keywords internal
 #' @title Render a Data Frame as an HTML Table
 #' @description
 #' Shared table-body builder for `.report_rule_failing_rows_html()` and
@@ -1161,7 +1177,7 @@
   body_rows <- vapply(seq_len(nrow(df)), function(i) {
     cells <- vapply(names(df), function(k) {
       val <- df[[k]][i]
-      cell_text <- if (is.na(val)) "" else .report_html_escape(as.character(val))
+      cell_text <- if (is.na(val)) "" else .report_html_escape(.report_cell_text(val))
       paste0("<td>", cell_text, "</td>")
     }, character(1))
     paste0("<tr>", paste(cells, collapse = ""), "</tr>")
@@ -1264,10 +1280,9 @@
       next
     }
     # A row number, a count or a data value past 99999 is a double, which
-    # as.character() writes as 1e+05: dta_display_number() writes it in plain
-    # digits where that is at most 25 characters. (The table of failing rows is
-    # written elsewhere and does not use it.)
-    shown <- if (is.numeric(val)) dta_display_number(val) else as.character(val)
+    # as.character() writes as 1e+05: .report_cell_text() writes it in plain
+    # digits where that is at most 25 characters.
+    shown <- .report_cell_text(val)
     kv_rows <- c(kv_rows, sprintf(
       "<tr><td>%s</td><td>%s</td></tr>",
       .report_html_escape(col_name),

@@ -284,8 +284,10 @@ requirements:
       exponent up to 25 characters and with one beyond (1e-300; 2^70 written
       1180591620717411300000; 0.1 + 0.2 written 0.30000000000000004, not 0.3;
       the permitted values 100000 and 0.1 + 0.2 written 100000 and
-      0.30000000000000004, not 1e+05 and 0.3). The requirement covers a
-      finding, not the table of failing rows. The text is the number the
+      0.30000000000000004, not 1e+05 and 0.3). The table of failing rows of a
+      finding writes its numbers, and the number of a difftime value, by the
+      same rule; an hms value stays a time of day, and a date a date, also
+      where an earlier finding has no such column. The text is the number the
       double holds, so a data cell that R's parser misread is shown as the
       neighbour it became (LIM-039): the cell 8.590808 of a CSV file, read on
       Windows as the double just below the correctly rounded one, is shown

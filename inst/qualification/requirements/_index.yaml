@@ -38,7 +38,7 @@ areas:
     min_tests: 70
   - area: MATRIX
     title: Matrix datasets (type matrix)
-    min_tests: 58
+    min_tests: 59
   - area: STREAM
     title: Streaming validation and engine parity
     min_tests: 42
@@ -50,13 +50,13 @@ areas:
     min_tests: 191
   - area: EXPORT
     title: Document and data export
-    min_tests: 88
+    min_tests: 94
   - area: REPORT
     title: The standalone HTML validation report
-    min_tests: 22
+    min_tests: 23
   - area: APP
     title: The interactive application
-    min_tests: 93
+    min_tests: 96
   - area: ROBUST
     title: Error handling, integrity and isolation
     min_tests: 19

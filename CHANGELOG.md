@@ -101,6 +101,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - A larger `max_errors` takes effect on an unchanged table whose detail the
   previous check had cut. The table was skipped, so the detail stayed cut
   unless `force = TRUE` was given.
+- `write_table_to_file()` writes a line break inside a value as it is. On
+  Windows every line feed, inside a value too, was written with a carriage
+  return before it, so the file did not read back as the data. Rows still end
+  with a carriage return and a line feed on Windows. The message downloads of
+  the app are fixed the same way.
+- `write_table_to_file(quote = TRUE)` writes a double quote inside a value
+  twice. It was escaped with a backslash, which the readers of the package do
+  not know.
+- `write_table_to_file(append = TRUE)` is refused with a
+  `dta_append_unsupported` error. With `overwrite = TRUE` it replaced the file
+  by the appended rows alone.
+- `write_table_to_file()` arranges a table with a factor column, by the text of
+  the factor. It failed with an error of Arrow.
+- A table with import errors is refused by `write_table_to_file()` also after
+  the column with the missing value was renamed to a new name.
+- The count in that refusal adds no more earlier values than were still
+  missing when the table was typed again, and says "At most" where it adds any.
+- `write_table_to_file()` refuses a column that holds a list or a struct in a
+  cell (`dta_list_column_unwritable`). It wrote `<int>` for a list, and the
+  text inside a struct without quotes. An `arrange_by` that names no column is
+  refused with `dta_arrange_column_unknown`.
+- A time of day held as `hms` (from R, or a time column of Parquet or Arrow
+  data) is written, and shown in the report, as `HH:MM:SS`. Where the hms
+  package had not been loaded, it appeared as its number of seconds (100000 as
+  `1e+05`). DTAtools now imports hms.
+- A gzip export that fails while compressing keeps the file it was to replace.
+  It was removed before the compression started.
+- `write_table_to_file()` of a lazily held table whose file is gone stops with
+  a `dta_file_not_found` error naming the file, on every filesystem.
+- The table of failing rows of the HTML report writes a large round number as
+  `100000`, not `1e+05`.
+- `inspect()` and that table keep a date a date and a time of day a time of
+  day. Where the first finding had no such column, they showed the number of
+  days since 1970 or of seconds.
 - **A SAS transport file with a hole in it is refused instead of read as rows of
   zeros.** Zero bytes appended to an `.xpt` file, or left in it by an
   interrupted copy, were read as rows whose text is missing and whose numbers

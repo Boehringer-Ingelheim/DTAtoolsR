@@ -386,6 +386,18 @@ csv_formula_safe <- function(df) {
   df
 }
 
+# Writes a CSV/TSV download. The connection is binary: a text connection writes
+# every "\n" inside a value as "\r\n" on Windows. Rows end as they did there.
+write_delimited_download <- function(df, file, sep) {
+  con <- base::file(file, "wb")
+  on.exit(close(con))
+  utils::write.table(
+    df, con,
+    sep = sep, row.names = FALSE, na = "", qmethod = "double",
+    eol = if (.Platform$OS.type == "windows") "\r\n" else "\n"
+  )
+}
+
 # Format a single-line summary of datasets
 format_datasets_summary <- function(dta) {
   dta_names <- dta_dataset_names(dta)
