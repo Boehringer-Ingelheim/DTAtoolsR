@@ -26,8 +26,8 @@ column is read as text; see \code{\link[=dta_delim_reader_plan]{dta_delim_reader
 \item{na}{Character vector of strings to read as missing, or \code{NULL}
 (the default) to keep Arrow's own default (\code{c("", "NA")}) unchanged.}
 
-\item{handler}{A \code{DTAFileTabular} (or subclass) whose \code{newlines_in_values}
-and \code{encoding} apply, or \code{NULL} for the defaults.}
+\item{handler}{A \code{DTAFileTabular} (or subclass) whose \code{encoding} applies, or
+\code{NULL} for the defaults.}
 
 \item{column_names}{Character vector or \code{NULL}; see \code{\link[=dta_delim_reader_plan]{dta_delim_reader_plan()}}.}
 }

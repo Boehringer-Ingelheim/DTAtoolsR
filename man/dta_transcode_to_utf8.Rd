@@ -34,8 +34,8 @@ The file is read through a connection in blocks of
 \code{\link[=dta_transcode_block_bytes]{dta_transcode_block_bytes()}} bytes, converted with \code{\link[base:iconv]{base::iconv()}} and
 written straight back out, so what the peak cost follows is the block, not
 the file: linear time, and memory that a 100 GB delivery does not change. A
-\code{.gz} source is read through \code{\link[base:gzfile]{base::gzfile()}}, so a compressed delivery is
-never expanded on disk first.
+\code{.gz} source is decompressed as it is read (see \code{\link[=dta_byte_source]{dta_byte_source()}}), so a
+compressed delivery is never expanded on disk first.
 
 Measured rather than asserted, against a session baseline of 116 Mb: the
 172 MiB reference input peaked at 254 Mb with a 1 MiB block, 260 Mb at the
@@ -69,9 +69,11 @@ fact about how fast iconv runs and not about what the copy contains.
 A block whose bytes are not valid in the declared encoding, or which holds a
 \code{0x00} byte (no delimited file has any use for one, and it is the signature
 of a binary file or of a wide encoding declared as a narrow one), aborts the
-conversion naming the byte offset at which the trouble starts. The
-exception: \code{0x00} bytes at the very end of a piece, as at the end of a last
-line without a terminator, are dropped by \code{rawToChar()} and not reported.
+conversion naming the byte offset at which the trouble starts. A file that
+starts with a UTF-8 byte order mark is UTF-8 and is refused under any other
+declared encoding. A gzip source is decompressed as \code{\link[=dta_byte_source]{dta_byte_source()}} does,
+which refuses a truncated or damaged archive, and a conversion that did not
+take the whole file aborts with class \code{dta_read_incomplete}.
 }
 
 \section{Cost}{
@@ -84,10 +86,6 @@ for in speed, but only because the block is handed to \code{\link[base:iconv]{ba
 pieces: iconv is markedly slower on one very long string than on a vector of
 short ones (12 MB/s for a 4 MiB string, 33 MB/s for the same bytes as 64 KiB
 pieces), and converting a block whole made this the slower of the two.
-
-A gzip-compressed source is read through \code{\link[base:gzfile]{base::gzfile()}} and costs about a
-tenth more per megabyte of \emph{output} (19 MB/s decoded, from 7 MB/s of
-compressed input).
 
 Rates on another machine will differ; the shape will not. What matters for
 sizing is that the pass is linear in the file and pays nothing per column,

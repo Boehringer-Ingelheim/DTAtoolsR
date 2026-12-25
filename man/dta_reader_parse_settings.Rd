@@ -10,12 +10,11 @@ dta_reader_parse_settings(handler = NULL)
 \item{handler}{A \code{DTAFileTabular} (or subclass), or \code{NULL}.}
 }
 \value{
-A list with \code{newlines_in_values} (single logical) and \code{encoding}
-(single string).
+A list with \code{encoding} (single string).
 }
 \description{
-Pulls the two real-world parse settings off a \code{DTAFileTabular} handler, with
-the defaults that apply when there is no handler at all -- which is the case
+Pulls the parse settings off a \code{DTAFileTabular} handler, with the defaults
+that apply when there is no handler at all -- which is the case
 for the entry points that open a path directly
 (\code{dta_open_validation_dataset()}, \code{cache_as_parquet()}).
 }

@@ -504,9 +504,12 @@ newline_fixture <- function() {
   path <- file.path(tempdir(), "stream_newlines.csv")
   if (!file.exists(path) || file.size(path) < 1.5 * 1024^2) {
     half <- paste(rep("a", 45), collapse = "")
+    # A binary connection: in text mode Windows would write CR LF.
+    con <- file(path, "wb")
+    on.exit(close(con))
     writeLines(
       c("ID,PAD", sprintf('%07d,"%s\n%s"', seq_len(18000), half, half)),
-      path
+      con
     )
   }
   path
@@ -523,8 +526,8 @@ test_that("a quoted line break past the first block is one value on both paths",
   # Several blocks, and one block that covers the whole file.
   for (block in c(1024L^2, 32L * 1024L^2)) {
     withr::local_options(DTAtools.stream_block_size = block)
-    expect_identical(as.character(as.data.frame(read_file(handler, path))$PAD), written, info = block)
-    expect_identical(as.character(as.data.frame(open_file(handler, path))$PAD), written, info = block)
+    expect_identical(as.character(as.data.frame(read_file(handler, path))$PAD), written, info = format(block))
+    expect_identical(as.character(as.data.frame(open_file(handler, path))$PAD), written, info = format(block))
   }
 })
 

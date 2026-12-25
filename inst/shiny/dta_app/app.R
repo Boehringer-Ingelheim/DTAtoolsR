@@ -5723,7 +5723,7 @@ server <- function(input, output, session) {
     # cannot silently drop a `has_header` or a `quote` the user never saw, then
     # overwrite the one the form does own. dta_set_handler() drops whatever the
     # chosen type's constructor will not take, so an `any` or a `sas7bdat`
-    # handler ignores both.
+    # handler ignores the reader settings.
     # The encoding is overwritten only when its control actually reported a
     # value: an input that was never rendered reads as NULL, and taking that as
     # "blank" would clear a setting the form never showed.

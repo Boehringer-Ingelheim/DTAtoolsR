@@ -3,14 +3,14 @@
 \name{.build_file_format_table}
 \alias{.build_file_format_table}
 \title{How each tabular file is to be parsed: delimiter, header row, quoting,
-missing-value codes, encoding and embedded line breaks. These are part of
-the specification a supplier must meet, so they belong in the document.}
+missing-value codes and encoding. These are part of the specification a
+supplier must meet, so they belong in the document.}
 \usage{
 .build_file_format_table(files)
 }
 \description{
 How each tabular file is to be parsed: delimiter, header row, quoting,
-missing-value codes, encoding and embedded line breaks. These are part of
-the specification a supplier must meet, so they belong in the document.
+missing-value codes and encoding. These are part of the specification a
+supplier must meet, so they belong in the document.
 }
 \keyword{internal}

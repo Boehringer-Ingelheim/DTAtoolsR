@@ -46,9 +46,10 @@ counts and the pass/fail verdict are exact either way, and a frame whose
 in-memory head is incomplete is flagged as such.}
 
 \item{fail_fast}{Logical. Stop at the first batch that shows any problem,
-instead of scanning to the end. Answers "is this file valid?" without
-costing a full pass, which on a large file that fails early is the
-difference between seconds and hours.
+instead of scanning to the end. On a large file that fails early this saves
+parsing and checking the rest. It does not save the one pass that counts the
+rows of a delimited file before the scan (see \code{\link[=load_file]{load_file()}}, "Delimited
+text that is refused").
 
 The report is then explicitly incomplete: it carries a \code{partial_scan}
 attribute, only rules that actually failed are listed, and axes that could

@@ -448,6 +448,9 @@ test_that("a query over a Parquet file is refused once the file changes", {
   inputs <- DTAtools:::.report_inputs_df(DTA(datasets = list(d = ds), metadata = create_example_DTAMetaData()))
   expect_identical(inputs$`Size (bytes)`, "changed since validation")
 
+  # Arrow keeps a Parquet file's footer with the dataset it opened, so the new
+  # file is taken on by opening it anew.
+  ds@tables[["t"]] <- dplyr::select(arrow::open_dataset(path), ID, AGE)
   ds <- check(ds, persist = FALSE, quiet = TRUE)
   write(ds)
   expect_identical(readLines(export), c("ID\tAGE", "w\t20", "y\t19", "z\t99"))
