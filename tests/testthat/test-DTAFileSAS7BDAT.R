@@ -404,6 +404,128 @@ test_that("the normaliser blanks empty text and strips every attribute but the s
   expect_null(attributes(out$N))
 })
 
+# The SAS number of 2025-08-15 is 23968 days; of 14:30:00, 52200 seconds; of both
+# together, 23968 * 86400 + 52200 = 2070887400 seconds.
+sas_formatted <- function(value, format) {
+  x <- data.frame(X = value)
+  attr(x$X, "format.sas") <- format
+  x
+}
+
+test_that("the stored format, not haven's class, decides what a number is", {
+  dates <- c(
+    "DATE9.", "date9", "DATE", "DAY2.", "DDMMYY10.", "DDMMYYP10.", "DEUDFDD10.", "DOWNAME.",
+    "E8601DA10.", "EURDFWDX18.", "HDATE17.", "JULDAY3.", "JULIAN7.", "MINGUO8.", "MMDDYYS8.",
+    "MMYYD7.", "MONNAME3.", "MONTH2.", "MONYY7", "NENGO10.", "NLDATE20.", "NLDATEYQ6.",
+    "PDJULG4.", "QTR1.", "QTRR3.", "WEEKDATX29.", "WEEKDAY1.", "WEEKV5.", "WORDDATE18.",
+    "WORDDATX18.", "YEAR4.", "YYMM7.", "YYMMDDN8.", "YYMMN6.", "YYMON7.", "YYQ6.", "YYQRS8.",
+    "YYQZ4.", "YYWEEKU7.", "YYWEEKV7.", "YYWEEKW7.", "JNENGO21.", "JNENGOW33.1"
+  )
+  datetimes <- c(
+    "DATETIME20.", "DATETIME22.3", "DATEAMPM22.", "DATEAMPM", "MDYAMPM25.", "DTDATE9.",
+    "DTMONYY7.", "DTWKDATX29.", "DTYEAR4.", "DTYYQC6.", "B8601DN8.", "E8601DN10.",
+    "E8601DT19.", "E8601DZ20.", "E8601LX26.", "IS8601DT19.", "NLDATM30.", "NLDATMTM8.", "EURDFDT18.",
+    "DTWEEKV18.", "JNENGOT32.", "JNENGOTW52."
+  )
+  times <- c(
+    "TIME8.", "TIME11.2", "TIMEAMPM11.", "TOD8.", "HHMM5.", "HOUR2.", "MMSS5.",
+    "E8601TM8.", "B8601TZ11.", "E8601LZ14.", "NLTIME20.", "NLTIMAP10.", "NLTIMEL30.", "NLTIMEM14.", "NLTIMES11."
+  )
+  cases <- list(
+    list(formats = dates, n = 23968, iso = "2025-08-15"),
+    list(formats = datetimes, n = 2070887400, iso = "2025-08-15T14:30:00"),
+    list(formats = times, n = 52200, iso = "14:30:00"),
+    # A user-defined name that starts like a SAS one, and numeric formats.
+    list(
+      formats = c(
+        "DTYPE.", "DATEFLAG.", "DAYSV2.", "YYES.", "TIMEPT.", "NLTIMPT.",
+        # SAS writes the names of 1 to 12, 1 to 4 and 1 to 7 with these.
+        "NLSTRMON20.", "NLSTRQTR20.", "NLSTRWK20.", "BEST12.", "F8.2", "8.2", "COMMA9."
+      ),
+      n = 23968, iso = 23968
+    )
+  )
+  for (case in cases) {
+    # What haven hands over for the same SAS number: a bare number, or a class
+    # chosen by its own idea of the format, which differs between its versions.
+    handed <- list(
+      number = case$n,
+      Date = structure(case$n - 3653, class = "Date"),
+      POSIXct = as.POSIXct(case$n - 3653 * 86400, origin = "1970-01-01", tz = "UTC"),
+      hms = structure(case$n, class = c("hms", "difftime"), units = "secs")
+    )
+    for (format in case$formats) {
+      for (as in names(handed)) {
+        out <- dta_sas7bdat_normalise(sas_formatted(handed[[as]], format))
+        expect_identical(out$X, case$iso, info = paste(format, "handed over as", as))
+      }
+    }
+  }
+})
+
+test_that("the stored format is found where any version of haven keeps it", {
+  # haven 2.6.0 and later: an S7 object with a property `format`.
+  meta <- S7::new_class("meta_var_sas", properties = list(format = NULL | S7::class_character), package = NULL)
+  held <- function(format) {
+    x <- data.frame(X = structure(23968, class = c("hms", "difftime"), units = "secs"))
+    attr(x$X, "haven_meta") <- meta(format = format)
+    dta_sas7bdat_normalise(x)$X
+  }
+  expect_identical(held("YEAR4."), "2025-08-15")
+  expect_identical(held("DTYPE."), 23968)
+  # No format: the class counts. 23968 seconds are 6 h 39 min 28 s.
+  expect_identical(held(NULL), "06:39:28")
+})
+
+test_that("a format SAS writes times and datetimes with holds datetimes when a value lies beyond one day", {
+  # SAS shows only the time of day of either under these. A day is 86400 seconds.
+  for (format in c("TOD8.", "TIMEAMPM11.", "NLTIME20.", "NLTIMAP10.")) {
+    shown <- function(n) dta_sas7bdat_normalise(sas_formatted(n, format))$X
+    expect_identical(shown(c(52200, NA, 0)), c("14:30:00", NA, "00:00:00"), info = format)
+    expect_identical(shown(c(86399, -86399)), c("23:59:59", "-23:59:59"), info = format)
+    expect_identical(
+      shown(c(2070887400, NA, 0)), c("2025-08-15T14:30:00", NA, "1960-01-01T00:00:00"),
+      info = format
+    )
+    expect_identical(shown(86400), "1960-01-02T00:00:00", info = format)
+    expect_identical(shown(-86400), "1959-12-31T00:00:00", info = format)
+  }
+  # TIME shows durations: 90000 seconds are 25 hours.
+  expect_identical(dta_sas7bdat_normalise(sas_formatted(90000, "TIME8."))$X, "25:00:00")
+})
+
+test_that("a column only the format table knows is rendered under an R declaration too", {
+  shown <- function(value, format, type, ...) {
+    specs <- DTAColumnSpecCollection(columns = list(X = DTAColumnSpec(id = "X", type = type, ...)))
+    dta_sas7bdat_normalise(sas_formatted(value, format), specs)$X
+  }
+  expect_identical(shown(23968, "MONYY7.", "R Date"), "2025-08-15")
+  expect_identical(shown(2070887400, "NLDATM30.", "R POSIXct"), "2025-08-15 14:30:00")
+  misread <- structure(2070887400 - 3653, class = "Date") # haven before 2.6.0
+  expect_identical(shown(misread, "DATEAMPM22.", "R POSIXct"), "2025-08-15 14:30:00")
+  expect_identical(shown(52200, "TOD8.", "R hms"), "14:30:00")
+  expect_identical(shown(23968, "MONYY7.", "R numeric"), 23968)
+})
+
+test_that("a SAS7BDAT file with TOD, YEAR and user-defined formats is read by those formats", {
+  # delivery.sas7bdat with two format names replaced by others of the same length.
+  b <- readBin(sas_fx("delivery.sas7bdat"), "raw", 1e7)
+  swap <- function(from, to) {
+    at <- grepRaw(from, b, fixed = TRUE, all = TRUE)
+    expect_length(at, 1L)
+    b[at + seq_len(nchar(from)) - 1L] <<- charToRaw(to)
+  }
+  swap("DATETIME20", "TOD8      ")
+  swap("DATE9", "YEAR4")
+  swap("TIME8", "DTYPE")
+  p <- file.path(withr::local_tempdir(), "patched.sas7bdat")
+  writeBin(b, p)
+  t <- as.data.frame(read_file(DTAFileSAS7BDAT("patched.sas7bdat"), p))
+  expect_identical(t$VISDTM[2:4], c("2025-08-15T14:30:00", NA, "1959-12-31T23:59:59"))
+  expect_identical(t$VISDT[2:4], c("2025-08-15", NA, "1959-12-31"))
+  expect_identical(t$VISTM[2:4], c(52200, NA, 86399))
+})
+
 # ---- the same columns declared in the R vocabulary -------------------------------
 
 # delivery.sas7bdat with every column declared as an R type. The formats are
