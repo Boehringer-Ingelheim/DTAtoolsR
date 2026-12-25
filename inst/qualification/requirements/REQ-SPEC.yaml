@@ -826,10 +826,12 @@ requirements:
       refused by both rule constructors and by the import. A rule with an in or
       not_in list that holds a missing member (NULL, or an NA of any kind, in a
       vector or a list) shall, written by write_columns_to_json() and read back
-      by import_specs_from_json(), select the same rows as before; a list that
-      matches no value at all because its only members are such NA shall be
-      refused by the writer with class dta_json_export_error. The open side of
-      a range rule shall be read back as open.
+      by import_specs_from_json(), select the same rows as before, or be refused
+      by the writer with class dta_json_export_error when no JSON list does so:
+      a list that matches no value at all because its only members are such NA,
+      and one with an NA that, on a column without a type, stands for a missing
+      value in numbers and for the text NA in text. The open side of a range
+      rule shall be read back as open.
     risk: high
     category: integrity
     covers: [import_specs_from_yaml, import_specs_from_json, write_columns_to_json, DTARuleColCondition, DTARuleGroupCondition]

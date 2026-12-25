@@ -457,7 +457,7 @@
     } else {
       stats::setNames(list(op[["value"]]), as.character(op[["path"]] %||% "")[1])
     }
-    for (path in names(pairs)[startsWith(names(pairs), "metadata.")]) {
+    for (path in grep("^metadata\\.[^.]", names(pairs), value = TRUE)) {
       value <- pairs[[path]]
       if (identical(value, "__selection__")) {
         value <- c(opt[["default"]], unname(engine("dta_template_choices")(opt)))
@@ -655,7 +655,11 @@
       list(
         def[["datasets"]], def[["base"]][["datasets"]],
         lapply(def[["variants"]][["choices"]] %||% list(), function(ch) ch[["datasets"]]),
-        def[["base"]][["metadata"]][["study"]]
+        def[["base"]][["metadata"]][["study"]],
+        lapply(def[["options"]] %||% list(), function(opt) {
+          written <- .dta_template_option_metadata(opt)
+          written[names(written) == "study"]
+        })
       )
     }
     if ("${version}" %in% .dta_template_unknown_tokens(bodies, setdiff(known, "${version}"))) {

@@ -667,52 +667,78 @@ dta_json_open_sides <- function(rules) {
   })
 }
 
-# The members of an `in` or `not_in` list for JSON, whose only missing member is
-# `null`. An NA of a specification built in R is written as what it does on a
-# column specified as `spec`: `null` when it matches a missing value there.
-# An NA in a list does not always: a logical one (YAML `.na`) stands for the text
-# "NA" on a text column, and for nothing on a date or a time, where it is left out.
+# The members of an `in` or `not_in` list of the column `spec` for JSON, whose only
+# missing member is `null`. What an NA of a specification built in R selects depends
+# on its kind, on the other members and on the column: a logical one (YAML `.na`)
+# in a list stands for the text "NA" on a text column, for a missing value on a
+# numeric one, for nothing on a date. So the list is written in the form that
+# selects the same values as `value` does, and refused when there is none.
 dta_json_members <- function(value, spec) {
-  missing <- vapply(as.list(value), function(m) is.atomic(m) && length(m) == 1L && is.na(m), logical(1))
+  members <- unname(as.list(value))
+  missing <- vapply(members, function(m) is.atomic(m) && length(m) == 1L && is.na(m), logical(1))
   if (!any(missing)) {
     return(value)
   }
-  members <- unname(as.list(value))
-  if (!is.list(value)) {
-    members[missing] <- list(NULL)
-    return(members)
+  others <- members[!missing]
+  forms <- list(replace(members, missing, list(NULL)), others)
+  if (dta_type_family(spec@structure) %in% c("text", NA)) {
+    # Any other type would refuse the text "NA" when the file is read.
+    forms <- c(forms, list(replace(members, missing, "NA"), c(others, list(NULL, "NA"))))
   }
-  # A missing value of the column, as it stands in a table.
-  type <- if (is.null(spec@structure)) "" else spec@structure@type
-  cell <- switch(type,
+  probes <- dta_member_probes(others, spec)
+  selects <- function(v) {
+    lapply(probes, function(x) {
+      tryCatch(suppressWarnings(dta_condition_mask(spec@id, "in", v, x)), error = function(e) "refused")
+    })
+  }
+  wanted <- selects(value)
+  for (form in forms) {
+    if (length(form) > 0L && identical(selects(form), wanted)) {
+      return(form)
+    }
+  }
+  cli::cli_abort(
+    c(
+      "Column {.field {spec@id}}: a condition's list holds an NA that JSON cannot write.",
+      i = "It selects nothing, or what it selects depends on the data. Write {.code NULL} (YAML {.code ~}) or {.code NA_character_} for a missing value, {.code \"NA\"} for that text."
+    ),
+    class = "dta_json_export_error"
+  )
+}
+
+# Values a column can hold that tell two member lists apart: a missing one, the
+# text "NA", and each of `members` as that kind of column holds it. One vector for
+# the declared type, one for every kind when none is declared.
+dta_member_probes <- function(members, spec) {
+  text <- unlist(lapply(members, function(m) if (is.numeric(m)) dta_numeric_text(m) else as.character(m)))
+  text <- unique(c(NA, "NA", "TRUE", "FALSE", text))
+  time <- function(format) as.POSIXct(text, format = format, tz = "UTC")
+  probes <- list(
+    text = text,
+    number = c(suppressWarnings(as.numeric(text)), 0, 1),
+    logical = c(NA, TRUE, FALSE),
+    date = as.Date(text, format = "%Y-%m-%d"),
+    datetime = c(time("%Y-%m-%d %H:%M:%S"), time("%Y-%m-%dT%H:%M:%S"), time("%Y-%m-%d")),
+    time = structure(as.numeric(as.difftime(text, format = "%H:%M:%S", units = "secs")),
+      units = "secs", class = c("hms", "difftime")
+    )
+  )
+  kind <- switch(if (is.null(spec@structure)) "" else spec@structure@type,
+    Char = ,
+    character = "text",
     Num = ,
     numeric = ,
     Int = ,
-    integer = NA_real_,
-    logical = NA,
-    Date = as.Date(NA),
+    integer = "number",
+    logical = "logical",
+    Date = "date",
     DateTime = ,
-    POSIXct = as.POSIXct(NA),
+    POSIXct = "datetime",
     Time = ,
-    hms = structure(NA_real_, units = "secs", class = c("hms", "difftime")),
-    NA_character_
+    hms = "time",
+    names(probes)
   )
-  for (i in which(missing)) {
-    matches <- dta_condition_mask("", "in", c(members[!missing], members[i]), cell)
-    members[i] <- list(if (!matches) "NA")
-  }
-  # Text no such column holds would be refused when the file is read.
-  members <- members[!(missing & !is.character(cell) & !vapply(members, is.null, logical(1)))]
-  if (length(members) == 0L) {
-    cli::cli_abort(
-      c(
-        "Column {.field {spec@id}}: a condition's list holds only an NA that matches no value, which JSON cannot write.",
-        i = "Write {.code NULL} or {.code NA_character_} for a missing value."
-      ),
-      class = "dta_json_export_error"
-    )
-  }
-  members
+  probes[kind]
 }
 
 # Whether the text of a Nullable cell starts with one of `words` (lower case) as
@@ -1254,9 +1280,12 @@ write_columns_to_yaml <- function(
 #' \code{not_in} list that matches a missing value as \code{null}. A logical
 #' \code{NA} inside a list (YAML \code{.na}) does not match one on every column:
 #' on a text column it is compared, and written, as the text \code{"NA"}; on a
-#' logical, date or time column it matches nothing and is left out. A list that
-#' matches nothing at all for that reason is an error of class
-#' \code{dta_json_export_error}.
+#' logical, date or time column it matches nothing and is left out. A list
+#' that JSON cannot write so that it selects the same values is an error of class
+#' \code{dta_json_export_error}: one that matches nothing at all for that reason,
+#' or one with an \code{NA} on a column without a type, where what it matches
+#' depends on the data. Write \code{NULL} (YAML \code{~}) for a missing
+#' value.
 #' @importFrom jsonlite write_json
 #' @export
 #'

@@ -130,6 +130,26 @@ test_that("a list holding an NA applies to the same rows after JSON", {
   f <- withr::local_tempfile(fileext = ".json")
   expect_error(write_columns_to_json(rule_on("SAS Date", list(NA)), f), class = "dta_json_export_error")
   expect_false(file.exists(f))
+
+  # NULL is the missing member and NA the text "NA": both stay.
+  for (members in list(list(NULL, NA), list(NA_character_, NA))) {
+    both <- rt_json(rule_on("SAS Char", members))
+    expect_false(passes(both, NA_character_))
+    expect_false(passes(both, "NA"))
+    expect_true(passes(both, "x"))
+  }
+
+  # Without a type the data may hold numbers, where NA is a missing value, or text,
+  # where it is "NA"; JSON has no member that is both.
+  untyped <- rule_on(NULL, list(5, NA))
+  expect_false(passes(untyped, NA_real_))
+  expect_true(passes(untyped, NA_character_))
+  expect_error(write_columns_to_json(untyped, f), class = "dta_json_export_error")
+  expect_false(file.exists(f))
+  kept <- rt_json(rule_on(NULL, list(5, NULL)))
+  expect_false(passes(kept, NA_real_))
+  expect_false(passes(kept, NA_character_))
+  expect_false(passes(rt_json(rule_on(NULL, c(5, NA))), NA_real_))
 })
 
 test_that("a condition that names a column twice is refused, in R, JSON and a group", {
@@ -288,6 +308,8 @@ test_that("saving the column form unchanged changes no permitted value and no pa
   expect_identical(rt_form_column(char(values = c("a\r\nb", "c")))@values, c("a\r\nb", "c"))
   expect_identical(rt_form_column(char(examples = c(" a", "b\nc")))@examples, c(" a", "b\nc"))
   expect_identical(rt_form_column(char(description = "a\r\nb"))@description, "a\r\nb")
+  expect_identical(rt_form_column(char(description = "\n\na"))@description, "\n\na")
+  expect_identical(rt_form_column(char(values = c("", "", "b")))@values, c("", "", "b"))
   expect_null(rt_form_column(DTAColumnSpec(id = "A", type = "SAS Char"))@nullable)
   expect_identical(rt_form_column(char(pattern = "^a\nb$"))@pattern, "^a\nb$")
   expect_identical(rt_form_column(num(values = c(100000, 1)))@values, c(100000, 1))

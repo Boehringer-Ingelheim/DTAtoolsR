@@ -456,6 +456,8 @@ resolve_template_dataset_path <- function(ref, template_path) {
 #     label: "Yes"
 #   - value: "no"
 #     label: "No"
+# A bare choice may be a number or a boolean too. An entry without a value of one
+# text, number or boolean is no choice.
 dta_template_choices <- function(opt) {
   ch <- opt$choices %||% list()
   if (length(ch) == 0) {
@@ -464,9 +466,13 @@ dta_template_choices <- function(opt) {
   if (is.character(ch)) {
     return(stats::setNames(ch, ch))
   }
-  # list entries
-  vals <- vapply(ch, function(x) as.character(x$value %||% ""), character(1))
-  labs <- vapply(ch, function(x) as.character(x$label %||% x$value %||% ""), character(1))
+  text <- function(x) {
+    if (!is.atomic(x) || length(x) != 1L || is.na(x)) "" else dta_values_as_text(x)
+  }
+  ch <- unname(as.list(ch))
+  vals <- vapply(ch, function(x) text(if (is.list(x)) x[["value"]] else x), character(1))
+  labs <- vapply(ch, function(x) text(if (is.list(x)) x[["label"]]), character(1))
+  labs <- ifelse(nzchar(labs), labs, vals)
   ok <- nzchar(vals)
   stats::setNames(vals[ok], labs[ok])
 }

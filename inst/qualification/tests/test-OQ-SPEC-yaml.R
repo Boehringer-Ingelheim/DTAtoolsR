@@ -1318,6 +1318,16 @@ test_that("OQ-SPEC-075 | an unknown or repeated top-level key of a specification
   na_text@rules[[1]]@condition <- list(A = list(`in` = list("x", NA)))
   qa_step("a logical NA on a text column does not select a missing value", TRUE, valid(na_text))
   qa_step("nor does it after JSON", TRUE, valid(through(na_text)))
+  # Without a type it would depend on the data, which JSON cannot say.
+  untyped <- specs_from_list(
+    list(list(id = "A", nullable = TRUE), list(id = "B", type = "SAS Char", nullable = TRUE)),
+    list(list(
+      id = "r", type = "col_condition",
+      condition = list(A = list(`in` = list(5, NA))), then = list(B = list(empty = FALSE))
+    ))
+  )
+  qa_step("a list of 5 and a logical NA selects a missing number", FALSE, valid_number(untyped, NA_real_))
+  qa_check("on a column without a type JSON refuses it", inherits(sy_cond(through(untyped)), "dta_json_export_error"))
 
   twice <- list(A = list(less = 5), A = list(greater = 4))
   refusal <- sy_cond(DTARuleColCondition(id = "r", condition = list(A = list(greater = 0)), then = twice))

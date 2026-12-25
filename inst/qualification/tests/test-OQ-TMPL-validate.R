@@ -2229,6 +2229,14 @@ test_that("OQ-TMPL-193 | a misspelt key, a code to remove that is not there, an 
     creation("study", "Study"),
     fixed = TRUE
   ))
+  # Sound choices that are not text, and an effects_all that is no list of effects.
+  tmpl_put(root, "templates/numbers.dta-template.yaml", creation(
+    "numbers", "Numbers", "options:", "  - {id: n, type: select, choices: [1, 2], target: metadata.version}",
+    "  - {id: b, type: select, choices: [true, false], target: metadata.title}"
+  ))
+  tmpl_put(root, "templates/shapeless.dta-template.yaml", creation(
+    "shapeless", "Shapeless", "options:", "  - {id: s, type: text, target: metadata.title, effects_all: foo}"
+  ))
 
   # The reader warns about the entry it drops; the rows are what is judged here.
   result <- suppressWarnings(validate_template(root))
@@ -2245,4 +2253,5 @@ test_that("OQ-TMPL-193 | a misspelt key, a code to remove that is not there, an 
   finding("version_token_unanswered", "warning", "versionless.dta-template.yaml", "${version}")
   finding("token_unknown", "warning", "study.dta-template.yaml", "stays literal text")
   qa_step("a label and a slot to remove give no row", 0L, sum(basename(result$file) == "label.dta-template.yaml"))
+  qa_step("nor do numbers and booleans as choices", 0L, sum(basename(result$file) == "numbers.dta-template.yaml"))
 })

@@ -99,9 +99,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     (`min: 0.12345678` became `0.1234568`).
   - The missing member of `in: [x, ~]` survives the app's YAML and
     `write_columns_to_json()`; the rule used to stop applying to missing values.
-    An `NA` inside a list built in R selects the same rows after JSON; a list of
-    nothing but an `NA` that matches no value is refused
-    (`dta_json_export_error`).
+    An `NA` inside a list (YAML `.na`) selects the same rows after JSON; where no
+    JSON list does so, as for `[5, .na]` on a column without a type, the export is
+    refused (`dta_json_export_error`). Write `~` for a missing value.
     The open side of a range rule is read back by `import_specs_from_json()`,
     which refused the file before.
   - A pattern comes back from the Word table of `export_specs_table()` with its
@@ -131,6 +131,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   option, a party slot or a vocabulary slot without an `id` as the new error
   `entry_id_missing`, and metadata that uses `${version}` while nothing sets the
   version as the new warning `version_token_unanswered`.
+- The app's dialog and the template guide take an option whose `choices:` are
+  numbers or booleans, as the schema allows; both stopped with an error.
 - The app's validation summary uses the configured document name in its title and
   its notes, the app looks for the same PDF engines as the package, and its list
   of example files has the same order in every locale.

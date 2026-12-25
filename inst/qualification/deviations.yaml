@@ -736,8 +736,9 @@ deviations:
       Write the specification with write_columns_to_yaml(), and state the
       missing case as a rule of its own with empty: true.
     resolution: >
-      Closed by dropping unset properties of mappings only, and by writing the
-      member as null. OQ-SPEC-075 and OQ-APP-105 assert the corrected
+      Closed by dropping unset properties of mappings only, by writing the
+      member as null, and by refusing a list that no JSON list stands for.
+      OQ-SPEC-075 and OQ-APP-105 assert the corrected
       behaviour.
     reference: >
       R/DTAColumnSpecCollection-class.R (write_columns_to_json,

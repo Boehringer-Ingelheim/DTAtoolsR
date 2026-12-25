@@ -4079,8 +4079,8 @@ dta_values_as_text <- function(values) {
 # with every line break as "\n", and drops one that directly follows <textarea>.
 # The whole text is compared: "b" and "b\n" are the same lines, not the same box.
 dta_box_unchanged <- function(text, shown) {
-  as_browser <- function(x) sub("^\n", "", gsub("\r\n?", "\n", paste(x, collapse = "\n")))
-  identical(as_browser(text), as_browser(shown))
+  lines <- function(x) gsub("\r\n?", "\n", paste(x, collapse = "\n"))
+  lines(text) %in% c(lines(shown), sub("^\n", "", lines(shown)))
 }
 
 # The permitted values the text of the box stands for (one string, or its lines);

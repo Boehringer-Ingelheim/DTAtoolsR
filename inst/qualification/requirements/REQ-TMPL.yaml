@@ -2082,7 +2082,10 @@ requirements:
       metadata nor an option sets the version; in a label or a description of an
       option it shall give no row. The key remove shall be accepted on a
       vocabulary slot: true drops the slot, also when no parent has it, and
-      false changes nothing.
+      false changes nothing. An option whose choices are numbers or booleans is
+      sound and shall give no row, and no shape of an option's choices, effects,
+      effects_all or default shall keep the findings of the other files from
+      being reported.
     risk: high
     category: integrity
     covers: [validate_template]

@@ -3638,6 +3638,50 @@ test_that("${version} counts only where it is written to the metadata and filled
   study <- check("    study: {id: \"S ${version}\"}")
   expect_no_code_row(study, "version_token_unanswered")
   expect_match(expect_code_row(study, "token_unknown", "warning")$message, "stays literal text", fixed = TRUE)
+  written <- option("target: metadata.study.id", "default: \"S ${version}\"")
+  expect_no_code_row(written, "version_token_unanswered")
+  expect_code_row(written, "token_unknown", "warning")
+})
+
+test_that("an option of any shape leaves the other findings of the library standing", {
+  dir <- withr::local_tempdir()
+  body <- c(
+    "datasets:", "  - id: ds1", "    type: tabular", "    files: {filename: x.csv, type: csv}",
+    "    columns:", "      - {id: A, type: SAS Char}"
+  )
+  writeLines(
+    c("kind: dta_creation_template", "id: other", "version: \"1.0\"", "base: {metadata: {title: \"${typo}\"}}", body),
+    lib_file(dir, "other.dta-template.yaml")
+  )
+  check <- function(entry, type = "select") {
+    writeLines(
+      c(
+        "kind: dta_creation_template", "id: shape", "version: \"1.0\"", "base: {metadata: {title: \"T ${version}\"}}",
+        "options:", paste0("  - {id: o, type: ", type, ", ", entry, "}"), body
+      ),
+      lib_file(dir, "shape.dta-template.yaml")
+    )
+    suppressWarnings(validate_template(dir))
+  }
+  shapes <- c(
+    "foo", "1", "1.5", "true", "~", "[]", "{}", "[1, 2]", "[true, false]", "[1, a, true, ~]", "[[1, 2], {a: 1}]",
+    "{a: 1, b: x}", "[{value: 1}, {label: x}]", "{path: [metadata.title, a], value: x}", "{path: 1, value: x}",
+    "[{path: ~}, 3, foo]", "{set: foo}", "{set: [a, b]}", "{set: {metadata.: x}}", "{a: foo, b: [1, 2], c: ~}"
+  )
+  for (key in c("choices", "effects", "effects_all", "default")) {
+    for (shape in shapes) {
+      found <- tryCatch(check(paste0(key, ": ", shape)), error = function(e) conditionMessage(e))
+      expect_true(
+        is.data.frame(found) && any(found$code == "token_unknown" & basename(found$file) == "other.dta-template.yaml"),
+        info = paste0(key, ": ", shape, if (is.character(found)) paste(" stopped with", found))
+      )
+    }
+  }
+  # Numbers and booleans are sound choices: the file has no finding.
+  for (sound in c("choices: [1, 2]", "choices: [true, false]")) {
+    found <- check(paste0(sound, ", target: metadata.version"))
+    expect_false("shape.dta-template.yaml" %in% basename(found$file), info = sound)
+  }
 })
 
 test_that("`remove:` on a vocabulary slot of a template without a parent is no finding", {
