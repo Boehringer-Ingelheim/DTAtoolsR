@@ -71,10 +71,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `load_file()`. The column names were those of the header the file had when it
   was loaded, so a file delivered again with two columns swapped, or one
   renamed, was read under the old names and could pass. A file that can no
-  longer be opened fails its table with the reason. A union of streamed tables
-  is opened again likewise. A query built over a streamed table cannot follow a
-  changed header; its table fails and says to load the file and build the query
-  again.
+  longer be opened fails its table with the reason. A query over a streamed
+  table, and a union of streamed tables, cannot follow a changed header; the
+  table fails and the message says how to build it again. A union is refused
+  when any opening of one of its files in the R session had another header.
 - `check(dta, datasets = )` no longer reports "All datasets are valid" with
   `last_validation_ok = TRUE` while another dataset of the object has a failure
   on record. That failure counts, and the console names the dataset. A verdict

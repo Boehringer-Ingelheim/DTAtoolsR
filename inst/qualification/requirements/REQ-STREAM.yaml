@@ -482,9 +482,9 @@ requirements:
       check() on a streamed table whose file was replaced after load_file()
       shall judge the file under the header it has now. A file that cannot be
       opened again, and a query over a streamed table whose file has another
-      header now, shall fail the table with a message that says so. The files of
-      a union (arrow::open_dataset() over streamed tables) shall be judged under
-      the headers they have now, too.
+      header now, shall fail the table with a message that says so. So shall a
+      union (arrow::open_dataset() over streamed tables) when a file in it has
+      another header now than it had at any time it was opened in the R session.
     risk: high
     category: integrity
     covers: [check, load_file]
@@ -492,7 +492,8 @@ requirements:
     notes: >
       Column names are fixed when a file is opened. Under the old names a file
       with two columns swapped has each column judged by the other's
-      specification.
+      specification. Which opening of a file is part of a union cannot be told,
+      so the union is refused when any of them is out of date (LIM-080).
 
   - id: REQ-STREAM-031
     text: >

@@ -171,8 +171,8 @@ dta_file_target_keys <- function(paths) {
 
 # The file-dataset counterpart of dta_table_id_to_names(). It resolves against
 # an explicit vector of names rather than x@tables, because check() has to
-# select among the *targets* (which exist before any validation) while
-# validation_status()/messages() select among the *validated* entries.
+# select among the *targets* while the accessors select among
+# dta_file_target_names().
 #' @keywords internal
 dta_file_id_to_names <- function(all_names, tables = NULL) {
   if (is.null(tables)) {
@@ -195,6 +195,13 @@ dta_file_id_to_names <- function(all_names, tables = NULL) {
   }
 
   cli::cli_abort("'tables' must be NULL, numeric, or character.")
+}
+
+# What the accessors of a file dataset can be asked about: the targets that were
+# checked, and those check() would judge now and has not.
+#' @keywords internal
+dta_file_target_names <- function(x, targets = dta_file_dataset_targets(x)) {
+  union(names(x@validation_index), names(targets))
 }
 
 # The targets this dataset validates: the UNION of what was actually
@@ -785,11 +792,7 @@ S7::method(clear_validation, DTADataSetFile) <- function(
   tables = NULL,
   remove_artifacts = FALSE
 ) {
-  # Resolved against the VALIDATED entries rather than the dataset's targets:
-  # there is nothing to clear for a target that was never checked. An index
-  # means the same thing here as in messages() and in validation_status(), which
-  # lists the validated entries first.
-  target_tables <- dta_file_id_to_names(names(x@validation_index), tables)
+  target_tables <- dta_file_id_to_names(dta_file_target_names(x), tables)
 
   for (table_name in target_tables) {
     entry <- x@validation_index[[table_name]]
@@ -1068,7 +1071,7 @@ S7::method(validation_errors, DTADataSetFile) <- function(
   source = c("auto", "memory", "artifact")
 ) {
   source <- match.arg(source)
-  table_name <- dta_one_table(dta_file_id_to_names(names(x@validation_index), table))
+  table_name <- dta_one_table(dta_file_id_to_names(dta_file_target_names(x), table))
 
   if (source %in% c("auto", "memory")) {
     in_memory <- x@validation_store[[table_name]]
@@ -1118,27 +1121,12 @@ S7::method(messages, DTADataSetFile) <- function(
   as_tibble = TRUE
 ) {
   source <- match.arg(source)
-  target_tables <- if (is.null(tables)) {
-    names(x@validation_index)
-  } else {
-    if (is.numeric(tables)) {
-      table_names <- names(x@validation_index)
-      if (any(tables < 1) || any(tables > length(table_names))) {
-        cli::cli_abort("Table index out of bounds.")
-      }
-      table_names[tables]
-    } else if (is.character(tables)) {
-      missing <- setdiff(tables, names(x@validation_index))
-      if (length(missing) > 0) {
-        cli::cli_abort("Table{?s} not found: {.field {missing}}")
-      }
-      tables
-    } else {
-      cli::cli_abort("'tables' must be NULL, numeric, or character.")
-    }
-  }
+  target_tables <- dta_file_id_to_names(dta_file_target_names(x), tables)
 
   out <- lapply(target_tables, function(table_name) {
+    if (is.null(x@validation_index[[table_name]])) {
+      return(dta_empty_messages())
+    }
     details <- validation_errors(x, table = table_name, source = source)
     rule_errors <- details$rule_errors
     if (is.null(rule_errors) || length(rule_errors) == 0) {
@@ -1178,26 +1166,7 @@ S7::method(messages, DTADataSetFile) <- function(
 #' @export
 S7::method(validation_status, DTADataSetFile) <- function(x, tables = NULL) {
   targets <- dta_file_dataset_targets(x)
-  # What was checked, and what check() would judge now and has not.
-  table_names <- union(names(x@validation_index), names(targets))
-  target_tables <- if (is.null(tables)) {
-    table_names
-  } else {
-    if (is.numeric(tables)) {
-      if (any(tables < 1) || any(tables > length(table_names))) {
-        cli::cli_abort("Table index out of bounds.")
-      }
-      table_names[tables]
-    } else if (is.character(tables)) {
-      missing <- setdiff(tables, table_names)
-      if (length(missing) > 0) {
-        cli::cli_abort("Table{?s} not found: {.field {missing}}")
-      }
-      tables
-    } else {
-      cli::cli_abort("'tables' must be NULL, numeric, or character.")
-    }
-  }
+  target_tables <- dta_file_id_to_names(dta_file_target_names(x, targets), tables)
 
   rows <- lapply(target_tables, function(table_name) {
     entry <- x@validation_index[[table_name]]

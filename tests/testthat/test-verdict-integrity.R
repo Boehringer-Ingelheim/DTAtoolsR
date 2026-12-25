@@ -83,37 +83,99 @@ test_that("a query over a streamed file whose header changed is refused, not rea
   writeLines(c("WEIGHT,DOSE", "10,80"), path)
   ds <- vi_check(ds)
   expect_false(validation_status(ds)$ok)
-  expect_match(messages(ds)$message, "load it again and build the query or union again", fixed = TRUE)
+  expect_match(messages(ds)$message, "load it again and build the query again", fixed = TRUE)
 })
 
-test_that("a union of streamed files is read under the headers the files have now", {
+vi_union <- function(...) {
+  DTADataSetTabular(id = "D", specs = vi_dose(), tables = list(u = arrow::open_dataset(list(...))))
+}
+vi_refused_union <- function(ds) {
+  ds <- vi_check(ds)
+  expect_false(validation_status(ds)$ok)
+  expect_match(
+    messages(ds)$message,
+    "load it under another file name, or in a new R session, and build the query or union again",
+    fixed = TRUE
+  )
+}
+
+test_that("a union of streamed files is refused once a header changed", {
   dir <- withr::local_tempdir()
-  one <- function(name, lines) vi_streamed(vi_dose(), lines, file.path(dir, name))@tables[[1]]
-  union_of <- function(...) {
-    DTADataSetTabular(id = "D", specs = vi_dose(), tables = list(u = arrow::open_dataset(list(...))))
-  }
-  a <- one("a.csv", c("DOSE,WEIGHT", "10,80"))
-  ds <- vi_check(union_of(a, one("b.csv", c("DOSE,WEIGHT", "20,90"))))
+  path <- file.path(dir, "a.csv")
+  a <- vi_streamed(vi_dose(), c("DOSE,WEIGHT", "10,80"), path)@tables[[1]]
+  b <- vi_streamed(vi_dose(), c("DOSE,WEIGHT", "20,90"), file.path(dir, "b.csv"))@tables[[1]]
+  ds <- vi_check(vi_union(a, b))
   expect_true(validation_status(ds)$ok)
-  over_union <- ds
-  over_union@tables$u <- dplyr::select(ds@tables$u, DOSE, WEIGHT)
+  query <- ds
+  query@tables$u <- dplyr::select(ds@tables$u, DOSE, WEIGHT)
 
-  # The DOSE of a.csv is 80 now, above 50.
-  writeLines(c("WEIGHT,DOSE", "10,80"), file.path(dir, "a.csv"))
-  swapped <- vi_check(ds)
-  expect_identical(messages(swapped)$rule_id, "dose_range")
-  # A query cannot be opened again.
-  over_union <- vi_check(over_union)
-  expect_false(validation_status(over_union)$ok)
-  expect_match(messages(over_union)$message, "build the query or union again", fixed = TRUE)
-
-  # Loading the file again elsewhere does not mend a union built before.
-  a <- vi_streamed(vi_dose(), c("WEIGHT,DOSE", "10,80"), file.path(dir, "a.csv"))
+  # Same header, other rows: 60 is above 50.
+  writeLines(c("DOSE,WEIGHT", "60,80"), path)
   expect_identical(messages(vi_check(ds))$rule_id, "dose_range")
 
-  writeLines(c("X,Y", "10,80"), file.path(dir, "a.csv"))
-  renamed <- messages(vi_check(ds))
-  expect_true(all(c("must NOT have additional property 'X'", "must NOT have additional property 'Y'") %in% renamed$message))
+  # The DOSE of a.csv is 80 now; under the old names it would be 10.
+  writeLines(c("WEIGHT,DOSE", "10,80"), path)
+  vi_refused_union(ds)
+  vi_refused_union(query)
+
+  # Loading the file again says nothing of a union built before.
+  a <- vi_streamed(vi_dose(), c("WEIGHT,DOSE", "10,80"), path)@tables[[1]]
+  vi_refused_union(ds)
+  vi_refused_union(query)
+
+  # What the message says does help.
+  a <- vi_streamed(vi_dose(), c("WEIGHT,DOSE", "10,80"), file.path(dir, "a2.csv"))@tables[[1]]
+  expect_identical(messages(vi_check(vi_union(a, b)))$rule_id, "dose_range")
+})
+
+test_that("a union built after check() opened a file again is refused when the old header returns", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "a.csv")
+  b <- vi_streamed(vi_dose(), c("DOSE,WEIGHT", "20,90"), file.path(dir, "b.csv"))@tables[[1]]
+  a <- vi_streamed(vi_dose(), c("DOSE,WEIGHT", "10,40"), path)
+  writeLines(c("WEIGHT,DOSE", "80,10"), path)
+  a <- vi_check(a)
+  expect_true(validation_status(a)$ok)
+  ds <- vi_union(a@tables[[1]], b)
+  # DOSE is 80; under the names of the second header it would be 10.
+  writeLines(c("DOSE,WEIGHT", "80,10"), path)
+  vi_refused_union(ds)
+})
+
+test_that("a union keeps the settings its files were loaded with", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "a.csv")
+  writeLines(c("DOSE,WEIGHT", "10,-9"), path)
+  load <- function(...) {
+    ds <- DTADataSetTabular(id = "D", specs = vi_dose(), files = list(DTAFileCSV(filename = "a.csv", ...)))
+    load_file(ds, file = path, handler_index = 1, stream = "always")@tables[[1]]
+  }
+  b <- vi_streamed(vi_dose(), c("DOSE,WEIGHT", "20,90"), file.path(dir, "b.csv"))@tables[[1]]
+  ds <- vi_union(load(missing_values = "-9"), b)
+  # -9 says missing, and WEIGHT must not be.
+  expect_false(validation_status(vi_check(ds))$ok)
+  load()
+  Sys.setFileTime(path, Sys.time() + 60)
+  expect_false(validation_status(vi_check(ds))$ok)
+})
+
+test_that("a union with a converted copy is refused once the header of the other file changed", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "a.csv")
+  specs <- vi_specs(
+    DTAColumnSpec(id = "DOSE", type = "SAS Num"), DTAColumnSpec(id = "WEIGHT", type = "SAS Num"),
+    DTAColumnSpec(id = "SITE", type = "SAS Char", nullable = TRUE),
+    rules = list(DTARuleColRange(id = "dose_range", column = "DOSE", min = 0, max = 50))
+  )
+  a <- vi_streamed(specs, c("DOSE,WEIGHT,SITE", "10,80,x"), path)@tables[[1]]
+  latin1 <- file.path(dir, "b.csv")
+  writeBin(c(charToRaw("DOSE,WEIGHT,SITE\n20,90,K"), as.raw(0xF6), charToRaw("ln\n")), latin1)
+  b <- DTADataSetTabular(id = "D", specs = specs, files = list(DTAFileCSV(filename = "b.csv", encoding = "latin1")))
+  b <- load_file(b, file = latin1, handler_index = 1, stream = "always")@tables[[1]]
+  ds <- DTADataSetTabular(id = "D", specs = specs, tables = list(u = arrow::open_dataset(list(a, b))))
+  expect_true(validation_status(vi_check(ds))$ok)
+  a <- vi_streamed(specs, c("WEIGHT,DOSE,SITE", "10,80,x"), path)
+  vi_refused_union(ds)
 })
 
 test_that("a union with a file this package did not open is refused once a header changed", {
@@ -121,12 +183,10 @@ test_that("a union with a file this package did not open is refused once a heade
   a <- vi_streamed(vi_dose(), c("DOSE,WEIGHT", "10,80"), file.path(dir, "a.csv"))@tables[[1]]
   writeLines(c("DOSE,WEIGHT", "20,90"), file.path(dir, "b.csv"))
   b <- arrow::open_dataset(file.path(dir, "b.csv"), format = "csv", schema = a$schema, skip = 1)
-  ds <- DTADataSetTabular(id = "D", specs = vi_dose(), tables = list(u = arrow::open_dataset(list(a, b))))
+  ds <- vi_union(a, b)
   expect_true(validation_status(vi_check(ds))$ok)
   writeLines(c("WEIGHT,DOSE", "10,80"), file.path(dir, "a.csv"))
-  ds <- vi_check(ds)
-  expect_false(validation_status(ds)$ok)
-  expect_match(messages(ds)$message, "build the query or union again", fixed = TRUE)
+  vi_refused_union(ds)
 })
 
 # ---- a check of some datasets ------------------------------------------------
@@ -248,8 +308,13 @@ test_that("a lazy table without files is outdated once another one takes its pla
     ds <- vi_check(ds)
     expect_identical(validation_status(ds)$status, "validated")
     expect_identical(validation_status(vi_reload(ds))$status, "validated")
-    ds@tables$t <- make("ZZZ")
-    expect_identical(validation_status(ds)$status, "outdated")
+    other <- ds
+    other@tables$t <- make("ZZZ")
+    expect_identical(validation_status(other)$status, "outdated")
+    # Restored, neither can be read; they are still two tables.
+    restored <- vi_reload(list(ds, other@tables$t))
+    restored[[1]]@tables$t <- restored[[2]]
+    expect_identical(validation_status(restored[[1]])$status, "outdated")
   }
 
   # Another filter over the same file is another table.
@@ -279,6 +344,15 @@ test_that("a file dataset lists what was never checked and what is gone", {
     table = c("x1.pdf", "x2.pdf"), status = c("validated", "not_validated")
   ))
   expect_identical(results(added)$n_not_validated, c(1L, 1L))
+  # The other accessors take the names it lists; there is nothing to say yet.
+  expect_identical(nrow(messages(added, tables = "x2.pdf")), 0L)
+  expect_error(validation_errors(added, "x2.pdf"), "Run check() first", fixed = TRUE)
+  expect_identical(validation_status(clear_validation(added, tables = "x2.pdf")), validation_status(added))
+
+  # The same entries over another file.
+  replaced <- ds
+  replaced@file_paths <- file.path(dir, "x2.pdf")
+  expect_identical(validation_status(replaced)$table, c("x1.pdf", "x2.pdf"))
 
   required <- ds
   required@files <- c(ds@files, list(entry("^y.*pdf$", min_number_of_files = 1)))

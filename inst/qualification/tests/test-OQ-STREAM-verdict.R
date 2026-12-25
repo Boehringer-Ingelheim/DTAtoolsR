@@ -54,9 +54,10 @@ test_that("OQ-STREAM-041 | a streamed file replaced after loading is judged unde
   qa_step("a union of two files is valid as delivered", TRUE, validation_status(sv_check(ds))$ok)
   writeLines(c("WEIGHT,DOSE", "10,80"), path)
   ds <- sv_check(ds)
-  qa_step(
-    "with the names swapped in one of them it breaks the dose rule",
-    "dose_range", messages(ds)$rule_id
+  qa_step("with the names swapped in one of them it fails", FALSE, validation_status(ds)$ok)
+  qa_check(
+    "and the message says to build it again",
+    any(grepl("build the query or union again", messages(ds)$message, fixed = TRUE))
   )
 
   path <- file.path(dir, "query.csv")
@@ -68,7 +69,7 @@ test_that("OQ-STREAM-041 | a streamed file replaced after loading is judged unde
   qa_step("with the names swapped the query is not valid", FALSE, validation_status(ds)$ok)
   qa_check(
     "and the message says to build it again",
-    any(grepl("build the query or union again", messages(ds)$message, fixed = TRUE))
+    any(grepl("build the query again", messages(ds)$message, fixed = TRUE))
   )
 })
 

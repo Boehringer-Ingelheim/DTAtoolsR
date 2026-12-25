@@ -1279,11 +1279,11 @@ dta_load_tabular <- function(x, file, handler, name, stream, column_names = NULL
 dta_dataset_open_key <- "dta_dataset_open"
 
 # The same record by path, for a dataset that lost its attribute:
-# arrow::open_dataset(list(a, b)) builds the datasets of a union anew. It holds
-# the plan and the column names of the last load, and whether the file had been
-# loaded in another state before. Opening it again for a check is not recorded:
-# the unions and queries made before are still what they were.
-# ponytail: grows by one small entry per streamed path until the session ends.
+# arrow::open_dataset(list(a, b)) builds the datasets of a union anew, and
+# nothing on them says which opening of its file each came from. So every way a
+# file was opened in this session is kept: the plan and the column names, once
+# for each handler and header.
+# ponytail: grows by one small entry per such opening until the session ends.
 #' @keywords internal
 `__DTAtools_opened_files__` <- new.env(parent = emptyenv())
 
@@ -1293,7 +1293,7 @@ dta_dataset_open_key <- "dta_dataset_open"
 # The fingerprint is taken before the header is read, so a file rewritten in
 # between counts as changed. A transcoded dataset carries its own plan.
 #' @keywords internal
-dta_open_delivery <- function(handler, file, specs, column_names = NULL, record = TRUE) {
+dta_open_delivery <- function(handler, file, specs, column_names = NULL) {
   path <- normalizePath(file, winslash = "/", mustWork = FALSE)
   fingerprint <- dta_source_fingerprint(path)
   dataset <- open_file(handler, file, specs = specs, column_names = column_names)
@@ -1303,99 +1303,82 @@ dta_open_delivery <- function(handler, file, specs, column_names = NULL, record 
       handler = handler, specs = specs, column_names = column_names
     )
     attr(dataset, dta_dataset_open_key) <- plan
-    if (record) {
-      before <- `__DTAtools_opened_files__`[[path]]
-      reloaded <- !is.null(before) &&
-        (before$reloaded || !identical(before$plan$fingerprint, fingerprint))
-      assign(
-        path, list(plan = plan, header = names(dataset$schema), reloaded = reloaded),
-        envir = `__DTAtools_opened_files__`
-      )
-    }
+    header <- names(dataset$schema)
+    openings <- `__DTAtools_opened_files__`[[path]]
+    openings[[dta_hash_object(list(dta_checked_parts(handler), column_names, header))]] <-
+      list(plan = plan, header = header)
+    assign(path, openings, envir = `__DTAtools_opened_files__`)
   }
   dataset
 }
 
-# What is known of how `source` was opened: list(plan, header, reloaded), or
-# NULL. Its own attribute says so for certain; for a dataset without one the
-# last load of its file does, unless the file was `reloaded`.
+# The ways `source` may have been opened, each a list(plan, header): the one it
+# is stamped with, or every one on record for its file.
 #' @keywords internal
-dta_opening_of <- function(source) {
+dta_openings_of <- function(source) {
   plan <- attr(source, dta_dataset_open_key, exact = TRUE)
   if (!is.null(plan)) {
-    return(list(plan = plan, header = names(source$schema), reloaded = FALSE))
+    return(list(list(plan = plan, header = names(source$schema))))
   }
   files <- tryCatch(source$files, error = function(e) character(0))
   if (length(files) != 1) {
-    return(NULL)
+    return(list())
   }
   `__DTAtools_opened_files__`[[normalizePath(files, winslash = "/", mustWork = FALSE)]]
 }
 
-#' @keywords internal
-dta_open_again <- function(plan) {
-  dta_open_delivery(plan$handler, plan$path, specs = plan$specs, column_names = plan$column_names, record = FALSE)
-}
-
-# Whether the file has another header now than when it was opened. One that
+# Whether the file has another header now than when it was opened so. One that
 # cannot be opened any more has; one that is gone is left to
 # dta_missing_table_files().
 #' @keywords internal
 dta_header_moved <- function(opening) {
   plan <- opening$plan
-  if (is.null(plan) || !file.exists(plan$path)) {
+  if (!file.exists(plan$path) || identical(dta_source_fingerprint(plan$path), plan$fingerprint)) {
     return(FALSE)
   }
-  if (!dta_plan_outdated(plan)) {
-    return(FALSE)
-  }
-  !identical(tryCatch(names(dta_open_again(plan)$schema), error = function(e) NULL), opening$header)
-}
-
-#' @keywords internal
-dta_plan_outdated <- function(plan) {
-  !identical(dta_source_fingerprint(plan$path), plan$fingerprint)
+  now <- tryCatch(
+    names(open_file(plan$handler, plan$path, specs = plan$specs, column_names = plan$column_names)$schema),
+    error = function(e) NULL
+  )
+  !identical(now, opening$header)
 }
 
 # `table`, or the dataset opened anew when its delivery was changed since it was
-# opened. A union is opened anew from its files when one of them was changed, or
-# was loaded in this session in more than one state: which of them the union was
-# built with is not known. A file that is gone is left to dta_missing_table_files().
+# opened. A file that is gone is left to dta_missing_table_files().
 #' @keywords internal
 dta_follow_delivery <- function(table) {
-  if (inherits(table, "UnionDataset")) {
-    openings <- lapply(dta_lazy_sources(table), dta_opening_of)
-    known <- !vapply(openings, is.null, logical(1))
-    there <- vapply(openings, function(o) !is.null(o) && file.exists(o$plan$path), logical(1))
-    if (!all(known & there)) {
-      return(table)
-    }
-    if (!any(vapply(openings, function(o) o$reloaded || dta_plan_outdated(o$plan), logical(1)))) {
-      return(table)
-    }
-    return(arrow::open_dataset(lapply(openings, function(o) dta_open_again(o$plan))))
-  }
   plan <- attr(table, dta_dataset_open_key, exact = TRUE)
   if (is.null(plan)) {
     return(dta_refresh_transcoded_dataset(table))
   }
-  if (!file.exists(plan$path) || !dta_plan_outdated(plan)) {
+  if (!file.exists(plan$path) || identical(dta_source_fingerprint(plan$path), plan$fingerprint)) {
     return(table)
   }
-  dta_open_again(plan)
+  dta_open_delivery(plan$handler, plan$path, specs = plan$specs, column_names = plan$column_names)
 }
 
-# The delivered files a table reads under a header they no longer have. A query
-# cannot follow its delivery: it is made of the column names it was built over.
-# Nor can a union in which another file was not opened by this package. Asked of
-# a table that dta_follow_delivery() did not open again.
+# The delivered files a query or a union may read under a header they no longer
+# have, each named by what helps. Neither can follow its delivery: a query is
+# made of the column names it was built over, and which opening of a file is in
+# a union is not known, so any that is out of date refuses it. Such an opening
+# stays on record for the session; a file with another name has none. A plain
+# dataset is dealt with by dta_follow_delivery().
 #' @keywords internal
 dta_header_changed_files <- function(table) {
   if (inherits(table, "Dataset") && !inherits(table, "UnionDataset")) {
     return(character(0))
   }
-  changed <- Filter(function(source) dta_header_moved(dta_opening_of(source)), dta_lazy_sources(table))
-  as.character(unlist(lapply(changed, dta_delivered_files)))
+  changed <- Filter(function(source) {
+    any(vapply(dta_openings_of(source), dta_header_moved, logical(1)))
+  }, dta_lazy_sources(table))
+  remedy <- vapply(changed, function(source) {
+    if (is.null(attr(source, dta_dataset_open_key, exact = TRUE))) {
+      "load it under another file name, or in a new R session, and build the query or union again"
+    } else {
+      "load it again and build the query again"
+    }
+  }, character(1))
+  stats::setNames(vapply(changed, function(source) dta_delivered_files(source)[[1]], character(1)), remedy)
 }
 
 # Whether the Arrow object is only a shell: what it points to does not survive
@@ -1679,12 +1662,33 @@ method(dta_table_specs, DTADataSetTabular) <- function(x, table, ...) x@specs
 # everything but the labels and descriptions, which no check reads.
 #' @keywords internal
 dta_specs_fingerprint <- S7::new_generic("dta_specs_fingerprint", "x", function(x, ...) S7_dispatch())
-method(dta_specs_fingerprint, DTADataSetTabular) <- function(x, ...) dta_checked_parts(x@specs)
+method(dta_specs_fingerprint, DTADataSetTabular) <- function(x, ...) list(x@specs)
+
+# The hash of it. Taking the specs of 1000 columns apart takes 0.35 s, and
+# validation_status() asks every time, so the last few are remembered.
+# identical() on the very same object costs nothing.
+#' @keywords internal
+`__DTAtools_specs_hashes__` <- new.env(parent = emptyenv())
+
+#' @keywords internal
+dta_specs_hash <- function(x) {
+  specs <- dta_specs_fingerprint(x)
+  recent <- `__DTAtools_specs_hashes__`$recent
+  for (known in recent) {
+    if (identical(known$specs, specs)) {
+      return(known$hash)
+    }
+  }
+  hash <- dta_hash_object(dta_checked_parts(specs))
+  assign(
+    "recent", c(list(list(specs = specs, hash = hash)), recent)[seq_len(min(20, length(recent) + 1))],
+    envir = `__DTAtools_specs_hashes__`
+  )
+  hash
+}
 
 # An S7 object as the plain list of its properties, at every depth, without
-# `label` and `description`. Read from the attributes, where S7 keeps them:
-# as.list() reads each through `@`, which takes 0.4 s for 1000 columns, and
-# validation_status() asks every time.
+# `label` and `description`.
 #' @keywords internal
 dta_checked_parts <- function(x) {
   if (inherits(x, "S7_object")) {
@@ -1743,7 +1747,7 @@ validation_status <- S7::new_generic("validation_status", "x")
 #' @export
 S7::method(validation_status, DTADataSetTabular) <- function(x, tables = NULL) {
   target_tables <- dta_table_id_to_names(x, tables)
-  specs_hash <- dta_hash_object(dta_specs_fingerprint(x))
+  specs_hash <- dta_specs_hash(x)
 
   rows <- lapply(target_tables, function(table_name) {
     entry <- x@validation_index[[table_name]]
@@ -2080,7 +2084,7 @@ S7::method(check, DTADataSetTabular) <- function(
 
   # Table-specific validation logic (override parent)
   target_tables <- dta_table_id_to_names(x, tables_to_check)
-  specs_hash <- dta_hash_object(dta_specs_fingerprint(x))
+  specs_hash <- dta_specs_hash(x)
   output_rows <- list()
 
   # A dataset with no table bound is the ordinary state of a specification
@@ -2232,8 +2236,7 @@ S7::method(check, DTADataSetTabular) <- function(
       reopen_failure <<- dta_condition_text(e)
       current_table
     })
-    reopened <- !identical(refreshed, current_table)
-    if (reopened) {
+    if (!identical(refreshed, current_table)) {
       current_table <- refreshed
       x@tables[[table_name]] <- refreshed
       table_hash <- dta_table_change_signal(current_table)
@@ -2256,9 +2259,13 @@ S7::method(check, DTADataSetTabular) <- function(
     absent_files <- dta_missing_table_files(current_table)
     # A query stays on the converted copy it was made over: judging that copy
     # would pass the new delivery without reading it.
+    outdated_copies <- dta_outdated_copy_files(current_table)
     outdated_files <- c(
-      dta_outdated_copy_files(current_table),
-      if (!reopened) dta_header_changed_files(current_table)
+      stats::setNames(
+        outdated_copies,
+        rep("load it again and build the query or union again", length(outdated_copies))
+      ),
+      dta_header_changed_files(current_table)
     )
 
     # What a matrix adds to a table (its header findings, the row bounds) is
@@ -2274,8 +2281,8 @@ S7::method(check, DTADataSetTabular) <- function(
       )
     } else if (length(outdated_files) > 0) {
       sprintf(
-        "Table '%s' cannot be read: file '%s' changed after it was loaded; load it again and build the query or union again.",
-        table_name, outdated_files[[1]]
+        "Table '%s' cannot be read: file '%s' changed after it was loaded; %s.",
+        table_name, outdated_files[[1]], names(outdated_files)[[1]]
       )
     } else if (!is.null(table_structure$failure) || is.null(reopen_failure)) {
       table_structure$failure

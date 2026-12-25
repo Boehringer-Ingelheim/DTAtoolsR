@@ -698,7 +698,7 @@ method(dta_table_specs, DTADataSetMatrix) <- function(x, table, ...) {
 }
 
 method(dta_specs_fingerprint, DTADataSetMatrix) <- function(x, ...) {
-  list(dta_checked_parts(x@specs), as.list(x@matrix))
+  list(x@specs, as.list(x@matrix))
 }
 
 method(dta_table_structure, DTADataSetMatrix) <- function(x, name, table, ...) {
