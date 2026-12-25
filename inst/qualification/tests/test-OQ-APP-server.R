@@ -1773,6 +1773,37 @@ qs_read_spec <- function(dir) {
   path
 }
 
+# Two file datasets: "raw" requires a.txt and b.txt (b.txt inside `container`,
+# where one is given), "raw2" requires c.txt.
+qs_two_files <- function(dir, container = NULL) {
+  path <- file.path(dir, "two.yaml")
+  entry <- function(name) {
+    c(paste0("      - filename: ", name), "        type: any", "        extensions: txt")
+  }
+  dataset <- function(id) c(paste0("  - id: ", id), "    type: file", "    files:")
+  writeLines(c(
+    "metadata:", "  title: Two", '  version: "1.0"', "datasets:",
+    dataset("raw"), entry("a.txt"), entry("b.txt"),
+    if (!is.null(container)) paste0("        container: ", container),
+    dataset("raw2"), entry("c.txt")
+  ), path)
+  path
+}
+qs_txt <- function(dir, name) {
+  path <- file.path(dir, paste0("src-", name))
+  writeLines("content", path)
+  qapp_upload_value(path, name)
+}
+qs_load_two <- function(session, spec) {
+  dir <- dirname(spec)
+  session$setInputs(dta_client_id = strrep("6", 32))
+  session$setInputs(dta_file = qapp_upload_value(spec, "two.yaml"))
+  session$setInputs(up_1_1 = qs_txt(dir, "a.txt"))
+  session$setInputs(up_1_2 = qs_txt(dir, "b.txt"))
+  session$setInputs(up_2_1 = qs_txt(dir, "c.txt"))
+  session$setInputs(check_all = 1)
+}
+
 test_that("OQ-APP-100 | a loaded file is read again when its column types change, and unloaded when it cannot be | REQ-APP-079", {
   app <- qapp_skip_unless_app_installed()
   qapp_clean_session_files()
@@ -1985,37 +2016,6 @@ test_that("OQ-APP-104 | a rule bound changed in its eighth digit through Raw YAM
   })
   qapp_clean_session_files()
 })
-
-# Two file datasets: "raw" requires a.txt and b.txt (b.txt inside `container`,
-# where one is given), "raw2" requires c.txt.
-qs_two_files <- function(dir, container = NULL) {
-  path <- file.path(dir, "two.yaml")
-  entry <- function(name) {
-    c(paste0("      - filename: ", name), "        type: any", "        extensions: txt")
-  }
-  dataset <- function(id) c(paste0("  - id: ", id), "    type: file", "    files:")
-  writeLines(c(
-    "metadata:", "  title: Two", '  version: "1.0"', "datasets:",
-    dataset("raw"), entry("a.txt"), entry("b.txt"),
-    if (!is.null(container)) paste0("        container: ", container),
-    dataset("raw2"), entry("c.txt")
-  ), path)
-  path
-}
-qs_txt <- function(dir, name) {
-  path <- file.path(dir, paste0("src-", name))
-  writeLines("content", path)
-  qapp_upload_value(path, name)
-}
-qs_load_two <- function(session, spec) {
-  dir <- dirname(spec)
-  session$setInputs(dta_client_id = strrep("6", 32))
-  session$setInputs(dta_file = qapp_upload_value(spec, "two.yaml"))
-  session$setInputs(up_1_1 = qs_txt(dir, "a.txt"))
-  session$setInputs(up_1_2 = qs_txt(dir, "b.txt"))
-  session$setInputs(up_2_1 = qs_txt(dir, "c.txt"))
-  session$setInputs(check_all = 1)
-}
 
 test_that("OQ-APP-105 | a removed file leaves no verdict, and checking another dataset does not bring one back | REQ-APP-084", {
   app <- qapp_skip_unless_app_installed()

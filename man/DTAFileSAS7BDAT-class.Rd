@@ -105,9 +105,14 @@ date for \code{R Date}, a datetime for \code{R POSIXct}, a time for
 the format. \code{R character}, \code{R numeric}, \code{R integer} and
 \code{R logical} keep the SAS number, as \code{Char}, \code{Num} and
 \code{Int} do.
-\item A SAS date stored without a date format is just a number to the
-reader, and stays one; declaring it \code{SAS Date} then fails with a
-type error.
+\item What a column holds is decided by the name of its stored format,
+whatever its width and letter case, not by the part of the value the
+format shows: \code{MONYY7.} and \code{YEAR4.} are date formats, and
+\code{DTDATE9.} and \code{DATEAMPM22.} datetime formats. The section
+\dQuote{Recognised SAS formats} lists the names.
+\item A SAS date stored without a date format, or under any other format (a
+user-defined one, say), is just a number to the reader, and stays one;
+declaring it \code{SAS Date} then fails with a type error.
 \item A value is checked as stored, not as displayed: a number under a
 \code{w.d} display format is not rounded first.
 }
@@ -122,6 +127,45 @@ passes and a fraction, or a value outside the 32-bit integer range, is a
 \code{type} column-specification error. Do not declare a \code{length} on a
 SAS date, datetime or time column: it is checked against the text above, not
 against the 8 bytes SAS stores.
+}
+
+\section{Recognised SAS formats}{
+
+An \code{x} stands for the separator letter of the format name: none or one
+of \code{B}, \code{C}, \code{D}, \code{N}, \code{P} and \code{S}.
+\describe{
+\item{Date}{\code{DATE}, \code{DAY}, \code{DDMMYYx}, \code{DOWNAME},
+\code{HDATE}, \code{HEBDATE}, \code{JNENGO}, \code{JNENGOW},
+\code{JULDAY}, \code{JULIAN}, \code{MINGUO}, \code{MMDDYYx},
+\code{MMYYx}, \code{MONNAME}, \code{MONTH}, \code{MONYY},
+\code{NENGO}, \code{PDJULG}, \code{PDJULI}, \code{QTR}, \code{QTRR},
+\code{WEEKDATE}, \code{WEEKDATX}, \code{WEEKDAY}, \code{WEEKU},
+\code{WEEKV}, \code{WEEKW}, \code{WORDDATE}, \code{WORDDATX},
+\code{YEAR}, \code{YYMMx}, \code{YYMMDDx}, \code{YYMON},
+\code{YYQx}, \code{YYQZ}, \code{YYQRx}, \code{YYWEEKU},
+\code{YYWEEKV}, \code{YYWEEKW}, \code{B8601DA}, \code{E8601DA},
+\code{IS8601DA}, every name that starts with \code{NLDATE}, and the
+language formats \code{EURDFDD}, \code{EURDFDE}, \code{EURDFDN},
+\code{EURDFDWN}, \code{EURDFMN}, \code{EURDFMY}, \code{EURDFWDX} and
+\code{EURDFWKX}.}
+\item{Datetime}{\code{DATETIME}, \code{DATEAMPM}, \code{MDYAMPM},
+\code{DTDATE}, \code{DTMONYY}, \code{DTWEEKV}, \code{DTWKDATX},
+\code{DTYEAR}, \code{DTYYQC}, \code{JNENGOT}, \code{JNENGOTW},
+\code{DN}, \code{DT}, \code{DX}, \code{DZ} and \code{LX} after \code{B8601}, \code{E8601} or \code{IS8601}, every
+name that starts with \code{NLDATM}, and the language format
+\code{EURDFDT}.}
+\item{Time}{\code{TIME}, \code{TIMEAMPM}, \code{TOD}, \code{HHMM},
+\code{HOUR}, \code{MMSS}, \code{TM}, \code{TX}, \code{TZ} and
+\code{LZ} after \code{B8601}, \code{E8601} or \code{IS8601},
+\code{NLTIME}, \code{NLTIMEL}, \code{NLTIMEM}, \code{NLTIMES} and
+\code{NLTIMAP}.}
+}
+In a language format any three letters may stand for \code{EUR}, as the
+language prefixes of SAS do (\code{DEU}, \code{FRA}, \code{ITA}).
+SAS writes both times and datetimes with \code{TOD}, \code{TIMEAMPM},
+\code{NLTIME} and \code{NLTIMAP}: such a column is read as times when all its
+values are shorter than one day, and as datetimes otherwise, so a duration of a
+day or more needs another format, such as \code{TIME}.
 }
 
 \section{Held in memory}{
