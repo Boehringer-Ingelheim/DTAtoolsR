@@ -179,6 +179,19 @@ test_that("OQ-EXPORT-048 | a dataset value that spells a placeholder renders ins
     c("Title is {DTA_TITLE}", "{SIGNATURES_TABLE}"), paras[nzchar(paras)]
   )
   qa_check("no table was rendered for the value that spells a block", !any(s$content_type == "table cell"))
+
+  # REQ-EXPORT-031: private-use characters, of the template and of a value.
+  own <- paste("glyph", intToUtf8(0xE001), "end")
+  dta@datasets[[1]]@description <- paste("{a}", intToUtf8(0xE000))
+  dta@datasets[[2]]@description <- "plain"
+  template <- er_write_template(c(own, "{#DATASETS}", "{DATASET_DESCRIPTION}", "{/DATASETS}"), dir)
+  export_with_template(dta, template, out, quiet = TRUE, overwrite = TRUE)
+  s <- qa_docx_summary(out)
+  paras <- s$text[s$content_type == "paragraph"]
+  qa_step(
+    "a private-use character stays as it is",
+    c(own, paste("{a}", intToUtf8(0xE000)), "plain"), paras[nzchar(paras)]
+  )
 })
 
 test_that("OQ-EXPORT-086 | a bookmark inside a region stays in the first repetition only, as one start with its end | REQ-EXPORT-031", {

@@ -4,11 +4,13 @@
 \alias{.tv_restore_braces_in_xml}
 \title{Restore protected braces in every text node of a document part}
 \usage{
-.tv_restore_braces_in_xml(xml_path)
+.tv_restore_braces_in_xml(xml_path, nonce)
 }
 \arguments{
 \item{xml_path}{Character. Path to the XML part, rewritten in place only when
 it held a stand-in.}
+
+\item{nonce}{Character. The nonce the braces were protected with.}
 }
 \value{
 Invisibly, \code{TRUE} when the part was rewritten.

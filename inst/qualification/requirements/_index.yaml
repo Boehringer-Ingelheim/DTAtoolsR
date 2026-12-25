@@ -14,7 +14,7 @@ package_version: 0.32.0
 areas:
   - area: CORE
     title: The qualification runner itself
-    min_tests: 35
+    min_tests: 37
   - area: ENV
     title: Installed system and environment
     min_tests: 24
@@ -38,7 +38,7 @@ areas:
     min_tests: 70
   - area: MATRIX
     title: Matrix datasets (type matrix)
-    min_tests: 58
+    min_tests: 59
   - area: STREAM
     title: Streaming validation and engine parity
     min_tests: 40
@@ -50,13 +50,13 @@ areas:
     min_tests: 192
   - area: EXPORT
     title: Document and data export
-    min_tests: 94
+    min_tests: 95
   - area: REPORT
     title: The standalone HTML validation report
     min_tests: 23
   - area: APP
     title: The interactive application
-    min_tests: 96
+    min_tests: 99
   - area: ROBUST
     title: Error handling, integrity and isolation
     min_tests: 19
