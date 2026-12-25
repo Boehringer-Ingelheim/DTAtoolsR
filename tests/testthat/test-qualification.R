@@ -110,7 +110,8 @@ test_that("every open deviation is bound to a test and every id is unique", {
 
   bound <- qual_discover_deviation_refs(file.path(qual_root(), "tests"))
   open <- devs$deviations$id[devs$deviations$status == "open"]
-  expect_true(all(open %in% bound))
+  # sort() of both: an id bound twice is in `bound` twice.
+  expect_identical(sort(bound[bound %in% open]), sort(open))
 })
 
 test_that("the runner produces a complete evidence bundle", {
@@ -938,4 +939,119 @@ test_that("a renderer that warns keeps its file, and the warning is in the log",
   expect_identical(basename(rendered$html), "qualification-report.html")
   expect_true(file.exists(rendered$html))
   expect_true("render html warning: font not found" %in% logged)
+})
+
+# ---- what the evidence says of skips, warnings and missing values ------------
+
+test_that("SUMMARY.txt does not count a skipped case as executed", {
+  coverage <- data.frame(status = "verified")
+  x <- list(
+    verdict = "PASS WITH NOT-EXECUTED TESTS",
+    run = list(id = "Q-1", hash_algorithm = "sha256", hash_manifest = "SHA256SUMS", stages_run = "OQ"),
+    environment = list(package = list(version = "9.9.9"), system = list(hostname = "h")),
+    tests = data.frame(status = c("pass", "pass", "skip", "fail", "file_error")),
+    requirements = coverage, traceability = structure(list(), requirements = coverage),
+    meta_checks = data.frame(ok = TRUE)
+  )
+  lines <- readLines(qual_write_summary_txt(x, withr::local_tempdir()))
+  # Five cases: one skipped, so four executed.
+  expect_true(
+    "Test cases       : 4 executed, 2 passed, 1 failed, 1 errored, 1 not executed" %in% lines
+  )
+})
+
+test_that("the report lists a warning no case expected, without its passing neighbours", {
+  x <- list(expectations = data.frame(
+    tc_id = c("OQ-X-001", "OQ-X-001", "OQ-X-002"), type = c("success", "warning", "warning"),
+    message = c("fine", "odd", "odder"), file = c("a.R", "a.R", NA), line = c(1L, 2L, NA)
+  ))
+  got <- qual_report_warnings(x)
+  expect_identical(got$`Test case`, c("OQ-X-001", "OQ-X-002"))
+  expect_identical(got$Location, c("a.R:2", ""))
+  expect_identical(got$Warning, c("odd", "odder"))
+
+  x$expectations <- x$expectations[0, ]
+  expect_identical(qual_md_table(qual_report_warnings(x)), "_No entries._")
+})
+
+test_that("the report's evidence of a failed case is its failure, not an earlier warning or skip", {
+  x <- list(
+    tests = data.frame(
+      tc_id = c("OQ-X-001", "OQ-X-002", "OQ-X-003"), req_ids = "REQ-X-001", status = c("fail", "error", "pass")
+    ),
+    expectations = data.frame(
+      tc_id = c("OQ-X-001", "OQ-X-001", "OQ-X-001", "OQ-X-002", "OQ-X-002", "OQ-X-003"),
+      type = c("success", "warning", "failure", "skip", "error", "warning"),
+      message = c("fine", "odd", "wrong", "left out", "broken", "odd"),
+      file = "a.R", line = 1:6
+    )
+  )
+  expect_identical(qual_report_failures(x)$Evidence, c("a.R:3 wrong", "a.R:5 broken"))
+
+  # summary() names the same evidence, and for a skipped case the reason.
+  x$tests$status[[3]] <- "skip"
+  x$expectations <- rbind(
+    x$expectations,
+    data.frame(tc_id = "OQ-X-003", type = "skip", message = "no browser", file = "a.R", line = 7L)
+  )
+  x$summary <- list(per_stage = "none")
+  said <- cli::ansi_strip(cli::cli_fmt(utils::capture.output(summary(structure(x, class = "dta_qualification")))))
+  expect_match(said, "OQ-X-001 [fail] wrong", fixed = TRUE, all = FALSE)
+  expect_match(said, "OQ-X-002 [error] broken", fixed = TRUE, all = FALSE)
+  expect_match(said, "OQ-X-003 [skip] no browser", fixed = TRUE, all = FALSE)
+})
+
+test_that("a section of the deviation register under another name stops the read", {
+  read_with <- function(line) {
+    dir <- withr::local_tempdir()
+    writeLines(line, file.path(dir, "deviations.yaml"))
+    qual_deviations_df(dir)
+  }
+  expect_error(read_with("Limitations: [{id: LIM-901}]"), "unknown key Limitations")
+  expect_error(read_with("Deviations: [{id: DEV-901, status: open}]"), "unknown key Deviations")
+  expect_error(read_with("deviations_old: []"), "unknown key deviations_old")
+  expect_error(read_with("nothing"), "must be a mapping")
+  expect_error(read_with("deviations: [DEV-901]"), "an entry must be a mapping")
+  expect_error(read_with("deviations: [{status: open}]"), "id is absent")
+  # Both sections written and empty is a register that says it is empty.
+  expect_identical(nrow(read_with(c("deviations:", "limitations:"))$limitations), 0L)
+
+  closed_on <- function(date) {
+    read_with(sprintf("deviations: [{id: DEV-901, status: closed, closed: %s}]", date))$deviations$closed
+  }
+  expect_identical(closed_on("2028-02-29"), "2028-02-29")
+  for (bad in c("soon", "''", "2026-13-45", "2026-02-29", "2026", "2026-01-02x")) {
+    expect_error(closed_on(bad), "closed must be a date YYYY-MM-DD")
+  }
+})
+
+test_that("a missing value in the report's key tables is shown as one, not as NA", {
+  got <- qual_md_kv(list(
+    text = "x", none = NA_character_, flag = NA, empty = NULL, some = c("a", NA), n = 3L
+  ))
+  values <- .md_unescape(sub("^[|] [a-z]+ [|] (.*) [|]$", "\\1", got[-(1:2)]))
+  expect_identical(
+    values,
+    c("x", "(not specified)", "(not specified)", "(not specified)", "a, (not specified)", "3")
+  )
+})
+
+test_that("the developer suite's child process runs what skip_on_cran() would leave out", {
+  skip_on_cran()
+  dir <- withr::local_tempdir()
+  writeLines(
+    c(
+      "test_that(\"needs NOT_CRAN\", {",
+      "  skip_on_cran()",
+      "  expect_identical(Sys.getenv(\"NOT_CRAN\"), \"true\")",
+      "})"
+    ),
+    file.path(dir, "test-cran.R")
+  )
+  # The child inherits the environment: a target system does not set NOT_CRAN.
+  withr::local_envvar(NOT_CRAN = NA)
+  res <- qual_unit_tests_run(dir, timeout_sec = 300)
+  expect_identical(res$reason, NA_character_)
+  expect_identical(res$results$skipped, FALSE)
+  expect_identical(res$results$passed, 1L)
 })

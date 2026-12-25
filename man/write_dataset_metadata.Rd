@@ -22,11 +22,14 @@ write_dataset_metadata(
 \arguments{
 \item{x}{A DTADataSet, DTADataSetTabular, or DTADataSetFile object}
 
-\item{file}{Character. Output file path}
+\item{file}{Character. Output file path. A path whose extension is that of
+another output format than \code{format}, and for a Word document any path
+without the extension .docx, is refused, with a condition of class
+\code{dta_export_extension_mismatch}.}
 
 \item{format}{Character. Output format: "docx", "pdf", or "md". If NULL
-(the default), inferred from the file extension, falling back to "docx"
-when the file has none. A PDF that a fallback backend made warns with class
+(the default), inferred from the file extension; a file without one is
+taken for "docx", and refused as \code{file} describes. A PDF that a fallback backend made warns with class
 \code{dta_pdf_backend_fallback}, as for \code{\link[=write_dta]{write_dta()}}.}
 
 \item{overwrite}{Logical. Whether to overwrite existing files. Default: FALSE.}

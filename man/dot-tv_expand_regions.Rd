@@ -15,7 +15,7 @@
 
 \item{variables}{Named list of caller-supplied placeholder values.
 A dataset value substituted into a copy is document data, not markup, so its
-braces are written as the private-use stand-ins of \code{\link[=.tv_protect_braces]{.tv_protect_braces()}}:
+braces are written as the stand-ins of \code{\link[=.tv_protect_braces]{.tv_protect_braces()}}:
 neither block stamping nor pass 1's inline substitution can then read a
 value that spells \code{{SIGNATURES_TABLE}} or \code{{DTA_TITLE}} as a placeholder.
 \code{\link[=.replace_docx_placeholders]{.replace_docx_placeholders()}} puts the braces back once both passes are
