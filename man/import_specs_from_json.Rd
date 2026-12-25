@@ -19,6 +19,13 @@ A DTAColumnSpecCollection object.
 Reads a JSON file written by \code{\link{write_columns_to_json}} and creates
 the DTAColumnSpecCollection it describes, including its rules. The reader
 of the YAML counterpart is \code{\link{import_specs_from_yaml}}.
+
+An integer within the 64-bit range written in plain digits is read digit for
+digit. A number that would have to be rounded is refused with class
+\code{dta_spec_number_inexact}: a larger one, or one written with \code{.0}, that a
+double does not hold; one of 2^53 or more written with a fraction or an
+exponent in more than 15 significant digits (17 from 2^63 on) that differ
+from the double's; and one too large for a double.
 }
 \examples{
 specs <- create_example_DTAColumnSpecCollection()

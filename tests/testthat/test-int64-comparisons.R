@@ -379,3 +379,36 @@ test_that("a matrix cell bound past 2^53 is read where a double holds it, and re
     expect_error(dataset(max), class = "dta_lint_error", info = max)
   }
 })
+
+test_that("a JSON number the parser would round is refused", {
+  json <- withr::local_tempfile(fileext = ".json")
+  load <- function(value, type = "SAS Char", before = "") {
+    writeLines(paste0(before, '{"columns": [{"id": "V", "type": "', type, '", "values": [', value, "]}]}"), json)
+    suppressWarnings(import_specs_from_json(json))@columns$V@values
+  }
+  # Doubles are 2 apart from 2^53 on and 2048 apart near 1.2e19.
+  rounded <- c(
+    "12345678901234569001", "-12345678901234567890", "12345678901234567000", "9007199254740995.0",
+    "9.007199254740993e15", "1e400", strrep("9", 310)
+  )
+  for (value in rounded) {
+    expect_error(load(value), class = "dta_spec_number_inexact", info = value)
+  }
+  expect_error(load("12345678901234569001", "SAS Num"), class = "dta_spec_number_inexact")
+  # A comment holding a quote does not hide the number after it.
+  expect_error(load("9007199254740995.0", before = "// 5\" wide\n"), class = "dta_spec_number_inexact")
+  # Read as written, and digits in text or in a comment are no numbers.
+  expect_identical(load("9223372036854775807"), "9223372036854775807")
+  expect_identical(load('"12345678901234569001"'), "12345678901234569001")
+  expect_identical(load('"x"', before = "/* 12345678901234569001 */"), "x")
+  for (value in c("0.1", "1e20", "1.0e+30", "18446744073709551616", "1.15292150460685e+18")) {
+    expect_length(load(value), 1L)
+  }
+})
+
+test_that("a JSON rules entry that is no list is named as such", {
+  for (rules in c('"x"', "5")) {
+    text <- paste0('{"columns": [{"id": "V", "type": "SAS Num"}], "rules": ', rules, "}")
+    expect_error(import_specs_from_json(text), "must be a list or null", info = rules)
+  }
+})

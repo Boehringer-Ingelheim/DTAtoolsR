@@ -183,7 +183,7 @@ importFrom(flextable,
 importFrom(glue,glue)
 importFrom(hms,as_hms)
 importFrom(jsonlite,
-  fromJSON,
+  parse_json,
   toJSON,
   write_json
 )

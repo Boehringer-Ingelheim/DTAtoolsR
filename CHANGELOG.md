@@ -139,7 +139,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   or more that was read as a double, instead of passing or failing it on a
   rounded number. A JSON specification's integer past 2^53 is read as
   written, not as its neighbour, and a range bound that a double does not
-  hold is refused. A specification holding such a 64-bit integer is not written
+  hold is refused. A JSON number that had to be rounded is refused too
+  (`dta_spec_number_inexact`): one past the 64-bit range or written with `.0`
+  that a double does not hold, and one too large for a double. So a maximum of
+  `12345678901234569001` no longer passes `12345678901234569216`, and `1e400`
+  is no longer read as infinity. A specification holding such a 64-bit integer is not written
   to YAML or JSON (`dta_spec_number_not_writable`), where it came out as
   another number. `bit64` is now imported.
 - `{DTA_DATE}` in a Word template is no longer blank for a DTA without a date

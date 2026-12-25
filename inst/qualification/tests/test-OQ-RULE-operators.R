@@ -855,6 +855,21 @@ test_that("OQ-RULE-073 | a 64-bit integer is compared with a number exactly, in 
   }
   qa_step("a JSON bound of 1e16 written as an integer is that number", 1e16, ranged("10000000000000000")@rules[[1]]@max)
   qa_check("and one of 2^53 + 1 is refused", inherits(ranged("9007199254740993"), "dta_spec_number_inexact"))
+  # Past 2^63 the parser rounds: doubles are 2048 apart near 1.2e19, so these
+  # are not held, and 2^64 is.
+  qa_check(
+    "a JSON bound it would round is refused",
+    inherits(ranged("12345678901234569001"), "dta_spec_number_inexact")
+  )
+  qa_check(
+    "so is a listed number of a text column",
+    inherits(column("SAS Char", ', "values": [12345678901234567890]'), "dta_spec_number_inexact")
+  )
+  qa_check(
+    "and 9007199254740995.0, which lies between two doubles",
+    inherits(ranged("9007199254740995.0"), "dta_spec_number_inexact")
+  )
+  qa_step("a JSON bound of 2^64 is that number", 2^64, ranged("18446744073709551616")@rules[[1]]@max)
 
   # 64-bit data against a fractional bound and a codelist of doubles.
   specs <- DTAColumnSpecCollection(columns = list(

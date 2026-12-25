@@ -598,7 +598,14 @@ dta_warn_numeric_values_on_text_column <- function(spec, written) {
 #' Reads a JSON file written by \code{\link{write_columns_to_json}} and creates
 #' the DTAColumnSpecCollection it describes, including its rules. The reader
 #' of the YAML counterpart is \code{\link{import_specs_from_yaml}}.
-#' @importFrom jsonlite fromJSON
+#'
+#' An integer within the 64-bit range written in plain digits is read digit for
+#' digit. A number that would have to be rounded is refused with class
+#' `dta_spec_number_inexact`: a larger one, or one written with `.0`, that a
+#' double does not hold; one of 2^53 or more written with a fraction or an
+#' exponent in more than 15 significant digits (17 from 2^63 on) that differ
+#' from the double's; and one too large for a double.
+#' @importFrom jsonlite parse_json
 #' @export
 #' @param file Character. Path to the JSON file containing specifications. An
 #'   http(s) URL and a connection that is unopened or opened in binary mode are
@@ -615,21 +622,83 @@ dta_warn_numeric_values_on_text_column <- function(spec, written) {
 #' @return A DTAColumnSpecCollection object.
 import_specs_from_json <- function(file) {
   dta_require_spec_file(file, "JSON")
+  text <- dta_json_text(file)
   # An integer past 2^53 is another number as a double: read as its text.
-  json <- jsonlite::fromJSON(file, simplifyVector = FALSE, bigint_as_char = TRUE)
+  json <- jsonlite::parse_json(text, bigint_as_char = TRUE)
+  dta_refuse_rounded_json(text)
   if (is.null(json[["columns"]])) {
     cli::cli_abort("JSON file must contain a 'columns' section.")
   }
   rules <- json[["rules"]]
-  if (!is.null(rules)) {
+  if (is.list(rules)) {
     rules <- lapply(rules, dta_json_bounds)
   }
   specs_from_list(json[["columns"]], rules)
 }
 
+# The JSON text of `file`, read once: the text itself, or what a connection, URL
+# or path holds, told apart as jsonlite::fromJSON() does.
+dta_json_text <- function(file) {
+  if (is.character(file) && length(file) == 1L && !jsonlite::validate(file)) {
+    if (grepl("^https?://", file, useBytes = TRUE)) {
+      file <- url(file, headers = c(Accept = "application/json, text/*, */*"))
+    } else if (file.exists(file)) {
+      file <- file(file)
+    }
+  }
+  if (!inherits(file, "connection")) {
+    return(paste(file, collapse = "\n"))
+  }
+  if (!isOpen(file)) {
+    open(file, "rb")
+    on.exit(close(file))
+  }
+  bytes <- raw()
+  while (length(chunk <- readBin(file, raw(), 65536L)) > 0L) {
+    bytes <- c(bytes, chunk)
+  }
+  text <- rawToChar(bytes)
+  Encoding(text) <- "UTF-8"
+  text
+}
+
+# The parser rounds, without a word, a number it does not read as a 64-bit
+# integer. The numbers are taken from the text itself, past strings and comments,
+# and one a double does not hold is refused.
+dta_refuse_rounded_json <- function(text) {
+  tokens <- regmatches(text, gregexpr(
+    "\"(?:[^\"\\\\]++|\\\\.)*+\"|//[^\n]*+|/\\*[\\s\\S]*?\\*/|-?[0-9][0-9.eE+-]*+",
+    text,
+    perl = TRUE, useBytes = TRUE
+  ))[[1]]
+  numbers <- grep("^[-0-9]", tokens, value = TRUE, useBytes = TRUE)
+  # Plain digits within the 64-bit range arrive as written (bigint_as_char).
+  int64 <- grepl("^-?[0-9]+$", numbers) & !is.na(suppressWarnings(bit64::as.integer64(numbers)))
+  numbers <- numbers[!int64]
+  double <- as.numeric(numbers)
+  rounded <- ifelse(
+    grepl("^-?[0-9]+([.]0*)?$", numbers),
+    sub("[.].*", "", numbers) != sprintf("%.0f", double),
+    is.infinite(double) | dta_inexact_whole(numbers)
+  )
+  if (any(rounded)) {
+    cli::cli_abort(
+      c(
+        "The JSON text writes {.val {unique(numbers[rounded])}}, which a numeric value does not hold as written.",
+        i = "Write it in quotes where it is text."
+      ),
+      class = "dta_spec_number_inexact"
+    )
+  }
+  invisible(NULL)
+}
+
 # A range bound is a number, so one read as text for its size is turned back
 # into the number where a double holds it, and refused where it does not.
 dta_json_bounds <- function(rule) {
+  if (!is.list(rule)) {
+    return(rule) # specs_from_list() names what is wrong with it
+  }
   bound <- function(b) {
     number <- if (is.character(b) && length(b) == 1L) suppressWarnings(as.numeric(b)) else NA
     if (!isTRUE(abs(number) >= 2^53)) {
@@ -646,7 +715,7 @@ dta_json_bounds <- function(rule) {
   for (key in intersect(c("min", "max"), names(rule))) {
     rule[[key]] <- bound(rule[[key]])
   }
-  if (!is.null(rule[["range"]])) {
+  if (is.list(rule[["range"]])) {
     rule[["range"]] <- lapply(rule[["range"]], bound)
   }
   rule
