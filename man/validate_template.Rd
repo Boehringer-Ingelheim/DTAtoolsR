@@ -164,8 +164,9 @@ judged on the dataset it builds, after patching, so a patch there clears it),
 \code{token_unknown} (a \verb{$\{...\}} placeholder in a creation or dataset template
 other than \verb{$\{today\}}, \verb{$\{version\}}, \verb{$\{study.id\}}, \verb{$\{study.protocol_id\}}
 and their file-name forms \verb{$\{study.id_underscore\}} and
-\verb{$\{study.protocol_id_underscore\}}, or a \verb{$\{version\}} inside a dataset, either
-of which is left in the document as literal text), \code{study_token_unanswered}
+\verb{$\{study.protocol_id_underscore\}}, or a \verb{$\{version\}} inside a dataset or in
+\code{metadata.study}, either of which is left in the document as literal text),
+\code{study_token_unanswered}
 (a dataset or metadata value uses one of the study tokens but no option and
 no base metadata of the template supplies that study field, so a new
 document cannot be created), \code{version_token_unanswered} (the metadata uses

@@ -853,24 +853,27 @@ collect_option_effects <- function(opt, selected_value) {
     out <- list(list(path = as.character(opt[["target"]]), value = "__selection__"))
   }
   if (length(eff) > 0) {
-    hit <- NULL
-    for (k in effect_key_candidates(selected_value)) {
-      if (!is.null(eff[[k]])) {
-        hit <- eff[[k]]
-        break
+    hits <- list()
+    # Every value of a selection (a `default:` may list several) has its branch.
+    for (value in if (length(selected_value) > 0) as.list(selected_value) else list(NULL)) {
+      hit <- NULL
+      for (k in effect_key_candidates(value)) {
+        if (!is.null(eff[[k]])) {
+          hit <- eff[[k]]
+          break
+        }
       }
+      if (is.null(hit) && !is.null(eff[["__selection__"]])) {
+        # Custom or unlisted values from text and select inputs.
+        hit <- eff[["__selection__"]]
+      }
+      if (is.null(hit) && dta_template_is_op(eff)) {
+        # A single operation written directly as a map, not keyed by value.
+        hit <- eff
+      }
+      hits <- c(hits, dta_template_op_list(hit))
     }
-    if (is.null(hit) && !is.null(eff[["__selection__"]])) {
-      # Custom or unlisted values from text and select inputs.
-      hit <- eff[["__selection__"]]
-    }
-    if (is.null(hit) && dta_template_is_op(eff)) {
-      # A single operation written directly as a map, not keyed by value.
-      hit <- eff
-    }
-    if (!is.null(hit)) {
-      out <- c(out, dta_template_op_list(hit))
-    }
+    out <- c(out, unique(hits))
   }
 
   if (length(opt$effects_all %||% list()) > 0) {

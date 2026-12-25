@@ -1355,3 +1355,23 @@ test_that("an option target and a set patch reach spaced and dotted columns thro
     c("Subject ID", "Visit Date (UTC)", "Wt. (kg)", "a", "a.b")
   )
 })
+
+test_that("a default that lists several values applies the effects of each", {
+  def <- list(
+    options = list(list(
+      id = "o", choices = list("a", "b"), default = list("a", "b"),
+      effects = list(
+        a = list(list(path = "dataset.label", value = "LA")),
+        b = list(list(path = "dataset.description", value = "DB"))
+      )
+    )),
+    dataset = list(
+      id = "ds1", type = "tabular", files = list(filename = "x.csv", type = "csv"),
+      columns = list(list(id = "X", type = "SAS Char"))
+    )
+  )
+  built <- app_fn("build_dataset_from_template")(def)
+  expect_true(built$ok, info = built$error)
+  expect_identical(built$value$dataset$label, "LA")
+  expect_identical(built$value$dataset$description, "DB")
+})

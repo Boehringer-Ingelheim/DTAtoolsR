@@ -2218,6 +2218,17 @@ test_that("OQ-TMPL-193 | a misspelt key, a code to remove that is not there, an 
   tmpl_put(root, "templates/versioned.dta-template.yaml", creation(
     "versioned", "Transfer ${version}", "options:", "  - {id: v, type: text, target: metadata.version}"
   ))
+  # ${version} in a label is written nowhere; `remove: true` drops the slot.
+  tmpl_put(root, "templates/label.dta-template.yaml", creation(
+    "label", "Label", "options:", "  - {id: o, label: \"As ${version}\", type: text, target: metadata.title}",
+    "vocabulary_slots:",
+    "  - {id: v, target: datasets.ds1.columns.VISIT.values, vocabulary: visit@1.0, remove: true}"
+  ))
+  tmpl_put(root, "templates/study.dta-template.yaml", sub(
+    "    title: \"Study\"", "    title: Study\n    study: {id: \"S ${version}\"}",
+    creation("study", "Study"),
+    fixed = TRUE
+  ))
 
   # The reader warns about the entry it drops; the rows are what is judged here.
   result <- suppressWarnings(validate_template(root))
@@ -2232,4 +2243,6 @@ test_that("OQ-TMPL-193 | a misspelt key, a code to remove that is not there, an 
   finding("vocabulary_extends_failed", "error", "fewer.dta-vocabulary.yaml", "EOTT")
   finding("entry_id_missing", "error", "unnamed.dta-template.yaml", "party slot")
   finding("version_token_unanswered", "warning", "versionless.dta-template.yaml", "${version}")
+  finding("token_unknown", "warning", "study.dta-template.yaml", "stays literal text")
+  qa_step("a label and a slot to remove give no row", 0L, sum(basename(result$file) == "label.dta-template.yaml"))
 })

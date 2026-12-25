@@ -874,7 +874,8 @@ requirements:
       column declared R character with the length 12 as the backend R, the
       type character and the length 12; each in a configuration that prefers
       SAS and in one that prefers R. A column that declares no type shall open
-      with the preselected backend and its text type (REQ-APP-051).
+      with the preselected backend (REQ-APP-051) and no type chosen, and saving
+      the form unchanged shall leave it without one.
     risk: high
     category: integrity
     covers: [run_dta_app]
@@ -1351,13 +1352,19 @@ requirements:
     text: >
       Saving the column form without a change to its permitted values or its
       pattern shall leave both exactly as they were: a space at an end of a
-      value, a line break in a value or in the pattern, an empty value and every
-      digit of a number included. When a line is added, the values whose lines
-      still stand shall be kept as they were and the new one trimmed. A changed
-      list of a column that has a value the form cannot show on one line (one
-      with a line break, or an empty one) shall be refused with a message, and
-      the document left as it was.
+      value, a line break in a value or in the pattern (a carriage return
+      included), an empty value wherever it stands and every digit of a number
+      included, also when the column declares no type. Unchanged means that the
+      box holds the text a browser makes of what it was given: each line break
+      as a line feed, without one that comes first in the box. When a line is
+      added, the values whose lines still stand shall be kept as they were and
+      the new one trimmed. A changed list of a column that has a value the form
+      cannot show on one line (one with a line break, or an empty one) shall be
+      refused with a message, and the document left as it was; removing the
+      blank line of an empty value is such a change.
     risk: high
     category: integrity
     covers: [run_dta_app]
-    source: inst/shiny/dta_app/R/utils_dta.R (dta_values_from_lines, dta_set_column)
+    source: >
+      inst/shiny/dta_app/R/utils_dta.R (dta_box_unchanged, dta_values_from_lines,
+      dta_set_column); inst/shiny/dta_app/app.R (col_modal_body, col_save)

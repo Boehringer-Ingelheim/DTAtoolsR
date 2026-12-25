@@ -1523,8 +1523,9 @@ requirements:
       in a file, the message containing the placeholder as written (a
       mistyped ${studyid} stays in the document as literal text and makes a
       file name pattern match nothing). The six known placeholders shall
-      give no row, except ${version} inside a dataset, where it is not filled
-      in and shall be reported as token_unknown too, and a placeholder that
+      give no row, except ${version} inside a dataset or in the study identity
+      (metadata.study), where it is not filled in and shall be reported as
+      token_unknown too, and a placeholder that
       nothing in the template gives a value: ${version} in the metadata
       (REQ-TMPL-087) and the study placeholders as follows. A creation template that
       uses ${study.id} or ${study.id_underscore} (study id), or
@@ -2075,9 +2076,13 @@ requirements:
       the file that wrote it and on no vocabulary that extends it, and an option,
       a party slot or a vocabulary slot without an id as entry_id_missing, each
       at severity "error" and with the key, the code or the kind of entry in the
-      message. Metadata that uses ${version} while neither the base metadata nor
-      an option sets the version shall be reported as version_token_unanswered
-      at severity "warning".
+      message. ${version} in the base metadata outside the study identity, or in
+      a value an option can write to such metadata, shall be reported as
+      version_token_unanswered at severity "warning" when neither the base
+      metadata nor an option sets the version; in a label or a description of an
+      option it shall give no row. The key remove shall be accepted on a
+      vocabulary slot: true drops the slot, also when no parent has it, and
+      false changes nothing.
     risk: high
     category: integrity
     covers: [validate_template]
@@ -2090,8 +2095,11 @@ requirements:
   - id: REQ-TMPL-088
     text: >
       An option of a dataset template whose default lists several values shall,
-      when nothing answers it, write all of them, in their order.
+      when nothing answers it, write all of them, in their order, to its target,
+      and apply the effects written for each of them.
     risk: high
     category: integrity
     covers: [run_dta_app]
-    source: inst/shiny/dta_app/R/dataset_template.R (dataset_template_selection_values)
+    source: >
+      inst/shiny/dta_app/R/dataset_template.R (dataset_template_selection_values);
+      inst/shiny/dta_app/R/template_core.R (collect_option_effects)

@@ -718,7 +718,9 @@ deviations:
       Of a condition in: [x, ~], which also matches a missing value,
       write_columns_to_json() and the YAML shown by the application wrote in:
       [x]. A list of the missing member alone was written so that it could not
-      be read back. The open side of a range rule was written to JSON as a text
+      be read back. An NA inside a list built in R (list(5, NA_real_)) was
+      written as the text NA, which import_specs_from_json() refused for a
+      number column. The open side of a range rule was written to JSON as a text
       that import_specs_from_json() refused.
     expected: >
       REQ-SPEC-046 and REQ-APP-084: the member is written and read back as a
@@ -833,7 +835,8 @@ deviations:
       The form trimmed every value, split one with a line break in two, dropped
       an empty one, showed a number with 15 significant digits or as 1e+05, and
       dropped the line break of a pattern, and saved the result also when only
-      the label had been changed.
+      the label had been changed. A column that declares no type was given the
+      text type of the library, its permitted numbers becoming text.
     expected: >
       REQ-APP-085: what was not changed is kept as it was.
     impact: >
@@ -842,9 +845,10 @@ deviations:
     workaround: >
       Edit such a column in the Raw YAML.
     resolution: >
-      Closed by keeping each value whose line still stands, and by refusing a
-      changed list that has a value the form cannot show. OQ-APP-106 asserts
-      the corrected behaviour.
+      Closed by comparing the box with what the browser was given, by keeping
+      each value whose line still stands, by refusing a changed list that has a
+      value the form cannot show, and by showing that a column has no type.
+      OQ-APP-106 and OQ-APP-063 assert the corrected behaviour.
     reference: >
       inst/shiny/dta_app/R/utils_dta.R (dta_values_from_lines, dta_set_column);
       inst/qualification/tests/test-OQ-APP-specification.R (OQ-APP-106)
@@ -858,7 +862,7 @@ deviations:
     affects: [REQ-TMPL-088]
     observed: >
       An option of a dataset template with default: [A, B] that nothing
-      answered wrote A alone to its target.
+      answered wrote A alone to its target, or applied the effects of A alone.
     expected: >
       REQ-TMPL-088: all values are written.
     impact: >
@@ -875,6 +879,30 @@ deviations:
       (dataset_template_selection_values);
       inst/qualification/tests/test-OQ-APP-dataset-template.R (OQ-APP-107)
     opened: 2026-12-24
+    closed: 2026-12-25
+
+  - id: DEV-087
+    title: Of a condition that names a column twice only the first entry was applied
+    status: closed
+    severity: major
+    affects: [REQ-SPEC-046]
+    observed: >
+      DTARuleColCondition(), DTARuleGroupCondition() and import_specs_from_json()
+      accepted a condition with two entries for one column, such as A less than 5
+      and A greater than 4, and applied the first. YAML refuses the same text.
+    expected: >
+      REQ-SPEC-046: the condition is refused.
+    impact: >
+      A value the second entry rejects passed: 3 in the example.
+    workaround: >
+      Write all operators of a column in one entry.
+    resolution: >
+      Closed by refusing it when the rule is built. OQ-SPEC-075 asserts the
+      corrected behaviour.
+    reference: >
+      R/evaluateRules.R (dta_normalize_conditions);
+      inst/qualification/tests/test-OQ-SPEC-yaml.R (OQ-SPEC-075)
+    opened: 2026-12-25
     closed: 2026-12-25
 
   - id: DEV-070

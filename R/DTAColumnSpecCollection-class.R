@@ -666,6 +666,54 @@ dta_json_open_sides <- function(rules) {
   })
 }
 
+# The members of an `in` or `not_in` list for JSON, whose only missing member is
+# `null`. An NA of a specification built in R is written as what it does on a
+# column specified as `spec`: `null` when it matches a missing value there.
+# An NA in a list does not always: a logical one (YAML `.na`) stands for the text
+# "NA" on a text column, and for nothing on a date or a time, where it is left out.
+dta_json_members <- function(value, spec) {
+  missing <- vapply(as.list(value), function(m) is.atomic(m) && length(m) == 1L && is.na(m), logical(1))
+  if (!any(missing)) {
+    return(value)
+  }
+  members <- unname(as.list(value))
+  if (!is.list(value)) {
+    members[missing] <- list(NULL)
+    return(members)
+  }
+  # A missing value of the column, as it stands in a table.
+  type <- if (is.null(spec@structure)) "" else spec@structure@type
+  cell <- switch(type,
+    Num = ,
+    numeric = ,
+    Int = ,
+    integer = NA_real_,
+    logical = NA,
+    Date = as.Date(NA),
+    DateTime = ,
+    POSIXct = as.POSIXct(NA),
+    Time = ,
+    hms = structure(NA_real_, units = "secs", class = c("hms", "difftime")),
+    NA_character_
+  )
+  for (i in which(missing)) {
+    matches <- dta_condition_mask("", "in", c(members[!missing], members[i]), cell)
+    members[i] <- list(if (!matches) "NA")
+  }
+  # Text no such column holds would be refused when the file is read.
+  members <- members[!(missing & !is.character(cell) & !vapply(members, is.null, logical(1)))]
+  if (length(members) == 0L) {
+    cli::cli_abort(
+      c(
+        "Column {.field {spec@id}}: a condition's list holds only an NA that matches no value, which JSON cannot write.",
+        i = "Write {.code NULL} or {.code NA_character_} for a missing value."
+      ),
+      class = "dta_json_export_error"
+    )
+  }
+  members
+}
+
 # Whether the text of a Nullable cell starts with one of `words` (lower case) as
 # a word of its own: the cell ends there, or white space, a bracket, a comma, a
 # semicolon, a colon or an exclamation mark follows, or a full stop that ends the
@@ -1193,8 +1241,13 @@ write_columns_to_yaml <- function(
 #' 17 digits throughout.
 #'
 #' The open side of a range rule (\code{-Inf} or \code{Inf}) is written as the
-#' text \code{"-Inf"} or \code{"Inf"}, and a missing member of a condition's
-#' \code{in} or \code{not_in} list as \code{null}.
+#' text \code{"-Inf"} or \code{"Inf"}, and a member of a condition's \code{in} or
+#' \code{not_in} list that matches a missing value as \code{null}. A logical
+#' \code{NA} inside a list (YAML \code{.na}) does not match one on every column:
+#' on a text column it is compared, and written, as the text \code{"NA"}; on a
+#' logical, date or time column it matches nothing and is left out. A list that
+#' matches nothing at all for that reason is an error of class
+#' \code{dta_json_export_error}.
 #' @importFrom jsonlite write_json
 #' @export
 #'
@@ -1217,21 +1270,20 @@ write_columns_to_json <- function(
   # empty list that the typed properties reject. Omit unset properties, as the
   # YAML output does; as.list() itself is left alone. A NULL member of a sequence
   # is no unset property: it is the missing value of `in: [x, ~]`, written `null`.
-  drop_unset <- function(x) {
+  # `column` is the key `x` stands under, which for a condition is its column.
+  drop_unset <- function(x, column = "") {
     if (!is.list(x)) {
       return(x)
     }
-    if (!is.null(names(x))) {
-      x <- x[!vapply(x, is.null, logical(1))]
-      # The same missing member in a list built in R is an NA of a vector, which
-      # jsonlite writes as the text "NA" or leaves out of its array.
-      for (op in intersect(names(x), c("in", "not_in"))) {
-        if (is.atomic(x[[op]]) && anyNA(x[[op]])) {
-          x[[op]] <- lapply(unname(x[[op]]), function(v) if (is.na(v)) NULL else v)
-        }
-      }
+    if (is.null(names(x))) {
+      return(lapply(x, drop_unset))
     }
-    lapply(x, drop_unset)
+    x <- x[!vapply(x, is.null, logical(1))]
+    for (op in intersect(names(x), c("in", "not_in"))) {
+      x[[op]] <- dta_json_members(x[[op]], columns@columns[[column]])
+    }
+    x[] <- Map(drop_unset, x, names(x))
+    x
   }
   spec <- drop_unset(as.list(columns))
   jsonlite::write_json(

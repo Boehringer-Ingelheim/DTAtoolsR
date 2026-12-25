@@ -3982,8 +3982,8 @@ dta_columns_overview_rows <- function(cols) {
 # Editable fields of a single column (backend/type/format split out).
 #
 # `default_backend` is the backend of a column that declares NO type, so the
-# editor opens it in the type system the library prefers (its text type is then
-# what the form preselects) rather than saving it as SAS on a label edit. A type
+# editor offers it the types of the type system the library prefers; the form
+# shows "no type" until one is chosen, and saves none until then. A type
 # written without a backend ("Char") is a legacy SAS one and stays SAS.
 dta_column_fields <- function(dta, dataset, id, default_backend = "SAS") {
   ds <- dta_get_dataset(dta, dataset)
@@ -4013,7 +4013,7 @@ dta_column_fields <- function(dta, dataset, id, default_backend = "SAS") {
     nullable = isTRUE(l$nullable),
     values = paste(dta_values_as_text(l$values), collapse = "\n"),
     pattern = l$pattern %||% "",
-    examples = if (!is.null(l$examples)) paste(unlist(l$examples), collapse = "\n") else "",
+    examples = paste(dta_values_as_text(l$examples), collapse = "\n"),
     description = l$description %||% "",
     header_mode = dta_row_label_header_mode(col),
     header_text = {
@@ -4075,22 +4075,30 @@ dta_values_as_text <- function(values) {
   }
 }
 
-# The permitted values the lines of the box stand for; `existing` are those the
-# column has. Lines nobody changed are those very values, and a line that still
-# shows one of them is that value, spaces at its ends and all digits included;
-# any other line is trimmed text, and a blank one is none. `same_type` FALSE (the
-# column got another type) keeps the text of a value only.
+# Whether a text box still holds the text it was given. A browser hands a box back
+# with every line break as "\n", and drops one that directly follows <textarea>.
+# The whole text is compared: "b" and "b\n" are the same lines, not the same box.
+dta_box_unchanged <- function(text, shown) {
+  as_browser <- function(x) sub("^\n", "", gsub("\r\n?", "\n", paste(x, collapse = "\n")))
+  identical(as_browser(text), as_browser(shown))
+}
+
+# The permitted values the text of the box stands for (one string, or its lines);
+# `existing` are those the column has. A box nobody changed holds those very
+# values, and a line that still shows one of them is that value, spaces at its
+# ends and all digits included; any other line is trimmed text, and a blank one is
+# none. `same_type` FALSE (the column got another type) keeps the text of a value
+# only.
 #
 # A value with a line break, and an empty one, are not one line each: a changed
 # list could not say what became of them, so it is refused.
-dta_values_from_lines <- function(lines, existing = NULL, same_type = TRUE) {
+dta_values_from_lines <- function(text, existing = NULL, same_type = TRUE) {
   existing <- unlist(existing)
   shown <- dta_values_as_text(existing)
-  lines <- as.character(lines)
-  if (length(existing) > 0 && same_type &&
-    identical(lines, strsplit(paste(shown, collapse = "\n"), "\n", fixed = TRUE)[[1]])) {
+  if (length(existing) > 0 && same_type && dta_box_unchanged(text, shown)) {
     return(existing)
   }
+  lines <- strsplit(paste(text, collapse = "\n"), "\n", fixed = TRUE)[[1]]
   hit <- match(lines, shown)
   text <- ifelse(is.na(hit), trimws(lines), lines)
   keep <- nzchar(trimws(text)) | (!is.na(hit) & nzchar(text))
@@ -4192,14 +4200,20 @@ dta_set_column <- function(dta, dataset, id, label = NULL, backend = "SAS",
     }
     lbl <- if (!is.null(label) && nzchar(label)) label else NULL
     desc <- if (!is.null(description) && nzchar(description)) description else NULL
-    # `examples`: NULL keeps the column's own (callers without the field);
-    # a character vector replaces them, and an empty one clears them.
-    ex <- if (is.null(examples)) {
+    if (!is.null(existing) && dta_box_unchanged(desc, existing@description)) {
+      desc <- existing@description
+    }
+    # `examples`: NULL keeps the column's own (callers without the field), and so
+    # does an unchanged box; other text replaces them, and an empty one clears them.
+    ex <- if (is.null(examples) ||
+      (!is.null(existing) && dta_box_unchanged(examples, dta_values_as_text(existing@examples)))) {
       if (!is.null(existing)) existing@examples else NULL
     } else {
-      e <- trimws(as.character(examples))
+      e <- trimws(strsplit(paste(examples, collapse = "\n"), "\n", fixed = TRUE)[[1]])
       if (any(nzchar(e))) e[nzchar(e)] else NULL
     }
+    # An unticked box is also what a column that does not say it shows.
+    if (!is.null(existing) && is.null(existing@nullable) && isFALSE(nullable)) nullable <- NULL
     spec <- DTAtools::DTAColumnSpec(
       id = id, label = lbl, type = type_arg, format = format_arg,
       length = len_arg, nullable = nullable, pattern = patt, values = vals,

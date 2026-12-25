@@ -74,6 +74,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     (`min: 0.12345678` became `0.1234568`).
   - The missing member of `in: [x, ~]` survives the app's YAML and
     `write_columns_to_json()`; the rule used to stop applying to missing values.
+    An `NA` inside a list built in R selects the same rows after JSON; a list of
+    nothing but an `NA` that matches no value is refused
+    (`dta_json_export_error`).
     The open side of a range rule is read back by `import_specs_from_json()`,
     which refused the file before.
   - A pattern comes back from the Word table of `export_specs_table()` with its
@@ -87,12 +90,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Saving the column form of the app leaves permitted values and the pattern as
     they were unless they were changed: spaces at the ends, line breaks, empty
     values and all digits. A changed list that has a value of several lines or an
-    empty one is refused.
+    empty one is refused. A column that declares no type shows "(no type)" and
+    keeps none; saving it used to give it the library's text type and turn its
+    permitted numbers into text.
+  - A condition that names a column twice is refused, in R and in JSON. Only the
+    first entry was applied.
   - An unknown key in a `values_from:` mapping or a vocabulary slot (`exlude:`) is
     an error, `values_from_invalid` or `vocab_slot_invalid`, and the document is
     not built; the editor schema marks it.
   - An option of a dataset template with several values in `default:` writes all of
-    them, not the first.
+    them, not the first, and applies the `effects:` of each. A target that takes
+    one value (`dataset.label`) refuses such a list.
 - `validate_template()` reports a `remove_terms:` code the parent vocabulary does
   not have as the error `vocabulary_extends_failed` on the file that wrote it, an
   option, a party slot or a vocabulary slot without an `id` as the new error

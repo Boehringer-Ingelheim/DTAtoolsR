@@ -359,7 +359,7 @@ Four more tokens reuse the study identity, in a **dataset body** (a dataset temp
   (`filename: ^s${study.id_underscore}_<<yyyyMMddHHmm>>\.csv$`), and are resolved, escaped and checked exactly like the plain tokens. The
   document's own `metadata.study.id` keeps the hyphens.
 
-`${version}` is filled in only in the document metadata, not in a dataset.
+`${version}` is filled in only in the document metadata outside `study:`, not in a dataset.
 
 The value is the one the document ends up with once base metadata, carry-over, party slots and options have been applied, so the usual way
 to ask for it is an option such as `target: metadata.study.id`. With the study identifier `1001_0190` entered, this dataset template body
@@ -400,7 +400,7 @@ dataset:
   the field it comes from) but neither an option nor its base metadata supplies that field: a new document could never be created from it.
 
 These tokens are not general-purpose environment-variable substitution. `validate_template()` reports any other `${...}` token in a creation
-or dataset template, and a `${version}` inside a dataset, as `token_unknown` (a warning), because it would reach the document as literal text.
+or dataset template, and a `${version}` inside a dataset or in `metadata.study`, as `token_unknown` (a warning), because it would reach the document as literal text.
 
 #### Date masks in patterns: `<<yyyyMMdd>>`
 
@@ -1835,7 +1835,7 @@ It also passes on the `lint_dta()` codes of the columns and rules it builds (`?v
 | `dataset_no_files` | warning | A dataset template's body, or a dataset a non-abstract creation template builds, declares no files (no `files:` entry, or an empty one), so nothing can be loaded into it. A dataset template's own body is judged before any patch, which may still supply the files; a creation template is judged on the dataset it builds, after patching, so a patch there clears the finding. | Add a `files:` entry with a `filename` and a `type`. |
 | `column_spec_invalid` | error | A column of a dataset template is rejected by the column specification, for example an example longer than its declared length. | Correct the column as the message says. |
 | `file_name_conflict` | error | File entries of different datasets can take the same file name. | Make the file names or patterns distinct; see "File handlers and non-tabular deliverables". |
-| `token_unknown` | warning | A `${...}` placeholder other than `${today}`, `${version}`, `${study.id}`, `${study.protocol_id}`, `${study.id_underscore}` and `${study.protocol_id_underscore}`, or a `${version}` inside a dataset; it is left in the document as literal text. | Correct the spelling, or move `${version}` out of the dataset. |
+| `token_unknown` | warning | A `${...}` placeholder other than `${today}`, `${version}`, `${study.id}`, `${study.protocol_id}`, `${study.id_underscore}` and `${study.protocol_id_underscore}`, or a `${version}` inside a dataset or in `metadata.study`; it is left in the document as literal text. | Correct the spelling, or move `${version}` to another metadata field. |
 | `study_token_unanswered` | warning | A dataset or metadata value uses `${study.id}`, `${study.protocol_id}` or an `_underscore` form of either, but no option and no base metadata supplies that study field, so a new document cannot be created. | Add an option or a base value for `metadata.study.id` / `metadata.study.protocol_id`. |
 | `version_token_unanswered` | warning | The document metadata uses `${version}`, but no option and no base metadata sets the version, so the placeholder is replaced with nothing. | Set `base.metadata.version`, or add an option with `target: metadata.version`. |
 | `values_and_values_from` | warning | One column defines both literal values and a vocabulary binding. | Remove one; the vocabulary binding takes precedence. |

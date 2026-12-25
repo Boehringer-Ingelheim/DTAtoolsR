@@ -1239,7 +1239,7 @@ test_that("OQ-SPEC-073 | a specification list that writes a key twice is refused
   )
 })
 
-test_that("OQ-SPEC-075 | an unknown or repeated top-level key of a specification file is refused, and JSON keeps a missing list member and an open range side | REQ-SPEC-046", {
+test_that("OQ-SPEC-075 | an unknown or repeated top-level key of a specification file is refused, so is a condition that names a column twice, and JSON keeps a missing list member and an open range side | REQ-SPEC-046", {
   dir <- qa_tempdir()
   columns <- c("columns:", "- {id: A, type: SAS Num}")
   rule <- "- {id: r, type: col_range, columns: A, min: 0, max: 1}"
@@ -1279,6 +1279,39 @@ test_that("OQ-SPEC-075 | an unknown or repeated top-level key of a specification
   }
   qa_step("the rule fails a row with both columns missing", FALSE, valid(listed))
   qa_step("and still does after JSON", FALSE, valid(through(listed)))
+  # The same with an NA inside a list built in R, on a number column.
+  numbers <- specs_from_list(
+    list(list(id = "A", type = "SAS Num", nullable = TRUE), list(id = "B", type = "SAS Char", nullable = TRUE)),
+    list(list(
+      id = "r", type = "col_condition",
+      condition = list(A = list(`in` = list(5, NA_real_))), then = list(B = list(empty = FALSE))
+    ))
+  )
+  valid_number <- function(specs, a) {
+    dataset <- DTADataSetTabular(id = "d", specs = specs, tables = list(t = data.frame(A = a, B = NA_character_)))
+    validation_status(check(dataset, quiet = TRUE, persist = FALSE))$ok
+  }
+  read <- through(numbers)
+  qa_step(
+    "a list of 5 and NA still selects a missing number and 5, and not 6", c(FALSE, FALSE, TRUE),
+    c(valid_number(read, NA_real_), valid_number(read, 5), valid_number(read, 6))
+  )
+  # On a text column a logical NA in a list stands for the text NA.
+  na_text <- listed
+  na_text@rules[[1]]@condition <- list(A = list(`in` = list("x", NA)))
+  qa_step("a logical NA on a text column does not select a missing value", TRUE, valid(na_text))
+  qa_step("nor does it after JSON", TRUE, valid(through(na_text)))
+
+  twice <- list(A = list(less = 5), A = list(greater = 4))
+  refusal <- sy_cond(DTARuleColCondition(id = "r", condition = list(A = list(greater = 0)), then = twice))
+  qa_check("a condition that names a column twice is refused", grepl("more than once", conditionMessage(refusal), fixed = TRUE))
+  writeLines(paste0(
+    head, "\"rules\":[{\"id\":\"r\",\"type\":\"col_condition\",\"condition\":{\"A\":{\"greater\":0}},",
+    "\"then\":{\"A\":{\"less\":5},\"A\":{\"greater\":4}}}]}"
+  ), json)
+  refusal <- sy_cond(import_specs_from_json(json))
+  qa_check("also in a JSON file", grepl("more than once", conditionMessage(refusal), fixed = TRUE))
+
   open <- through(DTAColumnSpecCollection(
     columns = list(A = DTAColumnSpec(id = "A", type = "SAS Num")),
     rules = list(

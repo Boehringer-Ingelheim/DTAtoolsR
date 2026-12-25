@@ -833,10 +833,10 @@ be_typeless_yaml <- c(
   "      - { id: R_TYPED, type: R numeric }"
 )
 
-test_that("a column with no declared type opens in the library's default backend, as its text type", {
+test_that("a column with no declared type opens in the library's default backend, with no type, and keeps none", {
   for (case in list(
-    list(default = "R", backend = "R", types = be_r_types, type = "character"),
-    list(default = "SAS", backend = "SAS", types = be_sas_types, type = "Char")
+    list(default = "R", backend = "R", types = c("", be_r_types), type = ""),
+    list(default = "SAS", backend = "SAS", types = c("", be_sas_types), type = "")
   )) {
     be_library(case$default)
 
@@ -851,15 +851,15 @@ test_that("a column with no declared type opens in the library's default backend
       expect_identical(be_select(html, "col_type")$choices, case$types, info = case$default)
       expect_identical(be_select(html, "col_type")$selected, case$type, info = case$default)
 
-      # Editing only its label saves what the form shows: the library's backend.
+      # Editing only its label saves what the form shows: no type.
       session$setInputs(
         col_id = "UNTYPED", col_label = "Now labelled", col_backend = case$backend,
         col_type = case$type, col_format = "", col_length = "", col_nullable = TRUE,
         col_values = "", col_pattern = "", col_examples = "", col_desc = "", col_save = 1
       )
       expect_null(rv$col_msg)
-      st <- be_column(rv$dta, "d", "UNTYPED")@structure
-      expect_identical(c(st@backend, st@type), c(case$backend, case$type), info = case$default)
+      expect_identical(be_column(rv$dta, "d", "UNTYPED")@label, "Now labelled")
+      expect_null(be_column(rv$dta, "d", "UNTYPED")@structure, info = case$default)
 
       # A column that has a type keeps its own backend, whichever the default.
       session$setInputs(col_edit_click = 2)

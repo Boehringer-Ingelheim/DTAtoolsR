@@ -98,6 +98,60 @@ test_that("a missing member given as NA is written to JSON as null", {
   expect_no_error(import_specs_from_json(f))
 })
 
+test_that("a list holding an NA applies to the same rows after JSON", {
+  # IF A is in the list THEN B is not empty: a row with B missing passes exactly
+  # when A is not in the list.
+  passes <- function(specs, a) rt_passes(specs, data.frame(A = a, B = NA_character_))
+  rule_on <- function(type, members) {
+    specs_from_list(
+      list(list(id = "A", type = type, nullable = TRUE), list(id = "B", type = "SAS Char", nullable = TRUE)),
+      list(list(
+        id = "r", type = "col_condition",
+        condition = list(A = list(`in` = members)), then = list(B = list(empty = FALSE))
+      ))
+    )
+  }
+  numbers <- rt_json(rule_on("SAS Num", list(5, NA_real_)))
+  expect_false(passes(numbers, NA_real_))
+  expect_false(passes(numbers, 5))
+  expect_true(passes(numbers, 6))
+
+  # A logical NA in a list is compared with text as "NA", so it is no missing member.
+  text <- rule_on("SAS Char", list("x", NA))
+  expect_true(passes(text, NA_character_))
+  expect_true(passes(rt_json(text), NA_character_))
+  expect_false(passes(rt_json(text), "x"))
+  expect_false(passes(rt_json(rule_on("SAS Char", list("x", NA_character_))), NA_character_))
+
+  dates <- rt_json(rule_on("SAS Date", list("2026-01-02", NA)))
+  expect_true(passes(dates, as.Date(NA)))
+  expect_false(passes(dates, as.Date("2026-01-02")))
+
+  f <- withr::local_tempfile(fileext = ".json")
+  expect_error(write_columns_to_json(rule_on("SAS Date", list(NA)), f), class = "dta_json_export_error")
+  expect_false(file.exists(f))
+})
+
+test_that("a condition that names a column twice is refused, in R, JSON and a group", {
+  twice <- list(A = list(less = 5), A = list(greater = 4))
+  once <- list(A = list(greater = 0))
+  expect_error(DTARuleColCondition(id = "r", condition = once, then = twice), regexp = "more than once")
+  expect_error(DTARuleColCondition(id = "r", condition = twice, then = once), regexp = "more than once")
+  expect_error(
+    DTARuleGroupCondition(
+      id = "g", group_by = "A", conditions = list(c1 = twice, c2 = once),
+      constraints = list(list(type = "mutually_exclusive", left = "c1", right = "c2"))
+    ),
+    regexp = "more than once"
+  )
+  json <- withr::local_tempfile(fileext = ".json")
+  writeLines(paste0(
+    '{"columns":[{"id":"A","type":"SAS Num"}],"rules":[{"id":"r","type":"col_condition",',
+    '"condition":{"A":{"greater":0}},"then":{"A":{"less":5},"A":{"greater":4}}}]}'
+  ), json)
+  expect_error(import_specs_from_json(json), regexp = "more than once")
+})
+
 test_that("the open side of a range rule comes back from JSON open", {
   upper <- rt_json(rt_range(0, Inf))@rules[[1]]
   expect_identical(c(upper@min, upper@max), c(0, Inf))
@@ -173,19 +227,47 @@ test_that("a document built from a template keeps every digit of an inline datas
   expect_identical(dataset@specs@rules[[1]]@max, 2147483648)
 })
 
+test_that("create_dta_from_template() keeps every digit, with and without an index", {
+  bound <- 12345678 / 1e8
+  path <- withr::local_tempfile(fileext = ".dta-template.yaml")
+  writeLines(c(
+    "kind: dta_creation_template", "id: digits", "version: \"1.0\"",
+    "base:", "  metadata:", "    title: T", "    version: \"1\"",
+    "datasets:", "  - id: d", "    type: tabular", "    files: {filename: a.csv, type: csv}",
+    "    columns:", "      - {id: A, type: SAS Num, values: [0.12345678, 2147483648.0]}",
+    "    rules:", "      - {id: r, type: col_range, columns: A, min: 0.12345678, max: 2147483648.0}"
+  ), path)
+  def <- app_fn("read_dta_creation_template")(path)$value
+  for (index in list(NULL, app_fn("build_template_index")())) {
+    built <- app_fn("create_dta_from_template")(def, path, index = index)
+    expect_true(built$ok, info = built$error)
+    specs <- datasets(built$value, "d")@specs
+    expect_identical(specs@rules[[1]]@min, bound)
+    expect_identical(as.numeric(specs@rules[[1]]@max), 2147483648)
+    expect_identical(as.numeric(unlist(specs@columns$A@values)), c(bound, 2147483648))
+  }
+})
+
 # ---- the column form of the app -------------------------------------------------
 
-# Open column A in the form and save it; `edit` changes what the form holds.
+# The text a browser hands back for a box: line breaks as "\n", without the one
+# that directly follows <textarea>.
+rt_browser <- function(text) sub("^\n", "", gsub("\r\n?", "\n", text))
+
+# Open column A in the form and save it; `edit` changes what the browser holds.
 rt_form <- function(column, edit = identity) {
   document <- rt_document(DTAColumnSpecCollection(columns = list(A = column)))
-  form <- edit(app_fn("dta_column_fields")(document, "d", "A"))
+  form <- app_fn("dta_column_fields")(document, "d", "A")
+  form[c("values", "examples", "description")] <- lapply(form[c("values", "examples", "description")], rt_browser)
+  # A one-line text box drops line breaks.
+  form$pattern <- gsub("[\r\n]", "", form$pattern)
+  form <- edit(form)
   app_fn("dta_set_column")(
     document, "d",
     id = form$id, label = form$label, backend = form$backend, type = form$type,
     format = form$format, length = form$length, nullable = form$nullable,
-    values = strsplit(form$values, "\n", fixed = TRUE)[[1]],
-    # A one-line text box drops line breaks.
-    pattern = gsub("\n", "", form$pattern), description = form$description, old_id = "A"
+    values = form$values, pattern = form$pattern, description = form$description,
+    examples = form$examples, old_id = "A"
   )
 }
 
@@ -202,6 +284,11 @@ test_that("saving the column form unchanged changes no permitted value and no pa
   expect_identical(rt_form_column(char(values = c(" a", "b ")))@values, c(" a", "b "))
   expect_identical(rt_form_column(char(values = c("a\nb", "c")))@values, c("a\nb", "c"))
   expect_identical(rt_form_column(char(values = c("", "b")))@values, c("", "b"))
+  expect_identical(rt_form_column(char(values = c("b", "")))@values, c("b", ""))
+  expect_identical(rt_form_column(char(values = c("a\r\nb", "c")))@values, c("a\r\nb", "c"))
+  expect_identical(rt_form_column(char(examples = c(" a", "b\nc")))@examples, c(" a", "b\nc"))
+  expect_identical(rt_form_column(char(description = "a\r\nb"))@description, "a\r\nb")
+  expect_null(rt_form_column(DTAColumnSpec(id = "A", type = "SAS Char"))@nullable)
   expect_identical(rt_form_column(char(pattern = "^a\nb$"))@pattern, "^a\nb$")
   expect_identical(rt_form_column(num(values = c(100000, 1)))@values, c(100000, 1))
   # 0.1 + 0.2, the double after the one nearest to 0.3.
@@ -233,4 +320,77 @@ test_that("adding a permitted value in the column form keeps the others as they 
     form
   })
   expect_null(cleared@values)
+})
+
+test_that("a blank line removed from the box is a change", {
+  delete_blank <- function(form) {
+    form$values <- sub("\n$", "", form$values)
+    form
+  }
+  # The box held "b" and a blank line. What remains does not say what became of
+  # the empty value, so the save is refused rather than reported as done.
+  refused <- rt_form(DTAColumnSpec(id = "A", type = "SAS Char", values = c("b", "")), delete_blank)
+  expect_false(refused$ok)
+  expect_match(refused$error, "empty", fixed = TRUE)
+})
+
+# The column form of the running app: open column A, fill the inputs as a browser
+# does from the rendered page, change them by `edit`, save. Returns column A.
+rt_saved_in_app <- function(column, edit = identity) {
+  clean_session_file()
+  file <- withr::local_tempfile(fileext = ".yaml")
+  writeLines(c(
+    "metadata: {title: T, version: \"1\"}", "datasets:", "- id: d", "  type: tabular",
+    "  files: {filename: a.csv, type: csv}", "  columns:", paste0("  - ", column)
+  ), file)
+  upload <- app_upload_value(file, "spec.yaml")
+  out <- NULL
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = upload)
+    unlock_editing(session)
+    session$setInputs(edit_cols = 1)
+    session$setInputs(col_edit_click = 1)
+    html <- ui_text(output$col_modal_body)
+    box <- function(id) {
+      found <- regexec(paste0("(?s)<textarea id=\"", id, "\"[^>]*>(.*?)</textarea>"), html, perl = TRUE)
+      rt_browser(regmatches(html, found)[[1]][[2]])
+    }
+    inputs <- app_browser_inputs(html, "col_")
+    inputs$col_values <- box("col_values")
+    inputs$col_examples <- box("col_examples")
+    inputs$col_desc <- box("col_desc")
+    inputs$col_nullable <- grepl("id=\"col_nullable\"[^>]*checked", html)
+    do.call(session$setInputs, c(edit(inputs), list(col_save = 1)))
+    out <<- list(column = datasets(rv$dta, "d")@specs@columns$A, message = rv$col_msg)
+  })
+  out
+}
+
+test_that("Save column of the running app changes nothing that was not changed", {
+  saved <- rt_saved_in_app("{id: A, type: SAS Char, values: [\" a\", \"b \"]}")
+  expect_null(saved$message)
+  expect_identical(saved$column@values, c(" a", "b "))
+  expect_identical(rt_saved_in_app("{id: A, type: SAS Char, values: [\"\", b]}")$column@values, c("", "b"))
+  expect_identical(
+    rt_saved_in_app("{id: A, type: SAS Char, values: [\"a\\r\\nb\", c]}")$column@values, c("a\r\nb", "c")
+  )
+
+  untyped <- rt_saved_in_app("{id: A, values: [100000, 1]}")
+  expect_null(untyped$message)
+  expect_null(untyped$column@structure)
+  expect_identical(as.numeric(untyped$column@values), c(100000, 1))
+  expect_true(is.numeric(untyped$column@values))
+
+  # A type chosen there is given, and a deleted blank line is not "saved".
+  chosen <- rt_saved_in_app("{id: A, values: [100000, 1]}", function(form) {
+    form$col_type <- "Num"
+    form
+  })
+  expect_identical(chosen$column@structure@type, "Num")
+  blank <- rt_saved_in_app("{id: A, type: SAS Char, values: [b, \"\"]}", function(form) {
+    form$col_values <- "b"
+    form
+  })
+  expect_false(blank$message$ok)
+  expect_identical(blank$column@values, c("b", ""))
 })

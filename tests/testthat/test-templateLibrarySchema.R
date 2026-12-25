@@ -399,7 +399,7 @@ test_that("the schema's key lists are the reader's, so neither can drift", {
     file_entry = DTAtools:::dta_file_entry_keys(),
     patch = app_env()$dta_template_patch_keys,
     values_from = app_env()$dta_values_from_keys,
-    vocabulary_slot = c(app_env()$dta_vocabulary_slot_keys, "remove"),
+    vocabulary_slot = app_env()$dta_vocabulary_slot_keys,
     party_profile = app_env()$dta_party_profile_keys,
     party = DTAtools:::.dta_metadata_keys$party,
     affiliation = DTAtools:::.dta_metadata_keys$affiliation,

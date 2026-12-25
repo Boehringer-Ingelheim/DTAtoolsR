@@ -741,7 +741,7 @@ vocabulary_slot_target_parts <- function(target) {
 dta_values_from_keys <- c("vocabulary", "field", "include", "exclude")
 dta_vocabulary_slot_keys <- c(
   "id", "label", "description", "target", "vocabulary", "field", "mode",
-  "include", "exclude", "default", "min"
+  "include", "exclude", "default", "min", "remove"
 )
 
 # Normalise a template's `vocabulary_slots:`, filling in defaults and rejecting
@@ -752,6 +752,9 @@ dta_vocabulary_slot_keys <- c(
 # comment there for why a per-item warning would make the behaviour untestable.
 normalise_vocabulary_slots <- function(slots) {
   slots <- slots %||% list()
+  # `remove: true` drops an inherited slot. In a template that inherits none it
+  # reaches this point, and there is nothing to drop and none to offer.
+  slots <- Filter(function(slot) !(is.list(slot) && isTRUE(slot[["remove"]])), slots)
 
   ids <- vapply(slots, function(slot) as.character(slot[["id"]] %||% ""), character(1))
   missing_id <- !nzchar(ids)

@@ -40,14 +40,30 @@ test_that("OQ-APP-105 | the YAML of a document applied unchanged, and a dataset 
     FALSE, validation_status(check(dataset, quiet = TRUE, persist = FALSE))$ok
   )
 
-  built <- qapp_fn("dta_template_inline_dataset")(list(
-    id = "d", type = "tabular", files = list(filename = "a.csv", type = "csv"),
-    columns = list(list(id = "A", type = "SAS Num")),
-    rules = list(list(id = "r", type = "col_range", columns = "A", min = low, max = high))
-  ))
-  qa_step("a dataset written out in a template keeps the lower bound", low, built@specs@rules[[1]]@min)
-  qa_step("and the upper bound", high, built@specs@rules[[1]]@max)
+  # The document itself, built as the application builds it (with an index of the
+  # library) and as a caller without one does.
+  template <- file.path(qa_tempdir(), "digits.dta-template.yaml")
+  writeLines(c(
+    "kind: dta_creation_template", "id: digits", "version: \"1.0\"",
+    "base: {metadata: {title: T, version: \"1\"}}",
+    "datasets:", "  - id: d", "    type: tabular", "    files: {filename: a.csv, type: csv}",
+    "    columns:", "      - {id: A, type: SAS Num}",
+    "    rules:", "      - {id: r, type: col_range, columns: A, min: 0.12345678, max: 123456789.123}"
+  ), template)
+  definition <- qapp_fn("read_dta_creation_template")(template)$value
+  for (index in list(NULL, qapp_fn("build_template_index")())) {
+    how <- if (is.null(index)) "without an index" else "with an index"
+    built <- qapp_fn("create_dta_from_template")(definition, template, index = index)
+    qa_check(paste("a document is built", how), isTRUE(built$ok))
+    bounds <- qst_specs(built$value)@rules[[1]]
+    qa_step(paste("its lower bound is the one of the template", how), low, bounds@min)
+    qa_step(paste("and so is the upper bound", how), high, bounds@max)
+  }
 })
+
+# What a browser hands back for the text of a box: line breaks as line feeds, and
+# not the one that directly follows <textarea> (HTML standard, 13.1.2.5 and 4.10.11).
+qst_browser <- function(text) sub("^\n", "", gsub("\r\n?", "\n", text))
 
 test_that("OQ-APP-106 | the column form saved unchanged leaves values and pattern as they were, an added value leaves the others, and a list it cannot show is refused | REQ-APP-085 | tags: white-box", {
   qapp_skip_unless_app_installed()
@@ -57,7 +73,7 @@ test_that("OQ-APP-106 | the column form saved unchanged leaves values and patter
     qapp_fn("dta_set_column")(
       document, "d",
       id = "A", backend = form$backend, type = form$type, format = form$format, length = form$length,
-      nullable = form$nullable, values = c(strsplit(form$values, "\n", fixed = TRUE)[[1]], add),
+      nullable = form$nullable, values = paste(c(qst_browser(form$values), add), collapse = "\n"),
       # The browser drops a line break from a one-line text box.
       pattern = gsub("\n", "", form$pattern), old_id = "A"
     )
@@ -82,4 +98,42 @@ test_that("OQ-APP-106 | the column form saved unchanged leaves values and patter
   qa_step("a list with a value of two lines cannot be extended", FALSE, refused$ok)
   qa_check("the message says why", grepl("line break", refused$error, fixed = TRUE))
   qa_check("and no document comes back", is.null(refused$value))
+
+  # Through the running application: the page is rendered, the boxes hold what a
+  # browser makes of it, and Save column is pressed.
+  saved <- function(column, values = NULL) {
+    qapp_clean_session_files()
+    file <- file.path(qa_tempdir(), "form.yaml")
+    writeLines(c(
+      "metadata: {title: T, version: \"1\"}", "datasets:", "- id: d", "  type: tabular",
+      "  files: {filename: a.csv, type: csv}", "  columns:", paste0("  - ", column)
+    ), file)
+    out <- NULL
+    shiny::testServer(qapp_app_dir(), {
+      session$setInputs(dta_client_id = strrep("q", 32))
+      session$setInputs(dta_file = qapp_upload_value(file, "form.yaml"))
+      qapp_enter_edit_mode(session)
+      session$setInputs(edit_cols = 1)
+      session$setInputs(col_edit_click = 1)
+      html <- paste(as.character(output$col_modal_body$html), collapse = "")
+      inputs <- qapp_browser_inputs(html)
+      inputs <- inputs[startsWith(names(inputs), "col_")]
+      box <- regmatches(html, regexec("(?s)<textarea id=\"col_values\"[^>]*>(.*?)</textarea>", html, perl = TRUE))[[1]][[2]]
+      inputs$col_values <- if (is.null(values)) qst_browser(box) else values
+      do.call(session$setInputs, c(inputs, list(col_nullable = FALSE, col_examples = "", col_desc = "")))
+      session$setInputs(col_save = 1)
+      out <<- list(column = qst_specs(rv$dta)@columns$A, refused = isFALSE(rv$col_msg$ok))
+    })
+    out
+  }
+  qa_step("saved in the application, spaces are kept", c(" a", "b "), saved("{id: A, type: SAS Char, values: [\" a\", \"b \"]}")$column@values)
+  qa_step("an empty value that comes first", c("", "b"), saved("{id: A, type: SAS Char, values: [\"\", b]}")$column@values)
+  qa_step("a carriage return", c("a\r\nb", "c"), saved("{id: A, type: SAS Char, values: [\"a\\r\\nb\", c]}")$column@values)
+  untyped <- saved("{id: A, values: [100000, 1]}")$column
+  qa_step("the numbers of a column without a type", c(100000, 1), as.numeric(untyped@values))
+  qa_check("which are still numbers", is.numeric(untyped@values))
+  qa_check("and the column has still no type", is.null(untyped@structure))
+  blank <- saved("{id: A, type: SAS Char, values: [b, \"\"]}", values = "b")
+  qa_check("removing the blank line of an empty value is refused", blank$refused)
+  qa_step("and the values are as they were", c("b", ""), blank$column@values)
 })

@@ -433,6 +433,42 @@
   unique(paths[nzchar(paths)])
 }
 
+# What an option can write to the document metadata, over every branch: a list of
+# values named by their top-level metadata field. An option's label, description
+# and choice labels are shown to the author and written nowhere.
+.dta_template_option_metadata <- function(opt) {
+  if (!is.list(opt)) {
+    return(list())
+  }
+  engine <- .dta_template_engine_get
+  op_list <- engine("dta_template_op_list")
+  eff <- opt[["effects"]] %||% list()
+  branches <- if (engine("dta_template_is_op")(eff)) list(eff) else unname(as.list(eff))
+  ops <- unlist(lapply(c(branches, list(opt[["effects_all"]])), op_list), recursive = FALSE)
+  if (engine("dta_template_target_applies")(opt)) {
+    ops <- c(ops, list(list(path = opt[["target"]], value = "__selection__")))
+  }
+  out <- list()
+  for (op in ops) {
+    pairs <- if (!is.list(op)) {
+      list()
+    } else if (is.list(op[["set"]])) {
+      op[["set"]]
+    } else {
+      stats::setNames(list(op[["value"]]), as.character(op[["path"]] %||% "")[1])
+    }
+    for (path in names(pairs)[startsWith(names(pairs), "metadata.")]) {
+      value <- pairs[[path]]
+      if (identical(value, "__selection__")) {
+        value <- c(opt[["default"]], unname(engine("dta_template_choices")(opt)))
+      }
+      field <- strsplit(path, ".", fixed = TRUE)[[1]][[2]]
+      out <- c(out, stats::setNames(list(value), field))
+    }
+  }
+  out
+}
+
 # The path(s) named by one branch of an `effects:`/`effects_all:` list -- each
 # entry is either `{path:, value:}` or `{set: {<path>: <value>, ...}}`, the
 # same two shapes collect_option_effects() (template_core.R) reads.
@@ -611,19 +647,21 @@
       )
     }
     # Known is not the same as known everywhere: ${version} is filled in only
-    # in the document metadata, never in a dataset body.
+    # in the document metadata, never in a dataset body nor in the study
+    # identity.
     bodies <- if (identical(kind, "dta_dataset_template")) {
       def[["dataset"]]
     } else {
       list(
         def[["datasets"]], def[["base"]][["datasets"]],
-        lapply(def[["variants"]][["choices"]] %||% list(), function(ch) ch[["datasets"]])
+        lapply(def[["variants"]][["choices"]] %||% list(), function(ch) ch[["datasets"]]),
+        def[["base"]][["metadata"]][["study"]]
       )
     }
     if ("${version}" %in% .dta_template_unknown_tokens(bodies, setdiff(known, "${version}"))) {
       add(
         kind, id, version, "warning", "token_unknown",
-        "Placeholder ${version} is filled in only in the document metadata, so in a dataset it stays literal text."
+        "Placeholder ${version} is filled in only in the document metadata outside `study:`, so in a dataset or in the study identity it stays literal text."
       )
     }
   }
@@ -1310,7 +1348,9 @@
 .dta_template_version_unanswered <- function(def) {
   metadata <- def[["base"]][["metadata"]]
   options <- def[["options"]] %||% list()
-  used <- any(grepl("${version}", unlist(list(metadata, options), use.names = FALSE), fixed = TRUE))
+  written <- c(metadata, unlist(lapply(options, .dta_template_option_metadata), recursive = FALSE))
+  # The study identity is the source of tokens; none is filled in there.
+  used <- any(grepl("${version}", unlist(written[names(written) != "study"], use.names = FALSE), fixed = TRUE))
   version <- as.character(metadata[["version"]] %||% "")
   targets <- unlist(lapply(options, .dta_template_option_targets), use.names = FALSE)
   used && !any(nzchar(version)) && !"metadata.version" %in% targets
@@ -2314,8 +2354,9 @@
 #' `token_unknown` (a `${...}` placeholder in a creation or dataset template
 #' other than `${today}`, `${version}`, `${study.id}`, `${study.protocol_id}`
 #' and their file-name forms `${study.id_underscore}` and
-#' `${study.protocol_id_underscore}`, or a `${version}` inside a dataset, either
-#' of which is left in the document as literal text), `study_token_unanswered`
+#' `${study.protocol_id_underscore}`, or a `${version}` inside a dataset or in
+#' `metadata.study`, either of which is left in the document as literal text),
+#' `study_token_unanswered`
 #' (a dataset or metadata value uses one of the study tokens but no option and
 #' no base metadata of the template supplies that study field, so a new
 #' document cannot be created), `version_token_unanswered` (the metadata uses
