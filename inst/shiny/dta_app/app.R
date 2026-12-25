@@ -8437,17 +8437,14 @@ server <- function(input, output, session) {
     filename = function() paste0(msgs_dl_base(), ".csv"),
     content = function(file) {
       req(msgs_active_checked(), "csv" %in% cfg$exports$validation_messages)
-      utils::write.csv(csv_formula_safe(msgs_dl_df()), file, row.names = FALSE, na = "")
+      write_delimited_download(csv_formula_safe(msgs_dl_df()), file, sep = ",")
     }
   )
   output$dl_msgs_tsv <- downloadHandler(
     filename = function() paste0(msgs_dl_base(), ".tsv"),
     content = function(file) {
       req(msgs_active_checked(), "tsv" %in% cfg$exports$validation_messages)
-      utils::write.table(
-        csv_formula_safe(msgs_dl_df()), file,
-        sep = "\t", row.names = FALSE, na = "", qmethod = "double"
-      )
+      write_delimited_download(csv_formula_safe(msgs_dl_df()), file, sep = "\t")
     }
   )
   output$dl_msgs_xlsx <- downloadHandler(
