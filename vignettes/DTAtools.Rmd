@@ -1346,9 +1346,11 @@ What the reader does with a SAS dataset:
   (`15AUG2025` under `DATE9.`), or ISO 8601 text (`2025-08-15`,
   `2025-08-15T14:30:00`, `14:30:00`) when no such format is declared. Declared
   as any non-date type (`SAS Num`, `SAS Int`), it stays the SAS number: days or
-  seconds since 1960-01-01. A date stored without a SAS date format is
-  indistinguishable from any other number, so it arrives as a number and a
-  `SAS Date` declaration fails.
+  seconds since 1960-01-01. The name of the stored format decides what the
+  column holds: `MONYY7.` or `YEAR4.` marks a date and `DATEAMPM22.` a datetime
+  (`?DTAFileSAS7BDAT` lists the formats). A date stored without a SAS date
+  format, or under a user-defined one, is indistinguishable from any other
+  number, so it arrives as a number and a `SAS Date` declaration fails.
 - **The same columns declared in the `R` type system arrive as text in the R
   format.** `R Date`, `R POSIXct` and `R hms` show a SAS date, datetime or time
   under the declared `R` format, or the default of the type when none is
