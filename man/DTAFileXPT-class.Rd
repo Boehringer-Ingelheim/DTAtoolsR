@@ -80,6 +80,18 @@ and a file holding other bytes is refused (deliver such a dataset as
 file's own layout, so trailing all-blank text rows are kept; a V5 file whose
 rows are shorter than 80 bytes does not say how many it holds, and its
 trailing blank rows are lost.
+
+SAS fills text and the end of the last record with blanks. A file with a zero
+byte in a character variable, or with anything but blanks after its last
+row, is therefore damaged and is refused with class
+\code{dta_xpt_read_error}. Damage the reader cannot see: zero bytes that
+fall on numeric variables only (they are the number 0; appended ones read as
+further rows in a V5 file, and in a V8 file that announces 0 rows or has
+further data after them), and a file cut where a row and an
+80-byte record both end. The latter goes unreported also when a V8 header
+announces more rows than the file holds: the count is then ignored, because
+the \code{\%LOC2XPT} macro of SAS counts observations marked for deletion,
+which it does not write.
 }
 \examples{
 handler <- DTAFileXPT(filename = "ae.xpt")
