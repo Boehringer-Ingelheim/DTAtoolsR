@@ -497,6 +497,26 @@ test_that("OQ-SPEC-006 | a code written with leading zeros stays text | REQ-SPEC
   }
 })
 
+test_that("OQ-SPEC-077 | an unquoted number against a text column in a rule is warned about, member by member | REQ-SPEC-006", {
+  dir <- qa_tempdir()
+  findings <- function(operand, values = NULL) {
+    file <- file.path(dir, "operand.yaml")
+    writeLines(c(
+      "columns:", "  - id: V", "    type: SAS Char", "    nullable: false", values,
+      "rules:", "  - id: r", "    type: col_condition",
+      "    condition: {V: {empty: false}}", paste0("    then: {V: {", operand, "}}")
+    ), file)
+    paste(lint_dta(file)$severity, lint_dta(file)$code)
+  }
+  warned <- "warning rule_condition_value_unfit"
+  listed <- "    values: ['1.10', '1.2']"
+  qa_step("a decimal is warned about where the column lists values", warned, findings("not_equals: 1.10", listed))
+  qa_step("and as a member of a list beside text", warned, findings("not_in: [1.10, 'A']"))
+  qa_step("a whole number is warned about without a list of values", warned, findings("not_equals: 5"))
+  qa_step("and not with one", character(0), findings("not_in: [1, 2]", "    values: ['1', '2']"))
+  qa_step("-0 is not refused", character(0), grep("yaml_value_rewritten", findings("not_equals: -0"), value = TRUE))
+})
+
 test_that("OQ-SPEC-020 | a specification survives a round trip through YAML | REQ-SPEC-014", {
   dir <- qa_tempdir()
   original <- DTAColumnSpecCollection(

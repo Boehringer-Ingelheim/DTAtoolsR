@@ -1421,8 +1421,8 @@ dta_int64_key <- function(v) {
   key
 }
 
-# One number written as text, exactly: a whole number past 2^53 is no double,
-# so it becomes a 64-bit integer. Text that is no number stays text, and
+# One number written as text, exactly: a whole number past 2^53 that a double
+# does not hold becomes a 64-bit integer. Text that is no number stays text, and
 # anything that is not text is returned as it is.
 dta_exact_number <- function(v) {
   if (!is.character(v) && !is.factor(v)) {
@@ -1434,7 +1434,8 @@ dta_exact_number <- function(v) {
     return(v)
   }
   whole <- sub("^[+]", "", sub("[.]0*$", "", trimws(v)))
-  if (abs(number) >= 2^53 && abs(number) < 2^63 && grepl("^-?[0-9]+$", whole)) {
+  if (abs(number) >= 2^53 && abs(number) < 2^63 && grepl("^-?[0-9]+$", whole) &&
+    whole != sprintf("%.0f", number)) {
     return(bit64::as.integer64(whole))
   }
   number

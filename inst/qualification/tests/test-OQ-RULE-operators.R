@@ -343,6 +343,23 @@ test_that("OQ-RULE-050 | an operator given the wrong number of values is rejecte
   qa_check("range with three values is rejected", rejects("range", c(0, 100, 5)))
   qa_check("in with no values is rejected", rejects("in", character(0)))
   qa_check("empty with a non-logical value is rejected", rejects("empty", "yes"))
+  # YAML reads an unquoted no as FALSE, which is no number.
+  for (operator in c("greater", "less_equal", "range")) {
+    value <- if (identical(operator, "range")) list(FALSE, 5) else FALSE
+    cond <- tryCatch(ro_rule(operator, value), error = function(e) e)
+    qa_check(
+      paste("TRUE or FALSE as the operand of", operator, "is rejected"),
+      inherits(cond, "dta_condition_bound_error")
+    )
+  }
+  twice <- tryCatch(
+    DTARuleColCondition(
+      id = "seq", condition = list(list(A = list(greater = 0)), list(A = list(less = 5))),
+      then = list(B = list(equals = "y"))
+    ),
+    error = function(e) e
+  )
+  qa_check("a column named by two entries of a sequence is rejected", inherits(twice, "dta_condition_duplicate_error"))
   qa_check(
     "a consequent with two values is rejected as a condition clause is",
     inherits(
@@ -771,6 +788,18 @@ test_that("OQ-RULE-073 | a 64-bit integer is compared with a number exactly, in 
     cond <- tryCatch(write(exact, tempfile()), error = function(e) e)
     qa_check("a writer refuses it", inherits(cond, "dta_spec_number_not_writable"))
   }
+
+  # Quoted, such a value is the same value; a fraction cannot stand beside it.
+  checked <- function(values) {
+    specs <- DTAColumnSpecCollection(columns = list(ID = DTAColumnSpec(id = "ID", type = "SAS Num", values = values)))
+    suppressWarnings(validate_table_detailed(specs, data.frame(ID = 2^53), verbose = FALSE))
+  }
+  qa_step("2^53 is not the quoted 2^53 + 1", 1L, checked("9007199254740993")$n_columnspec_errors)
+  qa_step(
+    "beside 2.5 the column is reported as not checked",
+    "dta_check_not_run",
+    checked(list(bit64::as.integer64("9007199254740993"), 2.5))$columnspec_errors$full_error$keyword
+  )
 
   # 64-bit data against a fractional bound and a codelist of doubles.
   specs <- DTAColumnSpecCollection(columns = list(

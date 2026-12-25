@@ -718,7 +718,7 @@ test_that("OQ-SPEC-068 | lint_dta reports a file name pattern that is not a regu
   )
 })
 
-test_that("OQ-SPEC-075 | an operand YAML reads as true or false is an error on a column of no declared type, in a list and as a pattern | REQ-SPEC-036", {
+test_that("OQ-SPEC-076 | an operand YAML reads as true or false is an error on a column of no declared type, in a list and as a pattern | REQ-SPEC-036", {
   on_code <- function(op, value, type = NULL) {
     lint_dta(list(
       columns = list(

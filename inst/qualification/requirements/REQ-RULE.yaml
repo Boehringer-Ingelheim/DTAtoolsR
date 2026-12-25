@@ -603,9 +603,9 @@ requirements:
       beside a missing entry, and a whole number beyond 2^53 written as text,
       shall be compared with a number exactly: no fraction is cut off either
       side, and a value beyond 2^53 is not rounded to a double, in
-      as_json_schema() too. A column whose permitted values hold such a number
-      beside a fraction or a text cannot be checked and shall be reported with
-      the keyword dta_check_not_run. write_columns_to_yaml() and
+      as_json_schema() too. A column whose permitted values hold a whole number
+      that a double does not hold beside a fraction or a text cannot be checked
+      and shall be reported with the keyword dta_check_not_run. write_columns_to_yaml() and
       write_columns_to_json() shall abort with class
       dta_spec_number_not_writable where a specification holds a 64-bit
       integer beyond 2^53, which neither file is read back from exactly.

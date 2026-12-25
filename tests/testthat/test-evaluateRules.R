@@ -2940,3 +2940,20 @@ test_that("TRUE or FALSE is no numeric bound", {
     class = "dta_rule_invalid_range"
   )
 })
+
+test_that("a range rule read from a file takes no TRUE or FALSE as a bound", {
+  for (bound in c("range: [no, 5]", "min: no, max: 5")) {
+    file <- tempfile(fileext = ".yaml")
+    writeLines(c(
+      "columns:", "  - {id: A, type: SAS Num, nullable: false}",
+      "rules:", sprintf("  - {id: r, type: col_range, columns: A, %s}", bound)
+    ), file)
+    expect_error(suppressWarnings(import_specs_from_yaml(file)), class = "dta_lint_error")
+  }
+  file <- tempfile(fileext = ".json")
+  writeLines(paste0(
+    '{"columns": [{"id": "A", "type": "SAS Num", "nullable": false}],',
+    ' "rules": [{"id": "r", "type": "col_range", "columns": "A", "range": [false, 5]}]}'
+  ), file)
+  expect_error(suppressWarnings(import_specs_from_json(file)), class = "dta_rule_invalid_range")
+})

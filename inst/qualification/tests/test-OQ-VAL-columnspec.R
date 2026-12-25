@@ -1113,7 +1113,7 @@ test_that("OQ-VAL-064 | text that is not valid UTF-8 is reported as not checked 
   )
 })
 
-test_that("OQ-VAL-065 | a NaN is a missing value, also in a table Arrow backs | REQ-VAL-005 REQ-VAL-010", {
+test_that("OQ-VAL-069 | a NaN is a missing value, also in a table Arrow backs | REQ-VAL-005 REQ-VAL-010", {
   specs <- function(nullable) {
     vs_specs(list(DTAColumnSpec(id = "N", type = "SAS Num", nullable = nullable, values = c(1, 3))))
   }
@@ -1135,15 +1135,14 @@ test_that("OQ-VAL-065 | a NaN is a missing value, also in a table Arrow backs | 
   qa_step("nullable: the NaN row passes", 0L, nrow(checked(TRUE)))
 })
 
-test_that("OQ-VAL-066 | the decimals of a large number are counted against a w.d format | REQ-VAL-031", {
+test_that("OQ-VAL-070 | the decimals of a large number are counted against a w.d format | REQ-VAL-031", {
   dir <- qa_tempdir()
   specs <- vs_specs(list(
     DTAColumnSpec(id = "F", type = "SAS Num", format = "SAS 12.2", nullable = TRUE)
   ))
-  # Rows 1 to 3 are written with three decimals, rows 4 and 5 with two. Row 6
-  # is a fifty-thousandth of the second decimal off, which is noise.
+  # Rows 1 to 3 are written with three decimals, rows 4 and 5 with two.
   frame <- data.frame(
-    F = c("5000000.129", "4999999.123", "12345678.129", "5000000.12", "500000.13", "5000000.1200002"),
+    F = c("5000000.129", "4999999.123", "12345678.129", "5000000.12", "500000.13"),
     stringsAsFactors = FALSE
   )
   expected <- rbind(

@@ -498,7 +498,9 @@ test_that("a nullable cell that is neither a yes word nor a no word aborts namin
     # an unfilled form: blanks, an instruction to the reader, not yet known
     "Yes __ No __", "Yes__ No__", "Yes No please select one", "Yes, no please choose",
     "Yes No delete as appropriate", "Yes (TBA)", "Yes (T.B.C.)", "Yes (or No)",
-    "Yes (Y) No (N)"
+    "Yes (Y) No (N)",
+    # the choice in brackets
+    "Yes (Y / N)", "Yes (Yes or No)", "Yes (OR No)", "Y (Y / N)", "Yes (__ No)"
   )) {
     path <- wd_docx(wd_fixture(id = "CONSENT", nullable = word))
     err <- tryCatch(columns_specs_from_word(path), error = function(e) e)

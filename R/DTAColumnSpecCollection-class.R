@@ -635,8 +635,10 @@ import_specs_from_json <- function(file) {
 # * a word of `others` follows the first after white space only ("Yes No please
 #   select one"), or stands elsewhere with no other word after it ("Y, N",
 #   "Yes and No", "Yes __ No __"), unless in a bracketed remark of two or more
-#   words ("Yes (if DTHFL = N)"). A word of `others` that runs on ("N.A.",
-#   "No-go") is none, and an underscore is the blank of a form, not a letter;
+#   words ("Yes (if DTHFL = N)") that does not start with "or" and holds no
+#   slash, bar, underscore or one of `words` ("Yes (Y / N)" is a choice). A word
+#   of `others` that runs on ("N.A.", "No-go") is none, and an underscore is the
+#   blank of a form, not a letter;
 # * it holds a question mark, TBA, TBC or TBD, "to be confirmed", or what a form
 #   asks of its reader ("please select", "delete as appropriate"): not decided.
 dta_word_nullable_word <- function(text, words, others) {
@@ -652,8 +654,12 @@ dta_word_nullable_word <- function(text, words, others) {
   word <- paste0("(?:", paste(others, collapse = "|"), ")(?![\\p{L}\\p{N}]|[.\\-][\\p{L}\\p{N}])")
   listed <- paste0("^(?:", paste(words, collapse = "|"), ")", space, "+", word)
   other <- paste0("(?<![\\p{L}\\p{N}'\u2019])", word, "(?!", space, "*[\\p{L}\\p{N}])")
+  # Not a remark: one that starts with "or", or holds a slash, a bar, a blank or
+  # one of `words`, since it is then the form's choice.
   remark <- paste0(
-    "\\((?!", space, "*(?:or|oder)", end, ")[^()]*[^()\\s]", space, "+[^()\\s][^()]*\\)"
+    "\\((?!", space, "*(?:or|oder)", end, ")",
+    "(?![^()]*(?:", bars, "|_|(?<![\\p{L}\\p{N}])(?:", paste(words, collapse = "|"), ")(?![\\p{L}\\p{N}])))",
+    "[^()]*[^()\\s]", space, "+[^()\\s][^()]*\\)"
   )
   undecided <- paste0(
     "[?\uff1f]|(?<![\\p{L}\\p{N}_])(?:t\\.?b\\.?[acd]",
@@ -663,7 +669,7 @@ dta_word_nullable_word <- function(text, words, others) {
   )
   has <- function(expr, x = text) grepl(expr, x, ignore.case = TRUE, perl = TRUE)
   has(pattern) && !has(listed) && !has(undecided) &&
-    !has(other, gsub(remark, " ", text, perl = TRUE))
+    !has(other, gsub(remark, " ", text, ignore.case = TRUE, perl = TRUE))
 }
 
 #' @title Create DTAColumnSpecCollection from DTA Word Document
@@ -718,7 +724,9 @@ dta_word_nullable_word <- function(text, words, others) {
 #' space only (`Yes No please select one`), or stands elsewhere with no other
 #' word after it (`Y, N`, `Yes and No`, `Yes __ No __`, `Yes (Y) / No (N)`, but
 #' not `Yes (no date if ongoing)`), unless in a bracketed remark of two or more
-#' words that does not begin with `or` (`Yes (if DTHFL = N)`), and one that
+#' words that does not begin with `or` and holds no slash, bar, underscore or
+#' word of the first word's own list (`Yes (if DTHFL = N)`, but not
+#' `Yes (Y / N)`), and one that
 #' holds a question mark, `TBA`, `TBC`, `TBD`, `to be confirmed` (`decided`,
 #' `determined`), `please select` (`choose`, `tick`, `delete`) or `delete as
 #' appropriate` (`applicable`). An empty cell

@@ -3120,7 +3120,7 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
     "Y / N", "Yes / No", "Y or N", "N / A", "Yes | No", "No OR Yes",
     "Y, N", "Yes No", "Yes and No", "Yes (Y) / No (N)", "Yes - No", "Yes (TBD)", "Yes (?)",
     "Yes (to be confirmed)", "Yes TBC", "No, Yes", "Y \uff0f N",
-    "Yes __ No __", "Yes (TBA)", "Yes No please select one"
+    "Yes __ No __", "Yes (TBA)", "Yes No please select one", "Yes (Y / N)"
   )) {
     path <- et_word_table(et_word_frame("X1", bad), file.path(dir, paste0("bad_", gsub("[^A-Za-z0-9]", "_", bad), ".docx")))
     cond <- tryCatch(columns_specs_from_word(path, colnames = cols), error = function(e) e)

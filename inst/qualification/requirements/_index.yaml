@@ -20,7 +20,7 @@ areas:
     min_tests: 24
   - area: SPEC
     title: Specifications, YAML and factories
-    min_tests: 53
+    min_tests: 54
   - area: TYPE
     title: Declared types and typing at read
     min_tests: 48

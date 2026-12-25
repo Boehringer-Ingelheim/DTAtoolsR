@@ -204,10 +204,29 @@ test_that("a specification keeps a permitted value past 2^53 exact, and no file 
   expect_error(write_columns_to_json(specs, tempfile()), class = "dta_spec_number_not_writable")
 })
 
+test_that("a quoted permitted value past 2^53 is exact, and a fraction cannot stand beside one", {
+  check <- function(values, x) {
+    specs <- DTAColumnSpecCollection(columns = list(
+      V = DTAColumnSpec(id = "V", type = "SAS Num", values = values)
+    ))
+    suppressWarnings(validate_table_detailed(specs, data.frame(V = x), verbose = FALSE))
+  }
+  # As a double the quoted text would be 2^53.
+  expect_identical(check("9007199254740993", 2^53)$n_columnspec_errors, 1L)
+  expect_identical(check("9007199254740993", i64("9007199254740993"))$n_columnspec_errors, 0L)
+  # A double holds 2^53 + 2, so it can stand beside a fraction.
+  expect_identical(check(c("9007199254740994", "0.5"), 0.5)$n_columnspec_errors, 0L)
+  found <- check(list(i64("9007199254740993"), 2.5), 2^53)
+  expect_identical(found$columnspec_errors$full_error$keyword, "dta_check_not_run")
+})
+
 test_that("cell bounds past 2^53 are ordered exactly", {
   # As doubles both are 2^53, and the pair would pass for one point.
   expect_error(
     DTAColumnSpecCell(type = "SAS Num", minimum = i64("9007199254740993"), maximum = 2^53),
     class = "dta_cell_range_invalid"
   )
+  # 1e30 is beyond 64 bits, where bit64 has no answer at all.
+  cell <- DTAColumnSpecCell(type = "SAS Num", minimum = i64("9007199254740993"), maximum = 1e30)
+  expect_identical(cell@maximum, 1e30)
 })

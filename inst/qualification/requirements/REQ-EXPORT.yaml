@@ -305,8 +305,9 @@ requirements:
       space only ("Yes No please select one"), or stands elsewhere without
       another word after it ("Y, N", "Yes and No", "Yes __ No __", "Yes (Y) /
       No (N)", but not "Yes (no date if ongoing)"), unless it stands in a
-      bracketed remark of two or more words that does not begin with or ("Yes
-      (if DTHFL = N)"); a word that runs on ("N.A." in "Yes, N.A. allowed") is
+      bracketed remark of two or more words that does not begin with or and
+      holds no slash, bar, underscore or word of the first word's own list
+      ("Yes (if DTHFL = N)", but not "Yes (Y / N)"); a word that runs on ("N.A." in "Yes, N.A. allowed") is
       none of the other list, and an underscore is part of no word. Nor when it
       holds a question mark, TBA, TBC or TBD (also dotted), "to be confirmed",
       "decided" or "determined", "please select", "choose", "tick" or "delete",
