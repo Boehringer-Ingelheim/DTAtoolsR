@@ -171,6 +171,39 @@ test_that("OQ-FILE-025 | a row that is only partially empty survives intact | RE
   )
 })
 
+# The class of the condition an expression raises.
+fr_class <- function(expr) {
+  tryCatch(
+    {
+      force(expr)
+      "no condition"
+    },
+    error = function(e) class(e)[[1L]]
+  )
+}
+
+# A delivery loaded into a dataset of text columns, on one route.
+fr_load <- function(path, ids, stream, encoding = "UTF-8", sep = ",") {
+  columns <- stats::setNames(lapply(ids, function(i) {
+    DTAColumnSpec(id = i, type = "SAS Char", length = 200, nullable = TRUE)
+  }), ids)
+  ds <- DTADataSetTabular(
+    id = "d", specs = DTAColumnSpecCollection(columns = columns),
+    files = list(DTAFileDelim(filename = basename(path), encoding = encoding, sep = sep))
+  )
+  load_file(ds, file = path, stream = stream)
+}
+
+fr_values <- function(ds, column = "V") as.data.frame(dplyr::collect(ds@tables[[1L]]))[[column]]
+
+fr_bytes <- function(dir, name, bytes) {
+  path <- file.path(dir, name)
+  writeBin(if (is.character(bytes)) charToRaw(bytes) else bytes, path)
+  path
+}
+
+fr_routes <- c("never", "always")
+
 test_that("OQ-FILE-026 | an embedded newline in a quoted field is preserved | REQ-FILE-015", {
   dir <- qa_tempdir()
   p <- file.path(dir, "embedded_nl.csv")
@@ -183,6 +216,32 @@ test_that("OQ-FILE-026 | an embedded newline in a quoted field is preserved | RE
     data.frame(ID = c("A001", "A002"), NOTE = c("line1\nline2", "plain"), stringsAsFactors = FALSE),
     as.data.frame(t)
   )
+
+  # A CR LF inside a value, with a block boundary put on its LF: the padding
+  # rows make that position a block size larger than any row.
+  text <- paste0(
+    "ID,NOTE\r\n", paste0(sprintf("B%03d,pad\r\n", 1:30), collapse = ""),
+    "A001,\"line1\r\nline2\"\r\nA002,plain\r\n"
+  )
+  lf_offset <- regexpr("\r\nline2", text, fixed = TRUE)[[1L]]
+  p2 <- file.path(dir, "embedded_crlf.csv")
+  writeBin(charToRaw(text), p2)
+  written <- c(rep("pad", 30), "line1\r\nline2", "plain")
+  handler <- DTAFileCSV(filename = "embedded_crlf.csv")
+  for (bytes in c(lf_offset, 64L, 1048576L)) {
+    withr::local_options(DTAtools.stream_block_size = bytes)
+    qa_step(paste("in memory, block size", bytes), written, as.data.frame(read_file(handler, p2))$NOTE)
+    qa_step(paste("streamed, block size", bytes), written, as.data.frame(open_file(handler, p2))$NOTE)
+  }
+
+  # Ten thousand CR LF pairs in one value: every block size from 16 to 4111
+  # starts a block on one of their LFs.
+  p3 <- file.path(dir, "no_block_fits.csv")
+  writeBin(charToRaw(paste0("ID,NOTE\r\nA001,\"", strrep("\r\n", 10000), "\"\r\n")), p3)
+  withr::local_options(DTAtools.stream_block_size = 16L)
+  none <- DTAFileCSV(filename = "no_block_fits.csv")
+  qa_step("in memory, no fitting block size is refused", "dta_block_size_unusable", fr_class(read_file(none, p3)))
+  qa_step("streamed, no fitting block size is refused", "dta_block_size_unusable", fr_class(open_file(none, p3)))
 })
 
 test_that("OQ-FILE-027 | CRLF line endings read identically to LF | REQ-FILE-016", {
@@ -502,5 +561,89 @@ test_that("OQ-FILE-069 | a quote at only one edge of a header name is kept, a ma
       list(ok = TRUE, columnspec = 0L, import = 0L),
       fr_verdict_fields(fr_verdict(path, specs = specs, stream = mode))
     )
+  }
+})
+
+# ---- refusals ----------------------------------------------------------------
+
+test_that("OQ-FILE-077 | malformed quoting is refused on both routes | REQ-FILE-049", {
+  dir <- qa_tempdir()
+  broken <- c(
+    "a quote that is never closed" = "ID,N,V\nA1,1,x\nA2,2,\"ab\nA3,3,z\n",
+    "a stray quote closed by a later one" = "ID,N,V\nA1,1,x\nA2,2,\"ab\nA3,3,z\nA4,4,\"yy\"\nA5,5,w\n",
+    "text after a closing quote" = "ID,N,V\nA1,1,\"5\" pipe\n",
+    "a space after a closing quote" = "ID,N,V\nA1,1,\"a\" \n"
+  )
+  for (case in names(broken)) {
+    path <- fr_bytes(dir, "q.csv", broken[[case]])
+    for (stream in fr_routes) {
+      qa_step(paste(case, stream), "dta_quote_malformed", fr_class(fr_load(path, c("ID", "N", "V"), stream)))
+    }
+  }
+
+  fine <- fr_bytes(dir, "f.csv", "ID,V\nA1,\"say \"\"hi\"\"\"\nA2,5\" pipe\n")
+  for (stream in fr_routes) {
+    qa_step(
+      paste("doubled quotes and a quote inside an unquoted value are read,", stream),
+      c("say \"hi\"", "5\" pipe"),
+      fr_values(fr_load(fine, c("ID", "V"), stream))
+    )
+  }
+})
+
+test_that("OQ-FILE-078 | a 0x00 byte and a cut or padded gzip file are refused | REQ-FILE-050", {
+  dir <- qa_tempdir()
+  rows <- paste0("ID,V\n", paste(sprintf("A%d,x%d\n", 1:2000, 1:2000), collapse = ""))
+  whole <- file.path(dir, "whole.csv.gz")
+  con <- gzfile(whole, "wb")
+  writeBin(charToRaw(rows), con)
+  close(con)
+  gz <- readBin(whole, "raw", file.size(whole))
+
+  cases <- list(
+    "zero bytes at the end" = list(name = "z.csv", bytes = c(charToRaw(rows), raw(4096)), class = "dta_nul_byte"),
+    "a zero byte inside a value" = list(name = "n.csv", bytes = c(charToRaw("ID,V\nA1,x"), raw(1), charToRaw("y\n")), class = "dta_nul_byte"),
+    "a gzip file cut inside its data" = list(name = "c.csv.gz", bytes = gz[seq_len(length(gz) %/% 2L)], class = "dta_archive_truncated"),
+    "a gzip file without its trailer" = list(name = "t.csv.gz", bytes = gz[seq_len(length(gz) - 4L)], class = "dta_archive_truncated"),
+    "bytes after a gzip file" = list(name = "p.csv.gz", bytes = c(gz, raw(100)), class = "dta_archive_truncated")
+  )
+  for (case in names(cases)) {
+    path <- fr_bytes(dir, cases[[case]]$name, cases[[case]]$bytes)
+    for (encoding in c("UTF-8", "latin1")) {
+      for (stream in fr_routes) {
+        qa_step(
+          paste(case, encoding, stream), cases[[case]]$class,
+          fr_class(fr_load(path, c("ID", "V"), stream, encoding))
+        )
+      }
+    }
+  }
+})
+
+test_that("OQ-FILE-079 | another encoding reads the same in memory and streamed | REQ-FILE-051", {
+  dir <- qa_tempdir()
+  bom <- fr_bytes(dir, "b.csv", c(as.raw(c(0xef, 0xbb, 0xbf)), charToRaw("ID,V\nA1,x\n")))
+  # U+30DD is 0x83 0x7C in Shift-JIS, and 0x7C is the delimiter.
+  sjis <- fr_bytes(dir, "s.txt", iconv("ID|V\nA1|\u30dd\n", "UTF-8", "SHIFT-JIS", toRaw = TRUE)[[1L]])
+  upper <- file.path(dir, "u.csv.GZ")
+  con <- gzfile(upper, "wb")
+  writeBin(charToRaw("ID,V\nA1,x\n"), con)
+  close(con)
+
+  for (stream in fr_routes) {
+    qa_step(
+      paste("a UTF-8 byte order mark in a latin1 file is refused,", stream),
+      "dta_encoding_invalid", fr_class(fr_load(bom, c("ID", "V"), stream, "latin1"))
+    )
+    for (utf8 in c("UTF-8", "UTF8")) {
+      qa_step(paste(utf8, "names UTF-8,", stream), "x", fr_values(fr_load(bom, c("ID", "V"), stream, utf8)))
+    }
+    qa_step(
+      paste("a delimiter byte inside a character splits nothing,", stream),
+      "\u30dd", fr_values(fr_load(sjis, c("ID", "V"), stream, "SHIFT-JIS", sep = "|"))
+    )
+    for (encoding in c("UTF-8", "latin1")) {
+      qa_step(paste(".GZ is read,", encoding, stream), "x", fr_values(fr_load(upper, c("ID", "V"), stream, encoding)))
+    }
   }
 })

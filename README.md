@@ -299,6 +299,12 @@ written), `quiet`, and `tables` (restrict to named or indexed tables;
 
 ### Compressed input
 
+A delimited file is refused rather than read short or differently: a truncated
+or damaged `.gz`, a `0x00` byte, a quote that is never closed or has text after
+its closing quote, and a read that ends before the rows counted beforehand.
+`check()` likewise refuses a lazy table over a text file that DTAtools did not
+open itself, and `validate_table()` any lazy table. See `?load_file`.
+
 A gzipped data file is read exactly like an uncompressed one. Arrow
 decompresses `.gz` on the fly, and a specification that declares `data.csv` is
 satisfied by `data.csv.gz` — compression is a transport detail, so the YAML

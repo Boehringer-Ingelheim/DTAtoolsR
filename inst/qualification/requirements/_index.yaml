@@ -26,13 +26,13 @@ areas:
     min_tests: 48
   - area: VAL
     title: Validation engine and result accessors
-    min_tests: 59
+    min_tests: 60
   - area: RULE
     title: Cross-column and grouped rules
     min_tests: 62
   - area: FILE
     title: File handlers and readers
-    min_tests: 64
+    min_tests: 67
   - area: CONT
     title: Container deliveries (zip archives, SAS transport libraries)
     min_tests: 70
@@ -41,7 +41,7 @@ areas:
     min_tests: 58
   - area: STREAM
     title: Streaming validation and engine parity
-    min_tests: 40
+    min_tests: 42
   - area: META
     title: Transfer metadata
     min_tests: 28

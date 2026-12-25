@@ -512,73 +512,23 @@ newline_fixture <- function() {
   path
 }
 
-test_that("a quoted line break past the first block needs the handler to declare it", {
+test_that("a quoted line break past the first block is one value on both paths", {
   path <- newline_fixture()
   on.exit(unlink(path), add = TRUE)
   expect_gt(file.size(path), 1.5 * 1024^2)
-  withr::local_options(DTAtools.stream_block_size = 1024L^2)
+  handler <- DTAFileCSV(filename = basename(path))
+  value <- paste(rep("a", 45), collapse = "")
+  written <- rep(paste0(value, "\n", value), 18000)
 
-  plain <- DTAFileCSV(filename = basename(path))
-  declaring <- DTAFileCSV(filename = basename(path), newlines_in_values = TRUE)
-
-  # Undeclared, a quoted value crosses a block boundary and both paths refuse
-  # the file -- the same file, the same failure, which is the point. Arrow's
-  # own English, not a translated base-R message.
-  eager_error <- expect_error(
-    as.data.frame(read_file(plain, path)),
-    regexp = "CSV parse error"
-  )
-  lazy_error <- expect_error(
-    as.data.frame(open_file(plain, path)),
-    regexp = "CSV parse error"
-  )
-  # The same diagnosis on both paths -- not the same bytes: Arrow's in-memory
-  # reader reports the row number only when the failing block was parsed on
-  # the thread that counts rows, which differs between platforms.
-  expect_match(conditionMessage(eager_error), "Expected 2 columns, got 1", fixed = TRUE)
-  expect_match(conditionMessage(lazy_error), "Expected 2 columns, got 1", fixed = TRUE)
-
-  eager <- as.data.frame(read_file(declaring, path))
-  lazy <- as.data.frame(open_file(declaring, path))
-
-  expect_equal(nrow(eager), 18000)
-  expect_equal(nrow(lazy), 18000)
-  # The line break is inside the value, not between rows.
-  expect_identical(as.character(eager$PAD[[15000]]), as.character(lazy$PAD[[15000]]))
-  expect_match(as.character(eager$PAD[[15000]]), "\n", fixed = TRUE)
+  # Several blocks, and one block that covers the whole file.
+  for (block in c(1024L^2, 32L * 1024L^2)) {
+    withr::local_options(DTAtools.stream_block_size = block)
+    expect_identical(as.character(as.data.frame(read_file(handler, path))$PAD), written, info = block)
+    expect_identical(as.character(as.data.frame(open_file(handler, path))$PAD), written, info = block)
+  }
 })
 
-test_that("both readers straddle on the same block, so neither accepts what the other refuses", {
-  # The block size used to reach only the lazy reader; the eager one always
-  # read on arrow's own 1 MiB. What becomes of a quoted line break depends on
-  # where a block boundary falls (refused, or read wrongly without an error:
-  # DEV-022), so that made the two disagree about whether a file was readable
-  # at all -- for this fixture, at any block large enough to cover it.
-  path <- newline_fixture()
-  on.exit(unlink(path), add = TRUE)
-  plain <- DTAFileCSV(filename = basename(path))
-
-  withr::with_options(list(DTAtools.stream_block_size = 1024L^2), {
-    expect_error(as.data.frame(read_file(plain, path)), regexp = "CSV parse error")
-    expect_error(as.data.frame(open_file(plain, path)), regexp = "CSV parse error")
-  })
-
-  # One block covers the whole file, so no value straddles anything and the
-  # undeclared line breaks read cleanly. On both paths, or the verdict on a
-  # file would depend on which reader happened to see it.
-  withr::with_options(list(DTAtools.stream_block_size = 32L * 1024L^2), {
-    eager <- as.data.frame(read_file(plain, path))
-    lazy <- as.data.frame(open_file(plain, path))
-    expect_equal(nrow(eager), 18000)
-    expect_equal(nrow(lazy), 18000)
-    expect_identical(
-      as.character(eager$PAD[[15000]]),
-      as.character(lazy$PAD[[15000]])
-    )
-  })
-})
-
-test_that("a declared quoted line break survives a check on both paths", {
+test_that("a quoted line break survives a check on both paths", {
   path <- newline_fixture()
   on.exit(unlink(path), add = TRUE)
   withr::local_options(DTAtools.stream_block_size = 1024L^2)
@@ -592,7 +542,7 @@ test_that("a declared quoted line break survives a check on both paths", {
     ds <- DTADataSetTabular(
       id = "nl",
       specs = specs,
-      files = list(DTAFileCSV(filename = basename(path), newlines_in_values = TRUE))
+      files = list(DTAFileCSV(filename = basename(path)))
     )
     ds <- load_file(ds, file = path, handler_index = 1, stream = stream)
     checked <- check(ds, quiet = TRUE, persist = FALSE)
@@ -1007,11 +957,7 @@ test_that("a quoted line break inside a latin1 value is the same on both paths",
   )
   close(con)
 
-  handler <- DTAFileCSV(
-    filename = basename(path),
-    encoding = "latin1",
-    newlines_in_values = TRUE
-  )
+  handler <- DTAFileCSV(filename = basename(path), encoding = "latin1")
 
   eager <- as.data.frame(read_file(handler, path))
   lazy <- as.data.frame(open_file(handler, path))

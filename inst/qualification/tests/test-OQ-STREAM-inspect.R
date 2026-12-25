@@ -399,15 +399,15 @@ test_that("OQ-STREAM-040 | after a streamed delivery is rewritten, inspect(), th
   qa_step("nor is the new file exported", list(said = "refused", file = FALSE), export(ds))
 
   # A query over a delivered file is the same delivery, read the same way.
-  behind <- file.path(dir, "query.csv")
-  writeLines(c("ID,AGE", "a,30", "b,70", "c,40"), behind)
-  query <- dplyr::select(arrow::open_dataset(behind, format = "csv"), ID, AGE)
+  behind <- file.path(dir, "query.parquet")
+  arrow::write_parquet(data.frame(ID = c("a", "b", "c"), AGE = c(30, 70, 40)), behind)
+  query <- dplyr::select(arrow::open_dataset(behind), ID, AGE)
   ds <- check(DTADataSetTabular(id = "ip2", specs = specs, tables = list(q = query)), persist = FALSE, quiet = TRUE)
   dta <- DTA(datasets = list(ip2 = ds), metadata = create_example_DTAMetaData())
   qa_step("a query: as delivered, inspect() lists row 2 as failing", 2L, ip2_failing_rows(ds))
   qa_step("and its export is written", list(said = "written", file = TRUE), export(ds))
 
-  writeLines(c("ID,AGE", "REWRITTEN1,1", "REWRITTEN2,2"), behind)
+  arrow::write_parquet(data.frame(ID = c("REWRITTEN1", "REWRITTEN2"), AGE = c(1, 2)), behind)
   refused <- tryCatch(ip2_failing_rows(ds), dta_delivery_changed = function(e) "refused")
   qa_step("once rewritten, inspect() refuses the query's rows", "refused", refused)
   qa_step("and so does the export", list(said = "refused", file = FALSE), export(ds))

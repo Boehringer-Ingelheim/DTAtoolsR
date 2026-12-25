@@ -588,9 +588,9 @@ deviations:
 
   - id: DEV-022
     title: A quoted line break can be misread without an error at some read block sizes
-    status: open
+    status: closed
     severity: critical
-    affects: [REQ-FILE-002]
+    affects: [REQ-FILE-002, REQ-FILE-015]
     observed: >
       A delimited file is read by Arrow in blocks of
       DTAtools.stream_block_size bytes, 8 MiB by default. In a file larger than
@@ -628,15 +628,22 @@ deviations:
       2147483647 bytes, so a larger file cannot be read this way.
       newlines_in_values = TRUE avoided the refusal and the split row in the
       files tried, not the lost LF. Or deliver values without line breaks.
+    resolution: >
+      Closed by reading every delimited file with quoted line breaks allowed
+      (the newlines_in_values option is gone) and by opening it with a read
+      block size that starts no block inside a quoted CR LF, chosen in the pass
+      that counts the rows. OQ-FILE-004 and OQ-FILE-026 assert the values at a
+      range of block sizes.
     reference: >
-      R/DTAFileTabular-class.R (dta_read_delim_normalized,
-      dta_open_normalized_dataset); inst/qualification/tests/
-      test-OQ-FILE-handlers.R (OQ-FILE-004)
+      R/delimScan.R (dta_scan_delim, dta_scan_file); inst/qualification/tests/
+      test-OQ-FILE-handlers.R (OQ-FILE-004), test-OQ-FILE-reading.R
+      (OQ-FILE-026)
     opened: 2026-12-24
+    closed: 2026-12-25
 
   - id: DEV-023
     title: A streamed check can pass a malformed file because a parse error is lost
-    status: pending
+    status: closed
     severity: critical
     affects: [REQ-FILE-017, REQ-ROBUST-003, REQ-FILE-022, REQ-ROBUST-014,
       REQ-PERF-012, REQ-PERF-007, REQ-STREAM-018]
@@ -676,9 +683,167 @@ deviations:
       detect a wrong pass of validate_file_stream(), compare the
       n_rows_scanned attribute of its result with the number of data rows in
       the file.
+    resolution: >
+      Closed by counting the rows of a delimited file before Arrow parses it and
+      comparing every complete read with the count. Arrow still loses the error;
+      the short read is now refused (dta_read_incomplete). A lazy scan DTAtools
+      did not open cannot be counted and is refused by check(). OQ-STREAM-043
+      and OQ-STREAM-044 assert it with a scan ended early on purpose.
     reference: >
-      R/streamingValidation.R (validate_file_stream, dta_validate_table_stream)
+      R/delimScan.R (dta_counted_reader, dta_refuse_uncounted);
+      inst/qualification/tests/test-OQ-STREAM-complete.R
     opened: 2026-12-24
+    closed: 2026-12-25
+
+  - id: DEV-024
+    title: A cut-off gzip file in another encoding than UTF-8 passed a streamed check
+    status: closed
+    severity: critical
+    affects: [REQ-FILE-050]
+    observed: >
+      A .csv.gz declared as latin1 and cut off in transfer was converted to
+      UTF-8 through R's gzfile(), which returns what it can read and reports
+      nothing. The streamed check passed the rows before the cut; 99832 of
+      100000 in the case seen.
+    expected: >
+      REQ-FILE-050: a gzip file that is cut short raises
+      dta_archive_truncated.
+    impact: >
+      An incomplete delivery was reported as valid.
+    workaround: >
+      Load with stream = "never", or decompress the file with a tool that
+      checks it before loading.
+    resolution: >
+      Closed by decompressing through Arrow's gzip stream, which raises on a cut
+      or damaged archive, and by checking that the bytes read and written add up.
+      OQ-FILE-078 asserts it.
+    reference: >
+      R/delimScan.R (dta_byte_source); R/DTAFileTabular-class.R
+      (dta_transcode_to_utf8)
+    opened: 2026-12-25
+    closed: 2026-12-25
+
+  - id: DEV-025
+    title: A file in another encoding with a zero-filled end passed a streamed check
+    status: closed
+    severity: critical
+    affects: [REQ-FILE-050]
+    observed: >
+      The conversion to UTF-8 dropped 0x00 bytes, so a delivery whose end had
+      been overwritten with them passed a streamed check, and a last value "yes"
+      followed by zero bytes was read as "yes".
+    expected: >
+      REQ-FILE-050: a delimited file holding a 0x00 byte raises dta_nul_byte.
+    impact: >
+      A damaged delivery was reported as valid.
+    workaround: >
+      Load with stream = "never".
+    resolution: >
+      Closed by refusing any 0x00 byte, in the conversion and in the pass over a
+      UTF-8 file. OQ-FILE-078 asserts it.
+    reference: >
+      R/DTAFileTabular-class.R (dta_transcode_write_block); R/delimScan.R
+    opened: 2026-12-25
+    closed: 2026-12-25
+
+  - id: DEV-026
+    title: Malformed quoting hid rows and characters from a check
+    status: closed
+    severity: critical
+    affects: [REQ-FILE-049]
+    observed: >
+      A quote that is never closed swallowed the rest of the file into one
+      value, and a check could pass with the rows in it unjudged. A stray quote
+      closed by a later one did the same to the rows between them. Text after a
+      closing quote was accepted with the quote characters dropped: "5" pipe
+      read as 5 pipe.
+    expected: >
+      REQ-FILE-049: such text raises dta_quote_malformed.
+    impact: >
+      Rows of a delivery were never checked, or a value checked was not the
+      value delivered, with nothing to show for it.
+    workaround: >
+      Compare the number of rows with the sender's, and search the file for
+      quotes.
+    resolution: >
+      Closed by refusing both in the pass over the file that runs before it is
+      parsed. Two stray quotes that together form a valid value stay
+      indistinguishable (LIM-049). OQ-FILE-077 asserts it.
+    reference: >
+      R/delimScan.R (dta_scan_delim, dta_scan_file)
+    opened: 2026-12-25
+    closed: 2026-12-25
+
+  - id: DEV-027
+    title: A file in another encoding than UTF-8 read differently in memory and streamed
+    status: closed
+    severity: major
+    affects: [REQ-FILE-051, REQ-FILE-022]
+    observed: >
+      A UTF-8 byte order mark in a file declared as latin1 passed in memory and
+      failed streamed. A Shift-JIS file delimited with | was refused in memory
+      and read streamed, because a character holds the byte of the delimiter. A
+      file ending in .csv.GZ could not be read unless it was latin1 and streamed.
+    expected: >
+      REQ-FILE-051: both routes read the same, and REQ-FILE-022: they reach the
+      same verdict.
+    impact: >
+      The verdict or the failure of a delivery depended on how large it was.
+    workaround: >
+      Deliver UTF-8 files with a lower-case suffix.
+    resolution: >
+      Closed by converting once and parsing that copy on both routes.
+      OQ-FILE-079 asserts it.
+    reference: >
+      R/delimScan.R (dta_parse_input)
+    opened: 2026-12-25
+    closed: 2026-12-25
+
+  - id: DEV-028
+    title: validate_table() reported a lazy table as valid without reading it
+    status: closed
+    severity: critical
+    affects: [REQ-VAL-043]
+    observed: >
+      validate_table() on the dataset open_file() returns found no rows to
+      judge and returned it as valid, whatever the file held.
+    expected: >
+      REQ-VAL-043: a lazy table is refused with dta_lazy_table_refused.
+    impact: >
+      Any file at all was reported as valid by this call.
+    workaround: >
+      Use check() on the dataset, or read the file with read_file() first.
+    resolution: >
+      Closed by refusing a lazy table. OQ-VAL-065 asserts it.
+    reference: >
+      R/validationFunctions.R (validate_table_detailed)
+    opened: 2026-12-25
+    closed: 2026-12-25
+
+  - id: DEV-029
+    title: Some unreadable files gave an untyped or misleading refusal
+    status: closed
+    severity: minor
+    affects: [REQ-FILE-050, REQ-FILE-051]
+    observed: >
+      A NUL byte or a ragged row of a matrix failed with an error of no class,
+      messages about a converted delivery named the temporary copy, and a file
+      holding a header without a final line break could not be read.
+    expected: >
+      REQ-FILE-050 names the class of a NUL byte; a refusal names the delivered
+      file, and a header alone is a table of no rows.
+    impact: >
+      Nothing passed wrongly. The refusal did not say which file or what was
+      wrong with it.
+    workaround: >
+      Check the file named in the last step of the message.
+    resolution: >
+      Closed by typing the refusals, naming the delivered file and ending the
+      header line of a converted copy.
+    reference: >
+      R/delimScan.R; R/DTAFileTabular-class.R (dta_delim_header_names)
+    opened: 2026-12-25
+    closed: 2026-12-25
 
   - id: DEV-030
     title: A line break inside a value was written with an extra carriage return on Windows
@@ -1722,6 +1887,39 @@ limitations:
       values: [007, "A"] permits 7 and A and rejects the delivered text 007,
       and 1.10 is permitted as 1.1. Write numbers without leading zeros, and
       quote every permitted value that is text.
+
+  - id: LIM-047
+    title: The completeness of some reads cannot be checked
+    affects: [REQ-STREAM-032, REQ-STREAM-033]
+    reference: R/delimScan.R (dta_expected_rows); tests/test-OQ-STREAM-complete.R (OQ-STREAM-044)
+    consequence: >
+      Rows are counted only for files DTAtools opens itself. A table or record
+      batch reader the caller read with Arrow is judged as given, and a lazy
+      text dataset of the caller's own, which check() refuses, is still
+      exported uncounted. Arrow can end such a read early
+      without an error. A Parquet cache written by cache_as_parquet() before
+      this check may be short: write it again.
+
+  - id: LIM-048
+    title: A gzip file cut exactly between two members reads as complete
+    affects: [REQ-FILE-050]
+    reference: R/delimScan.R (dta_byte_source)
+    consequence: >
+      A gzip file may hold several compressed members one after the other, as
+      files joined with cat do. Cut exactly where one ends, what is left is a
+      complete archive, and the rows of the lost members are missing without a
+      sign. Compare the checksum or the number of rows with the sender's.
+
+  - id: LIM-049
+    title: Two stray quotes that form a valid value cannot be told from a quoted value
+    affects: [REQ-FILE-049]
+    reference: R/delimScan.R (dta_scan_delim)
+    consequence: >
+      A quote that opens a field and a second stray quote that ends one, in the
+      same or a later line, are well-formed quoted text: everything between
+      them, line ends included, is one value, and the rows in it are not rows.
+      A length, pattern or value constraint on the column catches it; a row
+      count compared with the sender's does too.
 
   - id: LIM-090
     title: Zero bytes among the numeric values of a transport file read as zeros

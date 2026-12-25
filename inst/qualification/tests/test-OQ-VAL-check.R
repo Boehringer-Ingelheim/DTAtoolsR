@@ -558,3 +558,31 @@ test_that("OQ-VAL-045 | a DTA check fails a tabular dataset whose file count is 
   )
   qa_check("a dataset checked on its own is not judged", !("dta_file_count_mismatch" %in% solo))
 })
+
+test_that("OQ-VAL-065 | validate_table() refuses a lazy table instead of passing it | REQ-VAL-043", {
+  dir <- qa_tempdir()
+  path <- file.path(dir, "a.csv")
+  writeBin(charToRaw("ID\nA1\ntoo long\n"), path)
+  specs <- DTAColumnSpecCollection(
+    columns = list(ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 2, nullable = FALSE))
+  )
+  lazy <- open_file(DTAFileCSV(filename = "a.csv"), path)
+
+  class_of <- function(table) {
+    tryCatch(
+      {
+        validate_table(specs, table, verbose = FALSE)
+        "returned as valid or with errors"
+      },
+      error = function(e) class(e)[[1L]]
+    )
+  }
+  tables <- list(
+    "the dataset open_file() returns" = lazy,
+    "a query over it" = dplyr::filter(lazy, ID == "A1"),
+    "a record batch reader over it" = arrow::as_record_batch_reader(lazy)
+  )
+  for (case in names(tables)) {
+    qa_step(case, "dta_lazy_table_refused", class_of(tables[[case]]))
+  }
+})

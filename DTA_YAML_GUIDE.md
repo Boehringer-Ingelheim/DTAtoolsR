@@ -215,9 +215,9 @@ written twice. A file with a quote that is never closed, with text after a
 closing quote (`"5" pipe`) or with a `0x00` byte is refused.
 
 `sas7bdat` and `xpt` read a SAS dataset and a SAS transport file (the haven
-package does the decoding). They take none of `encoding`, `has_header`, `quote`,
-`missing_values` — passing one to the factory is
-refused (`dta_file_unknown_key`), and the lint reports it as an unknown file
+package does the decoding). They take none of `encoding`, `has_header`, `quote`
+and `missing_values` — passing one to the factory is refused
+(`dta_file_unknown_key`), and the lint reports it as an unknown file
 field — and the file is always read into memory, never streamed. Inside a
 `type: file` dataset a handler of any other type is turned into a reader-less
 `any` handler, since that dataset never parses its files; it keeps its filename,

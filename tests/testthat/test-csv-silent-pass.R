@@ -222,3 +222,53 @@ test_that("a specification that still says newlines_in_values is told to delete 
     class = "dta_file_unknown_key"
   )
 })
+
+test_that("a short read leaves an existing Parquet cache as it was", {
+  path <- csp_file("a.csv", "ID,V\nA1,x\nA2,y\nA3,z\n")
+  specs <- csp_dataset(c("ID", "V"), DTAFileCSV(filename = "a.csv"))@specs
+  cache <- file.path(withr::local_tempdir(), "cache")
+  cache_as_parquet(specs, path, cache_path = cache)
+  before <- tools::md5sum(list.files(cache, recursive = TRUE, full.names = TRUE))
+
+  # As if the pre-scan had found one row more than the conversion reads.
+  testthat::local_mocked_bindings(dta_expected_rows = function(x) 4)
+  expect_error(cache_as_parquet(specs, path, cache_path = cache), class = "dta_read_incomplete")
+  expect_identical(tools::md5sum(list.files(cache, recursive = TRUE, full.names = TRUE)), before)
+  expect_identical(list.files(dirname(cache), all.files = TRUE, no.. = TRUE), "cache")
+})
+
+test_that("an aggregation that did not see every row gives no uniqueness verdict", {
+  path <- csp_file("a.csv", "ID,V\nA1,x\nA2,y\nA1,z\n")
+  specs <- DTAColumnSpecCollection(
+    columns = list(
+      ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 4, nullable = FALSE),
+      V = DTAColumnSpec(id = "V", type = "SAS Char", length = 4, nullable = TRUE)
+    ),
+    rules = list(DTARuleColUnique(id = "id_unique", columns = "ID"))
+  )
+  dataset <- dta_open_normalized_dataset(path, specs = specs)
+  expect_false(dta_stream_unique_precompute(specs, dataset, specs@rules)[[1L]]$valid)
+
+  testthat::local_mocked_bindings(dta_expected_rows = function(x) 4)
+  expect_null(dta_stream_unique_precompute(specs, dataset, specs@rules)[[1L]])
+})
+
+test_that("a short read of a lazy table is not exported", {
+  path <- csp_file("a.csv", "ID,V\nA1,x\nA2,y\nA3,z\n")
+  ds <- check(csp_load(path, c("ID", "V"), "always"), quiet = TRUE)
+  out <- file.path(withr::local_tempdir(), "out.tsv")
+  csp_short_reader()
+  expect_error(write_table_to_file(ds, names(ds@tables)[[1L]], out, quiet = TRUE), class = "dta_read_incomplete")
+  expect_false(file.exists(out))
+})
+
+test_that("a short read of a lazy table is not stored by the app's autosave", {
+  path <- csp_file("a.csv", "ID,V\nA1,x\nA2,y\nA3,z\n")
+  ds <- csp_load(path, c("ID", "V"), "always")
+  dir <- withr::local_tempdir()
+  store <- app_fn("dta_table_store")(dir)
+  dta <- DTA(datasets = list(ds))
+  csp_short_reader()
+  expect_error(store$dump(dta), class = "dta_read_incomplete")
+  expect_identical(list.files(dir), character(0))
+})

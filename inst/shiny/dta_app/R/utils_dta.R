@@ -5357,8 +5357,8 @@ dta_transfer_bound_data <- function(dta, dataset, old_ds, keep_validation = TRUE
 # app passes one that writes each table to an Arrow IPC file ONCE and returns
 # the path (see dta_table_store()), so an autosave after a validation run or a
 # spec edit no longer re-collects and re-serialises every bound table.
-# A lazy table read whole for the autosave. The package's counted read: one that
-# ends early fails the save instead of storing a shorter table.
+# A lazy table read whole for the autosave, by the package's counted read: one
+# that ends early is an error, never a shorter table.
 dta_table_in_memory <- function(t) {
   if (!inherits(t, "Dataset")) {
     return(t)

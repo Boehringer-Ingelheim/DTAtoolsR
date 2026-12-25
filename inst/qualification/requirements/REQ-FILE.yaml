@@ -190,13 +190,16 @@ requirements:
 
   - id: REQ-FILE-015
     text: >
-      A quoted field containing an embedded line break shall be read back with
-      that line break preserved, for a file small enough that the value
-      cannot straddle a read block.
-    risk: low
-    category: functional
-    covers: [read_file]
-    source: R/DTAFileTabular-class.R
+      A quoted field containing an embedded line break shall be read as one
+      value with that line break preserved, a CR LF as both characters, in a
+      file of any size, in memory and streamed, at every
+      DTAtools.stream_block_size. Where no block size from the configured one up
+      to 4095 bytes more keeps every quoted CR LF whole, the read shall raise a
+      condition of class dta_block_size_unusable instead.
+    risk: high
+    category: integrity
+    covers: [read_file, load_file, open_file]
+    source: R/delimScan.R (dta_scan_file); R/DTAFileTabular-class.R
 
   - id: REQ-FILE-016
     text: >
@@ -747,3 +750,40 @@ requirements:
       unchanged and keeps one verdict per pattern (REQ-FILE-031). Every test
       that exercised several names before ran with pattern = TRUE, which never
       reaches the literal branch.
+
+  - id: REQ-FILE-049
+    text: >
+      Delimited text with a quoted value that is never closed, or with anything
+      other than the delimiter, a line end or the end of the file after the
+      quote that closes a value, shall raise a condition of class
+      dta_quote_malformed, in memory and streamed, and give neither a table nor
+      a verdict. Two adjacent quotes inside a quoted value are one literal quote
+      and a quote inside an unquoted value is text; neither is refused.
+    risk: high
+    category: integrity
+    covers: [load_file, read_file, open_file, check, validate_file_stream]
+    source: R/delimScan.R (dta_scan_delim)
+
+  - id: REQ-FILE-050
+    text: >
+      A delimited file holding a 0x00 byte shall raise a condition of class
+      dta_nul_byte, and a gzip-compressed one that is cut short, damaged or
+      followed by further bytes shall raise a condition of class
+      dta_archive_truncated, in memory and streamed, whatever the declared
+      encoding.
+    risk: high
+    category: integrity
+    covers: [load_file, check]
+    source: R/delimScan.R (dta_byte_source); R/DTAFileTabular-class.R (dta_transcode_to_utf8)
+
+  - id: REQ-FILE-051
+    text: >
+      A delimited file declared in another encoding than UTF-8 shall read the
+      same in memory and streamed, a byte of a multi-byte character never acting
+      as the delimiter, and a UTF-8 byte order mark in it shall raise a
+      condition of class dta_encoding_invalid. UTF8 and UTF-8 both name UTF-8. A
+      compression suffix shall be recognised whatever its letter case.
+    risk: high
+    category: integrity
+    covers: [load_file, check, DTAFileCSV, DTAFileDelim]
+    source: R/delimScan.R (dta_parse_input)

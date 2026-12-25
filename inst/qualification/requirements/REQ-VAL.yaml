@@ -658,3 +658,13 @@ requirements:
       back on the dataset-wide total of REQ-VAL-036, so a dataset is never
       judged on a guess. Before this, two files for the first of two
       entries of exactly one file each, and none for the second, passed.
+
+  - id: REQ-VAL-043
+    text: >
+      validate_table() shall raise a condition of class dta_lazy_table_refused
+      for a lazy table, an Arrow dataset, a query over one or a record batch
+      reader, and shall not return it as valid.
+    risk: high
+    category: integrity
+    covers: [validate_table, open_file]
+    source: R/validationFunctions.R (validate_table_detailed)
