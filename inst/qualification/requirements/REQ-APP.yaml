@@ -1335,12 +1335,14 @@ requirements:
   - id: REQ-APP-079
     text: >
       A change to the name or type of a column, to how a file entry reads its
-      file, or to the row labels or the cell type of a matrix, made in an editor
-      or by applying Raw YAML, shall read every loaded table it affects again
-      from its uploaded file before it is checked. A table that cannot be read
-      again shall be unloaded, and the application shall say so. Moving a column
-      of a tabular dataset, or changing what a matrix is only judged by (ranges,
-      labels, counts, the row key, descriptions), is not such a change.
+      file, or to the cell type of a matrix, made in an editor or by applying
+      Raw YAML, shall read every loaded table it affects again from its uploaded
+      file before it is checked. A table that cannot be read again shall be
+      unloaded, and the application shall say so. Moving a column of a tabular
+      dataset, or changing what a matrix is only judged by (ranges, labels,
+      counts, the row key, descriptions), is not such a change. Renaming, adding,
+      removing or moving a row label of a matrix is not either: the loaded table
+      is not read again, and its file is asked for (REQ-APP-037, REQ-APP-049).
     risk: high
     category: integrity
     covers: [run_dta_app]
@@ -1408,8 +1410,9 @@ requirements:
 
   - id: REQ-APP-087
     text: >
-      Removing a loaded file shall drop the results of its dataset. A check of
-      some datasets shall change the status of those datasets only.
+      Removing a loaded file, or loading a file into a file dataset, shall drop
+      the results of its dataset. A check of some datasets shall change the
+      status of those datasets only.
     risk: high
     category: integrity
     covers: [run_dta_app]

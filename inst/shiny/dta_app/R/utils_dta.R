@@ -5179,18 +5179,30 @@ dta_handler_index_map <- function(n, action = c("add", "remove", "move"),
 # First the entries that say the same, on their serialised form; then, of what
 # is left, those that name the same files (filename, pattern): the same slot
 # with another reading option, count or container, as the Edit-files dialog
-# treats it. Equal ones are matched in order, so a document containing two
-# identical entries still maps 1->1, 2->2.
+# treats it. An entry that holds a file is matched before one that does not, so
+# the file stays where one of two entries is left; otherwise equal ones are
+# matched in order, and two identical entries still map 1->1, 2->2.
 dta_match_handlers <- function(old_ds, new_ds) {
   old <- lapply(dta_handlers(old_ds), dta_handler_to_list)
   new <- lapply(dta_handlers(new_ds), dta_handler_to_list)
+  # Tables record their entry in the provenance or the raw head, the files of
+  # a file dataset in `file_handlers`.
+  records <- c(
+    tryCatch(old_ds@provenance, error = function(e) list()),
+    tryCatch(old_ds@heads, error = function(e) list())
+  )
+  held <- c(
+    unlist(lapply(records, function(r) r$handler)),
+    tryCatch(old_ds@file_handlers, error = function(e) NULL)
+  )
+  turn <- order(!seq_along(old) %in% held)
 
   map <- rep(NA_integer_, length(old))
   taken <- rep(FALSE, length(new))
   for (part in list(identity, function(h) h[c("filename", "pattern")])) {
     sig <- function(h) yaml::as.yaml(part(h))
     new_sigs <- vapply(new, sig, character(1))
-    for (i in which(is.na(map))) {
+    for (i in turn[is.na(map[turn])]) {
       hit <- which(!taken & new_sigs == sig(old[[i]]))
       if (length(hit) > 0) {
         map[i] <- hit[1]

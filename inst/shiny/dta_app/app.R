@@ -3687,6 +3687,7 @@ server <- function(input, output, session) {
       st <- rv$status
       st[[dsname]] <- "pending"
       rv$status <- st
+      drop_file_results(dsname)
       autosave()
     }
 
@@ -4001,6 +4002,7 @@ server <- function(input, output, session) {
     st <- rv$status
     for (ds in unique(loaded$dataset)) st[[ds]] <- "pending"
     rv$status <- st
+    drop_file_results(unique(loaded$dataset))
     # Staged copies not bound as files (an opened archive), then every
     # extracted file no record names any more: the files this delivery
     # replaced, and whatever an earlier removal could not delete.
@@ -5058,6 +5060,13 @@ server <- function(input, output, session) {
       "pending"
     }
     rv$status <- st
+  }
+  # A file dataset's result judges its files as a set, the missing ones too: a
+  # file that arrives makes all of it stale, as one that is removed does.
+  drop_file_results <- function(datasets) {
+    for (nm in datasets) {
+      if (identical(dta_get_dataset(rv$dta, nm)@type, "file")) invalidate_dataset(nm)
+    }
   }
   # A spec edit that can change a verdict (column or rule saved/removed) also
   # re-validates data that is already loaded, so the status never reads

@@ -95,10 +95,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - The application no longer shows a verdict that does not belong to the data and
   the specification on screen:
   - A change to a column's name or type, to how a file entry reads its file, or
-    to a matrix's row labels or cell type (in an editor or by applying Raw YAML)
-    reads the loaded file again. Before, the values converted under the old
-    specification were checked against the new one. A table that cannot be read
-    again is unloaded, with a message.
+    to a matrix's cell type (in an editor or by applying Raw YAML) reads the
+    loaded file again. Before, the values converted under the old specification
+    were checked against the new one. A table that cannot be read again is
+    unloaded, with a message. A matrix whose row labels are renamed or moved
+    asks for its file again, as before.
+  - A file that arrives in a `type: file` dataset drops its earlier result.
+    The reports went on naming the file as not delivered.
   - Applying Raw YAML that changes how a file entry reads its file, or the
     number of files or the container it asks for, keeps the loaded files. They
     were unloaded without a word. A file that no entry takes any more is still

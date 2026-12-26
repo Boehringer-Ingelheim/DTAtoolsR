@@ -2093,6 +2093,14 @@ test_that("OQ-APP-108 | a removed file leaves no verdict, and checking another d
     rv$active <- "raw2"
     session$setInputs(check_one = 1)
     qa_step("the other is checked, this one stays pending", c("pending", "pass"), c(as_status(rv$status, "raw"), as_status(rv$status, "raw2")))
+
+    session$setInputs(check_all = 2)
+    qa_step("without b.txt it fails", "fail", as_status(rv$status, "raw"))
+    session$setInputs(up_1_2 = qs_txt(dirname(spec), "b.txt"))
+    qa_step("a file that arrives leaves no result", 0L, length(rv$dta@datasets[["raw"]]@validation_index))
+    qa_step("and the dataset pending", "pending", as_status(rv$status, "raw"))
+    report <- paste(readLines(output$dl_msgs_html, warn = FALSE), collapse = " ")
+    qa_check("the report no longer names it missing", !grepl("was not delivered", report, fixed = TRUE))
   })
   qapp_clean_session_files()
 })

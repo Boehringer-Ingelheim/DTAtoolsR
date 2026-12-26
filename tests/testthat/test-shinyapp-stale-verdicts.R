@@ -901,3 +901,64 @@ test_that("what a signature cannot express counts as a change", {
   expect_false(identical(handlers(ds), handlers(ds)))
   expect_false(identical(read(ds, 1L), read(ds, 1L)))
 })
+
+test_that("a file that arrives drops a file dataset's result from the reports", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+  spec <- stale_two_files()
+
+  # By its slot, and as a delivery.
+  for (via in c("up_1_2", "delivery_files")) {
+    shiny::testServer(app_server_dir(), {
+      session$setInputs(dta_client_id = strrep("7", 32))
+      session$setInputs(dta_file = app_upload_value(spec, "two.yaml"))
+      session$setInputs(up_1_1 = stale_txt("a.txt"))
+      session$setInputs(up_2_1 = stale_txt("c.txt"))
+      session$setInputs(check_all = 1)
+      expect_equal(unname(rv$status[c("raw", "raw2")]), c("fail", "pass"))
+      expect_match(stale_text(output$dl_msgs_html), "was not delivered", fixed = TRUE)
+      expect_match(stale_text(output$dl_validation_summary), "raw b.txt failed", fixed = TRUE)
+
+      do.call(session$setInputs, stats::setNames(list(stale_txt("b.txt")), via))
+
+      expect_length(rv$dta@datasets[["raw"]]@file_paths, 2)
+      expect_equal(unname(rv$status[["raw"]]), "pending")
+      expect_length(rv$dta@datasets[["raw"]]@validation_index, 0)
+      report <- stale_text(output$dl_msgs_html)
+      expect_no_match(report, "was not delivered", fixed = TRUE)
+      expect_match(report, "1 Passed 0 Failed", fixed = TRUE)
+      expect_no_match(stale_text(output$dl_validation_summary), "raw b.txt failed", fixed = TRUE)
+    })
+    stale_clean_session()
+  }
+})
+
+test_that("of two entries naming a file, the one that holds it keeps it", {
+  stale_clean_session()
+  dir <- withr::local_tempdir()
+  spec <- function(entries) {
+    c(
+      "metadata:", "  title: Twice", '  version: "1.0"', "datasets:",
+      "  - id: dm", "    type: tabular", "    files:", entries,
+      "    columns:", "      - {id: V, type: SAS Num}"
+    )
+  }
+  entry <- "      - {filename: a.csv, type: csv}"
+  yaml_path <- file.path(dir, "spec.yaml")
+  writeLines(spec(c(entry, entry)), yaml_path)
+  data <- stale_csv()
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(yaml_path, "spec.yaml"))
+    session$setInputs(up_1_2 = app_upload_value(data, "a.csv"))
+    expect_length(rv$dta@datasets[["dm"]]@tables, 1)
+    unlock_editing(session)
+
+    one <- "      - {filename: a.csv, type: csv, encoding: latin1}"
+    session$setInputs(raw_yaml_editor = paste(spec(one), collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+
+    expect_length(rv$dta@datasets[["dm"]]@tables, 1)
+    expect_length(rv$uploads[["dm||1"]], 1)
+  })
+})
