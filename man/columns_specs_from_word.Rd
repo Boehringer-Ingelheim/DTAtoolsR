@@ -80,22 +80,41 @@ numbers with \code{exact_double()}/\code{qa_exact_double()}. That is a known
 limit, to be removed by
 a correctly rounded reader of data files, not of the table.
 
-The Nullable cell reads as yes when it starts with \code{Yes}, \code{Y} or \code{True}, and
-as no when it starts with \code{No}, \code{N} or \code{False} (any case), and that word
-ends the cell, or is followed by white space (a no-break space included), by
-one of \verb{( [ , ; : ! ) ]}, by a full stop that ends the cell or is followed
-by white space, or by a hyphen, en dash or em dash that is followed by white
-space; whatever comes after is a qualifier and is ignored, as in \verb{Yes (if consented)}, \verb{Yes!} or \verb{No. Not applicable}. A cell that, after the word and
-white space, goes on with a slash, a bar or the word \code{or} or \code{oder} lists
-both choices and is no answer (\code{Y / N}, \verb{Yes or No}, \code{N / A}). An empty cell
-leaves it unset; any other text aborts with a \code{dta_word_import_error} naming
-the column. That includes those placeholders, \code{N/A}, \code{Y/N}, \code{1}, and the
-words that merely begin with a yes or a no word and run on: \code{N-A}, \code{N.A.},
-\code{y-axis}, \code{No-go}, \code{Nothing}. A row
+The Nullable cell reads as yes when it is \code{Yes}, \code{Y} or \code{True}, and as no when
+it is \code{No}, \code{N} or \code{False} (any case), alone or followed by a remark, as in
+\verb{Yes (see note)}, \verb{Yes, if consented} or \verb{No. Not applicable}. The word may
+be closed by \code{.}, \code{!} or \verb{)}. A remark stands in brackets or follows \verb{,},
+\verb{;}, \code{:}, a full stop and white space, or a hyphen or dash and white space;
+white space alone does not set one off (\verb{Yes mandatory} is refused). It is
+ignored, but it is read for what would leave the answer open, and such a
+cell is refused. A remark
+\itemize{
+\item has at least two letters or digits together;
+\item holds only letters, digits, white space and the punctuation
+\verb{. , ; : ! ' " ( ) [ ] = < > + \% & * # -}, the degree sign, typographic
+quotes and dashes, and the signs for "at most" and "at least". A slash, a
+bar, an underscore, a question mark, an ellipsis, a box or a tick is none
+of them;
+\item has no two dots together and no empty bracket pair;
+\item names no \code{Yes}, \code{Y}, \code{True}, \code{No}, \code{N} or \code{False} as a word of its own, so
+\verb{Yes (if DTHFL = N)} is refused: write \verb{Yes (if the death flag is not set)};
+\item does not begin with \code{or} or \code{oder};
+\item holds no \code{TBA}, \code{TBC}, \code{TBD}, \code{undecided}, \code{pending}, \verb{not (yet) decided},
+\verb{to be confirmed} (\code{decided}, \code{determined}, \code{completed}, \code{defined},
+\code{specified}), \code{specify}, \verb{please select} (\code{choose}, \code{tick}, \code{delete},
+\code{circle}), \verb{select one} (\code{choose}, \code{tick}, \code{delete}, \code{circle}), \verb{delete as}
+(\code{if}, \code{where}), \code{Nein} or \code{ankreuzen}, nor the placeholder of an unfilled
+Word form field. A check box or symbol inserted from a symbol font counts
+as a symbol.
+}
+
+An empty cell leaves it unset; any other text aborts with a
+\code{dta_word_import_error} naming the column. That includes \code{Y / N}, \verb{Yes or No}, \code{N/A}, \code{1}, and words that merely begin with a yes or a no word, such as
+\code{N.A.}, \code{y-axis} or \code{Nothing}. A row
 whose id cell is empty but that has other cells filled aborts the same way,
 naming its position below the header row; a wholly empty row is skipped.
 
-[ , ; : ! ) ]: R:\%20,\%20;\%20:\%20!\%20)\%20
+[ ]: R:\%20
 }
 \examples{
 specs <- DTAColumnSpecCollection(columns = list(

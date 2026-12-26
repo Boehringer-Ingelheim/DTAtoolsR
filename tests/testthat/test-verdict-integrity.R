@@ -767,3 +767,28 @@ test_that("a converted delivery that cannot be opened again is named, not its co
   expect_match(messages(ds)$message, "m.csv", fixed = TRUE)
   expect_no_match(messages(ds)$message, "dta_transcode")
 })
+
+test_that("a cell past 2^53 gets one verdict in memory, streamed and after a reopen", {
+  # 2^60 and the next double up, as a CSV file holds them; 2^60 is permitted.
+  cells <- c("1152921504606846976", "1152921504606847232")
+  specs <- vi_specs(DTAColumnSpec(id = "V", type = "SAS Num", values = 2^60))
+  errors <- function(ds) as.numeric(validation_status(ds)$n_columnspec_errors)
+  for (encoding in c("UTF-8", "latin1")) {
+    path <- file.path(withr::local_tempdir(), "d.csv")
+    load <- function(cell, stream) {
+      writeLines(c("V", cell), path)
+      handler <- DTAFileCSV(filename = "d.csv", encoding = encoding)
+      ds <- DTADataSetTabular(id = "d", specs = specs, files = list(handler))
+      vi_check(load_file(ds, file = path, handler_index = 1, stream = stream))
+    }
+    for (i in seq_along(cells)) {
+      case <- paste(encoding, cells[[i]])
+      expect_identical(errors(load(cells[[i]], "never")), i - 1, label = case)
+      expect_identical(errors(load(cells[[i]], "always")), i - 1, label = case)
+      # Loaded with the other cell and delivered again with this one.
+      ds <- load(cells[[3 - i]], "always")
+      writeLines(c("V", cells[[i]]), path)
+      expect_identical(errors(vi_check(ds)), i - 1, label = case)
+    }
+  }
+})

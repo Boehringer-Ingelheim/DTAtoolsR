@@ -2849,3 +2849,111 @@ test_that("a pattern on a fractional number reaches the same verdict held in mem
     expect_match(reported("always", rows), "violated: 2 rows", fixed = TRUE, info = paste("batches of", rows))
   }
 })
+
+test_that("a Date bound on a date-time column, and the reverse, is not read in seconds", {
+  times <- as.POSIXct(
+    c("2024-12-31 23:00", "2025-01-01 00:00", "2025-01-01 10:00"),
+    tz = "Europe/Berlin"
+  )
+  day <- as.Date("2025-01-01")
+  # The day is its midnight in the column's zone, as the text "2025-01-01" is.
+  expect_identical(dta_condition_mask("D", "greater", day, times), c(FALSE, FALSE, TRUE))
+  expect_identical(dta_condition_mask("D", "equals", day, times), c(FALSE, TRUE, FALSE))
+  expect_identical(dta_condition_mask("D", "in", list(day), times), c(FALSE, TRUE, FALSE))
+  expect_identical(
+    dta_condition_mask("D", "range", c(day, day + 1), times),
+    c(FALSE, TRUE, TRUE)
+  )
+  expect_identical(
+    evaluate_condition("D", list(min = day), data.frame(D = times)),
+    c(FALSE, TRUE, TRUE)
+  )
+
+  days <- as.Date(c("2024-12-31", "2025-01-01", "2025-01-02"))
+  midnight <- as.POSIXct("2025-01-01", tz = "UTC")
+  expect_identical(dta_condition_mask("D", "less", midnight, days), c(TRUE, FALSE, FALSE))
+  expect_identical(
+    dta_condition_mask("D", "not_equals", midnight, days),
+    c(TRUE, FALSE, TRUE)
+  )
+  # Ten o'clock is no date, as the text "2025-01-01 10:00" is none here.
+  expect_error(
+    dta_condition_mask("D", "less", midnight + 36000, days),
+    class = "dta_rule_not_applicable"
+  )
+})
+
+test_that("a column or an operator given twice in a condition is refused", {
+  rule <- function(then) {
+    DTARuleColCondition(id = "r", condition = list(K = list(equals = "1")), then = then)
+  }
+  # Read by name, the second entry was never looked at.
+  for (then in list(
+    list(A = list(greater = 0), A = list(less = 5)),
+    list(A = list(min = 0, min = 5)),
+    list(A = list(greater = 0, greater = c(1, 2)))
+  )) {
+    expect_error(rule(then), class = "dta_condition_duplicate_error")
+  }
+})
+
+test_that("a missing member of a set of dates, and a POSIXlt value, are read like any other", {
+  times <- as.POSIXct(c("2024-12-31 23:00", "2025-01-01 00:00", NA), tz = "Europe/Berlin")
+  day <- as.Date("2025-01-01")
+  expect_identical(dta_condition_mask("D", "in", c(day, NA), times), c(FALSE, TRUE, TRUE))
+  expect_identical(dta_condition_mask("D", "not_in", c(day, NA), times), c(TRUE, FALSE, FALSE))
+
+  midnight <- as.POSIXlt("2025-01-01", tz = "UTC")
+  days <- as.Date(c("2024-12-31", "2025-01-02"))
+  expect_identical(dta_condition_mask("D", "less", midnight, days), c(TRUE, FALSE))
+  rule <- DTARuleColCondition(
+    id = "r", condition = list(D = list(`in` = midnight)), then = list(B = list(equals = "y"))
+  )
+  expect_false(rule_check_col_condition(rule, data.frame(D = day, B = "n"))$valid)
+})
+
+test_that("a column given twice in sequence form is refused with the same class", {
+  expect_error(
+    DTARuleColCondition(
+      id = "r",
+      condition = list(list(A = list(greater = 0)), list(A = list(less = 5))),
+      then = list(B = list(equals = "y"))
+    ),
+    class = "dta_condition_duplicate_error"
+  )
+})
+
+test_that("TRUE or FALSE is no numeric bound", {
+  # YAML reads `range: [no, 5]` as FALSE and 5, which would be 0 to 5.
+  rule <- function(clause) {
+    DTARuleColCondition(id = "r", condition = list(A = clause), then = list(B = list(equals = "y")))
+  }
+  for (clause in list(list(range = list(FALSE, 5)), list(greater = FALSE), list(min = 0, max = TRUE))) {
+    expect_error(rule(clause), class = "dta_condition_bound_error")
+  }
+  expect_error(
+    DTARuleColRange(id = "r", columns = "A", range = list(FALSE, 5)),
+    class = "dta_rule_invalid_range"
+  )
+  expect_error(
+    DTARuleColRange(id = "r", columns = "A", min = FALSE, max = 5),
+    class = "dta_rule_invalid_range"
+  )
+})
+
+test_that("a range rule read from a file takes no TRUE or FALSE as a bound", {
+  for (bound in c("range: [no, 5]", "min: no, max: 5")) {
+    file <- tempfile(fileext = ".yaml")
+    writeLines(c(
+      "columns:", "  - {id: A, type: SAS Num, nullable: false}",
+      "rules:", sprintf("  - {id: r, type: col_range, columns: A, %s}", bound)
+    ), file)
+    expect_error(suppressWarnings(import_specs_from_yaml(file)), class = "dta_lint_error")
+  }
+  file <- tempfile(fileext = ".json")
+  writeLines(paste0(
+    '{"columns": [{"id": "A", "type": "SAS Num", "nullable": false}],',
+    ' "rules": [{"id": "r", "type": "col_range", "columns": "A", "range": [false, 5]}]}'
+  ), file)
+  expect_error(suppressWarnings(import_specs_from_json(file)), class = "dta_rule_invalid_range")
+})

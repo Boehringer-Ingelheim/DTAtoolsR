@@ -3140,14 +3140,12 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
     unname(vapply(back@columns, function(col) col@nullable, logical(1)))
   )
 
-  # The word ends the cell, or is followed by white space (a no-break space
-  # too), a bracket, a comma, a semicolon, a colon, an exclamation mark, a full
-  # stop that ends the cell or is followed by white space, or a dash that is
-  # followed by white space; what follows is a qualification.
+  # The word, then a bracket, punctuation or a space and a remark: words and
+  # plain punctuation that name no answer and leave nothing to fill in.
   qualified <- c(
     "Yes!", "Yes. If consented", "Yes.", "Yes[optional]", "Yes)", "Y, if consented", "True; always",
     "Yes: see note", "Yes- confirmed", "Yes \u2013 confirmed", "Yes\u2014 confirmed", "Yes\u00a0(default)",
-    "Yes (see note)",
+    "Yes (see note)", "Yes (only if consented)", "Yes, N.A. allowed",
     "No!", "No. Not applicable", "No[none]", "N: none", "False, never", "No\u00a0(default)", "no \u2014 never",
     "No."
   )
@@ -3157,7 +3155,7 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
   )
   qa_step(
     "a qualified yes reads as nullable and a qualified no as not nullable",
-    c(rep(TRUE, 13L), rep(FALSE, 8L)),
+    c(rep(TRUE, 15L), rep(FALSE, 8L)),
     unname(vapply(back_q@columns, function(col) col@nullable, logical(1)))
   )
 
@@ -3165,7 +3163,17 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
   # a cell that lists both choices, as a template does that was never filled in.
   for (bad in c(
     "maybe", "Ja", "1", "Yesterday", "N/A", "N-A", "N.A.", "y-axis", "No-go", "Y/N", "Nothing",
-    "Y / N", "Yes / No", "Y or N", "N / A", "Yes | No", "No OR Yes"
+    "Y / N", "Yes / No", "Y or N", "N / A", "Yes | No", "No OR Yes",
+    "Y, N", "Yes No", "Yes and No", "Yes (Y) / No (N)", "Yes - No", "Yes (TBD)", "Yes (?)",
+    "Yes (to be confirmed)", "Yes TBC", "No, Yes", "Y \uff0f N",
+    "Yes __ No __", "Yes (TBA)", "Yes No please select one", "Yes (Y / N)",
+    # boxes, dots and blanks still to be filled in
+    "Yes \u2610 (No \u2610)", "Yes [ ] (No [ ])", "Yes ... (No ...)", "Yes \u2610", "Yes \uf0a8", "Yes ____",
+    # a remark that names an answer
+    "Yes (if DTHFL = N)", "Yes (no date if ongoing)", "No (values Y/N)",
+    # white space alone sets off no remark; still open, or an unfilled field
+    "Yes mandatory", "No order", "Yes Nein", "Yes (pending)", "Yes (tick one)", "Yes (to be completed)",
+    "Yes, FORMCHECKBOX", "Yes (delete one)", "Yes (circle one)", "Yes (specify)", "Yes (to be defined)"
   )) {
     path <- et_word_table(et_word_frame("X1", bad), file.path(dir, paste0("bad_", gsub("[^A-Za-z0-9]", "_", bad), ".docx")))
     cond <- tryCatch(columns_specs_from_word(path, colnames = cols), error = function(e) e)
@@ -3178,6 +3186,44 @@ test_that("OQ-EXPORT-083 | a nullable cell is read from a fixed yes list and no 
       grepl("X1", conditionMessage(cond), fixed = TRUE) && grepl(bad, conditionMessage(cond), fixed = TRUE)
     )
   }
+  told <- gsub("\\s+", " ", conditionMessage(cond))
+  qa_check(
+    "the message says what to write instead",
+    grepl("Write Yes, Y or True, or No, N or False", told, fixed = TRUE) &&
+      grepl("must not name Yes, No, Y, N, True or False", told, fixed = TRUE)
+  )
+
+  # A check box inserted from a symbol font is part of its cell, not dropped.
+  path <- et_word_table(et_word_frame("S1", "SYMBOL"), file.path(dir, "symbol.docx"))
+  unpacked <- file.path(dir, "symbol")
+  utils::unzip(path, exdir = unpacked)
+  xml <- file.path(unpacked, "word", "document.xml")
+  doc <- xml2::read_xml(xml)
+  text <- xml2::xml_find_first(doc, "//*[local-name()='t'][text()='SYMBOL']")
+  box <- xml2::xml_add_sibling(text, "w:sym", .where = "before")
+  xml2::xml_set_attr(box, "w:font", "Wingdings")
+  xml2::xml_set_attr(box, "w:char", "F06F")
+  xml2::xml_text(text) <- "Yes"
+  xml2::write_xml(doc, xml)
+  boxed <- file.path(dir, "boxed.docx")
+  zip::zip(boxed, list.files(unpacked, recursive = TRUE, all.files = TRUE), root = unpacked)
+  cond <- tryCatch(columns_specs_from_word(boxed, colnames = cols), error = function(e) e)
+  qa_check("a box from a symbol font before Yes aborts with class dta_word_import_error", inherits(cond, "dta_word_import_error"))
+
+  # The same box after an id is no part of the id.
+  path <- et_word_table(et_word_frame("S1", "Yes"), file.path(dir, "symbol_id.docx"))
+  unpacked <- file.path(dir, "symbol_id")
+  utils::unzip(path, exdir = unpacked)
+  xml <- file.path(unpacked, "word", "document.xml")
+  doc <- xml2::read_xml(xml)
+  text <- xml2::xml_find_first(doc, "//*[local-name()='t'][text()='S1']")
+  box <- xml2::xml_add_sibling(text, "w:sym", .where = "after")
+  xml2::xml_set_attr(box, "w:font", "Wingdings")
+  xml2::xml_set_attr(box, "w:char", "F06F")
+  xml2::write_xml(doc, xml)
+  marked <- file.path(dir, "marked.docx")
+  zip::zip(marked, list.files(unpacked, recursive = TRUE, all.files = TRUE), root = unpacked)
+  qa_step("the id beside a symbol is read as the id", "S1", names(columns_specs_from_word(marked, colnames = cols)@columns))
 
   # A row with other cells filled but no id is not dropped silently.
   idless <- et_word_frame(c("A1", "", "A3"), c("Yes", "Yes", "No"), c("", "an orphan row", ""))

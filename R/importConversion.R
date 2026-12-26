@@ -463,8 +463,9 @@ dta_coerce_column <- function(values, target) {
     return(NULL)
   }
 
-  # Nor is there anything to parse in a column that is already logical.
-  if (identical(target, "logical") && is.logical(values)) {
+  # Nor in a column that is already logical. Under a numeric target it stays
+  # logical, so that the type check reports it: TRUE is no number.
+  if (is.logical(values)) {
     return(NULL)
   }
 

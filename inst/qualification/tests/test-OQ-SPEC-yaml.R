@@ -436,23 +436,23 @@ test_that("OQ-SPEC-006 | a code written with leading zeros stays text | REQ-SPEC
     )
     said
   }
-  bare <- warnings_of("unquoted.yaml", "SAS Char", c("      - 007", "      - 010"))
+  bare <- warnings_of("unquoted.yaml", "SAS Char", c("      - 7", "      - 10"))
   qa_step(
     "unquoted values on a text column raise one warning, naming the column and that they are numbers",
     list(warnings = 1L, column = TRUE, numbers = TRUE),
     list(warnings = length(bare), column = any(grepl("CODE", bare, fixed = TRUE)), numbers = any(grepl("numbers", bare, fixed = TRUE)))
   )
-  mixed <- warnings_of("mixed.yaml", "SAS Char", c("      - 007", '      - "A"'))
+  mixed <- warnings_of("mixed.yaml", "SAS Char", c("      - 1.10", '      - "A"'))
   qa_step(
     "one unquoted number beside quoted text is not taken silently either",
     list(warnings = 1L, column = TRUE),
     list(warnings = length(mixed), column = any(grepl("CODE", mixed, fixed = TRUE)))
   )
-  # KNOWN DEFECT, pinned rather than endorsed (LIM-046): YAML 1.1 reads 007 as
-  # the number seven, so its zeros are gone.
+  # KNOWN DEFECT, pinned rather than endorsed (LIM-046): YAML reads 1.10 as
+  # the number 1.1, so its trailing zero is gone.
   qa_step(
     "the spelling of that number is not recovered",
-    c("7", "A"),
+    c("1.1", "A"),
     suppressWarnings(as.character(colspec(import_specs_from_yaml(file.path(dir, "mixed.yaml")), "CODE")@values))
   )
   numbers <- c("      - 0", "      - 10", "      - -3", "      - 0.5", "      - 2147483647")
@@ -466,14 +466,55 @@ test_that("OQ-SPEC-006 | a code written with leading zeros stays text | REQ-SPEC
     as.numeric(colspec(import_specs_from_yaml(file.path(dir, "numeric.yaml")), "CODE")@values)
   )
 
-  # KNOWN DEFECT, pinned rather than endorsed (LIM-046): a whole number with a
-  # leading zero is octal to YAML 1.1, on a numeric column too, so 010 is eight
-  # and 011 is nine. When it is fixed, the expected values are 10 and 11.
-  warnings_of("octal.yaml", "SAS Num", c("      - 010", "      - 011"))
-  qa_step(
-    "on a numeric column 010 and 011 are read as octal",
-    c(8, 9), as.numeric(colspec(import_specs_from_yaml(file.path(dir, "octal.yaml")), "CODE")@values)
-  )
+  # YAML 1.1 would read 007 as seven, 010 as eight (octal), 0x1F as 31, +5 as 5
+  # and the next two as missing; 1,234.5, 1.0e+400 and 1.0e-400 are missing too, and
+  # 2^53 + 1 written with .0 is 2^53. None of them loads, on a text column or on
+  # a numeric one.
+  for (written in c("007", "010", "0x1F", "+5", "2147483648", "1,000", "1,234.5", "1.0e+400", "1.0e-400", "9007199254740993.0")) {
+    for (type in c("SAS Char", "SAS Num")) {
+      file <- file.path(dir, "rewritten.yaml")
+      writeLines(c(
+        "columns:", "  CODE:", "    id: CODE", paste("    type:", type),
+        "    values:", paste("      -", written)
+      ), file)
+      findings <- suppressWarnings(lint_dta(file))
+      loaded <- tryCatch(
+        {
+          suppressWarnings(import_specs_from_yaml(file))
+          "loaded"
+        },
+        dta_lint_error = function(e) "refused"
+      )
+      qa_step(
+        paste("an unquoted", written, "on a", type, "column is reported and refused"),
+        list(errors = "yaml_value_rewritten", load = "refused"),
+        list(
+          errors = findings$code[findings$severity == "error" & findings$code == "yaml_value_rewritten"],
+          load = loaded
+        )
+      )
+    }
+  }
+})
+
+test_that("OQ-SPEC-077 | an unquoted number against a text column in a rule is warned about, member by member | REQ-SPEC-006", {
+  dir <- qa_tempdir()
+  findings <- function(operand, values = NULL) {
+    file <- file.path(dir, "operand.yaml")
+    writeLines(c(
+      "columns:", "  - id: V", "    type: SAS Char", "    nullable: false", values,
+      "rules:", "  - id: r", "    type: col_condition",
+      "    condition: {V: {empty: false}}", paste0("    then: {V: {", operand, "}}")
+    ), file)
+    paste(lint_dta(file)$severity, lint_dta(file)$code)
+  }
+  warned <- "warning rule_condition_value_unfit"
+  listed <- "    values: ['1.10', '1.2']"
+  qa_step("a decimal is warned about where the column lists values", warned, findings("not_equals: 1.10", listed))
+  qa_step("and as a member of a list beside text", warned, findings("not_in: [1.10, 'A']"))
+  qa_step("a whole number is warned about without a list of values", warned, findings("not_equals: 5"))
+  qa_step("and not with one", character(0), findings("not_in: [1, 2]", "    values: ['1', '2']"))
+  qa_step("-0 is not refused", character(0), grep("yaml_value_rewritten", findings("not_equals: -0"), value = TRUE))
 })
 
 test_that("OQ-SPEC-020 | a specification survives a round trip through YAML | REQ-SPEC-014", {
@@ -1328,6 +1369,10 @@ test_that("OQ-SPEC-075 | an unknown or repeated top-level key of a specification
   )
   qa_step("a list of 5 and a logical NA selects a missing number", FALSE, valid_number(untyped, NA_real_))
   qa_check("on a column without a type JSON refuses it", inherits(sy_cond(through(untyped)), "dta_json_export_error"))
+  # A number past 2^53 in the list does not hide what the NA selects.
+  huge <- untyped
+  huge@rules[[1]]@condition <- list(A = list(not_in = list("9007199254740993", NA)))
+  qa_check("also beside 2^53 + 1", inherits(sy_cond(through(huge)), "dta_json_export_error"))
 
   twice <- list(A = list(less = 5), A = list(greater = 4))
   refusal <- sy_cond(DTARuleColCondition(id = "r", condition = list(A = list(greater = 0)), then = twice))

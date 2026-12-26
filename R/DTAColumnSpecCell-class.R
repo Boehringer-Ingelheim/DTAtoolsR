@@ -41,8 +41,8 @@ DTAColumnSpecCell <- S7::new_class(
         nullable = nullable, pattern = pattern, values = values,
         examples = examples, description = description, colclass = colclass
       ),
-      minimum = minimum,
-      maximum = maximum,
+      minimum = dta_without_int64(minimum),
+      maximum = dta_without_int64(maximum),
       finite = finite
     )
   },
@@ -68,7 +68,7 @@ DTAColumnSpecCell <- S7::new_class(
         class = "dta_cell_finite_type"
       )
     }
-    if (!is.null(self@minimum) && !is.null(self@maximum) && self@minimum > self@maximum) {
+    if (!is.null(self@minimum) && !is.null(self@maximum) && dta_compare(self@minimum, ">", self@maximum)) {
       cli_abort(
         "{self@id}: the minimum ({self@minimum}) is above the maximum ({self@maximum}).",
         class = "dta_cell_range_invalid"

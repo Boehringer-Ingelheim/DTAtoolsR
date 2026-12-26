@@ -365,7 +365,10 @@ import_specs_from_yaml <- function(file) {
   rules <- yaml[["rules"]]
 
   # Every problem at once, before any constructor stops at the first.
-  dta_lint_enforce(lint_dta(list(columns = columns, rules = rules)))
+  dta_lint_enforce(rbind(
+    dta_lint_yaml_rewritten(file),
+    lint_dta(list(columns = columns, rules = rules))
+  ))
 
   if (is.null(rules)) {
     rules <- list()
@@ -630,7 +633,22 @@ dta_warn_numeric_values_on_text_column <- function(spec, written) {
 #' \code{"-Inf"} as the \code{min} or \code{max} of a range rule is an open
 #' side: JSON has no infinity, and that is how
 #' \code{\link{write_columns_to_json}} writes one.
-#' @importFrom jsonlite fromJSON
+#'
+#' An integer within the 64-bit range written in plain digits is read digit for
+#' digit. A number that would have to be rounded is refused with class
+#' `dta_spec_number_inexact`: a larger one, or one written with `.0`, that a
+#' double does not hold; one of 2^53 or more written with a fraction or an
+#' exponent in more than 15 significant digits (17 from 2^63 on) that differ
+#' from the double's, unless they are the double's own 17 digits (which
+#' [write_columns_to_json()] writes beside a number near the largest double);
+#' one too large for a double, and one that is not zero but would be read as 0.
+#' The same class refuses a list of `values` or `examples`, on a column not
+#' declared as text, that writes an integer past 2^53 which no double holds
+#' beside a number of more than 15 digits.
+#' A text in which not every number can be checked, because a string or comment
+#' in it is millions of characters long, is refused with class
+#' `dta_spec_number_unchecked`.
+#' @importFrom jsonlite parse_json
 #' @export
 #' @param file Character. Path to the JSON file containing specifications. An
 #'   http(s) URL and a connection that is unopened or opened in binary mode are
@@ -647,9 +665,70 @@ dta_warn_numeric_values_on_text_column <- function(spec, written) {
 #' @return A DTAColumnSpecCollection object.
 import_specs_from_json <- function(file) {
   dta_require_spec_file(file, "JSON")
-  json <- jsonlite::fromJSON(file, simplifyVector = FALSE)
+  text <- dta_json_text(file)
+  # An integer past 2^53 is another number as a double: read as its text.
+  json <- jsonlite::parse_json(text, bigint_as_char = TRUE)
+  dta_refuse_rounded_json(text)
   dta_check_specs_keys(json, "JSON")
-  specs_from_list(json[["columns"]], dta_json_open_sides(json[["rules"]]))
+  columns <- json[["columns"]]
+  if (is.list(columns)) {
+    columns <- Map(dta_json_numbers, columns, jsonlite::parse_json(text)[["columns"]])
+  }
+  rules <- json[["rules"]]
+  if (is.list(rules)) {
+    rules <- dta_json_open_sides(lapply(rules, dta_json_bounds))
+  }
+  specs_from_list(columns, rules)
+}
+
+# bigint_as_char makes text of an integer past 2^53, and c() then writes every
+# other number of its list as text too, with 15 digits. So in a list that also
+# holds numbers, such integers are numbers again where a double holds all of
+# them, and otherwise the list is refused if a number of it would lose digits.
+# A text column keeps the text: it compares what was written. `plain` is the
+# same column read without bigint_as_char, where a quoted integer is still text
+# and a bare one is not.
+dta_json_numbers <- function(column, plain) {
+  family <- tryCatch(
+    dta_type_family(DTAColumnSpecStructureFactory(column[["type"]], column[["format"]])),
+    error = function(e) NA_character_
+  )
+  if (identical(family, "text")) {
+    return(column)
+  }
+  for (key in intersect(c("values", "examples"), names(column))) {
+    values <- dta_flat_members(column[[key]])
+    read <- dta_flat_members(plain[[key]])
+    if (any(vapply(values, is.numeric, logical(1)))) {
+      text <- vapply(values, is.character, logical(1))
+      # The plain parse only tells a bare number from quoted digits: jsonlite's
+      # reader is not the one that says which double a text is.
+      given <- as.character(unlist(values[text]))
+      bare <- vapply(read[text], is.numeric, logical(1))
+      number <- dta_nearest_double(given)
+      if (all(bare & sprintf("%.0f", number) == given)) {
+        if (any(text)) {
+          values[text] <- as.list(number)
+          column[[key]] <- values
+        }
+      } else if (all(bare)) {
+        # No double holds one of these integers, so the list stays text: then
+        # no other number of it may need more than the 15 digits that keeps.
+        numbers <- unlist(Filter(is.numeric, values))
+        kept <- paste0("[", paste(dta_numeric_text(numbers), collapse = ","), "]")
+        if (any(jsonlite::parse_json(kept, simplifyVector = TRUE) != numbers)) {
+          cli::cli_abort(
+            c(
+              "Column {.val {column[['id']]}}: {.field {key}} holds a whole number that a numeric value does not hold, beside a number that would be cut to 15 digits.",
+              i = "Where they are text, write them all in quotes."
+            ),
+            class = "dta_spec_number_inexact"
+          )
+        }
+      }
+    }
+  }
+  column
 }
 
 # JSON has no infinity, so write_columns_to_json() writes the open side of a range
@@ -713,9 +792,14 @@ dta_member_probes <- function(members, spec) {
   text <- unlist(lapply(members, function(m) if (is.numeric(m)) dta_numeric_text(m) else as.character(m)))
   text <- unique(c(NA, "NA", "TRUE", "FALSE", text))
   time <- function(format) as.POSIXct(text, format = format, tz = "UTC")
+  number <- c(dta_cell_number(text), 0, 1)
+  # A cell of 2^53 or more has the rule refused beside some operands: such cells
+  # are a probe of their own, or one refusal would hide what the others select.
+  big <- is.finite(number) & abs(number) >= 2^53
   probes <- list(
     text = text,
-    number = c(suppressWarnings(as.numeric(text)), 0, 1),
+    number = number[!big],
+    big = number[big],
     logical = c(NA, TRUE, FALSE),
     date = as.Date(text, format = "%Y-%m-%d"),
     datetime = c(time("%Y-%m-%d %H:%M:%S"), time("%Y-%m-%dT%H:%M:%S"), time("%Y-%m-%d")),
@@ -729,7 +813,7 @@ dta_member_probes <- function(members, spec) {
     Num = ,
     numeric = ,
     Int = ,
-    integer = "number",
+    integer = c("number", "big"),
     logical = "logical",
     Date = "date",
     DateTime = ,
@@ -741,22 +825,158 @@ dta_member_probes <- function(members, spec) {
   probes[kind]
 }
 
-# Whether the text of a Nullable cell starts with one of `words` (lower case) as
-# a word of its own: the cell ends there, or white space, a bracket, a comma, a
-# semicolon, a colon or an exclamation mark follows, or a full stop that ends the
-# cell or is followed by white space, or a hyphen / en dash / em dash followed by
-# white space. "N-A", "N.A.", "y-axis" and "No-go" are not "n" or "y" or "no".
-# A cell that goes on, after the word and white space, with a slash, a bar or the
-# word "or" / "oder" lists both choices ("Y / N", "Yes or No", "N / A"): an
-# unfilled placeholder, not an answer, so it is not the word either.
-dta_word_nullable_word <- function(text, words) {
-  space <- "[\\s\\p{Z}]"
-  pattern <- paste0(
-    "^(?:", paste(words, collapse = "|"), ")",
-    "(?!", space, "*(?:[/|]|(?:or|oder)(?![\\p{L}\\p{N}_])))",
-    "(?:\\z|", space, "|[(\\[,;:!)\\]]|\\.(?:\\z|", space, ")|[-\u2013\u2014]", space, ")"
+# The JSON text of `file`, read once: the text itself, or what a connection, URL
+# or path holds, told apart as jsonlite::fromJSON() does.
+dta_json_text <- function(file) {
+  if (is.character(file) && length(file) == 1L && !jsonlite::validate(file)) {
+    if (grepl("^https?://", file, useBytes = TRUE)) {
+      file <- url(file, headers = c(Accept = "application/json, text/*, */*"))
+    } else if (file.exists(file)) {
+      file <- file(file)
+    }
+  }
+  if (!inherits(file, "connection")) {
+    return(paste(file, collapse = "\n"))
+  }
+  if (!isOpen(file)) {
+    open(file, "rb")
+    on.exit(close(file))
+  }
+  bytes <- raw()
+  while (length(chunk <- readBin(file, raw(), 65536L)) > 0L) {
+    bytes <- c(bytes, chunk)
+  }
+  text <- rawToChar(bytes)
+  Encoding(text) <- "UTF-8"
+  text
+}
+
+# The parser rounds, without a word, a number it does not read as a 64-bit
+# integer. The numbers are taken from the text itself, past strings and comments,
+# and one a double does not hold is refused.
+dta_refuse_rounded_json <- function(text) {
+  # A scan that hits PCRE's match limit only warns, and has seen part of the text.
+  tokens <- tryCatch(
+    regmatches(text, gregexpr(
+      "\"(?:[^\"\\\\]++|\\\\.)*+\"|//[^\n]*+|/\\*[\\s\\S]*?\\*/|-?[0-9][0-9.eE+-]*+",
+      text,
+      perl = TRUE, useBytes = TRUE
+    ))[[1]],
+    warning = function(w) {
+      cli::cli_abort(
+        "The numbers of the JSON text could not all be checked: a string or comment in it is too long.",
+        class = "dta_spec_number_unchecked"
+      )
+    }
   )
-  grepl(pattern, text, ignore.case = TRUE, perl = TRUE)
+  numbers <- grep("^[-0-9]", tokens, value = TRUE, useBytes = TRUE)
+  # Plain digits within the 64-bit range arrive as written (bigint_as_char).
+  int64 <- grepl("^-?[0-9]+$", numbers) & !is.na(suppressWarnings(bit64::as.integer64(numbers)))
+  numbers <- numbers[!int64]
+  double <- dta_nearest_double(numbers)
+  rounded <- ifelse(
+    grepl("^-?[0-9]+([.]0*)?$", numbers),
+    sub("[.].*", "", numbers) != sprintf("%.0f", double),
+    # beside a number near the largest double the writer uses all 17 digits
+    is.infinite(double) | (dta_inexact_whole(numbers) & numbers != sprintf("%.17g", double)) |
+      (double == 0 & grepl("^[^eE]*[1-9]", numbers))
+  )
+  if (any(rounded)) {
+    cli::cli_abort(
+      c(
+        "The JSON text writes {.val {unique(numbers[rounded])}}, which a numeric value does not hold as written.",
+        i = "Write it in quotes where it is text."
+      ),
+      class = "dta_spec_number_inexact"
+    )
+  }
+  invisible(NULL)
+}
+
+# A range bound is a number, so one read as text for its size is turned back
+# into the number where a double holds it, and refused where it does not. Text
+# that reads as infinite stays text: only "Inf" and "-Inf" open a side, in
+# dta_json_open_sides().
+dta_json_bounds <- function(rule) {
+  if (!is.list(rule)) {
+    cli::cli_abort("Each entry of {.field rules} in a JSON file must be an object.")
+  }
+  bound <- function(b) {
+    number <- if (is.character(b) && length(b) == 1L) dta_nearest_double(b) else NA
+    if (!isTRUE(is.finite(number) && abs(number) >= 2^53)) {
+      return(b)
+    }
+    if (dta_inexact_whole(b)) {
+      cli::cli_abort(
+        "Rule {.val {rule$id}} has the bound {b}, a whole number that a numeric value does not hold exactly.",
+        class = "dta_spec_number_inexact"
+      )
+    }
+    number
+  }
+  for (key in intersect(c("min", "max"), names(rule))) {
+    rule[[key]] <- bound(rule[[key]])
+  }
+  if (is.list(rule[["range"]])) {
+    rule[["range"]] <- lapply(rule[["range"]], bound)
+  }
+  rule
+}
+
+# Whether the text of a Nullable cell is one of `words` (lower case), alone or
+# with a remark. The forms that are read are listed here and every other one is
+# refused, since a refusal is seen and a wrong "yes" is not. After the word:
+# nothing, or one of ". ! )"; or a bracket, ", ; :", a full stop before white
+# space or a dash before white space, and then a remark that
+# * has two letters or digits together,
+# * holds nothing but letters, digits, white space and plain punctuation: no
+#   slash, bar, underscore, question mark, ellipsis, box or other symbol,
+# * has no two dots together and no empty bracket pair,
+# * names none of `words` or `others` as a word of its own ("N.A." and "No-go"
+#   are none),
+# * does not begin with "or" or "oder", does not say that the answer is still
+#   open, and holds no text of an unfilled Word form field.
+dta_word_nullable_word <- function(text, words, others) {
+  space <- "[\\s\\p{Z}]"
+  end <- "(?![\\p{L}\\p{N}_])"
+  has <- function(expr, x) grepl(expr, x, ignore.case = TRUE, perl = TRUE)
+  text <- gsub(paste0("^", space, "+|", space, "+$"), "", text, perl = TRUE)
+  answer <- paste0(
+    "^(?:", paste(words, collapse = "|"), ")",
+    "(?:\\z|[.!)]\\z|", space, "*(?=[(\\[])|", space, "*[,;:]|\\.", space, "+|",
+    space, "*[-\u2013\u2014]", space, "+)"
+  )
+  if (!has(answer, text)) {
+    return(FALSE)
+  }
+  remark <- sub(answer, "", text, ignore.case = TRUE, perl = TRUE)
+  if (!nzchar(remark)) {
+    return(TRUE)
+  }
+  # What a remark may hold, not what it may not: a box or a blank still to be
+  # filled in has too many spellings to list. Written as R escapes: a pattern
+  # with \x{...} above 255 needs a UTF-8 subject.
+  plain <- paste0(
+    "^[\\p{L}\\p{M}\\p{N}\\s\\p{Z}.,;:!'\"()\\[\\]=<>+%&*#\\-",
+    "\u00b0\u00ab\u00bb\u2013\u2014\u2018\u2019\u201a\u201c\u201d\u201e\u2264\u2265]+$"
+  )
+  choice <- paste0(
+    "(?<![\\p{L}\\p{N}])(?:", paste(c(words, others), collapse = "|"), ")",
+    "(?![\\p{L}\\p{N}]|[.\\-][\\p{L}\\p{N}])"
+  )
+  open <- paste0(
+    "\\.\\.|\\(", space, "*\\)|\\[", space, "*\\]",
+    "|^[(\\[\\s\\p{Z}]*(?:or|oder)", end,
+    "|(?<![\\p{L}\\p{N}_])(?:t\\.?b\\.?[acd]",
+    "|to", space, "+be", space, "+(?:confirmed|decided|determined|completed|defined|specified)",
+    "|undecided|pending|not", space, "+(?:yet", space, "+)?decided",
+    "|please", space, "+(?:select|choose|tick|delete|circle)|specify",
+    "|(?:select|choose|tick|delete|circle)", space, "+one",
+    "|delete", space, "+(?:as|if|where)",
+    "|nein|ankreuzen|formcheckbox|formtext|formdropdown",
+    "|choose", space, "+an", space, "+item|click", space, "+(?:or", space, "+tap", space, "+)?here)", end
+  )
+  has("[\\p{L}\\p{N}]{2}", remark) && has(plain, remark) && !has(choice, remark) && !has(open, remark)
 }
 
 #' @title Create DTAColumnSpecCollection from DTA Word Document
@@ -798,19 +1018,37 @@ dta_word_nullable_word <- function(text, words) {
 #' limit, to be removed by
 #' a correctly rounded reader of data files, not of the table.
 #'
-#' The Nullable cell reads as yes when it starts with `Yes`, `Y` or `True`, and
-#' as no when it starts with `No`, `N` or `False` (any case), and that word
-#' ends the cell, or is followed by white space (a no-break space included), by
-#' one of `( [ , ; : ! ) ]`, by a full stop that ends the cell or is followed
-#' by white space, or by a hyphen, en dash or em dash that is followed by white
-#' space; whatever comes after is a qualifier and is ignored, as in `Yes (if
-#' consented)`, `Yes!` or `No. Not applicable`. A cell that, after the word and
-#' white space, goes on with a slash, a bar or the word `or` or `oder` lists
-#' both choices and is no answer (`Y / N`, `Yes or No`, `N / A`). An empty cell
-#' leaves it unset; any other text aborts with a `dta_word_import_error` naming
-#' the column. That includes those placeholders, `N/A`, `Y/N`, `1`, and the
-#' words that merely begin with a yes or a no word and run on: `N-A`, `N.A.`,
-#' `y-axis`, `No-go`, `Nothing`. A row
+#' The Nullable cell reads as yes when it is `Yes`, `Y` or `True`, and as no when
+#' it is `No`, `N` or `False` (any case), alone or followed by a remark, as in
+#' `Yes (see note)`, `Yes, if consented` or `No. Not applicable`. The word may
+#' be closed by `.`, `!` or `)`. A remark stands in brackets or follows `,`,
+#' `;`, `:`, a full stop and white space, or a hyphen or dash and white space;
+#' white space alone does not set one off (`Yes mandatory` is refused). It is
+#' ignored, but it is read for what would leave the answer open, and such a
+#' cell is refused. A remark
+#'
+#' * has at least two letters or digits together;
+#' * holds only letters, digits, white space and the punctuation
+#'   `. , ; : ! ' " ( ) [ ] = < > + % & * # -`, the degree sign, typographic
+#'   quotes and dashes, and the signs for "at most" and "at least". A slash, a
+#'   bar, an underscore, a question mark, an ellipsis, a box or a tick is none
+#'   of them;
+#' * has no two dots together and no empty bracket pair;
+#' * names no `Yes`, `Y`, `True`, `No`, `N` or `False` as a word of its own, so
+#'   `Yes (if DTHFL = N)` is refused: write `Yes (if the death flag is not set)`;
+#' * does not begin with `or` or `oder`;
+#' * holds no `TBA`, `TBC`, `TBD`, `undecided`, `pending`, `not (yet) decided`,
+#'   `to be confirmed` (`decided`, `determined`, `completed`, `defined`,
+#'   `specified`), `specify`, `please select` (`choose`, `tick`, `delete`,
+#'   `circle`), `select one` (`choose`, `tick`, `delete`, `circle`), `delete as`
+#'   (`if`, `where`), `Nein` or `ankreuzen`, nor the placeholder of an unfilled
+#'   Word form field. A check box or symbol inserted from a symbol font counts
+#'   as a symbol.
+#'
+#' An empty cell leaves it unset; any other text aborts with a
+#' `dta_word_import_error` naming the column. That includes `Y / N`, `Yes or
+#' No`, `N/A`, `1`, and words that merely begin with a yes or a no word, such as
+#' `N.A.`, `y-axis` or `Nothing`. A row
 #' whose id cell is empty but that has other cells filled aborts the same way,
 #' naming its position below the header row; a wholly empty row is skipped.
 #' @importFrom docxtractr docx_extract_all_tbls
@@ -884,8 +1122,16 @@ columns_specs_from_word <- function(
     in_tables <- "//*[local-name()='tbl']//"
     breaks <- xml2::xml_find_all(doc$docx, paste0(in_tables, "*[local-name()='br']"))
     tabs <- xml2::xml_find_all(doc$docx, paste0(in_tables, "*[local-name()='r']/*[local-name()='tab']"))
-    for (node in c(as.list(breaks), as.list(tabs))) {
-      text <- if (identical(xml2::xml_name(node), "br")) intToUtf8(10L) else intToUtf8(9L)
+    # A symbol inserted from a symbol font, a check box among them, is a
+    # <w:sym/>, dropped too: it keeps its place as a noncharacter, which only
+    # the Nullable cell keeps (below), so that a box beside "Yes" is not lost.
+    syms <- xml2::xml_find_all(doc$docx, paste0(in_tables, "*[local-name()='r']/*[local-name()='sym']"))
+    for (node in c(as.list(breaks), as.list(tabs), as.list(syms))) {
+      text <- switch(xml2::xml_name(node),
+        br = intToUtf8(10L),
+        tab = intToUtf8(9L),
+        intToUtf8(0xFDD0L)
+      )
       xml2::xml_add_sibling(node, "w:t", text, .where = "after")
       xml2::xml_remove(node)
     }
@@ -933,6 +1179,12 @@ columns_specs_from_word <- function(
     cli::cli_abort("{.arg colnames} must include {.val id}.", class = "dta_word_import_error")
   }
   colnames(columns) <- colnames
+  # A symbol-font character stays in the Nullable cell, where it decides
+  # whether the cell is filled in; elsewhere it is left out, as it was.
+  for (i in seq_along(columns)) {
+    kept <- if (colnames[[i]] == "nullable") intToUtf8(0xFFFDL) else ""
+    columns[[i]] <- gsub(intToUtf8(0xFDD0L), kept, columns[[i]], fixed = TRUE)
+  }
 
   # docxtractr hands back an empty cell as either "" or NA.
   blank <- function(x) is.na(x) | !nzchar(trimws(x))
@@ -1026,18 +1278,20 @@ columns_specs_from_word <- function(
     nullable_cell <- cell(row, "nullable")
     # A fixed list of yes words and of no words, each possibly followed by a
     # qualifier ("Yes (if consented)"); any other text is not guessed at,
-    # "N/A", "N-A" and "Y/N" included.
+    # "N/A", "Y/N" and "Y, N" included.
+    yes <- c("yes", "y", "true")
+    no <- c("no", "n", "false")
     nullable <- if (is.null(nullable_cell)) {
       NULL
-    } else if (isTRUE(dta_word_nullable_word(nullable_cell, c("yes", "y", "true")))) {
+    } else if (dta_word_nullable_word(nullable_cell, yes, no)) {
       TRUE
-    } else if (isTRUE(dta_word_nullable_word(nullable_cell, c("no", "n", "false")))) {
+    } else if (dta_word_nullable_word(nullable_cell, no, yes)) {
       FALSE
     } else {
       cli::cli_abort(
         c(
           "The Nullable cell of column {.field {ids[[i]]}} is not a yes or a no: {.val {nullable_cell}}.",
-          i = "Write Yes, Y or True, or No, N or False (a qualifier may follow), or leave the cell empty."
+          i = "Write Yes, Y or True, or No, N or False, or leave the cell empty. A remark may follow in brackets or after a comma, colon, full stop or dash, as in 'Yes (see note)', in words and plain punctuation: it must not name Yes, No, Y, N, True or False, and must hold no slash, blank line or box."
         ),
         class = "dta_word_import_error"
       )
@@ -1194,7 +1448,8 @@ dta_json_digits <- function(x) {
     if (is.list(v)) {
       any(vapply(v, big, logical(1)))
     } else {
-      is.numeric(v) && any(abs(v) > dta_double_max_digits15 & is.finite(v))
+      # abs() of a 64-bit integer compared with a double is NA.
+      is.numeric(v) && !inherits(v, "integer64") && any(abs(v) > dta_double_max_digits15 & is.finite(v))
     }
   }
   if (big(x)) I(17) else NA
@@ -1235,6 +1490,19 @@ dta_yaml_number <- function(x) {
   structure(text, class = "verbatim")
 }
 
+# A 64-bit integer a specification still holds is past 2^53
+# (dta_without_int64()). YAML reads such a number as missing and jsonlite rounds
+# it, so a specification file cannot carry it and none is written.
+dta_refuse_unwritable <- function(spec) {
+  if (dta_holds_int64(spec)) {
+    cli::cli_abort(
+      "The specification holds a 64-bit integer past 2^53, which a specification file cannot carry exactly.",
+      class = "dta_spec_number_not_writable"
+    )
+  }
+  invisible(spec)
+}
+
 #' @title Write DTAColumnSpecCollection to YAML File
 #' @description
 #' This function writes a DTAColumnSpecCollection object to a YAML file.
@@ -1258,8 +1526,10 @@ write_columns_to_yaml <- function(
   columns,
   file
 ) {
+  spec <- as.list(columns)
+  dta_refuse_unwritable(spec)
   yaml::write_yaml(
-    as.list(columns),
+    spec,
     file,
     handlers = list(numeric = dta_yaml_number)
   )
@@ -1324,6 +1594,7 @@ write_columns_to_json <- function(
     x
   }
   spec <- drop_unset(as.list(columns))
+  dta_refuse_unwritable(spec)
   jsonlite::write_json(
     spec,
     path = file,

@@ -363,6 +363,23 @@ test_that("OQ-TYPE-023 | a native logical column fails the type check against ev
     "a logical column passes against R logical",
     c(ok = TRUE, columnspec = 0L), verdict("R logical")
   )
+
+  # The same verdict from check() on a dataset holding the table: a numeric type
+  # must not take TRUE and FALSE for 1 and 0.
+  checked <- function(type) {
+    one <- DTAColumnSpecCollection(columns = list(
+      FLAG = DTAColumnSpec(id = "FLAG", type = type, nullable = FALSE)
+    ))
+    ds <- DTADataSetTabular(id = "qual", specs = one, tables = list(t = flags))
+    status <- validation_status(check(ds, persist = FALSE, quiet = TRUE))
+    c(ok = status$ok, columnspec = as.integer(status$n_columnspec_errors))
+  }
+  for (type in failing) {
+    qa_step(
+      paste("check() fails a logical column against", type),
+      c(ok = 0L, columnspec = 2L), checked(type)
+    )
+  }
 })
 
 # ---- Int narrowing ------------------------------------------------------------

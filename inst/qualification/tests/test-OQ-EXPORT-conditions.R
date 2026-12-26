@@ -365,4 +365,27 @@ test_that("OQ-EXPORT-087 | a LibreOffice conversion that writes no PDF names the
     c("It exited with status 3.", paste0(strrep("x", 300L), "...")),
     unname(cond_wide$body)
   )
+
+  # A converter whose output holds the byte 0xFC, which is no UTF-8 character.
+  writeBin(c(charToRaw("bad byte "), as.raw(0xfc), charToRaw("\n")), file.path(dir, "said.bin"))
+  latin <- file.path(dir, if (.Platform$OS.type == "windows") "latin-soffice.bat" else "latin-soffice.sh")
+  writeLines(
+    if (.Platform$OS.type == "windows") {
+      c("@echo off", paste0("type \"", normalizePath(file.path(dir, "said.bin")), "\""), "exit /b 3")
+    } else {
+      c("#!/bin/sh", paste0("cat '", file.path(dir, "said.bin"), "'"), "exit 3")
+    },
+    latin
+  )
+  Sys.chmod(latin, "755")
+  testthat::local_mocked_bindings(.find_soffice = function() latin)
+  cond_latin <- tryCatch(.soffice_docx_to_pdf(docx, pdf), error = function(e) e)
+  qa_check(
+    "output that is not valid UTF-8 still fails as a failed conversion",
+    inherits(cond_latin, "dta_pdf_conversion_failed")
+  )
+  qa_check(
+    "and is still shown, the message being valid text",
+    all(validUTF8(cond_latin$body)) && any(grepl("bad byte", cond_latin$body, fixed = TRUE))
+  )
 })

@@ -65,8 +65,8 @@ DTARuleColCondition <- S7::new_class(
         type = "col_condition",
         description = description
       ),
-      condition = condition,
-      then = then
+      condition = dta_without_int64(condition),
+      then = dta_without_int64(then)
     )
   },
 

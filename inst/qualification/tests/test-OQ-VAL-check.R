@@ -559,7 +559,7 @@ test_that("OQ-VAL-045 | a DTA check fails a tabular dataset whose file count is 
   qa_check("a dataset checked on its own is not judged", !("dta_file_count_mismatch" %in% solo))
 })
 
-test_that("OQ-VAL-069 | validate_table() refuses a lazy table instead of passing it | REQ-VAL-046", {
+test_that("OQ-VAL-071 | validate_table() refuses a lazy table instead of passing it | REQ-VAL-046", {
   dir <- qa_tempdir()
   path <- file.path(dir, "a.csv")
   writeBin(charToRaw("ID\nA1\ntoo long\n"), path)

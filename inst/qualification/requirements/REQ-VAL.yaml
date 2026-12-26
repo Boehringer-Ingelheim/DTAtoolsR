@@ -68,7 +68,8 @@ requirements:
       column declared Int of a table typed in R, a number that is not whole, or
       whose magnitude exceeds 2^31-1 (2147483647), has no integer type and
       shall be reported the same way. A missing value in a column declared not
-      nullable shall be reported the same way.
+      nullable shall be reported the same way. A NaN is a missing value of a
+      numeric column, whatever backs the table.
     risk: high
     category: functional
     covers: [check, messages]
@@ -124,8 +125,10 @@ requirements:
       shall refuse the column. An expression that sets a limit of its own shall
       be refused. The expression applies to numeric values as well as to text, and is
       matched against the number's plain decimal text: an integer as written,
-      a non-integer at up to 15 significant digits, and never in scientific
-      notation, so 1000000000 is matched as "1000000000" and not as "1e+09".
+      a non-integer below 1e15 rounded to 15 significant digits (16 where 15
+      would round it up to 1e15), a number of 1e15 or more as a whole number,
+      and never in scientific notation, so 1000000000 is matched as
+      "1000000000" and not as "1e+09".
     risk: high
     category: functional
     covers: [check, messages]
@@ -415,7 +418,11 @@ requirements:
       A value in a column that declares a SAS format shall be reported with the
       keyword "format" when it cannot be displayed in that format. For $w., a
       string of more than w characters, counted in characters rather than
-      bytes. For w. and w.d, a number with more decimals than d, or whose
+      bytes. For w. and w.d, a number with more decimals than d, floating-point
+      noise aside and however large the number (noise being a difference of up
+      to a billionth of the value, at least a billionth and at most a
+      thousandth of a unit of the d-th decimal, or two ulps of a large
+      number), or whose
       displayed width exceeds w, the width being its integer digits, a minus
       sign if negative, and, when d is above zero, the decimal point with its d
       digits; a number below one in magnitude whose width exceeds w by exactly

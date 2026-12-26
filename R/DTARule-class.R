@@ -139,6 +139,9 @@ DTARuleFactory <- function(id, type, ...) {
     rule <- if (known) paste("a", encodeString(kind, quote = "\""), "rule") else "a rule"
     dta_abort_unknown_rule_arguments(unknown, takes, rule)
   }
+  if (missing(id)) {
+    cli::cli_abort("A rule needs an {.arg id}.", class = "dta_rule_no_id")
+  }
 
   id <- if (!is.null(id)) {
     gsub("[[:space:]]+", "_", as.character(id))
