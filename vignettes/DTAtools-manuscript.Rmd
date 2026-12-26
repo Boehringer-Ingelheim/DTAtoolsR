@@ -278,7 +278,8 @@ failure in its own right, independent of the schema and rule axes. Column
 constraints are expressed as JSON Schema keywords and evaluated in vectorised R; rule
 evaluation runs after column validation on the typed table. `check()` skips a
 table whose last run was complete when it can tell that neither the data nor
-the specifications changed since; `force = TRUE` overrides.
+the specifications changed since, unless a larger `max_errors` asks for detail
+that run cut; `force = TRUE` overrides.
 
 ## Streaming validation
 

@@ -455,9 +455,10 @@ method(`[`, DTA) <- function(x, i) {
 #'   \item{\code{DTAtools.stream_block_size}}{Bytes per Arrow read block on a
 #'     delimited file, 8 MiB by default. It is read when the file is opened, so
 #'     set it before \code{load_file()}: changing it afterwards has no effect on
-#'     a table already loaded. (One exception: a lazy table over a UTF-8 copy
-#'     of a file in another encoding may be opened again, with the value then
-#'     set, after the delivery changed or the copy was removed.) It sets the
+#'     a table already loaded. (One exception: \code{check()} opens the file of
+#'     a lazy table again, with the value then set, when the delivery changed
+#'     or, for a file in another encoding than UTF-8, its UTF-8 copy was
+#'     removed.) It sets the
 #'     size of a batch; it does not bound a scan's memory, since Arrow reads
 #'     ahead of the check.}
 #'   \item{\code{DTAtools.transcode_block_bytes}}{Bytes per pass when a file
@@ -639,6 +640,8 @@ dta_count_noun <- function(n, singular, plural) {
 #' @param n_valid Integer. Targets judged a pass.
 #' @param n_invalid Integer. Targets judged a failure.
 #' @param n_unchecked Integer. Targets carrying no verdict either way.
+#' @param n_optional Integer. 1 when the dataset holds nothing and every one of
+#'   its file entries is optional, 0 otherwise.
 #' @param n_undelivered Integer. 1 when the dataset holds no target at all, 0
 #'   otherwise. A dataset with nothing bound has no target to be unchecked, so
 #'   `n_unchecked` is zero for it and every branch below would read it as a
@@ -660,7 +663,8 @@ dta_dataset_summary_message <- function(n_targets,
                                         n_unchecked,
                                         n_undelivered = 0,
                                         n_count_errors = 0L,
-                                        n_empty = 0L) {
+                                        n_empty = 0L,
+                                        n_optional = 0L) {
   unchecked_tail <- if (n_unchecked > 0) {
     paste0("; ", dta_count_noun(n_unchecked, "target", "targets"), " not checked")
   } else {
@@ -686,6 +690,14 @@ dta_dataset_summary_message <- function(n_targets,
     return(list(
       severity = "warning",
       text = "0 tables validated: no tables loaded"
+    ))
+  }
+
+  # Optional and not delivered: no objection, but no "all valid" either.
+  if (n_optional > 0) {
+    return(list(
+      severity = "success",
+      text = "nothing delivered, and every file entry is optional"
     ))
   }
 
@@ -745,6 +757,15 @@ dta_dataset_summary_message <- function(n_targets,
 #' @param total_container_unverified Integer. Files whose packaging was never
 #'   seen (loaded on their own, or without a record). Leaves the run
 #'   incomplete.
+#' @param total_empty Integer. Tables that were valid while holding no rows.
+#' @param total_optional Integer. Datasets for which nothing was delivered and
+#'   nothing had to be.
+#' @param total_other Integer. Datasets this run was not asked to check for
+#'   which no current verdict is recorded. They leave the severity alone, but
+#'   "all datasets" is then not what passed.
+#' @param total_outdated Integer. Datasets this run was not asked to check in
+#'   which a recorded verdict is outdated: what it said is not known to hold, a
+#'   failure least of all, so the run is incomplete.
 #' @return A list of `severity` (`"danger"`, `"warning"` or `"success"`) and
 #'   `text`.
 #' @keywords internal
@@ -755,7 +776,10 @@ dta_overall_summary_message <- function(total_invalid,
                                         total_count_errors = 0L,
                                         total_container_errors = 0L,
                                         total_container_unverified = 0L,
-                                        total_empty = 0L) {
+                                        total_empty = 0L,
+                                        total_optional = 0L,
+                                        total_other = 0L,
+                                        total_outdated = 0L) {
   unchecked_tail <- if (total_unchecked > 0) {
     paste0("; ", dta_count_noun(total_unchecked, "target", "targets"), " not checked")
   } else {
@@ -819,7 +843,7 @@ dta_overall_summary_message <- function(total_invalid,
     ))
   }
 
-  if (total_unchecked > 0 || total_container_unverified > 0) {
+  if (total_unchecked > 0 || total_container_unverified > 0 || total_outdated > 0) {
     undelivered_tail <- if (total_undelivered > 0) {
       paste0(
         " (", dta_count_noun(total_undelivered, "dataset", "datasets"),
@@ -842,6 +866,12 @@ dta_overall_summary_message <- function(total_invalid,
           dta_count_noun(total_container_unverified, "file", "files"),
           " whose packaging is not verified"
         )
+      },
+      if (total_outdated > 0) {
+        paste0(
+          dta_count_noun(total_outdated, "other dataset", "other datasets"),
+          " changed after the last check"
+        )
       }
     )
     return(list(
@@ -860,9 +890,50 @@ dta_overall_summary_message <- function(total_invalid,
   } else {
     ""
   }
+  optional_tail <- if (total_optional > 0) {
+    paste0(
+      "; ", dta_count_noun(total_optional, "dataset", "datasets"),
+      " with nothing delivered, which is optional"
+    )
+  } else {
+    ""
+  }
+  other_tail <- if (total_other > 0) {
+    paste0("; ", dta_count_noun(total_other, "other dataset has", "other datasets have"), " no current verdict")
+  } else {
+    ""
+  }
   list(
     severity = "success",
-    text = paste0("Validation PASSED: All datasets are valid", empty_tail)
+    text = paste0(
+      "Validation PASSED: All ", if (total_other > 0) "checked ", "datasets are valid",
+      empty_tail, optional_tail, other_tail
+    )
+  )
+}
+
+# Whether `ds` holds nothing and need not: every one of its file entries has a
+# minimum of 0. A dataset without entries states no such thing.
+#' @keywords internal
+dta_nothing_due <- function(ds) {
+  held <- if (inherits(ds, "DTAtools::DTADataSetFile")) ds@file_paths else ds@tables
+  length(held) == 0 && length(ds@files) > 0 &&
+    all(vapply(ds@files, function(h) isTRUE(h@min_number_of_files == 0), logical(1)))
+}
+
+# What is on record for a dataset that a check of others leaves alone: its
+# failed targets (import errors fail one), whether a verdict in it is outdated,
+# and whether it has a current verdict on everything it holds.
+#' @keywords internal
+dta_recorded_verdict <- function(ds) {
+  if (!inherits(ds, "DTAtools::DTADataSet")) {
+    return(list(outdated = FALSE, n_invalid = 0, judged = FALSE))
+  }
+  status <- validation_status(ds)
+  list(
+    outdated = any(status$status == "outdated"),
+    n_invalid = sum(status$ok == FALSE, na.rm = TRUE),
+    judged = dta_nothing_due(ds) || (nrow(status) > 0 && !anyNA(status$ok))
   )
 }
 
@@ -972,7 +1043,9 @@ dta_emit_summary_message <- function(summary_message) {
 #'     \item{datasets}{Optional. A character vector of dataset names or numeric
 #'       indices to validate. If NULL (default), validates all datasets.}
 #'     \item{force}{Logical. If TRUE, forces re-validation even if unchanged.
-#'       Default is FALSE.}
+#'       Default is FALSE: a table is skipped, and its recorded verdict kept,
+#'       while neither its data nor its column specs and rules changed, unless
+#'       the recorded detail was cut by a smaller \code{max_errors}.}
 #'     \item{persist}{Logical. If TRUE (default), persists validation artifacts
 #'       to disk.}
 #'     \item{artifact_dir}{Character or NULL. Directory for persisted artifacts.
@@ -1007,7 +1080,8 @@ dta_emit_summary_message <- function(summary_message) {
 #'       much detail is kept, never what the answer is. It applies to a table
 #'       held in memory as well, where it bounds retained detail only: there is
 #'       no spill there, so the dropped rows are recovered only by checking
-#'       again with a larger cap and \code{force = TRUE}. A table constructed in R and checked straight
+#'       again with a larger cap, which reads the table again even when it is
+#'       unchanged. A table constructed in R and checked straight
 #'       away, whose complete detail is wanted, should therefore pass
 #'       \code{max_errors = Inf} -- it is already in memory, so the cap buys
 #'       nothing and costs the detail.}
@@ -1040,7 +1114,8 @@ dta_emit_summary_message <- function(summary_message) {
 #'       n_import_errors.
 #'       \code{n_undelivered} is 1 for a dataset that holds no target at all -
 #'       it has no unchecked target to count, yet nothing about it was
-#'       checked. \code{n_file_count_errors} is 1 for a dataset whose supplied
+#'       checked - unless each of its file entries is optional (a minimum of 0
+#'       files), when nothing was due. \code{n_file_count_errors} is 1 for a dataset whose supplied
 #'       file count is outside its declared bounds; it sits before
 #'       \code{n_import_errors} in the frame.}
 #'     \item{\code{"last_file_count_findings"}}{data.frame with columns dataset,
@@ -1060,13 +1135,20 @@ dta_emit_summary_message <- function(summary_message) {
 #'       dataset, so it is reported as its own DTA-level result and never as a
 #'       row of the per-dataset summary.}
 #'     \item{\code{"last_validation_ok"}}{single logical, \code{TRUE} only when
-#'       no dataset is invalid, no table has an import error, the metadata
-#'       imported cleanly, no target -- e.g. a table checked against zero
-#'       column specs -- was left unchecked, every dataset had something to
-#'       check in the first place, and no tabular dataset holds a number of
-#'       files outside the bounds its handlers declare, no file is
-#'       \code{outside} its container and none is \code{unverified} or
-#'       \code{unrecorded} (see \code{\link{container_findings}()}).}
+#'       no checked dataset is invalid, no table has an import error, the
+#'       metadata imported cleanly, no target -- e.g. a table checked against
+#'       zero column specs -- was left unchecked, every checked dataset had
+#'       something to check or only optional file entries, no tabular dataset
+#'       holds a number of files outside the bounds its handlers declare, no
+#'       file is \code{outside} its container and none is \code{unverified} or
+#'       \code{unrecorded} (see \code{\link{container_findings}()}). When only
+#'       some datasets are checked, a failure on record for another one, as
+#'       \code{\link{validation_status}()} reports it now, makes it
+#'       \code{FALSE} too, and so does an outdated verdict; another dataset that
+#'       was never checked does not, and the console line says how many there
+#'       are. The attribute states what
+#'       the call found: it does not follow a table or specification changed
+#'       afterwards, \code{validation_status()} does.}
 #'     \item{\code{"benchmark"}}{Present only when \code{benchmark = TRUE}. A
 #'       one-row data.frame of runtime/memory metrics; see
 #'       \code{\link{validation_benchmark}}. \code{rows} is \code{NA} at this
@@ -1086,7 +1168,10 @@ dta_emit_summary_message <- function(summary_message) {
 #' so it cannot be counted by summing \code{n_invalid}. Left unaccounted for,
 #' the same "Validation PASSED" banner would print over a run that checked
 #' nothing at all; such targets are instead tallied as \code{n_unchecked} and
-#' surfaced as "Validation INCOMPLETE".
+#' surfaced as "Validation INCOMPLETE". A dataset that holds nothing is
+#' incomplete as well, unless each of its file entries is optional
+#' (\code{min_number_of_files = 0}): it then raises no objection, and the console
+#' says that nothing was delivered.
 #'
 #' The number of files supplied to a tabular dataset (its number of tables) is
 #' compared with the bounds its file handlers declare. Where every table
@@ -1200,6 +1285,8 @@ method(check, DTA) <- function(
   count_findings <- list()
   # Tables of the datasets THIS run checked that were valid with no rows.
   n_empty_tables <- 0L
+  # Datasets of this run that hold nothing and need not.
+  n_optional_datasets <- 0L
 
   for (ds_name in target_datasets) {
     ds <- x@datasets[[ds_name]]
@@ -1291,7 +1378,10 @@ method(check, DTA) <- function(
     # looks like. So the dataset itself is counted as the outstanding item --
     # otherwise a DTA whose data has not been delivered at all printed
     # "Validation PASSED: All datasets are valid" over a run that read no file.
-    n_undelivered <- as.integer(n_targets == 0)
+    # Unless nothing had to be delivered: every file entry is optional.
+    n_optional <- as.integer(n_targets == 0 && dta_nothing_due(ds))
+    n_optional_datasets <- n_optional_datasets + n_optional
+    n_undelivered <- as.integer(n_targets == 0) - n_optional
     n_empty <- dta_count_empty_validated_tables(ds)
     n_empty_tables <- n_empty_tables + n_empty
 
@@ -1319,7 +1409,8 @@ method(check, DTA) <- function(
         n_unchecked = n_unchecked,
         n_undelivered = n_undelivered,
         n_count_errors = as.integer(!is.null(finding)),
-        n_empty = n_empty
+        n_empty = n_empty,
+        n_optional = n_optional
       ))
     }
   }
@@ -1390,7 +1481,16 @@ method(check, DTA) <- function(
   }
 
   # Overall summary
-  total_invalid <- sum(summary_df$n_invalid, na.rm = TRUE)
+  # A dataset this run did not check keeps the verdict it has on record: a
+  # failure is still in the object this run returns, so the object does not
+  # pass, nor does it when a verdict on record is outdated. A dataset without
+  # one is not judged here, as its file count is not.
+  others <- lapply(
+    x@datasets[setdiff(names(x@datasets), target_datasets)],
+    dta_recorded_verdict
+  )
+  other_sum <- function(what) sum(vapply(others, function(o) as.numeric(o[[what]]), numeric(1)))
+  total_invalid <- sum(summary_df$n_invalid, na.rm = TRUE) + other_sum("n_invalid")
   # A table with import errors is not `ok` (dta_details_ok()). Metadata import
   # errors count on the same axis and fail the run although no table's `ok`
   # covers them.
@@ -1436,8 +1536,9 @@ method(check, DTA) <- function(
   }
   total_count_errors <- sum(summary_df$n_file_count_errors, na.rm = TRUE) +
     if (is.null(kept_findings)) 0L else nrow(kept_findings)
+  total_outdated <- other_sum("outdated")
   overall_ok <- total_invalid == 0 && total_import_errors == 0 &&
-    total_unchecked == 0 && total_count_errors == 0 && n_out == 0 && n_unv == 0
+    total_unchecked == 0 && total_outdated == 0 && total_count_errors == 0 && n_out == 0 && n_unv == 0
 
   if (!isTRUE(quiet)) {
     cli::cli_rule("Validation Summary")
@@ -1449,8 +1550,17 @@ method(check, DTA) <- function(
       total_count_errors = total_count_errors,
       total_container_errors = n_out,
       total_container_unverified = n_unv,
-      total_empty = n_empty_tables
+      total_empty = n_empty_tables,
+      total_optional = n_optional_datasets,
+      total_other = length(others) - other_sum("judged"),
+      total_outdated = total_outdated
     ))
+    failed_before <- names(others)[vapply(others, function(o) o$n_invalid > 0, logical(1))]
+    if (length(failed_before) > 0) {
+      cli::cli_alert_info(
+        "Not checked in this run, counted with the failures on record: {.field {failed_before}}."
+      )
+    }
     if (total_invalid > 0 || total_import_errors > 0) {
       cli::cli_alert_info("Run {.fn explain_messages} on the checked object to see what failed and why.")
     }

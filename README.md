@@ -1761,8 +1761,15 @@ specs <- DTAColumnSpecCollection(columns = list(STUDYID = col1, VISIT = col2))
   the JSON Schema is built. A value that cannot be represented in it becomes
   `NA` and is reported as an import error, which fails validation on its own.
 - `check()` skips a table whose data and specs are unchanged since the last
-  run. Use `check(x, force = TRUE)` to override and re-validate every table
-  regardless.
+  run, unless a larger `max_errors` now asks for detail that run cut. Use
+  `check(x, force = TRUE)` to override and re-validate every table regardless.
+- A verdict is about the data and the specs it was reached over. When either
+  changes afterwards, `results()`, `validation_status()` and the HTML report
+  show the target as `outdated` (pending in the report) until `check()` runs
+  again.
+- A streamed table is a reference to its file. After `saveRDS()` and
+  `readRDS()` its recorded results can still be read, but `check()` stops with
+  the class `dta_table_detached`: load the file again.
 
 ## Credits
 

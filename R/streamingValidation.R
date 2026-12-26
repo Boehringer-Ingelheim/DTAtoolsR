@@ -2436,7 +2436,11 @@ dta_outdated_copy_files <- function(x) {
 #'   file.
 #' @keywords internal
 dta_table_source_signal <- function(x) {
-  files <- unique(dta_local_source_files(x))
+  dta_files_signal(unique(dta_local_source_files(x)))
+}
+
+# The size and modification time of each of `files` now, named by path.
+dta_files_signal <- function(files) {
   if (length(files) == 0) {
     return(NULL)
   }
@@ -2469,6 +2473,8 @@ dta_changed_files <- function(x, validated) {
 #'   on a new one, as `check()` would open it.
 #' @keywords internal
 dta_restore_copy <- function(x) {
+  # Everything that reads a held table's rows again comes through here first.
+  dta_assert_table_attached(x)
   if (inherits(x, "Dataset") && !is.null(attr(x, dta_dataset_transcode_key, exact = TRUE)) &&
     !all(file.exists(x$files))) {
     return(dta_refresh_transcoded_dataset(x))
