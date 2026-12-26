@@ -103,6 +103,7 @@ description_version <- function() {
 MANIFEST <- "manifest.json"
 VERSION_FILE <- "inst/shiny/dta_app/VERSION"
 DOCS <- "docs/index.html"
+QUAL_MANIFEST <- "inst/qualification/baseline/inst-files.sha256"
 QUAL_INDEX <- "inst/qualification/requirements/_index.yaml"
 
 extract <- function(line, pattern) sub(pattern, "\\1", line)
@@ -417,10 +418,25 @@ bump <- function(v) {
   }
   update_changelog(v)
 
-  before <- lapply(stats::setNames(nm = names(staged)), function(path) {
-    readBin(path, "raw", file.size(path))
-  })
-  for (path in names(staged)) write_lines_utf8(staged[[path]], path)
+  targets <- c(names(staged), QUAL_MANIFEST)
+  locked <- targets[file.access(targets, 2L) != 0L]
+  if (length(locked) > 0L) {
+    fail("cannot write %s; nothing was changed.", paste(locked, collapse = ", "))
+  }
+  content <- function(path) readBin(path, "raw", file.size(path))
+  before <- lapply(stats::setNames(nm = targets), content)
+  undo <- function() {
+    for (path in targets) {
+      if (!identical(content(path), before[[path]])) writeBin(before[[path]], path)
+    }
+  }
+  tryCatch(
+    for (path in names(staged)) write_lines_utf8(staged[[path]], path),
+    error = function(e) {
+      undo()
+      fail("writing failed (%s); the bump was undone.", conditionMessage(e))
+    }
+  )
   # The VERSION file and _index.yaml above are hashed in the qualification
   # manifest; leave it describing the files as they now are. The sync hashes the
   # files on disk, so it runs after the write, and stops on a file under inst/
@@ -428,7 +444,7 @@ bump <- function(v) {
   sync <- ".github/scripts/sync_qualification_manifest.R"
   status <- system2(file.path(R.home("bin"), "Rscript"), shQuote(sync))
   if (!identical(status, 0L)) {
-    for (path in names(before)) writeBin(before[[path]], path)
+    undo()
     fail("%s failed (exit status %s); the bump was undone.", sync, status)
   }
   cat("\nDone. Review with `git diff`, then commit on `dev`.\n")
@@ -466,8 +482,8 @@ main <- function() {
   }
 
   v <- trimws(args[[1L]])
-  if (!grepl("^[0-9]+\\.[0-9]+\\.[0-9]+(\\.[0-9]+)?$", v)) {
-    fail("'%s' is not a valid version. Expected x.y.z or x.y.z.w (no leading 'v').", v)
+  if (!grepl("^[0-9]+\\.[0-9]+\\.[0-9]+$", v)) {
+    fail("'%s' is not a valid version. Expected x.y.z (no leading 'v').", v)
   }
   bump(v)
 }

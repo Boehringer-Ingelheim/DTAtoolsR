@@ -402,9 +402,11 @@
 # punctuation), "-" and the space is removed; each space becomes "-". A slug
 # already in `used` gets "-1", "-2", ... appended. Returns the slug and the
 # updated `used` as list(slug =, used =).
-# Known limitation: an emoji is removed, as GitHub and pandoc 3.1.3 do;
-# pandoc 3.13 writes the emoji's name into the anchor instead, so a contents
-# link to a heading with an emoji misses it there. No anchor suits both.
+# Known limitation: an emoji is removed, as GitHub does. pandoc (seen with 3.8.3
+# and 3.10.1, reading gfm) writes the emoji's name into the anchor instead, so a
+# contents link to a heading with an emoji misses it there. No anchor suits both.
+# pandoc's default reader (markdown) drops the leading number of a heading, so
+# there every contents link to a numbered heading misses.
 .md_slug <- function(text, used = character()) {
   if (!is.character(text) || length(text) != 1L || is.na(text)) {
     cli::cli_abort("{.arg text} must be a single string.")

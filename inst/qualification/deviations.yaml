@@ -2161,16 +2161,19 @@ limitations:
       under these formats as datetimes; under TIME they stay durations.
 
   - id: LIM-120
-    title: A Contents link to a Markdown heading with an emoji can miss its target
+    title: Contents links of a Markdown document can miss their heading when pandoc renders it
     affects: [REQ-EXPORT-040]
-    reference: R/exportMarkdown.R (the note on emoji above the anchor function); no test case shows it
+    reference: R/exportMarkdown.R (.md_slug); no test case shows it
     consequence: >
       The Contents list of a Markdown document links to each heading by the
-      anchor GitHub computes, which leaves an emoji out; pandoc 3.1.3 does the
-      same. pandoc 3.13 writes the emoji's name into the anchor instead, so in
-      a document rendered by pandoc 3.13 or later the Contents link to such a
-      heading goes nowhere. The heading and its section are complete. Leave emoji out of titles and labels, or read
-      the document on GitHub.
+      anchor GitHub computes. pandoc computes others. Read as GitHub Markdown
+      (pandoc -f gfm; seen with pandoc 3.8.3 and 3.10.1), a heading with an
+      emoji gets the emoji's name in its anchor, where GitHub leaves the emoji
+      out, and the link to it goes nowhere; the other links work. Read with
+      pandoc's default Markdown reader, a heading loses its number in the
+      anchor, and the link to every numbered heading goes nowhere. The headings
+      and their sections are complete. Leave emoji out of titles and labels, and
+      convert the document with -f gfm.
 
   - id: LIM-121
     title: How SAS shows fractional seconds and negative times is assumed, not compared with SAS
@@ -2180,7 +2183,10 @@ limitations:
       The text of a SAS date, datetime or time read from a .sas7bdat or .xpt
       file is computed by the package. When the format shows fewer digits than
       the value has, the fraction of a second is cut off, not rounded. A
-      negative time gets a minus sign in front of the text the positive one
+      datetime loses its fraction always, also when the file stores a format
+      that shows it (0.5 under DATETIME22.3 reads 1960-01-01T00:00:00), and no
+      finding reports it; declare the column R POSIXct with a format holding
+      %OS1 to %OS6 to keep it. A negative time gets a minus sign in front of the text the positive one
       has: -1:01 under TIME5., -1:01:01 under TIME8., -01:01:01 without a
       format. The check rejects it when the column declares a TIME format, and
       accepts it when the column is SAS Time without a format. Neither text was

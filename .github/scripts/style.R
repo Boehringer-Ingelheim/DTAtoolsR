@@ -136,7 +136,6 @@ if (!check_only) {
 unread <- visited$file[is.na(visited$changed)]
 if (length(unread) > 0L) {
   cat(sprintf("::error file=%s::styler could not process this file\n", unread), sep = "")
-  quit(status = 1L)
 }
 
 if (check_only) {
@@ -149,12 +148,13 @@ if (check_only) {
       " 'Rscript .github/scripts/style.R' locally and commit the result.\n",
       sep = ""
     )
-    quit(status = 1L)
   }
+  if (length(unstyled) + length(unread) > 0L) quit(status = 1L)
   cat(sprintf("styler: %d file(s) checked, all styled\n", nrow(visited)))
 } else {
   cat(sprintf(
     "styler: %d file(s) visited, %d restyled, %d line ending(s) normalised to LF\n",
-    nrow(visited), sum(visited$changed), sum(normalised)
+    nrow(visited), sum(visited$changed, na.rm = TRUE), sum(normalised)
   ))
+  if (length(unread) > 0L) quit(status = 1L)
 }
