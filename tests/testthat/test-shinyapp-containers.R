@@ -1673,7 +1673,7 @@ test_that("a dataset whose file is outside its container never reads Passed: chi
     # The report counts the findings and says why it fails.
     html <- validation_report_html()
     expect_match(html, "2 packaging findings", fixed = TRUE)
-    expect_match(html, "Files arrived outside the container the agreement requires, so this DTA fails.", fixed = TRUE)
+    expect_match(html, "Files arrived outside the container the agreement requires, so this Data Transfer Agreement fails.", fixed = TRUE)
   })
 })
 
@@ -1698,7 +1698,7 @@ test_that("a dataset checked on its own reads Passed with the packaging unverifi
       utils::tail(shown, 1), "Content: 2 passed; packaging: 2 files whose packaging is not verified."
     ))
     expect_match(ui_text(output$validation_report_ui), "Validation summary (INCOMPLETE: packaging)", fixed = TRUE)
-    expect_false(grepl("so this DTA fails", validation_report_html(), fixed = TRUE))
+    expect_false(grepl("so this Data Transfer Agreement fails", validation_report_html(), fixed = TRUE))
   })
 })
 

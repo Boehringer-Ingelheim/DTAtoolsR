@@ -5964,7 +5964,10 @@ server <- function(input, output, session) {
       if (!bk %in% dta_supported_backends()) bk <- dta_default_backend(cfg)
       col_shown_backend(bk)
       ty <- g("type", "")
-      if (!ty %in% dta_backend_types(bk)) ty <- dta_text_type(bk)
+      # A column that declares no type shows none, so that saving it unchanged
+      # does not give it one.
+      untyped <- !nzchar(ty) && !is.null(isolate(rv$col_edit_id))
+      if (!untyped && !ty %in% dta_backend_types(bk)) ty <- dta_text_type(bk)
       fmt_hint <- dta_format_hint(bk)
       tagList(
         div(
@@ -6005,7 +6008,7 @@ server <- function(input, output, session) {
               selected = bk, width = "100%"
             ),
             selectInput("col_type", "Type",
-              choices = dta_backend_types(bk),
+              choices = c(if (untyped) c("(no type)" = ""), dta_backend_types(bk)),
               selected = ty, width = "100%"
             ),
             textInput("col_format", "Format",
@@ -6523,24 +6526,20 @@ server <- function(input, output, session) {
       return()
     }
     before <- isolate(rv$dta)
-    vals <- trimws(strsplit(input$col_values %||% "", "\n")[[1]])
-    vals <- vals[nzchar(vals)]
     r <- dta_set_column(
       isolate(rv$dta), ed,
       id = id, label = input$col_label,
       backend = input$col_backend, type = input$col_type,
       format = input$col_format, length = input$col_length,
       nullable = isTRUE(input$col_nullable),
-      values = if (length(vals)) vals else NULL,
+      # As the browser sent it: dta_set_column() compares the whole text with what
+      # the form showed, and trims a new line.
+      values = input$col_values,
       pattern = input$col_pattern, description = input$col_desc,
       old_id = isolate(rv$col_edit_id),
       # NULL (field not on the page) keeps the column's examples; otherwise
       # exactly what the field holds, so a stale example can be cleared here.
-      examples = if (is.null(input$col_examples)) {
-        NULL
-      } else {
-        strsplit(input$col_examples, "\n", fixed = TRUE)[[1]]
-      },
+      examples = input$col_examples,
       # NULL (not a matrix, or the field is not on the page) keeps the header.
       header_mode = if (mx) input$col_header_mode,
       header_text = if (mx) input$col_header_text
@@ -8356,17 +8355,14 @@ server <- function(input, output, session) {
     filename = function() paste0(msgs_dl_base(), ".csv"),
     content = function(file) {
       req(msgs_active_checked(), "csv" %in% cfg$exports$validation_messages)
-      utils::write.csv(csv_formula_safe(msgs_dl_df()), file, row.names = FALSE, na = "")
+      write_delimited_download(csv_formula_safe(msgs_dl_df()), file, sep = ",")
     }
   )
   output$dl_msgs_tsv <- downloadHandler(
     filename = function() paste0(msgs_dl_base(), ".tsv"),
     content = function(file) {
       req(msgs_active_checked(), "tsv" %in% cfg$exports$validation_messages)
-      utils::write.table(
-        csv_formula_safe(msgs_dl_df()), file,
-        sep = "\t", row.names = FALSE, na = "", qmethod = "double"
-      )
+      write_delimited_download(csv_formula_safe(msgs_dl_df()), file, sep = "\t")
     }
   )
   output$dl_msgs_xlsx <- downloadHandler(

@@ -317,6 +317,11 @@ method(rules, DTAColumnSpecCollection) <- function(x, ...) {
 #' @title Create DTAColumnSpecCollection from YAML File
 #' @description
 #' This function parses a YAML file to extract column specifications and create a DTAColumnSpecCollection object.
+#'
+#' The top level holds \code{columns} and, optionally, \code{rules}. The other
+#' keys of a tabular dataset are accepted and not read, so a standalone dataset
+#' file can be given; any other key is an error of class
+#' \code{dta_dataset_unknown_key} that names it.
 #' @importFrom yaml read_yaml
 #' @importFrom cli cli_abort cli_alert
 #' @export
@@ -353,26 +358,47 @@ method(rules, DTAColumnSpecCollection) <- function(x, ...) {
 import_specs_from_yaml <- function(file) {
   dta_require_spec_file(file, "YAML")
   yaml <- yaml::read_yaml(file)
+  dta_check_specs_keys(yaml, "YAML")
 
-  if (is.null(yaml$columns)) {
-    cli::cli_abort("YAML file must contain a 'columns' section.")
-  }
+  # `[[`, not `$`: `$` would read a key `columns_draft` as `columns`.
+  columns <- yaml[["columns"]]
+  rules <- yaml[["rules"]]
 
   # Every problem at once, before any constructor stops at the first.
-  dta_lint_enforce(lint_dta(list(columns = yaml$columns, rules = yaml$rules)))
+  dta_lint_enforce(lint_dta(list(columns = columns, rules = rules)))
 
-  columns <- yaml$columns
-
-  if (is.null(yaml$rules)) {
+  if (is.null(rules)) {
     rules <- list()
     cli::cli_alert(
       "No 'rules' section found in YAML. Proceeding without rules."
     )
-  } else {
-    rules <- yaml$rules
   }
 
   return(specs_from_list(columns, rules))
+}
+
+# What import_specs_from_yaml() and import_specs_from_json() accept at the top of
+# a file: a `columns:` section, and beside it only the keys of a tabular dataset,
+# each once. Both read `columns` and `rules` of a standalone dataset file and
+# leave its other keys alone; a key no such file has (`rule:`) would be left alone
+# too, and the rules under it lost.
+dta_check_specs_keys <- function(x, format) {
+  given <- if (is.list(x)) names(x)
+  if (is.null(given) || is.null(x[["columns"]])) {
+    cli::cli_abort("{format} file must contain a 'columns' section.")
+  }
+  dta_abort_duplicate_keys(given, paste("The", format, "file"))
+  unknown <- setdiff(given, dta_dataset_keys("tabular"))
+  if (length(unknown) > 0L) {
+    shown <- ifelse(nzchar(unknown), unknown, "(no name)")
+    cli::cli_abort(
+      c(
+        "The {format} file has {.val {shown}} at its top level, which no column specification has.",
+        "i" = "{.field columns} and {.field rules} are read; the other keys of a tabular dataset are accepted and not read."
+      ),
+      class = "dta_dataset_unknown_key", keys = unknown
+    )
+  }
 }
 
 #' @title Create DTAColumnSpecCollection from Components
@@ -596,6 +622,14 @@ dta_warn_numeric_values_on_text_column <- function(spec, written) {
 #' Reads a JSON file written by \code{\link{write_columns_to_json}} and creates
 #' the DTAColumnSpecCollection it describes, including its rules. The reader
 #' of the YAML counterpart is \code{\link{import_specs_from_yaml}}.
+#'
+#' The top level holds \code{columns} and, optionally, \code{rules}. The other
+#' keys of a tabular dataset are accepted and not read; any other key is an error
+#' of class \code{dta_dataset_unknown_key} that names it, and a key written twice
+#' one of class \code{dta_duplicate_key}. The text \code{"Inf"} or
+#' \code{"-Inf"} as the \code{min} or \code{max} of a range rule is an open
+#' side: JSON has no infinity, and that is how
+#' \code{\link{write_columns_to_json}} writes one.
 #' @importFrom jsonlite fromJSON
 #' @export
 #' @param file Character. Path to the JSON file containing specifications. An
@@ -614,10 +648,97 @@ dta_warn_numeric_values_on_text_column <- function(spec, written) {
 import_specs_from_json <- function(file) {
   dta_require_spec_file(file, "JSON")
   json <- jsonlite::fromJSON(file, simplifyVector = FALSE)
-  if (is.null(json$columns)) {
-    cli::cli_abort("JSON file must contain a 'columns' section.")
+  dta_check_specs_keys(json, "JSON")
+  specs_from_list(json[["columns"]], dta_json_open_sides(json[["rules"]]))
+}
+
+# JSON has no infinity, so write_columns_to_json() writes the open side of a range
+# rule as the text "Inf" or "-Inf". A bound is always a number, so that text in
+# the place of one can mean nothing else.
+dta_json_open_sides <- function(rules) {
+  lapply(rules, function(rule) {
+    if (is.list(rule) && identical(rule[["type"]], "col_range")) {
+      for (side in intersect(names(rule), c("min", "max"))) {
+        if (identical(rule[[side]], "Inf")) rule[[side]] <- Inf
+        if (identical(rule[[side]], "-Inf")) rule[[side]] <- -Inf
+      }
+    }
+    rule
+  })
+}
+
+# The members of an `in` or `not_in` list of the column `spec` for JSON, whose only
+# missing member is `null`. What an NA of a specification built in R selects depends
+# on its kind, on the other members and on the column: a logical one (YAML `.na`)
+# in a list stands for the text "NA" on a text column, for a missing value on a
+# numeric one, for nothing on a date. So the list is written in the form that
+# selects the same values as `value` does, and refused when there is none.
+dta_json_members <- function(value, spec) {
+  members <- unname(as.list(value))
+  missing <- vapply(members, function(m) is.atomic(m) && length(m) == 1L && is.na(m), logical(1))
+  if (!any(missing)) {
+    return(value)
   }
-  specs_from_list(json$columns, json$rules)
+  others <- members[!missing]
+  forms <- list(replace(members, missing, list(NULL)), others)
+  if (dta_type_family(spec@structure) %in% c("text", NA)) {
+    # Any other type would refuse the text "NA" when the file is read.
+    forms <- c(forms, list(replace(members, missing, "NA"), c(others, list(NULL, "NA"))))
+  }
+  probes <- dta_member_probes(others, spec)
+  selects <- function(v) {
+    lapply(probes, function(x) {
+      tryCatch(suppressWarnings(dta_condition_mask(spec@id, "in", v, x)), error = function(e) "refused")
+    })
+  }
+  wanted <- selects(value)
+  for (form in forms) {
+    if (length(form) > 0L && identical(selects(form), wanted)) {
+      return(form)
+    }
+  }
+  cli::cli_abort(
+    c(
+      "Column {.field {spec@id}}: a condition's list holds an NA that JSON cannot write.",
+      i = "It selects nothing, or what it selects depends on the data. Write {.code NULL} (YAML {.code ~}) or {.code NA_character_} for a missing value, {.code \"NA\"} for that text."
+    ),
+    class = "dta_json_export_error"
+  )
+}
+
+# Values a column can hold that tell two member lists apart: a missing one, the
+# text "NA", and each of `members` as that kind of column holds it. One vector for
+# the declared type, one for every kind when none is declared.
+dta_member_probes <- function(members, spec) {
+  text <- unlist(lapply(members, function(m) if (is.numeric(m)) dta_numeric_text(m) else as.character(m)))
+  text <- unique(c(NA, "NA", "TRUE", "FALSE", text))
+  time <- function(format) as.POSIXct(text, format = format, tz = "UTC")
+  probes <- list(
+    text = text,
+    number = c(suppressWarnings(as.numeric(text)), 0, 1),
+    logical = c(NA, TRUE, FALSE),
+    date = as.Date(text, format = "%Y-%m-%d"),
+    datetime = c(time("%Y-%m-%d %H:%M:%S"), time("%Y-%m-%dT%H:%M:%S"), time("%Y-%m-%d")),
+    time = structure(as.numeric(as.difftime(text, format = "%H:%M:%S", units = "secs")),
+      units = "secs", class = c("hms", "difftime")
+    )
+  )
+  kind <- switch(if (is.null(spec@structure)) "" else spec@structure@type,
+    Char = ,
+    character = "text",
+    Num = ,
+    numeric = ,
+    Int = ,
+    integer = "number",
+    logical = "logical",
+    Date = "date",
+    DateTime = ,
+    POSIXct = "datetime",
+    Time = ,
+    hms = "time",
+    names(probes)
+  )
+  probes[kind]
 }
 
 # Whether the text of a Nullable cell starts with one of `words` (lower case) as
@@ -730,8 +851,13 @@ dta_word_nullable_word <- function(text, words) {
 #'   \code{value_sep}) and \code{#@pattern: <regex>} gives a pattern. The
 #'   marker lines are removed from the stored description; its other lines are
 #'   kept.
+#'   A value or a pattern in double quotes is taken as it stands between them,
+#'   spaces included, with a doubled quote inside for one quote; unquoted, the
+#'   spaces and one quote at either end are dropped. [export_specs_table()]
+#'   writes the quotes where they are needed.
 #' @param value_sep Character. Separator dividing the values. Default: ";"
-#' @return A DTAColumnSpecCollection object.
+#' @return A DTAColumnSpecCollection object without rules: a specification table
+#'   holds none, so the rules of the collection it was written from are not in it.
 columns_specs_from_word <- function(
   file,
   table_position = 1,
@@ -817,7 +943,6 @@ columns_specs_from_word <- function(
     value <- as.character(row[[name]])
     if (length(value) != 1 || blank(value)) NULL else trimws(value)
   }
-  unquote <- function(x) gsub("^[\"']|[\"']$", "", trimws(x))
 
   # The rest of the line after a tag. Cut at a real line break: the earlier
   # character class `[^\\n]` excluded a backslash and the LETTER n, which cut a
@@ -871,7 +996,9 @@ columns_specs_from_word <- function(
       dta_word_split_values(values_line, value_sep)
     }
     pattern_line <- tag_line(description, "#@pattern:")
-    pattern <- if (is.null(pattern_line)) NULL else unquote(pattern_line)
+    # Quoted like one permitted value; the line holds no line break, so a
+    # separator of one leaves it whole.
+    pattern <- if (is.null(pattern_line)) NULL else dta_word_split_values(pattern_line, "\n")
     if (!is.null(description)) {
       # Drop each tag line together with the line break before it.
       description <- trimws(gsub("[\r\n]*#@(values|pattern):[^\r\n]*", "", description))
@@ -946,7 +1073,10 @@ if (!exists("as_json_schema", mode = "function", inherits = FALSE)) {
   as_json_schema <- new_generic("as_json_schema", "DTAColumnSpecCollection")
 }
 #' @export
-method(as_json_schema, DTAColumnSpecCollection) <- function(x) {
+method(as_json_schema, DTAColumnSpecCollection) <- function(x, additional_columns = FALSE) {
+  if (!isTRUE(additional_columns) && !isFALSE(additional_columns)) {
+    cli::cli_abort("{.arg additional_columns} must be {.code TRUE} or {.code FALSE}.")
+  }
   properties <- lapply(x@columns, as_json_schema)
 
   names(properties) <- names(x)
@@ -959,8 +1089,13 @@ method(as_json_schema, DTAColumnSpecCollection) <- function(x) {
 
   schema <- list(
     type = "array",
-    items = list(properties = properties, required = required)
+    items = list(type = "object", properties = properties, required = required)
   )
+  if (length(properties) > 0) {
+    # A collection cannot tell that it holds the row labels of a matrix: the data
+    # columns are declared by the dataset, so the caller has to say it.
+    schema$items$additionalProperties <- additional_columns
+  }
 
   # `digits = NA` is jsonlite's "as many as a double holds" (15 significant
   # digits); its default of 4 decimal places turned a permitted value of
@@ -1139,6 +1274,18 @@ write_columns_to_yaml <- function(
 #' read back unchanged. A specification holding a number above
 #' `1.797693134862315e308` (the largest finite double included) is written with
 #' 17 digits throughout.
+#'
+#' The open side of a range rule (\code{-Inf} or \code{Inf}) is written as the
+#' text \code{"-Inf"} or \code{"Inf"}, and a member of a condition's \code{in} or
+#' \code{not_in} list that matches a missing value as \code{null}. A logical
+#' \code{NA} inside a list (YAML \code{.na}) does not match one on every column:
+#' on a text column it is compared, and written, as the text \code{"NA"}; on a
+#' logical, date or time column it matches nothing and is left out. A list
+#' that JSON cannot write so that it selects the same values is an error of class
+#' \code{dta_json_export_error}: one that matches nothing at all for that reason,
+#' or one with an \code{NA} on a column without a type, where what it matches
+#' depends on the data. Write \code{NULL} (YAML \code{~}) for a missing
+#' value.
 #' @importFrom jsonlite write_json
 #' @export
 #'
@@ -1159,12 +1306,22 @@ write_columns_to_json <- function(
 ) {
   # jsonlite writes an unset (NULL) property as `{}`, which reads back as an
   # empty list that the typed properties reject. Omit unset properties, as the
-  # YAML output does; as.list() itself is left alone.
-  drop_unset <- function(x) {
+  # YAML output does; as.list() itself is left alone. A NULL member of a sequence
+  # is no unset property: it is the missing value of `in: [x, ~]`, written `null`.
+  # `column` is the key `x` stands under, which for a condition is its column.
+  drop_unset <- function(x, column = "") {
     if (!is.list(x)) {
       return(x)
     }
-    lapply(x[!vapply(x, is.null, logical(1))], drop_unset)
+    if (is.null(names(x))) {
+      return(lapply(x, drop_unset))
+    }
+    x <- x[!vapply(x, is.null, logical(1))]
+    for (op in intersect(names(x), c("in", "not_in"))) {
+      x[[op]] <- dta_json_members(x[[op]], columns@columns[[column]])
+    }
+    x[] <- Map(drop_unset, x, names(x))
+    x
   }
   spec <- drop_unset(as.list(columns))
   jsonlite::write_json(
@@ -1172,6 +1329,7 @@ write_columns_to_json <- function(
     path = file,
     pretty = pretty,
     auto_unbox = TRUE,
+    null = "null",
     digits = dta_json_digits(spec)
   )
 }

@@ -18,7 +18,10 @@
 #'
 #' The `n_targets` ... `n_not_validated` columns are counts over all
 #' targets of the dataset and repeat on every row of that dataset; they are
-#' not aggregated across datasets. For a `DTA`, the per-dataset results are
+#' not aggregated across datasets. `status` is that of [validation_status()]:
+#' a target whose data or specification changed after the check is
+#' `"outdated"`, has no error counts, and is counted in `n_not_validated`.
+#' For a `DTA`, the per-dataset results are
 #' row-bound. A dataset that is not a `DTADataSet` contributes a single row
 #' with status `"not_validated"` and `NA` in the other columns.
 #' @examples
@@ -88,7 +91,7 @@ dta_results_from_status <- function(status_df, dataset_name = NA_character_) {
     n_valid = sum(status_df$ok == TRUE, na.rm = TRUE),
     n_invalid = sum(status_df$ok == FALSE, na.rm = TRUE),
     n_skipped = sum(status_df$status == "skipped", na.rm = TRUE),
-    n_not_validated = sum(status_df$status == "not_validated", na.rm = TRUE),
+    n_not_validated = sum(status_df$status %in% c("not_validated", "outdated")),
     stringsAsFactors = FALSE
   )
 }
@@ -1035,10 +1038,31 @@ dta_rbind_fill <- function(dfs) {
   }
 
   all_names <- unique(unlist(lapply(dfs, names), use.names = FALSE))
+  # rbind() takes a column's class from the first frame. A frame that lacks a
+  # column gets an NA of the type the column has elsewhere, or a later date or
+  # time of day turns into a number. Where text, a date, a time or a factor
+  # meets another type, the column is text.
+  fill <- lapply(stats::setNames(all_names, all_names), function(nm) {
+    held <- Filter(Negate(is.null), lapply(dfs, .subset2, nm))
+    if (length(unique(lapply(held, class))) == 1L) {
+      held[[1]][NA_integer_]
+    } else if (any(vapply(held, function(x) is.object(x) || is.character(x), logical(1)))) {
+      NA_character_
+    } else {
+      NA
+    }
+  })
   filled <- lapply(dfs, function(df) {
-    missing <- setdiff(all_names, names(df))
-    for (nm in missing) {
-      df[[nm]] <- NA
+    for (nm in all_names) {
+      if (!nm %in% names(df)) {
+        df[[nm]] <- fill[[nm]][rep(1L, nrow(df))]
+      } else if (is.character(fill[[nm]]) && !is.character(df[[nm]])) {
+        # A number reads here as it does in a column of numbers.
+        values <- df[[nm]]
+        df[[nm]] <- vapply(seq_along(values), function(i) {
+          if (is.na(values[i])) NA_character_ else .report_cell_text(values[i])
+        }, character(1))
+      }
     }
     df <- df[, all_names, drop = FALSE]
     rownames(df) <- NULL
@@ -1432,6 +1456,7 @@ dta_filter_import_matches <- function(import_errors, msg_row) {
 #' @keywords internal
 dta_inspect_table_frame <- function(tbl, columns = NULL, max_row = NULL, specs = NULL, rows = NULL,
                                     validated = NULL) {
+  dta_assert_table_attached(tbl)
   if (!dta_table_is_lazy(tbl)) {
     return(as.data.frame(tbl))
   }
@@ -1904,6 +1929,7 @@ dta_inspect_row_frames <- function(x, msg_rows) {
     if (!dta_table_is_lazy(tbl) || inherits(tbl, "RecordBatchReader")) {
       next
     }
+    dta_assert_table_attached(tbl, table_name)
     mine <- about_a_row & as.character(msg_rows$target) == table_name
     available <- names(tbl)
     wanted <- unique(unlist(lapply(

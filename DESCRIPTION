@@ -39,7 +39,8 @@ Imports:
 	officer,
 	xml2,
 	zip (>= 3.0.0),
-	haven (>= 2.5.2)
+	haven (>= 2.5.2),
+	hms
 Depends:
 	R (>= 4.2.0),
 	S7 (>= 1.0.0)

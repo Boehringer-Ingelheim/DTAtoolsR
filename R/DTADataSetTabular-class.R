@@ -434,10 +434,13 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' changed or removed since (its size or modification time differs), nothing is
 #' written and the call stops with a \code{dta_delivery_changed} error; run
 #' \code{check()} again. This is noticed for files on the local file system
-#' only.
+#' only. When a file of such a table cannot be read because it is gone, on any
+#' file system, the call stops with a \code{dta_file_not_found} error that names
+#' it.
 #' @importFrom dplyr arrange across everything
 #' @importFrom magrittr %>%
 #' @importFrom utils write.table
+#' @importFrom hms as_hms
 #' @importFrom R.utils gzip
 #' @importFrom cli cli_alert_info cli_alert_success format_message cli_abort
 #' @importFrom tools md5sum
@@ -445,7 +448,11 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' @param DTADataSetTabular An object of class DTADataSetTabular.
 #' @param table Character. The name of the table within the DTADataSetTabular object to write.
 #' @param filename Character. The name of the file to write to.
-#' @param arrange_by Character vector. Columns to arrange the table by. NULL, Table won't be arranged. "all" (Default) -> Table will be arranged by all columns.
+#' @param arrange_by Character vector. Columns to arrange the table by.
+#'   \code{"all"} (default) arranges by all columns, \code{NULL} keeps the order
+#'   of the rows. A factor column is sorted by its text, and text by its bytes,
+#'   whatever the locale. A name that is not a column of the table is refused
+#'   with a \code{dta_arrange_column_unknown} error.
 #' @param arrange_desc Logical. Whether to arrange the table in descending order. Default is FALSE.
 #' @param sep Character. The field separator string. Default is a tab
 #'   (\code{"\\t"}).
@@ -454,7 +461,9 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' @param quote Logical. Quote character and factor fields. With the default
 #'   \code{FALSE}, a table holding a value (or column name) that contains the
 #'   separator, a line break or a leading quote character is refused rather than
-#'   written as a file that cannot be read back; use \code{quote = TRUE}.
+#'   written as a file that cannot be read back; use \code{quote = TRUE}. A
+#'   quoted value is written as it is, its line breaks included, with a double
+#'   quote inside it written twice.
 #' @param overwrite Logical. Whether to overwrite the file if it exists. Default
 #'   is FALSE, so a call against an existing path aborts unless `overwrite =
 #'   TRUE` is passed explicitly.
@@ -479,8 +488,16 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #'   is left unchanged, and no new one is written. An encoding that writes a
 #'   byte order mark (\code{"UTF-16"}, \code{"UTF-32"}) writes it once, at the
 #'   start of the file.
-#' @param ... Additional arguments passed to write.table.
+#' @param ... Additional arguments passed to write.table. Rows end with a
+#'   carriage return and a line feed on Windows and with a line feed elsewhere;
+#'   \code{eol} sets another end. \code{qmethod} is \code{"double"} unless
+#'   given. Name both in full. \code{append = TRUE} is refused with a
+#'   \code{dta_append_unsupported} error: the call writes a whole file.
 #' @details
+#' A column that holds a list or a struct in a cell (an Arrow list, binary or
+#' struct column) cannot be written and is refused with a
+#' \code{dta_list_column_unwritable} error.
+#'
 #' A typed table is refused with a \code{dta_import_values_lost} error when a
 #' column in which typing it left values unread (they could not be read as
 #' their declared type) is still in the table and still holds a missing value
@@ -489,20 +506,27 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' the call was to replace is left unchanged. The record does not say which
 #' missing value is which once a table has been edited, so a column that was
 #' repaired but holds another blank is refused too: remove its missing values,
-#' or correct the delivery and load it again. A CSV or TSV delivery loaded with
-#' \code{stream = "always"} keeps the delivered text of such a value, and that
-#' text is what is written.
+#' or correct the delivery and load it again. The message says how many values
+#' were not read; where a table was typed more than once and it cannot tell
+#' whether values were counted before, it says "At most". A CSV or TSV delivery
+#' loaded with \code{stream = "always"} keeps the delivered text of such a
+#' value, and that text is what is written.
 #'
 #' The record travels with the table as an attribute and names the columns, so
 #' it stays when values are repaired in R and when the table is typed again;
 #' loading the delivery again starts a new one. Until then
 #' \code{\link{check}()} can go on reporting repaired values as import errors.
-#' Renaming a column, or building a new data frame from the table, loses the
-#' record or part of it, and the refusal with it: for example
-#' \code{subset()}, \code{transform()}, \code{merge()},
-#' \code{dplyr::group_by()}, selecting columns of a data frame with \code{[},
-#' building one anew from its columns, or combining tables (at most the first
-#' one's record is kept).
+#' A column that is no longer in the table counts as renamed: the export is
+#' refused while a column the table did not have when it was typed holds a
+#' missing value. Building a new table from this one can lose the record or
+#' part of it, and the refusal with it: for a data frame, for example with
+#' \code{subset()}, \code{transform()}, \code{merge()}, \code{cbind()},
+#' \code{dplyr::summarise()}, selecting columns with \code{[} or building one
+#' anew from its columns; for an Arrow Table, with \code{dplyr::group_by()},
+#' \code{dplyr::distinct()}, \code{dplyr::summarise()} or \code{names<-}.
+#' \code{rbind()} keeps the record of its first table only. A renamed column is
+#' not noticed when its new name is that of another column the table had, or
+#' when its old name is given to another column.
 #' @return Invisibly, a list with \code{tables} (the data as written),
 #'   \code{table} (the table's name), \code{md5sum} (the checksum as a
 #'   single string, or \code{NA_character_} when \code{get_md5sum = FALSE}),
@@ -539,6 +563,7 @@ write_table_to_file <- function(
 ) {
   compression <- match.arg(compression)
   encoding <- dta_write_encoding(fileEncoding)
+  dta_refuse_append(...)
 
   # Check if the table exists in the DTADataSetTabular
   if (!table %in% names(DTADataSetTabular@tables)) {
@@ -554,36 +579,8 @@ write_table_to_file <- function(
   # ones that were checked.
   table_data <- dta_restore_copy(table_data)
   dta_refuse_changed_delivery(table_data, DTADataSetTabular@validation_index[[table]]$source_signal)
-  # Named in a refusal, before arranging turns a lazy table into a query that
-  # no longer knows the file it reads.
   source_file <- dta_single_source_file(table_data)
-
-  # Arrange the table by specified columns
-  if (!is.null(arrange_by)) {
-    if (length(arrange_by) == 1 && identical(arrange_by, "all")) {
-      if (!isTRUE(quiet)) {
-        cli::cli_alert_info("Arrange table by all columns.")
-      }
-      if (isTRUE(arrange_desc)) {
-        table_data <- table_data %>%
-          dplyr::arrange(dplyr::across(dplyr::everything(), dplyr::desc))
-      } else {
-        table_data <- table_data %>%
-          dplyr::arrange(dplyr::across(dplyr::everything()))
-      }
-    } else {
-      if (!isTRUE(quiet)) {
-        cli::cli_alert_info("Arrange table by {arrange_by}.")
-      }
-      if (isTRUE(arrange_desc)) {
-        table_data <- table_data %>%
-          dplyr::arrange(dplyr::across(dplyr::all_of(arrange_by), dplyr::desc))
-      } else {
-        table_data <- table_data %>%
-          dplyr::arrange(!!!rlang::syms(arrange_by))
-      }
-    }
-  }
+  sources <- dta_lazy_sources(table_data)
 
   # Materialise explicitly, with the original column names preserved.
   # write.table()'s own `if (!is.data.frame(x) && !is.matrix(x)) x <-
@@ -600,35 +597,28 @@ write_table_to_file <- function(
   # A table held lazily is read here, every column of it: bytes that are not
   # valid in its encoding in a column no spec declares were never met by
   # check(), which reads only the columns it validates, and are met now.
-  table_data <- dta_with_read_refusals(
-    as.data.frame(table_data, check.names = FALSE),
-    path = source_file
+  table_data <- dta_with_gone_file_refusal(
+    dta_with_read_refusals(
+      as.data.frame(table_data, check.names = FALSE),
+      path = source_file
+    ),
+    sources
   )
+  dta_refuse_lost_values(table_data)
+  dta_refuse_list_columns(table_data)
 
-  # A value the import could not read as its declared type is NA in the typed
-  # table, and writing it would turn a bad value into an empty cell. Typing
-  # records on the table where that happened; the record stays through edits,
-  # so it stops the export only for a column that is still there and still has
-  # a missing value: NA, or the blank text that typing reads as missing.
-  lost <- attr(table_data, "dta_import_lost", exact = TRUE)
-  # A column that is no longer in the table reads as NULL: nothing missing.
-  blank <- vapply(lost$column, function(column) {
-    x <- table_data[[column]]
-    any(is.na(x)) || ((is.character(x) || is.factor(x)) && any(trimws(x) %in% ""))
-  }, logical(1))
-  if (any(blank)) {
-    lost <- lost[blank, ]
-    columns <- unique(lost$column)
-    n_lost <- dta_narrow_count(sum(lost$n))
-    cli::cli_abort(
-      c(
-        "The table cannot be written: values may be lost.",
-        "x" = "{n_lost} value{?s} could not be read as the declared type when the table was typed, e.g. {.val {lost$raw[[1]]}} in column {.field {columns[[1]]}}.",
-        "x" = "{cli::qty(columns)}Column{?s} {.field {columns}} still {?has/have} missing values.",
-        "i" = "{cli::qty(columns)}Correct the delivery and load it again, or remove the missing values of {?that column/those columns}: fill them in, drop their rows or drop the column{?s}.",
-        "i" = "Or load a CSV or TSV delivery with {.code stream = \"always\"}, which keeps such a value as text."
-      ),
-      class = "dta_import_values_lost"
+  # Arranged once in memory: Arrow cannot sort every type it holds (a factor).
+  if (!is.null(arrange_by)) {
+    all_columns <- length(arrange_by) == 1 && identical(arrange_by, "all")
+    if (!isTRUE(quiet)) {
+      if (all_columns) {
+        cli::cli_alert_info("Arrange table by all columns.")
+      } else {
+        cli::cli_alert_info("Arrange table by {arrange_by}.")
+      }
+    }
+    table_data <- dta_arrange_for_export(
+      table_data, if (all_columns) names(table_data) else arrange_by, arrange_desc
     )
   }
 
@@ -686,45 +676,33 @@ write_table_to_file <- function(
   # `table_data` itself stays as it is, for the return value and the checksum.
   utf8_data <- dta_for_utf8_write(table_data)
 
-  if (compression == "gzip") {
-    if (!isTRUE(quiet)) {
+  if (!isTRUE(quiet)) {
+    if (compression == "gzip") {
       cli::cli_alert_info("Write table in gzip format to {filename}.")
-    }
-    write.table(
-      utf8_data,
-      file = temp_file,
-      sep = sep,
-      na = na,
-      row.names = row.names,
-      quote = quote,
-      ...
-    )
-    if (!encoding$utf8) {
-      dta_transcode_file(temp_file, encoding$name)
-    }
-    R.utils::gzip(temp_file, destname = filename, overwrite = overwrite)
-  } else {
-    if (!isTRUE(quiet)) {
+    } else {
       cli::cli_alert_info("Write table to {filename}.")
     }
-    write.table(
-      utf8_data,
-      file = temp_file,
-      na = na,
-      row.names = row.names,
-      sep = sep,
-      quote = quote,
-      ...
-    )
-    if (!encoding$utf8) {
-      dta_transcode_file(temp_file, encoding$name)
-    }
-    if (!file.rename(temp_file, filename)) {
-      cli::cli_abort(c(
-        "Could not move the finished export into place at {.path {filename}}.",
-        i = "The previous contents of {.path {filename}}, if any, are unchanged."
-      ))
-    }
+  }
+  dta_write_delimited(
+    sep = sep, na = na, row.names = row.names, quote = quote, ...,
+    dta_data = utf8_data, dta_path = temp_file
+  )
+  if (!encoding$utf8) {
+    dta_transcode_file(temp_file, encoding$name)
+  }
+  finished <- temp_file
+  if (compression == "gzip") {
+    # gzip() removes a file it is to overwrite before it compresses: it writes
+    # beside the destination, and the rename below puts the finished file there.
+    finished <- tempfile(tmpdir = dirname(filename), fileext = ".part")
+    on.exit(unlink(finished), add = TRUE)
+    R.utils::gzip(temp_file, destname = finished)
+  }
+  if (!file.rename(finished, filename)) {
+    cli::cli_abort(c(
+      "Could not move the finished export into place at {.path {filename}}.",
+      i = "The previous contents of {.path {filename}}, if any, are unchanged."
+    ))
   }
 
   # Print a success message
@@ -757,6 +735,171 @@ write_table_to_file <- function(
     n_rows = n_rows,
     n_cols = n_cols
   ))
+}
+
+# write.table() takes `append` by its name, by the start of it, or as the first
+# unnamed argument of `...`, and a closure with `append` first does the same.
+# The file is staged, counted and checksummed as a whole, so there is nothing
+# to append to: write.table() would write the staging file alone, and the
+# rename would drop what the destination held.
+dta_refuse_append <- function(...) {
+  append <- (function(append = FALSE, ...) append)(...)
+  if (!isFALSE(append)) {
+    cli::cli_abort(
+      c(
+        "{.fn write_table_to_file} writes a whole file and cannot append to one.",
+        "i" = "Write a second file instead."
+      ),
+      class = "dta_append_unsupported"
+    )
+  }
+  invisible(NULL)
+}
+
+# write.table() into a binary connection: a text connection writes every "\n"
+# inside a value as "\r\n" on Windows. Rows end as they did there, and a quote
+# inside a value is doubled (RFC 4180), which the readers expect; write.table()'s
+# own backslash escape is a file they cannot read.
+# hms is imported (see the roxygen block above write_table_to_file()) so that
+# its methods are there whenever DTAtools is loaded: without them an hms value,
+# a time column of Parquet or Arrow data, is written and shown as its seconds.
+
+# `...` carries the caller's arguments for write.table(), so this function's own
+# come after it: there only the exact name matches, and no argument of the
+# caller's, `path` or `x` say, can stand in for the table or the file written to.
+dta_write_delimited <- function(..., dta_data, dta_path,
+                                eol = if (.Platform$OS.type == "windows") "\r\n" else "\n",
+                                qmethod = "double") {
+  con <- file(dta_path, "wb")
+  on.exit(close(con))
+  utils::write.table(x = dta_data, ..., file = con, eol = eol, qmethod = qmethod)
+}
+
+# An error of the read becomes a `dta_file_not_found` one when a file of the
+# table is not there, as its own file system tells it: a path on a subtree or a
+# bucket means something only there, and the message of the error is in the
+# system's language.
+dta_with_gone_file_refusal <- function(expr, sources) {
+  withCallingHandlers(
+    expr,
+    error = function(e) {
+      gone <- tryCatch(
+        lapply(sources, function(source) {
+          info <- source$filesystem$GetFileInfo(source$files)
+          missed <- source$files[vapply(info, function(i) i$type == arrow::FileType$NotFound, logical(1))]
+          # A delivery in another encoding is read from a UTF-8 copy: what is
+          # gone then is that copy, and the delivery is what names the data.
+          plan <- if (length(missed) > 0) dta_source_plan(source)
+          if (is.null(plan)) list(files = missed) else list(copies = plan$path)
+        }),
+        error = function(e2) NULL
+      )
+      files <- basename(as.character(unlist(lapply(gone, `[[`, "files"))))
+      copies <- basename(as.character(unlist(lapply(gone, `[[`, "copies"))))
+      if (length(files) + length(copies) > 0) {
+        cli::cli_abort(
+          c(
+            if (length(files) > 0) "{cli::qty(files)}The file{?s} {.file {files}} this table reads {?is/are} not there.",
+            if (length(copies) > 0) "The UTF-8 copy of {.file {copies}} that this table reads is not there.",
+            "i" = if (length(copies) > 0) {
+              "Load the delivery again."
+            } else {
+              "{cli::qty(files)}Put {?it/them} back, or load the delivery again."
+            }
+          ),
+          class = "dta_file_not_found",
+          parent = e
+        )
+      }
+    }
+  )
+}
+
+# A value the import could not read as its declared type is NA in the typed
+# table, and writing it would turn a bad value into an empty cell. Typing
+# records on the table where that happened (`dta_import_lost`); the record stays
+# through edits, so it stops the export only while a column that may hold such a
+# value still has a missing one: the recorded column, or, when that one is no
+# longer there, any column the table did not have then, which is where a rename
+# puts it.
+dta_refuse_lost_values <- function(table) {
+  lost <- attr(table, "dta_import_lost", exact = TRUE)
+  known <- attr(lost, "known")
+  candidates <- lapply(seq_len(NROW(lost)), function(i) {
+    column <- lost$column[[i]]
+    if (column %in% names(table)) column else setdiff(names(table), known[[lost$seen[[i]]]])
+  })
+  # Each column is looked at once, however many records point to it.
+  looked <- unique(as.character(unlist(candidates)))
+  blank <- vapply(looked, function(name) any(dta_is_blank_cell(table[[name]])), logical(1))
+  holding <- lapply(candidates, function(x) x[blank[x]])
+  affected <- lengths(holding) > 0
+  if (!any(affected)) {
+    return(invisible(NULL))
+  }
+  lost <- lost[affected, ]
+  columns <- unique(unlist(holding))
+  gone <- setdiff(unique(lost$column), names(table))
+  n_lost <- dta_narrow_count(sum(lost$n))
+  # Two records that point at one column (a renamed one, typed again under its
+  # new name) may count the same values.
+  bound <- if (any(lost$bound) || anyDuplicated(unlist(holding[affected])) > 0) "At most " else ""
+  message <- c(
+    "The table cannot be written: values may be lost.",
+    "x" = "{bound}{n_lost} value{?s} could not be read as the declared type when the table was typed, e.g. {.val {lost$raw[[1]]}} in column {.field {lost$column[[1]]}}.",
+    "x" = "{cli::qty(columns)}Column{?s} {.field {columns}} still {?has/have} missing values.",
+    if (length(gone) > 0) {
+      c("i" = "{cli::qty(gone)}{.field {gone}} {?is/are} no longer in the table: a column that is new since then may be {?it/them} under another name.")
+    },
+    "i" = "{cli::qty(columns)}Correct the delivery and load it again, or remove the missing values of {?that column/those columns}: fill them in, drop their rows or drop the column{?s}.",
+    "i" = "Or load a CSV or TSV delivery with {.code stream = \"always\"}, which keeps such a value as text."
+  )
+  cli::cli_abort(message, class = "dta_import_values_lost")
+}
+
+# write.table() writes a cell of a list column, which is what Arrow's list and
+# binary columns are in R, as "<int>" and the like, not as what it holds, and
+# the text inside a struct column (a data.frame) without quotes. A POSIXlt
+# column is a list too, and is written as its dates and times.
+dta_refuse_list_columns <- function(table) {
+  listed <- names(table)[vapply(table, function(x) is.list(x) && !inherits(x, "POSIXlt"), logical(1))]
+  if (length(listed) > 0) {
+    cli::cli_abort(
+      c(
+        "{cli::qty(listed)}Column{?s} {.field {listed}} cannot be written: a delimited file holds a value in a cell, not a list or a struct.",
+        "i" = "{cli::qty(listed)}Drop {?it/them}, or turn {?it/them} into text first."
+      ),
+      class = "dta_list_column_unwritable"
+    )
+  }
+  invisible(NULL)
+}
+
+# NA, or text that holds only blanks.
+dta_is_blank_cell <- function(x) {
+  if (is.character(x) || is.factor(x)) is.na(x) | trimws(x) %in% "" else is.na(x)
+}
+
+# The rows in the order of `columns`. A factor sorts by its text, as the same
+# column held as text does, and text by its bytes whatever the session's locale.
+dta_arrange_for_export <- function(table, columns, descending) {
+  # Checked here: in the call below, a name the table does not have would be
+  # looked up among the variables of R, and the rows left as they were.
+  unknown <- setdiff(columns, names(table))
+  if (length(unknown) > 0) {
+    cli::cli_abort(
+      "{cli::qty(unknown)}Cannot arrange by {.field {unknown}}: the table has no such column{?s}.",
+      class = "dta_arrange_column_unknown"
+    )
+  }
+  keys <- lapply(columns, function(column) {
+    key <- rlang::sym(column)
+    if (is.factor(table[[column]])) {
+      key <- rlang::expr(as.character(!!key))
+    }
+    if (isTRUE(descending)) rlang::expr(dplyr::desc(!!key)) else key
+  })
+  dplyr::arrange(table, !!!keys, .locale = "C")
 }
 
 # write.table() translates each string to the session's native encoding, which
@@ -1238,7 +1381,7 @@ dta_load_tabular <- function(x, file, handler, name, stream, column_names = NULL
     # there are no rows yet. It happens per batch inside check(), which is the
     # only thing that ever pulls rows through. So import_issues stays empty
     # until check() has run; the issues are the same ones, found later.
-    x@tables[[name]] <- open_file(handler, file, specs = x@specs, column_names = column_names)
+    x@tables[[name]] <- dta_open_delivery(handler, file, specs = x@specs, column_names = column_names)
     x@import_issues[[name]] <- NULL
 
     return(dta_set_provenance(x, name, rec))
@@ -1272,6 +1415,211 @@ dta_load_tabular <- function(x, file, handler, name, stream, column_names = NULL
   dta_set_provenance(x, name, rec)
 }
 
+# How a lazily held delivery was opened: the attribute on the `Dataset` that
+# lets check() open it again. Not the key of a transcoded one
+# (dta_dataset_transcode_key), which says that the scan reads a converted copy.
+#' @keywords internal
+dta_dataset_open_key <- "dta_dataset_open"
+
+# The same record by path, for a dataset that lost its attribute:
+# arrow::open_dataset(list(a, b)) builds the datasets of a union anew, and
+# nothing on them says which opening of its file each came from. So every way a
+# file was opened in this session is kept: the plan and the column names, once
+# for each handler and header.
+# ponytail: grows by one small entry per such opening until the session ends.
+#' @keywords internal
+`__DTAtools_opened_files__` <- new.env(parent = emptyenv())
+
+# The delivery each converted copy was made from, by the name of the copy. The
+# transcode cache forgets a copy when the delivery is loaded again, and a union
+# built over it would then name a file the user never saw.
+#' @keywords internal
+`__DTAtools_converted_copies__` <- new.env(parent = emptyenv())
+
+#' @keywords internal
+dta_remember_copy <- function(dataset) {
+  plan <- attr(dataset, dta_dataset_transcode_key, exact = TRUE)
+  if (!is.null(plan)) {
+    for (copy in basename(dataset$files)) {
+      assign(copy, plan$path, envir = `__DTAtools_converted_copies__`)
+    }
+  }
+  dataset
+}
+
+# Opens a delivery lazily and records how. The names and the lines to skip of a
+# `Dataset` are fixed when it is opened, from the header the file has then; a
+# file replaced by one with other columns would be read under the old names.
+# The fingerprint is taken before the header is read, so a file rewritten in
+# between counts as changed. A transcoded dataset carries its own plan.
+#' @keywords internal
+dta_open_delivery <- function(handler, file, specs, column_names = NULL) {
+  path <- normalizePath(file, winslash = "/", mustWork = FALSE)
+  fingerprint <- dta_source_fingerprint(path)
+  dataset <- open_file(handler, file, specs = specs, column_names = column_names)
+  if (is.null(attr(dataset, dta_dataset_transcode_key, exact = TRUE))) {
+    plan <- list(
+      path = path, fingerprint = fingerprint,
+      handler = handler, specs = specs, column_names = column_names
+    )
+    attr(dataset, dta_dataset_open_key) <- plan
+    header <- names(dataset$schema)
+    openings <- `__DTAtools_opened_files__`[[path]]
+    openings[[dta_hash_object(list(dta_checked_parts(handler), column_names, header))]] <-
+      list(plan = plan, header = header)
+    assign(path, openings, envir = `__DTAtools_opened_files__`)
+  }
+  dta_remember_copy(dataset)
+}
+
+# The ways `source` may have been opened, each a list(plan, header): the one it
+# is stamped with, or every one on record for its file.
+#' @keywords internal
+dta_openings_of <- function(source) {
+  plan <- attr(source, dta_dataset_open_key, exact = TRUE)
+  if (!is.null(plan)) {
+    return(list(list(plan = plan, header = names(source$schema))))
+  }
+  files <- tryCatch(source$files, error = function(e) character(0))
+  if (length(files) != 1) {
+    return(list())
+  }
+  `__DTAtools_opened_files__`[[normalizePath(files, winslash = "/", mustWork = FALSE)]]
+}
+
+# Whether the file has another header now than when it was opened so. One that
+# cannot be opened any more has; one that is gone is left to
+# dta_missing_table_files().
+#' @keywords internal
+dta_header_moved <- function(opening) {
+  plan <- opening$plan
+  if (!file.exists(plan$path) || identical(dta_source_fingerprint(plan$path), plan$fingerprint)) {
+    return(FALSE)
+  }
+  now <- tryCatch(
+    names(open_file(plan$handler, plan$path, specs = plan$specs, column_names = plan$column_names)$schema),
+    error = function(e) NULL
+  )
+  !identical(now, opening$header)
+}
+
+# `table`, or the dataset opened anew when its delivery was changed since it was
+# opened. A file that is gone is left to dta_missing_table_files().
+#' @keywords internal
+dta_follow_delivery <- function(table) {
+  plan <- attr(table, dta_dataset_open_key, exact = TRUE)
+  if (is.null(plan)) {
+    return(dta_remember_copy(dta_refresh_transcoded_dataset(table)))
+  }
+  if (!file.exists(plan$path) || identical(dta_source_fingerprint(plan$path), plan$fingerprint)) {
+    return(table)
+  }
+  dta_open_delivery(plan$handler, plan$path, specs = plan$specs, column_names = plan$column_names)
+}
+
+# The delivered files a query or a union may read under a header they no longer
+# have, each named by what helps. Neither can follow its delivery: a query is
+# made of the column names it was built over, and which opening of a file is in
+# a union is not known, so any that is out of date refuses it. Such an opening
+# stays on record for the session; the file in another folder has none. A plain
+# dataset is dealt with by dta_follow_delivery().
+#' @keywords internal
+dta_header_changed_files <- function(table) {
+  if (inherits(table, "Dataset") && !inherits(table, "UnionDataset")) {
+    return(character(0))
+  }
+  changed <- Filter(function(source) {
+    any(vapply(dta_openings_of(source), dta_header_moved, logical(1)))
+  }, dta_lazy_sources(table))
+  remedy <- vapply(changed, function(source) {
+    if (is.null(attr(source, dta_dataset_open_key, exact = TRUE))) {
+      "load it from another folder, or in a new R session, and build the query or union again"
+    } else {
+      "load it again and build the query again"
+    }
+  }, character(1))
+  stats::setNames(vapply(changed, function(source) dta_delivered_files(source)[[1]], character(1)), remedy)
+}
+
+# Whether the Arrow object is only a shell: what it points to does not survive
+# saveRDS()/readRDS(), and any use of it stops with Arrow's own error.
+#' @keywords internal
+dta_table_is_detached <- function(table) {
+  if (inherits(table, "arrow_dplyr_query")) {
+    query <- unclass(table)
+    parts <- list(query$.data, query$join$right_data, query$union_all$right_data)
+    return(any(vapply(parts, dta_table_is_detached, logical(1))))
+  }
+  inherits(table, "ArrowObject") &&
+    # A pointer comes back from serialisation as a null one.
+    identical(table$pointer(), unserialize(serialize(table$pointer(), NULL)))
+}
+
+#' @keywords internal
+dta_assert_table_attached <- function(table, name = NULL) {
+  if (!dta_table_is_detached(table)) {
+    return(invisible(NULL))
+  }
+  what <- if (is.null(name)) "The table" else paste0("Table '", name, "'")
+  cli::cli_abort(
+    c(
+      "{what} can no longer be read: its data is not part of an object restored with {.fn readRDS}.",
+      i = "Load it again with {.fn load_file} or {.fn load_delivery}."
+    ),
+    class = "dta_table_detached"
+  )
+}
+
+# What identifies `table` as it is now: dta_table_change_signal(), or for a
+# detached table the stamp it carries. A digest taken here is stamped on the
+# table, so asking for the status does not serialise it every time.
+#' @keywords internal
+dta_table_signal_now <- function(table) {
+  if (dta_table_is_detached(table)) {
+    return(dta_table_hash_stamp(table))
+  }
+  signal <- dta_table_change_signal(table)
+  if (inherits(table, "Table") && is.null(dta_table_hash_stamp(table))) {
+    dta_stamp_table_hash(table, signal)
+  }
+  signal
+}
+
+# Whether the verdict recorded in `entry` is about `table` and the specs as they
+# are now. A table without a signal of its own (a query, a reader, a dataset in
+# memory or on another file system) has to be the very object that was checked,
+# which the entry holds for this comparison, over unchanged local files.
+#' @keywords internal
+dta_verdict_is_current <- function(table, entry, specs_hash) {
+  if (!identical(entry$specs_hash, specs_hash)) {
+    return(FALSE)
+  }
+  recorded <- entry$source_signal
+  same_object <- is.null(entry$table_hash) && identical(entry$checked_table, table)
+  if (dta_table_is_lazy(table) && dta_table_is_detached(table)) {
+    return(
+      (same_object || !is.null(entry$table_hash)) &&
+        identical(dta_files_signal(names(recorded)), recorded)
+    )
+  }
+  now <- dta_table_signal_now(table)
+  if (is.null(now)) {
+    return(same_object && identical(dta_table_source_signal(table), recorded))
+  }
+  identical(entry$table_hash, now)
+}
+
+# The status row of a verdict that no longer applies: no `ok` and no counts,
+# only when and in which run it was reached.
+#' @keywords internal
+dta_outdated_validation_row <- function(table_name, entry, target_type = "table") {
+  entry[c("n_columnspec_errors", "n_rule_errors", "n_import_errors")] <- NA_integer_
+  dta_validation_result_to_row(
+    table_name = table_name, status = "outdated", index_entry = entry,
+    target_type = target_type, ok = NA
+  )
+}
+
 # The files a lazily held table plans to scan that are no longer there.
 #
 # An Arrow `Dataset`, which is what `load_file(stream = "always")` produces, and
@@ -1287,7 +1635,7 @@ dta_load_tabular <- function(x, file, handler, name, stream, column_names = NULL
 # never chose, and reported an absent COPY -- which is the session's own
 # housekeeping, not a delivery failure -- as though the data had gone. The
 # missing copy of a dataset is instead re-made by
-# `dta_refresh_transcoded_dataset()`, which runs immediately before this in
+# `dta_follow_delivery()`, which runs immediately before this in
 # `check()`; a query or a union keeps its copy, so that one counts. Another
 # file system is asked about its own paths, which `file.exists()` does not know.
 #
@@ -1470,10 +1818,51 @@ dta_unspecified_validation_row <- function(table_name, target_type = "table") {
 dta_table_specs <- S7::new_generic("dta_table_specs", "x", function(x, table, ...) S7_dispatch())
 method(dta_table_specs, DTADataSetTabular) <- function(x, table, ...) x@specs
 
-# What decides that a recorded verdict is out of date as far as the specs go.
+# What decides that a recorded verdict is out of date as far as the specs go:
+# everything but the labels and descriptions, which no check reads.
 #' @keywords internal
 dta_specs_fingerprint <- S7::new_generic("dta_specs_fingerprint", "x", function(x, ...) S7_dispatch())
-method(dta_specs_fingerprint, DTADataSetTabular) <- function(x, ...) as.list(x@specs)
+method(dta_specs_fingerprint, DTADataSetTabular) <- function(x, ...) list(x@specs)
+
+# The hash of it. Taking the specs of 1000 columns apart takes 0.35 s, and
+# validation_status() asks every time, so the last few are remembered.
+# identical() on the very same object costs nothing.
+#' @keywords internal
+`__DTAtools_specs_hashes__` <- new.env(parent = emptyenv())
+
+#' @keywords internal
+dta_specs_hash <- function(x) {
+  specs <- dta_specs_fingerprint(x)
+  recent <- `__DTAtools_specs_hashes__`$recent
+  for (known in recent) {
+    if (identical(known$specs, specs)) {
+      return(known$hash)
+    }
+  }
+  hash <- dta_hash_object(dta_checked_parts(specs))
+  assign(
+    "recent", c(list(list(specs = specs, hash = hash)), recent)[seq_len(min(20, length(recent) + 1))],
+    envir = `__DTAtools_specs_hashes__`
+  )
+  hash
+}
+
+# An S7 object as the plain list of its properties, at every depth, without
+# `label` and `description`.
+#' @keywords internal
+dta_checked_parts <- function(x) {
+  if (inherits(x, "S7_object")) {
+    # A specification holds no function and no environment; S7 adds its class
+    # as one of them, which is not the same after readRDS().
+    parts <- Filter(function(p) !is.function(p) && !is.environment(p), attributes(x))
+    kept <- setdiff(names(parts), c("label", "description"))
+    return(lapply(parts[sort(kept, method = "radix")], dta_checked_parts))
+  }
+  if (is.list(x)) {
+    x[] <- lapply(x, dta_checked_parts)
+  }
+  x
+}
 
 # NULL, or list(failure, structure): `failure` is a message that makes the table
 # this table's failure (and nothing is validated), `structure` what the engine
@@ -1495,10 +1884,18 @@ method(dta_table_structure, DTADataSetTabular) <- function(x, name, table, ...) 
 #'   \code{validated_at}, \code{run_id}, \code{validation_run},
 #'   \code{n_columnspec_errors}, \code{n_rule_errors} and
 #'   \code{n_import_errors}. \code{status} is \code{"validated"},
-#'   \code{"not_validated"} or, for a table checked against no column
-#'   specification, \code{"unspecified"}; \code{ok} is \code{NA} for the last
-#'   two. A dataset with no tables yields a zero-row data.frame with the same
-#'   columns.
+#'   \code{"not_validated"}, \code{"outdated"} or, for a table checked against
+#'   no column specification, \code{"unspecified"}; \code{ok} is \code{NA} for
+#'   the last three. \code{"outdated"} means that the data or the
+#'   specification (column specs and rules) changed after the check: the
+#'   verdict no longer applies, so the counts are \code{NA} too, while
+#'   \code{validated_at}, \code{run_id} and \code{validation_run} still name
+#'   the check it came from. \code{\link{check}()} validates the table again.
+#'   Labels and descriptions are not part of what is checked. A file is compared
+#'   by its size and modification time. A \code{DTADataSetFile} lists every
+#'   target \code{check()} would judge: each delivered file, each required entry
+#'   without a file, and each entry with too few or too many. A dataset with no
+#'   tables (no targets) yields a zero-row data.frame with the same columns.
 #' @examples
 #' ds <- check(create_example_DTADataSetTabular(2))
 #' validation_status(ds)
@@ -1510,10 +1907,13 @@ validation_status <- S7::new_generic("validation_status", "x")
 #' @export
 S7::method(validation_status, DTADataSetTabular) <- function(x, tables = NULL) {
   target_tables <- dta_table_id_to_names(x, tables)
+  specs_hash <- dta_specs_hash(x)
 
   rows <- lapply(target_tables, function(table_name) {
     entry <- x@validation_index[[table_name]]
-    if (is.null(entry)) {
+    # Checked against no columns, while the specs declare some now.
+    was_unspecified <- identical(entry$status, "unspecified") && length(x@specs@columns) > 0
+    if (is.null(entry) || was_unspecified) {
       # Delegates to the shared row builder rather than a fourth inline copy of
       # this column set -- see dta_unspecified_validation_row(), which the call
       # below mirrors exactly (only the status string differs). `ok = NA` is
@@ -1544,6 +1944,10 @@ S7::method(validation_status, DTADataSetTabular) <- function(x, tables = NULL) {
     # "failed".
     if (identical(entry$status, "unspecified")) {
       return(dta_unspecified_validation_row(table_name = table_name, target_type = "table"))
+    }
+
+    if (!dta_verdict_is_current(x@tables[[table_name]], entry, specs_hash)) {
+      return(dta_outdated_validation_row(table_name, entry))
     }
 
     dta_validation_result_to_row(
@@ -1710,7 +2114,9 @@ invalidate_by_spec_change <- function(x, tables = NULL) {
 #'       provided, checks only this single table. Cannot be used together
 #'       with `tables`.}
 #'     \item{force}{Logical. If TRUE, forces re-validation even if unchanged.
-#'       Default is FALSE.}
+#'       Default is FALSE: a table is skipped, and its recorded verdict kept,
+#'       while neither its data nor its column specs and rules changed, unless
+#'       the recorded detail was cut by a smaller \code{max_errors}.}
 #'     \item{persist}{Logical. If TRUE (default), persists validation
 #'       artifacts to disk.}
 #'     \item{artifact_dir}{Character or NULL. Optional output directory for
@@ -1738,7 +2144,8 @@ invalidate_by_spec_change <- function(x, tables = NULL) {
 #'       \code{\link{collect_full_errors}()} reassembles. It applies to a table
 #'       held in memory as well, where it bounds retained detail only: there is
 #'       no spill there, so the dropped rows are recovered only by checking
-#'       again with a larger cap and \code{force = TRUE}. A table constructed in R and checked straight
+#'       again with a larger cap, which reads the table again even when it is
+#'       unchanged. A table constructed in R and checked straight
 #'       away, whose complete detail is wanted, should therefore pass
 #'       \code{max_errors = Inf} -- it is already in memory, so the cap buys
 #'       nothing and costs the detail.}
@@ -1837,7 +2244,7 @@ S7::method(check, DTADataSetTabular) <- function(
 
   # Table-specific validation logic (override parent)
   target_tables <- dta_table_id_to_names(x, tables_to_check)
-  specs_hash <- dta_hash_object(dta_specs_fingerprint(x))
+  specs_hash <- dta_specs_hash(x)
   output_rows <- list()
 
   # A dataset with no table bound is the ordinary state of a specification
@@ -1907,7 +2314,7 @@ S7::method(check, DTADataSetTabular) <- function(
     # Deliberately NOT as.data.frame() here. A lazy table is lazy precisely
     # because materialising it is not affordable, and hashing it to decide
     # whether to skip it would spend more than validating it costs.
-    table_hash <- dta_table_change_signal(current_table)
+    table_hash <- dta_table_signal_now(current_table)
 
     previous <- x@validation_index[[table_name]]
 
@@ -1933,11 +2340,18 @@ S7::method(check, DTADataSetTabular) <- function(
     # skip outright -- reporting status "skipped" with those partial counts
     # presented as if they were the final totals. A partial result therefore
     # never satisfies the skip, so the next check() always rescans in full.
+    #
+    # Nor does a result whose detail an earlier, smaller `max_errors` cut: the
+    # counts are exact, so they say whether the cap was reached on an axis.
+    max_errors_now <- if (is.null(max_errors)) Inf else max_errors
+    wants_more_detail <- isTRUE(max_errors_now > previous$max_errors) && isTRUE(
+      max(previous$n_columnspec_errors, previous$n_import_errors) > previous$max_errors
+    )
     unchanged <- !is.null(previous) &&
       !is.null(table_hash) &&
-      identical(previous$table_hash, table_hash) &&
-      identical(previous$specs_hash, specs_hash) &&
-      !isTRUE(previous$partial)
+      dta_verdict_is_current(current_table, previous, specs_hash) &&
+      !isTRUE(previous$partial) &&
+      !wants_more_detail
 
     if (!force && unchanged) {
       previous$validation_run <- validation_run
@@ -1952,7 +2366,13 @@ S7::method(check, DTADataSetTabular) <- function(
       next
     }
 
-    # A lazy table over a non-UTF-8 delivery is a scan plan over a UTF-8 COPY
+    # From here on the table is read.
+    dta_assert_table_attached(current_table, table_name)
+
+    # A lazy table is a scan plan made from the header its file had when it was
+    # opened, so a file replaced since would be read under the old names: its
+    # columns swapped, or missing ones taken for present. For a non-UTF-8
+    # delivery it is moreover a plan over a UTF-8 COPY
     # of it, and a copy does not follow what it was copied from. The change
     # signal above is keyed on the delivery (see `dta_dataset_source_files()`),
     # so an edited file opens the skip gate exactly as it should -- and then the
@@ -1969,7 +2389,13 @@ S7::method(check, DTADataSetTabular) <- function(
     # carries the schema, and a re-delivery is free to have a different one.
     # Recording the stale schema's signal would leave a hash that never recurs,
     # and the table would be rescanned on every check() thereafter.
-    refreshed <- dta_refresh_transcoded_dataset(current_table)
+    # A file that cannot be opened again is this table's failure, for the reason
+    # given below for one that is gone.
+    reopen_failure <- NULL
+    refreshed <- tryCatch(dta_follow_delivery(current_table), error = function(e) {
+      reopen_failure <<- dta_condition_text(e)
+      current_table
+    })
     if (!identical(refreshed, current_table)) {
       current_table <- refreshed
       x@tables[[table_name]] <- refreshed
@@ -1991,9 +2417,22 @@ S7::method(check, DTADataSetTabular) <- function(
     # a query or a union has no signal: it is checked, and the absence reported,
     # every time.
     absent_files <- dta_missing_table_files(current_table)
+    # Of a converted copy that is gone, the delivery is what the user knows.
+    from <- vapply(basename(absent_files), function(copy) {
+      `__DTAtools_converted_copies__`[[copy]] %||% NA_character_
+    }, character(1))
+    gone_copies <- from[!is.na(from) & file.exists(from)]
+    absent_files <- ifelse(is.na(from), absent_files, from)[is.na(from) | !file.exists(from)]
     # A query stays on the converted copy it was made over: judging that copy
     # would pass the new delivery without reading it.
-    outdated_files <- dta_outdated_copy_files(current_table)
+    outdated_copies <- dta_outdated_copy_files(current_table)
+    outdated_files <- c(
+      stats::setNames(
+        outdated_copies,
+        rep("load it again and build the query or union again", length(outdated_copies))
+      ),
+      dta_header_changed_files(current_table)
+    )
 
     # What a matrix adds to a table (its header findings, the row bounds) is
     # derived from state recorded at load time, so it can have gone stale. That
@@ -2006,13 +2445,26 @@ S7::method(check, DTADataSetTabular) <- function(
         "Table '%s' cannot be read: file '%s' not found.",
         table_name, absent_files[[1]]
       )
+    } else if (length(gone_copies) > 0) {
+      sprintf(
+        paste0(
+          "Table '%s' cannot be read: the converted copy of file '%s' it was built over is gone; ",
+          "load the file again and build the query or union again."
+        ),
+        table_name, gone_copies[[1]]
+      )
     } else if (length(outdated_files) > 0) {
       sprintf(
-        "Table '%s' cannot be read: file '%s' changed after it was loaded; load it again and build the query or union again.",
-        table_name, outdated_files[[1]]
+        "Table '%s' cannot be read: file '%s' changed after it was loaded; %s.",
+        table_name, outdated_files[[1]], names(outdated_files)[[1]]
       )
-    } else {
+    } else if (!is.null(table_structure$failure) || is.null(reopen_failure)) {
       table_structure$failure
+    } else {
+      sprintf(
+        "Table '%s' cannot be read: its file changed after it was loaded and cannot be opened again: %s",
+        table_name, reopen_failure
+      )
     }
 
     if (!is.null(failure_message)) {
@@ -2041,6 +2493,7 @@ S7::method(check, DTADataSetTabular) <- function(
         # Nothing was read, so there is nothing to persist -- exactly as the
         # file dataset does for a target that never arrived.
         artifact_path = NULL,
+        checked_table = if (is.null(table_hash)) current_table,
         partial = FALSE
       )
 
@@ -2161,6 +2614,11 @@ S7::method(check, DTADataSetTabular) <- function(
       run_id = run_id,
       validation_run = validation_run,
       artifact_path = artifact_path,
+      # The object itself where nothing else identifies it; see
+      # dta_verdict_is_current().
+      checked_table = if (is.null(table_hash)) current_table,
+      # What the skip gate compares a later cap with.
+      max_errors = max_errors_now,
       # Whether this result came from a fail_fast run that stopped at the first
       # problem, or an on_missing_column = "stop" run that read no rows at all.
       # Read by the skip gate above: a partial result must never be mistaken

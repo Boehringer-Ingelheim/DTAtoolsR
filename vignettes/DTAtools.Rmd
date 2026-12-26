@@ -38,8 +38,9 @@ reproducible, auditable data exchange.
 `DTAtools` stores specifications in human-readable **YAML** files and provides
 an R API to:
 
-1. **Import** column specifications and semantic rules from YAML (or Word documents),
-   reading each column in the type the specification declares for it.
+1. **Import** column specifications and semantic rules from YAML or JSON (column
+   specifications without rules also from a table in a Word document), reading each
+   column in the type the specification declares for it.
 2. **Validate** tabular data against those specifications — types, nullability, allowed values, regex patterns, and cross-column rules.
 3. **Inspect** validation results programmatically: which tables failed, which rows, which columns, which rules — and drill into individual errors with `inspect()`.
 4. **Export** tables to files (TSV/CSV, optionally gzip-compressed, with MD5 checksums).
@@ -637,7 +638,8 @@ Useful arguments:
 | `tables`       | `NULL`  | Restrict validation to named or indexed tables (`datasets` on a `DTA`)   |
 
 Without `force`, a table whose data and specs hash unchanged is skipped and its
-previous result is reused. Pass `check(x, force = TRUE)` to bypass that shortcut
+previous result is reused, unless a larger `max_errors` now asks for detail that
+result cut. Pass `check(x, force = TRUE)` to bypass that shortcut
 and re-validate every table regardless.
 
 #### Validating a dataset
@@ -662,6 +664,10 @@ After `check()`, use these functions to inspect what happened:
 `n_rule_errors`, `n_import_errors`. `results()` returns the same per-axis counts
 plus `dataset`, `target` and the roll-up columns `n_targets`, `n_validated`,
 `n_valid`, `n_invalid`, `n_skipped`, `n_not_validated`.
+
+A `status` of `outdated` means that the data or the specs changed after the
+check. The recorded verdict no longer applies, so `ok` and the counts are `NA`,
+and the HTML report shows the target as pending. Run `check()` again.
 
 `n_import_errors` is `NA` rather than `0` for a table that has not been validated
 -- unknown, not zero. A validation result recorded by an older version of DTAtools
@@ -1348,9 +1354,11 @@ What the reader does with a SAS dataset:
   (`15AUG2025` under `DATE9.`), or ISO 8601 text (`2025-08-15`,
   `2025-08-15T14:30:00`, `14:30:00`) when no such format is declared. Declared
   as any non-date type (`SAS Num`, `SAS Int`), it stays the SAS number: days or
-  seconds since 1960-01-01. A date stored without a SAS date format is
-  indistinguishable from any other number, so it arrives as a number and a
-  `SAS Date` declaration fails.
+  seconds since 1960-01-01. The name of the stored format decides what the
+  column holds: `MONYY7.` or `YEAR4.` marks a date and `DATEAMPM22.` a datetime
+  (`?DTAFileSAS7BDAT` lists the formats). A date stored without a SAS date
+  format, or under a user-defined one, is indistinguishable from any other
+  number, so it arrives as a number and a `SAS Date` declaration fails.
 - **The same columns declared in the `R` type system arrive as text in the R
   format.** `R Date`, `R POSIXct` and `R hms` show a SAS date, datetime or time
   under the declared `R` format, or the default of the type when none is
@@ -1762,8 +1770,7 @@ read block usually sets the size) is ignored for a table already in memory. `max
 `getOption("DTAtools.max_errors", 10000L)`) applies to every table and changes
 neither the counts nor the verdict. For a streamed table the rows past the cap
 spill to a session-temporary store that `collect_full_errors()` reassembles. A
-table in memory has no such store: check it again with a larger cap and
-`force = TRUE` (unchanged data is otherwise skipped), or pass
+table in memory has no such store: check it again with a larger cap, or pass
 `max_errors = Inf` the first time to keep every row.
 
 ### Choosing between them

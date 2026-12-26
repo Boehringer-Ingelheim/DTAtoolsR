@@ -442,3 +442,33 @@ test_that("every output of the app is read by a test above or listed as not read
   expect_setequal(c(ls(seen), names(not_read)), union(ls(registered), parsed$literal))
   expect_length(intersect(ls(seen), names(not_read)), 0L)
 })
+
+test_that("the message downloads keep a line break inside a value as it was delivered", {
+  local_packaged_library()
+  spec <- withr::local_tempfile(fileext = ".yaml")
+  writeLines(c(
+    "metadata: {title: Line breaks, version: \"1\"}",
+    "datasets:",
+    "  - id: people",
+    "    type: tabular",
+    "    files: {filename: \"people.csv\", type: csv}",
+    "    columns:",
+    "      - {id: ID, type: SAS Char}",
+    "      - {id: AGE, type: SAS Num}"
+  ), spec)
+  data <- file.path(withr::local_tempdir(), "people.csv")
+  writeBin(charToRaw("ID,AGE\nS1,\"4\nyears\"\n"), data)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(spec, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(data, "people.csv"))
+    session$setInputs(check_all = 1)
+    for (id in c("dl_msgs_csv", "dl_msgs_tsv")) {
+      read_outputs(session, id)
+      path <- session$getOutput(id)
+      text <- rawToChar(readBin(path, "raw", file.size(path)))
+      expect_true(grepl("4\nyears", text, fixed = TRUE), info = id)
+      expect_false(grepl("4\r", text, fixed = TRUE), info = id)
+    }
+  })
+})

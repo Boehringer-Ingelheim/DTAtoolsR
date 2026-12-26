@@ -363,7 +363,7 @@ requirements:
       validation verdict as the table before it was written, save for import
       errors check() still records for values since replaced or removed
       (REQ-EXPORT-026), and save for a table whose record of what typing left
-      unread no longer matches it, a column renamed since for example
+      unread no longer matches it, a table bound under another one for example
       (LIM-045).
     risk: high
     category: functional
@@ -517,7 +517,14 @@ requirements:
       of any decoder. How fractional seconds and negative times are shown is
       an assumption about SAS (LIM-121).
       A date stored with no SAS date format arrives as a plain number and stays
-      one, so declaring it SAS Date fails with a type violation.
+      one, so declaring it SAS Date fails with a type violation. Which formats
+      are date, datetime and time formats, and which kind of value each expects,
+      is taken from the entries of the categories Date, Date and Time, Time and
+      ISO 8601 in "SAS 9.4 Formats and Informats: Reference" and of the
+      "Dictionary of Formats for NLS" in "SAS 9.4 National Language Support
+      (NLS): Reference Guide"; the help page of DTAFileSAS7BDAT
+      lists them. The kind does not depend on the version of haven, whose own
+      list differs between versions.
 
   - id: REQ-FILE-038
     text: >

@@ -14,17 +14,21 @@
 # the software is worse than none.
 #
 # `status` has three values. `open` means the defect is live AND a test in this
-# suite binds it, which every open entry must have. `pending` means it is
-# registered but the area work package that binds it has not landed yet; the
-# meta checks skip it, and promoting it to `open` is part of adding that test.
-# `closed` means it was fixed, and the entry stays for history.
+# suite binds it, which every open entry must have. `pending` means the defect is
+# documented but this suite does not itself reproduce it; it needs no binding,
+# and it is promoted to `open` with its binding as soon as a test here observes
+# it. `closed` means it was fixed: the entry stays for history and carries the
+# date (`closed:`) and, where that needs saying, how it was closed
+# (`resolution:`). Any other status, a closing date that is no YYYY-MM-DD date,
+# an entry without an id, and a key the register does not know, in an entry or
+# beside `deviations` and `limitations`, stop a run.
 
 deviations:
   - id: DEV-001
     title: The SAS format BEST12. is inferred as an integer type
     status: closed
     severity: minor
-    affects: [REQ-CORE-006, REQ-TYPE-001]
+    affects: [REQ-TYPE-001]
     observed: >
       DTAColumnSpecStructureSAS(format = "BEST12.") infers type "Int".
     expected: >
@@ -54,7 +58,8 @@ deviations:
     impact: >
       Cost only, never a wrong answer. The digest is still taken of real
       contents, so it cannot report "unchanged" for data that changed, and a
-      re-check of the same object is still skipped.
+      re-check of the same object is still skipped. The status of such a rebuilt
+      table is "outdated" until it is checked again.
     workaround: Name the timezone when constructing POSIXct columns.
     reference: inst/qualification/tests/test-OQ-VAL-check.R (OQ-VAL-038); tests/testthat/test-DTADataSetTabular-validation.R
     opened: 2026-09-09
@@ -680,6 +685,668 @@ deviations:
       R/streamingValidation.R (validate_file_stream, dta_validate_table_stream)
     opened: 2026-12-24
 
+  - id: DEV-060
+    title: A streamed file replaced after loading was judged under its old header
+    status: closed
+    severity: critical
+    affects: [REQ-STREAM-030]
+    observed: >
+      check() read a file replaced after load_file() with the column names
+      of the header it had when it was loaded, so a file with two columns
+      swapped or renamed could pass, alone or in a union of streamed files.
+    expected: >
+      The file is judged under the header it has when it is checked.
+    impact: >
+      A wrong delivery could be reported as valid.
+    workaround: Load the file again after it was replaced.
+    reference: inst/qualification/tests/test-OQ-STREAM-verdict.R (OQ-STREAM-041)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-061
+    title: A check of some datasets reported all as valid beside a recorded failure
+    status: closed
+    severity: major
+    affects: [REQ-VAL-044]
+    observed: >
+      check(dta, datasets = "D") printed "All datasets are valid" and set
+      last_validation_ok to TRUE while another dataset of the object was on
+      record as failed.
+    expected: >
+      A failure on record keeps the object from passing.
+    impact: >
+      The outcome attached to the object contradicted results().
+    workaround: Check all datasets, or read results().
+    reference: inst/qualification/tests/test-OQ-VAL-verdict.R (OQ-VAL-066)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-062
+    title: A verdict was still shown as a pass after the data or the specification changed
+    status: closed
+    severity: major
+    affects: [REQ-VAL-043]
+    observed: >
+      results(), validation_status() and the HTML report gave the recorded
+      verdict, with no note, after the table, its file or the specification
+      had been changed.
+    expected: >
+      A verdict that is not about the present data and specification is
+      marked as outdated.
+    impact: >
+      A report could document a pass for data that were never checked.
+    workaround: Run check() immediately before reporting.
+    reference: inst/qualification/tests/test-OQ-VAL-verdict.R (OQ-VAL-065)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-063
+    title: An optional dataset with nothing delivered kept the run incomplete
+    status: closed
+    severity: minor
+    affects: [REQ-VAL-045]
+    observed: >
+      A dataset whose file entries all have a minimum of 0 files, with
+      nothing delivered, made every run INCOMPLETE.
+    expected: >
+      What is optional and not delivered is no gap.
+    impact: >
+      Such a transfer could never pass. No wrong pass.
+    workaround: Remove the optional dataset from the object.
+    reference: inst/qualification/tests/test-OQ-VAL-verdict.R (OQ-VAL-067)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-064
+    title: check() on a restored streamed table ended in an internal error
+    status: closed
+    severity: minor
+    affects: [REQ-STREAM-031]
+    observed: >
+      After saveRDS() and readRDS(), check() stopped with the error of the
+      arrow package about an external pointer to null.
+    expected: >
+      An error of the package that names the table and says to load the file
+      again.
+    impact: >
+      No wrong verdict; the message did not say what to do.
+    workaround: Load the file again after readRDS().
+    reference: inst/qualification/tests/test-OQ-STREAM-verdict.R (OQ-STREAM-042)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-065
+    title: A larger max_errors had no effect on an unchanged table
+    status: closed
+    severity: minor
+    affects: [REQ-VAL-018]
+    observed: >
+      check() with a larger max_errors skipped an unchanged table, so the
+      detail an earlier cap had cut stayed cut.
+    expected: >
+      The table is validated again when the recorded detail was cut by a
+      smaller cap.
+    impact: >
+      Missing error detail; the counts were right.
+    workaround: Use force = TRUE.
+    reference: inst/qualification/tests/test-OQ-VAL-verdict.R (OQ-VAL-068)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-066
+    title: A file dataset did not list what had not been checked
+    status: closed
+    severity: major
+    affects: [REQ-VAL-043]
+    observed: >
+      validation_status() and results() of a DTADataSetFile listed the
+      targets of the last check only. A file, a required entry or a higher
+      minimum added after a passed check was not mentioned, and the HTML
+      report showed no pending target.
+    expected: >
+      Each target that was not checked is listed as not validated.
+    impact: >
+      A report could show a complete pass for a delivery that was checked in
+      part.
+    workaround: Run check() immediately before reporting.
+    reference: inst/qualification/tests/test-OQ-VAL-verdict.R (OQ-VAL-065)
+    opened: 2026-12-25
+    closed: 2026-12-25
+
+  - id: DEV-080
+    title: The application wrote the numbers of a specification with 7 significant digits
+    status: closed
+    severity: major
+    affects: [REQ-APP-084]
+    observed: >
+      The YAML shown for a document or a dataset, and the dataset a creation
+      template writes out, wrote numbers with 7 significant digits: a lower
+      bound 0.12345678 became 0.1234568, an upper bound 2147483648 became
+      2147483600.
+    expected: >
+      REQ-APP-084: applying the YAML unchanged, or building from the template,
+      gives the same numbers.
+    impact: >
+      The verdict on data next to a bound could change: a value of 0.123456785
+      passed before the YAML was applied and failed after it, and the reverse.
+    workaround: >
+      Export the document with write_dta() or write_columns_to_yaml() and edit
+      the file, or give bounds of at most 7 significant digits.
+    resolution: >
+      Closed by writing them the way write_columns_to_yaml() does
+      (dta_as_yaml()). OQ-APP-105 asserts the corrected behaviour.
+    reference: >
+      inst/shiny/dta_app/R/utils_dta.R (dta_as_yaml);
+      inst/shiny/dta_app/R/template_core.R (dta_template_inline_dataset);
+      inst/qualification/tests/test-OQ-APP-specification.R (OQ-APP-105)
+    opened: 2026-12-24
+    closed: 2026-12-25
+
+  - id: DEV-081
+    title: The missing member of an in list was lost in JSON and in the YAML of the application
+    status: closed
+    severity: major
+    affects: [REQ-SPEC-046, REQ-APP-084]
+    observed: >
+      Of a condition in: [x, ~], which also matches a missing value,
+      write_columns_to_json() and the YAML shown by the application wrote in:
+      [x]. A list of the missing member alone was written so that it could not
+      be read back. An NA inside a list built in R (list(5, NA_real_)) was
+      written as the text NA, which import_specs_from_json() refused for a
+      number column. The open side of a range rule was written to JSON as a text
+      that import_specs_from_json() refused.
+    expected: >
+      REQ-SPEC-046 and REQ-APP-084: the member is written and read back as a
+      missing member, an open side as open.
+    impact: >
+      A rule no longer applied to the rows whose value is missing, so rows that
+      break it passed.
+    workaround: >
+      Write the specification with write_columns_to_yaml(), and state the
+      missing case as a rule of its own with empty: true.
+    resolution: >
+      Closed by dropping unset properties of mappings only, by writing the
+      member as null, and by refusing a list that no JSON list stands for.
+      OQ-SPEC-075 and OQ-APP-105 assert the corrected
+      behaviour.
+    reference: >
+      R/DTAColumnSpecCollection-class.R (write_columns_to_json,
+      dta_json_open_sides); inst/shiny/dta_app/R/utils_dta.R (.dta_compact);
+      inst/qualification/tests/test-OQ-SPEC-yaml.R (OQ-SPEC-075)
+    opened: 2026-12-24
+    closed: 2026-12-25
+
+  - id: DEV-082
+    title: A pattern with a quote, a space or a line break at its edge came back from a Word table as another pattern
+    status: closed
+    severity: major
+    affects: [REQ-EXPORT-056]
+    observed: >
+      export_specs_table() wrote a pattern as it stood and
+      columns_specs_from_word() trimmed it and took one quote off either end,
+      or read its first line only: the pattern "A" with its quotes became A,
+      ^a$|^b followed by a space became ^a$|^b.
+    expected: >
+      REQ-EXPORT-056: the pattern read back is the pattern written, or the
+      export is refused.
+    impact: >
+      Data the specification rejects passed after the specification had been
+      through a Word document.
+    workaround: >
+      Write such a pattern without a quote or a space at its edge, for example
+      with [ ] for the space.
+    resolution: >
+      Closed by quoting the pattern like a permitted value and by refusing what
+      a cell cannot carry. OQ-EXPORT-095 asserts the corrected behaviour.
+    reference: >
+      R/exportFunctions.R (dta_word_quote_values);
+      R/DTAColumnSpecCollection-class.R (columns_specs_from_word);
+      inst/qualification/tests/test-OQ-EXPORT-documents.R (OQ-EXPORT-095)
+    opened: 2026-12-24
+    closed: 2026-12-25
+
+  - id: DEV-083
+    title: A misspelt or repeated rules key of a specification file was ignored
+    status: closed
+    severity: major
+    affects: [REQ-SPEC-046]
+    observed: >
+      import_specs_from_yaml() and import_specs_from_json() read a file with
+      rule: in place of rules: as a specification without rules, the first with
+      the note that there is no rules section, the second without a word. Of
+      two rules keys in JSON only the first was read.
+    expected: >
+      REQ-SPEC-046: the file is refused and the key named.
+    impact: >
+      None of the rules of the file was checked, and data that breaks them
+      passed.
+    workaround: >
+      Compare the number of rules read with the number in the file.
+    resolution: >
+      Closed by refusing keys a tabular dataset does not have, and repeated
+      ones. OQ-SPEC-075 asserts the corrected behaviour.
+    reference: >
+      R/DTAColumnSpecCollection-class.R (dta_check_specs_keys);
+      inst/qualification/tests/test-OQ-SPEC-yaml.R (OQ-SPEC-075)
+    opened: 2026-12-24
+    closed: 2026-12-25
+
+  - id: DEV-084
+    title: A misspelt exclude, a mistyped code to remove and an entry without an id passed template validation
+    status: closed
+    severity: major
+    affects: [REQ-TMPL-087]
+    observed: >
+      validate_template() gave no row for a values_from mapping or a vocabulary
+      slot with exlude: in place of exclude:, for a remove_terms code the
+      parent does not have, and for an option or a slot without an id; the
+      second and the third gave an R warning only.
+    expected: >
+      REQ-TMPL-087: each is an error of the file that wrote it.
+    impact: >
+      The codes meant to be excluded stayed permitted in every document built
+      from the template, and a required party slot without an id was never
+      asked for.
+    workaround: >
+      Read the permitted values of a document built from the template.
+    resolution: >
+      Closed by refusing unknown keys and by reporting the other two as rows.
+      OQ-TMPL-193 asserts the corrected behaviour.
+    reference: >
+      R/validateTemplate.R (.dta_template_check_vocabulary,
+      .dta_template_check_entry_ids); inst/shiny/dta_app/R/vocabulary.R
+      (normalise_values_from, normalise_vocabulary_slots);
+      inst/qualification/tests/test-OQ-TMPL-validate.R (OQ-TMPL-193)
+    opened: 2026-12-24
+    closed: 2026-12-25
+
+  - id: DEV-085
+    title: Saving the column form unchanged altered permitted values and the pattern
+    status: closed
+    severity: major
+    affects: [REQ-APP-085]
+    observed: >
+      The form trimmed every value, split one with a line break in two, dropped
+      an empty one, showed a number with 15 significant digits or as 1e+05, and
+      dropped the line break of a pattern, and saved the result also when only
+      the label had been changed. A column that declares no type was given the
+      text type of the library, its permitted numbers becoming text.
+    expected: >
+      REQ-APP-085: what was not changed is kept as it was.
+    impact: >
+      The column permitted other values than the agreement: a and not a with a
+      leading space, a and b instead of the one value of two lines.
+    workaround: >
+      Edit such a column in the Raw YAML.
+    resolution: >
+      Closed by comparing the box with what the browser was given, by keeping
+      each value whose line still stands, by refusing a changed list that has a
+      value the form cannot show, and by showing that a column has no type.
+      OQ-APP-106 and OQ-APP-063 assert the corrected behaviour.
+    reference: >
+      inst/shiny/dta_app/R/utils_dta.R (dta_values_from_lines, dta_set_column);
+      inst/qualification/tests/test-OQ-APP-specification.R (OQ-APP-106)
+    opened: 2026-12-24
+    closed: 2026-12-25
+
+  - id: DEV-086
+    title: Only the first value of a list default of a dataset template option was used
+    status: closed
+    severity: major
+    affects: [REQ-TMPL-088]
+    observed: >
+      An option of a dataset template with default: [A, B] that nothing
+      answered wrote A alone to its target, or applied the effects of A alone.
+    expected: >
+      REQ-TMPL-088: all values are written.
+    impact: >
+      A column permitted fewer values than the template states, so valid data
+      was rejected.
+    workaround: >
+      Write the list on the column, or answer the option in the entry that
+      imports the dataset template.
+    resolution: >
+      Closed by taking the whole default. OQ-APP-107 asserts the corrected
+      behaviour.
+    reference: >
+      inst/shiny/dta_app/R/dataset_template.R
+      (dataset_template_selection_values);
+      inst/qualification/tests/test-OQ-APP-dataset-template.R (OQ-APP-107)
+    opened: 2026-12-24
+    closed: 2026-12-25
+
+  - id: DEV-087
+    title: Of a condition that names a column twice only the first entry was applied
+    status: closed
+    severity: major
+    affects: [REQ-SPEC-046]
+    observed: >
+      DTARuleColCondition(), DTARuleGroupCondition() and import_specs_from_json()
+      accepted a condition with two entries for one column, such as A less than 5
+      and A greater than 4, and applied the first. YAML refuses the same text.
+    expected: >
+      REQ-SPEC-046: the condition is refused.
+    impact: >
+      A value the second entry rejects passed: 3 in the example.
+    workaround: >
+      Write all operators of a column in one entry.
+    resolution: >
+      Closed by refusing it when the rule is built. OQ-SPEC-075 asserts the
+      corrected behaviour.
+    reference: >
+      R/evaluateRules.R (dta_normalize_conditions);
+      inst/qualification/tests/test-OQ-SPEC-yaml.R (OQ-SPEC-075)
+    opened: 2026-12-25
+    closed: 2026-12-25
+
+  - id: DEV-030
+    title: A line break inside a value was written with an extra carriage return on Windows
+    status: closed
+    severity: major
+    affects: [REQ-EXPORT-020]
+    observed: >
+      write_table_to_file() and the two message downloads of the app wrote
+      through a text connection, which on Windows turns every line feed into a
+      carriage return and a line feed, inside a quoted value too. A value with a
+      line feed was written and read back as one with a carriage return before
+      it, and one with a carriage return and a line feed got a second carriage
+      return.
+    expected: >
+      REQ-EXPORT-020: a line break inside a value is written as it is.
+    impact: >
+      The exported data differed from the data held: a check of the written file
+      judged other values than were validated, and its checksum differed from
+      that of the same export on Linux by more than the row ends.
+    workaround: Export on Linux or macOS.
+    resolution: >
+      Closed by writing through a binary connection and giving the row end to
+      the writer. OQ-EXPORT-089 asserts the bytes.
+    reference: >
+      R/DTADataSetTabular-class.R (dta_write_delimited);
+      inst/shiny/dta_app/R/utils_export.R (write_delimited_download);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-089)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-031
+    title: Appending with overwrite replaced the file by the appended rows alone
+    status: closed
+    severity: major
+    affects: [REQ-EXPORT-023]
+    observed: >
+      write_table_to_file(append = TRUE, overwrite = TRUE) appended to the new
+      temporary file the output is written to, not to the file named, and then
+      moved it over that file.
+    expected: >
+      REQ-EXPORT-023: append = TRUE is refused and the file is left as it was.
+    impact: >
+      The earlier content of the file was lost, with no error.
+    workaround: Write each table to a file of its own.
+    resolution: >
+      Closed by refusing append. OQ-EXPORT-091 asserts it.
+    reference: >
+      R/DTADataSetTabular-class.R (dta_refuse_append);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-091)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-032
+    title: Arranging by a factor column failed
+    status: closed
+    severity: minor
+    affects: [REQ-EXPORT-021]
+    observed: >
+      write_table_to_file() arranged the Arrow table, which cannot sort a
+      dictionary column, so a table with a factor column could not be written
+      with the default arranging: "Unsupported type for RecordBatch sorting".
+    expected: >
+      REQ-EXPORT-021: a factor column is sorted by its text.
+    impact: >
+      The export failed; nothing wrong was written.
+    workaround: Pass arrange_by = NULL.
+    resolution: >
+      Closed by arranging the table after it is read into R. OQ-EXPORT-090
+      asserts the order.
+    reference: >
+      R/DTADataSetTabular-class.R (dta_arrange_for_export);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-090)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-033
+    title: A double quote inside a quoted value made the written file unreadable
+    status: closed
+    severity: major
+    affects: [REQ-EXPORT-020, REQ-FILE-029]
+    observed: >
+      write_table_to_file(quote = TRUE) escaped a double quote with a backslash.
+      The readers of the package do not know that escape, so the file failed to
+      load where the value also held a comma, and otherwise read back with the
+      backslashes in it.
+    expected: >
+      REQ-EXPORT-020: a double quote inside a quoted value is written twice.
+    impact: >
+      A file written from validated data could not be loaded, or held values
+      that differ from the data.
+    workaround: Pass qmethod = "double".
+    resolution: >
+      Closed by doubling a quote unless qmethod says otherwise. OQ-EXPORT-089
+      asserts the bytes and reads them back.
+    reference: >
+      R/DTADataSetTabular-class.R (dta_write_delimited);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-089)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-034
+    title: A large round number, and a time of day, read with an exponent
+    status: closed
+    severity: minor
+    affects: [REQ-REPORT-020, REQ-EXPORT-055]
+    observed: >
+      The HTML report wrote the values of the failing rows of a finding with
+      as.character(), so the number 100000, or a duration of 100000 seconds,
+      read 1e+05. Nothing loaded the hms package, so an hms time held from R or
+      from Parquet or Arrow data read so too, in the report and in a file
+      written by write_table_to_file().
+    expected: >
+      REQ-REPORT-020: plain digits.
+    impact: >
+      A reader searching the data for the value shown did not find it.
+    workaround: Read the row in the data.
+    resolution: >
+      Closed by writing the cells with the number rendering of the rest of the
+      report, and by importing hms. OQ-REPORT-023 and OQ-EXPORT-094 assert it.
+    reference: >
+      R/reportRendering.R (.report_cell_text);
+      inst/qualification/tests/test-OQ-REPORT-html.R (OQ-REPORT-023)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-035
+    title: Exporting a table whose file is gone raised the error of Arrow
+    status: closed
+    severity: minor
+    affects: [REQ-EXPORT-053]
+    observed: >
+      write_table_to_file() of a lazily held table whose file had been removed
+      passed on the input-output error of Arrow, with the text of the operating
+      system, where the file lies on a filesystem object other than the plain
+      local one or the table has not been checked.
+    expected: >
+      REQ-EXPORT-053: a dta_file_not_found error that names the file.
+    impact: >
+      The export failed; nothing wrong was written. A script could not tell the
+      failure apart from another.
+    workaround: Put the file back, or load the delivery again.
+    resolution: >
+      Closed by looking, when reading fails, whether a file of the table is
+      gone. OQ-EXPORT-092 asserts both filesystems.
+    reference: >
+      R/DTADataSetTabular-class.R (dta_with_gone_file_refusal);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-092)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-036
+    title: The refusal to export lost values could name too high a count
+    status: closed
+    severity: minor
+    affects: [REQ-EXPORT-026]
+    observed: >
+      A table typed once more, after a value of a column that had one unread
+      was replaced by another, added the earlier count to the new one although
+      blank cells had been counted among the earlier values, so the message
+      could say 3 values where 2 were unread.
+    expected: >
+      REQ-EXPORT-026: the count is exact, or is called a bound.
+    impact: >
+      The export was rightly refused; the number in the message was wrong.
+    workaround: Count the values in the delivery.
+    resolution: >
+      Closed by carrying over no more than the values already missing (NA or
+      blank text), and saying "At most" where an earlier count is carried.
+      OQ-EXPORT-035 asserts both.
+    reference: >
+      R/importConversion.R (dta_coerce_table_to_specs);
+      R/DTADataSetTabular-class.R (dta_refuse_lost_values);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-035)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-037
+    title: A date or a time of day in the failing rows read as a number
+    status: closed
+    severity: major
+    affects: [REQ-REPORT-020]
+    observed: >
+      inspect() and the table of failing rows of the HTML report bind the rows
+      of all findings together. Where the first finding had no value in a column
+      and a later one did, a date there read as the number of days since 1970
+      (2026-01-02 as 20455) and a time of day as its seconds. Where a column was
+      a date in one dataset and text in another, the call could fail.
+    expected: >
+      A date reads as a date and a time of day as a time of day, whichever
+      finding comes first.
+    impact: >
+      The report showed values that are not in the data.
+    workaround: Read the row in the data.
+    resolution: >
+      Closed by filling a column a finding lacks with a missing value of the
+      type the column has elsewhere, and by making a column text where a date, a
+      time or a factor meets another type. OQ-REPORT-023 asserts the first.
+    reference: >
+      R/validationReporting.R (dta_rbind_fill);
+      inst/qualification/tests/test-OQ-REPORT-html.R (OQ-REPORT-023)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-038
+    title: A column of lists or structs was not written as what it holds
+    status: closed
+    severity: major
+    affects: [REQ-EXPORT-054]
+    observed: >
+      write_table_to_file() wrote each cell of an Arrow list column as <int> and
+      the like, with arrange_by = NULL or an arrange_by that left the column
+      out. With the default arranging the call failed with an error of Arrow.
+      The text inside a struct column was written without quotes, also with
+      quote = TRUE.
+    expected: >
+      REQ-EXPORT-054: the table is refused and no file is written.
+    impact: >
+      The file held none of the data of a list column, or could not be read
+      back, with no error.
+    workaround: Turn the column into text before writing.
+    resolution: >
+      Closed by refusing a column that holds a list or a struct in a cell.
+      OQ-EXPORT-093 asserts it.
+    reference: >
+      R/DTADataSetTabular-class.R (dta_refuse_list_columns);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-093)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-039
+    title: A gzip export that failed while compressing removed the file it was to replace
+    status: closed
+    severity: major
+    affects: [REQ-EXPORT-025]
+    observed: >
+      write_table_to_file(compression = "gzip", overwrite = TRUE) compressed
+      onto the destination, and gzip() removes a file it is to overwrite before
+      it compresses.
+    expected: >
+      REQ-EXPORT-025: the file it was to replace is unchanged.
+    impact: >
+      A failure while compressing, a full disk for one, left no file at all
+      where a good export had been.
+    workaround: Export to a new file name.
+    resolution: >
+      Closed by compressing beside the destination and renaming the finished
+      file into place. OQ-EXPORT-034 asserts it.
+    reference: >
+      R/DTADataSetTabular-class.R (write_table_to_file);
+      inst/qualification/tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-034)
+    opened: 2026-12-25
+    closed: 2026-12-25
+
+  - id: DEV-070
+    title: Zero bytes in a SAS transport file were read as rows
+    status: closed
+    severity: major
+    affects: [REQ-CONT-036]
+    observed: >
+      A transport file with 800 zero bytes appended, or with its last 8000 bytes
+      overwritten with zero bytes, was read with rows whose text is missing and
+      whose numbers are 0, and passed the check when the text columns were
+      nullable. A zero byte inside a text value cut the value short, and a file
+      cut inside a row lost that row without a word.
+    expected: >
+      REQ-CONT-036: such a file is refused with class dta_xpt_read_error.
+    impact: >
+      A delivery damaged by an interrupted or preallocated copy passed as
+      complete, with zeros in place of the delivered numbers.
+    workaround: >
+      Declare a text column of the dataset nullable false.
+    resolution: >
+      Closed by reading the observation bytes before the values are accepted.
+      OQ-CONT-071 and OQ-CONT-072 assert the corrected behaviour.
+    reference: >
+      R/containerFiles.R (dta_xpt_check_observations);
+      tests/test-OQ-CONT-xpt.R (OQ-CONT-071, OQ-CONT-072)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-071
+    title: The kind of a SAS date, datetime or time column was taken from haven, which missed or mistook many formats
+    status: closed
+    severity: major
+    affects: [REQ-FILE-037, REQ-CONT-005]
+    observed: >
+      With haven before 2.6.0 a datetime under DATEAMPMw.d was read as a date:
+      2025-08-15 14:30:00 became the text 5671857-02-14. Columns under MONYY,
+      YYMM, YEAR, JULIAN, WORDDATE, DTDATE, NLDATM, TOD and other SAS formats
+      stayed raw numbers. A datetime under TIMEAMPM was read as a time of
+      575246 hours.
+    expected: >
+      REQ-FILE-037: a column with a SAS date, datetime or time format is read as
+      the declared text, or as ISO 8601 text.
+    impact: >
+      A wrong date passed a SAS Date or SAS DateTime declaration without a
+      format. A true date under one of the other formats failed its SAS Date
+      declaration.
+    workaround: >
+      Ask for the column under DATE9., DATETIME20. or TIME8.
+    resolution: >
+      Closed by deciding the kind from the name of the stored format, against
+      the list SAS publishes. OQ-FILE-076 asserts the corrected behaviour.
+    reference: >
+      R/DTAFileSAS7BDAT-class.R (dta_sas_temporal_kind);
+      tests/test-OQ-FILE-sas7bdat.R (OQ-FILE-076)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
 limitations:
   - id: LIM-001
     title: A row whose every field is empty is dropped by the CSV reader
@@ -849,8 +1516,8 @@ limitations:
 
   - id: LIM-013
     title: SAS transport members are found by their header records
-    affects: [REQ-CONT-003]
-    reference: R/containerFiles.R (dta_xpt_members)
+    affects: [REQ-CONT-003, REQ-CONT-018, REQ-CONT-036]
+    reference: R/containerFiles.R (dta_xpt_members, dta_xpt_expected_rows)
     consequence: >
       The transport format marks a new member only by its header records.
       Character values written on purpose to reproduce a member header, a
@@ -859,10 +1526,17 @@ limitations:
       member is listed as unused. A file that a type: xpt entry names directly
       is never split, so it is refused instead. Version 5 files record neither
       a member count nor an observation count, so a file cut exactly at a
-      member boundary, or at a record boundary inside a member's observations,
-      reads as a library with fewer members or rows; a gzip stream that ends
-      early at such a point does the same. Every other cut is refused, and no
-      cut gives a member more rows than it has.
+      member boundary, or inside a member's observations where an 80-byte
+      record and a row both end (or the bytes left of the last row are all
+      blank), reads as a library with fewer members or rows; a gzip stream that
+      ends early at such a point does the same. A version 8 file cut there does
+      so too, without a message, although its header announces more rows than it
+      holds: the count is ignored, because the LOC2XPT macro SAS publishes
+      counts observations marked for deletion, which it does not write, so a
+      sound file whose rows fill whole 80-byte records can announce too many.
+      Every other cut is refused, and no
+      cut gives a member more rows than it has. Compare the number of rows read
+      with the number the sender states.
 
   - id: LIM-014
     title: Extracted members stay on disk while they are used
@@ -1362,22 +2036,29 @@ limitations:
       and no group rule.
 
   - id: LIM-045
-    title: A renamed column or a rebuilt data frame is exported with an empty cell where a value could not be read
+    title: A table bound under another one, or a data frame built anew from a typed one, is exported with an empty cell where a value could not be read
     affects: [REQ-EXPORT-026, REQ-FILE-029]
     reference: >
-      R/DTADataSetTabular-class.R (write_table_to_file);
+      R/DTADataSetTabular-class.R (dta_refuse_lost_values);
       tests/test-OQ-EXPORT-tables.R (OQ-EXPORT-035)
     consequence: >
       Typing records on the table, by column name, where a value could not be
       read, and write_table_to_file() refuses the export while such a column
-      still has a missing value. A column renamed afterwards no longer matches
-      the record, and a data frame built anew from the typed one (subset(),
-      transform(), merge(), dplyr::group_by(), selecting columns of a data
-      frame with [, combining tables) loses the record or part of it. The
-      missing value is then written as an empty cell, and the file can validate
-      where the delivery did not. Correct the delivery and load it again instead
-      of renaming or rebuilding a table that has import errors, or look for
-      import errors before editing it.
+      still has a missing value, or, where the column is gone, while a column
+      the table did not have when it was typed has one, which covers a renamed
+      column. rbind() keeps the record of its first table only, so a table
+      bound under another one loses it. A table built anew from the typed one
+      can lose it too: a data frame with subset(), transform(), merge(),
+      cbind(), dplyr::summarise() or a selection of columns with [, an Arrow
+      Table with dplyr::group_by(), distinct(), summarise() or names<-. A
+      renamed column is not noticed when its
+      new name is that of another column the table had, or when its old name is
+      given to another column. The missing value is then written as an empty
+      cell, and the file can validate where the delivery did not. The export is
+      also refused where a column was dropped, or renamed and repaired, and an
+      unrelated new column holds blanks. Correct the delivery and load it again
+      instead of rebuilding a table that has import errors, or look for import
+      errors before editing it.
 
   - id: LIM-046
     title: YAML reads an unquoted number before the package does, and can change its value
@@ -1400,6 +2081,58 @@ limitations:
       values: [007, "A"] permits 7 and A and rejects the delivered text 007,
       and 1.10 is permitted as 1.1. Write numbers without leading zeros, and
       quote every permitted value that is text.
+
+  - id: LIM-080
+    title: A changed file is recognised by its size and modification time, and not everywhere
+    affects: [REQ-VAL-043, REQ-STREAM-030]
+    reference: R/streamingValidation.R (dta_files_signal); R/DTADataSetTabular-class.R (dta_verdict_is_current)
+    consequence: >
+      A streamed file or a file of a file dataset replaced by one of the same
+      size with the same modification time is taken for unchanged. A streamed
+      table on a file system other than the local one is not looked at for a
+      change. A dataset opened with the arrow package and assigned to a table,
+      instead of loaded with load_file(), keeps the column names it was opened
+      with when its file is replaced, alone, in a query and in a union; load
+      deliveries with load_file(). A union, or a query over a union or over a
+      dataset opened with the arrow package, is refused when one of its files
+      was opened by load_file() or check() in this R session under a header it
+      no longer has, even if the union was built from the present file: load the
+      file from another folder, or in a new R session, and build the union again.
+      (A file under another name in the same folder does as well, unless the
+      specification names the file exactly: load_file() then refuses it.)
+      A query or union whose file was replaced by one with the same column names
+      keeps the number of lines above the header that was right for the first
+      file.
+
+  - id: LIM-090
+    title: Zero bytes among the numeric values of a transport file read as zeros
+    affects: [REQ-CONT-036]
+    reference: R/containerFiles.R (dta_xpt_check_observations); tests/test-OQ-CONT-xpt.R (OQ-CONT-072)
+    consequence: >
+      A transport file stores the number 0 as eight zero bytes. A part of the
+      file that was overwritten with zero bytes is found by the character
+      variables it hits, whose values are never zero bytes. In a file with
+      numeric variables only, or where the damage hits numeric values only, it
+      reads as zeros in place of the delivered numbers. Zero bytes appended to a
+      version 5 file with numeric variables only read as further rows of zeros;
+      a version 8 file is refused then, because its header announces the number
+      of rows. Two version 8 files with numeric variables only are read all the
+      same. When other data follow the zero bytes, all of it is read as rows,
+      because the header may announce too few. When the header announces 0 rows,
+      the zero bytes are read as rows of zeros, because 0 also stands for a
+      number the writer did not know. Compare the checksum or the number of rows with the sender's.
+
+  - id: LIM-091
+    title: A SAS datetime under TOD, TIMEAMPM, NLTIME or NLTIMAP is read as a time when the whole column lies on 1960-01-01
+    affects: [REQ-FILE-037]
+    reference: R/DTAFileSAS7BDAT-class.R (dta_sas_temporal_kind); tests/test-OQ-FILE-sas7bdat.R (OQ-FILE-076)
+    consequence: >
+      SAS shows a time and the time part of a datetime alike under the formats
+      TOD, TIMEAMPM, NLTIME and NLTIMAP, and the file does not say which of the two a column holds. A column with a
+      value of 86400 seconds or more, or -86400 or less, is read as datetimes,
+      any other as times. Datetimes that all lie within a day of 1960-01-01
+      00:00:00 are therefore read as times, and durations of a day or more
+      under these formats as datetimes; under TIME they stay durations.
 
   - id: LIM-120
     title: A Contents link to a Markdown heading with an emoji can miss its target

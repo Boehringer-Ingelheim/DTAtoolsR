@@ -313,28 +313,47 @@ test_that("a column id with a leading or trailing space, tab or line break is re
 })
 
 test_that("a column id valid before the space relaxation is still valid", {
-  # Superset guarantee: the new rule only adds ids, it never removes one. An id
-  # holding a control character that is not whitespace was accepted before.
-  for (id in c("A\001B", "A\007B", "A_B", "x.y", "%Change", "{id}", "O'Brien")) {
+  for (id in c("A_B", "x.y", "%Change", "{id}", "O'Brien")) {
     expect_identical(DTAColumnSpec(id = id)@id, id, info = id)
   }
 })
 
-test_that("an id whose bytes are not valid in this locale builds as it always did, not as a bare simpleError", {
-  # `Gr\xf6\xdfe` as raw latin1 bytes (built from raw so this file stays ASCII).
-  # Scanning such a string for whitespace can fail inside R; the old rule judged
-  # it as having none, and so does the new one. Warnings are left unasserted: how
-  # R reports an invalid string depends on the platform and locale.
-  bytes <- as.raw(c(0x47, 0x72, 0xf6, 0xdf, 0x65))
-  for (enc in c("unknown", "UTF-8", "latin1")) {
-    id <- rawToChar(bytes)
-    Encoding(id) <- enc
-    spec <- NULL
-    suppressWarnings(expect_no_error(spec <- DTAColumnSpec(id = id, type = "SAS Char"), message = enc))
-    expect_s3_class(spec, "DTAtools::DTAColumnSpec")
-    # the id is kept as given, byte for byte (for latin1 R keeps the marked bytes too)
-    expect_identical(charToRaw(spec@id), bytes, info = enc)
+test_that("an id with a control character is refused, for a column and for a rule", {
+  # The first and the last of each range, and the neighbours outside it.
+  for (code in c(0x01, 0x08, 0x0E, 0x1F, 0x7F, 0x80, 0x9F)) {
+    id <- paste0("A", intToUtf8(code), "B")
+    info <- sprintf("U+%04X", as.integer(code))
+    expect_error(DTAColumnSpec(id = id), class = "dta_spec_invalid_id", info = info)
+    expect_error(
+      DTARuleColRange(id = id, columns = "X", min = 1), "control characters",
+      class = "dta_rule_invalid_id", info = info
+    )
   }
+  for (code in c(0x21, 0x7E, 0xA1)) {
+    id <- paste0("A", intToUtf8(code), "B")
+    expect_identical(DTAColumnSpec(id = id)@id, id)
+  }
+})
+
+test_that("an id whose bytes are not text in its encoding is refused", {
+  # `Gr\xf6\xdfe` in latin1 bytes (built from raw so this file stays ASCII).
+  bytes <- as.raw(c(0x47, 0x72, 0xf6, 0xdf, 0x65))
+  id <- rawToChar(bytes)
+  Encoding(id) <- "UTF-8"
+  expect_error(DTAColumnSpec(id = id), "not valid text", class = "dta_spec_invalid_id")
+  expect_error(
+    DTARuleColRange(id = id, columns = "X", min = 1), "not valid text",
+    class = "dta_rule_invalid_id"
+  )
+  # The finding's own case: invalid bytes hid the tab from the whitespace check.
+  id <- rawToChar(as.raw(c(0x61, 0xff, 0x09, 0x62)))
+  Encoding(id) <- "UTF-8"
+  expect_error(DTAColumnSpec(id = id), class = "dta_spec_invalid_id")
+
+  # The same bytes marked as what they are, are text, and are kept as given.
+  id <- rawToChar(bytes)
+  Encoding(id) <- "latin1"
+  expect_identical(charToRaw(DTAColumnSpec(id = id)@id), bytes)
 })
 
 test_that("a rule id still refuses whitespace although a column id may hold spaces", {

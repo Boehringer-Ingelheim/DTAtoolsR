@@ -1,12 +1,23 @@
-utils::globalVariables(c(
-  "Format", "nullable", "description", "id",
-  "instancePath", "keyword", "columnspec", "data", ".", ".n",
-  "Name", "Role"
-))
+utils::globalVariables(c(".n", "Name", "Role"))
 
+# What the package remembers during a session, made anew when it is loaded. An
+# environment that was built with the package can be written by saveRDS() along
+# with any S7 object, when the package was installed with source references: the
+# saved file then holds everything the session remembered, and grows with it.
 .onLoad <- function(...) {
   S7::S7_on_load()
+  for (record in dta_session_records) {
+    assign(record, new.env(parent = emptyenv()), envir = topenv())
+  }
 }
+
+#' @keywords internal
+dta_session_records <- c(
+  "__DTAtools_converted_copies__", "__DTAtools_file_targets__", "__DTAtools_opened_files__",
+  "__DTAtools_specs_hashes__", "__DTAtools_transcode_cache__", "__dta_arrow_cache__",
+  ".dta_template_engine_cache", ".export_ctx", "dta_benchmark_env", "dta_check_state",
+  "dta_glob_regex_memo"
+)
 
 .onUnload <- function(...) {
   S7::S7_on_unload()

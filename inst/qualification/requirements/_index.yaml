@@ -14,49 +14,49 @@ package_version: 0.32.0
 areas:
   - area: CORE
     title: The qualification runner itself
-    min_tests: 35
+    min_tests: 37
   - area: ENV
     title: Installed system and environment
     min_tests: 24
   - area: SPEC
     title: Specifications, YAML and factories
-    min_tests: 52
+    min_tests: 53
   - area: TYPE
     title: Declared types and typing at read
     min_tests: 48
   - area: VAL
     title: Validation engine and result accessors
-    min_tests: 59
+    min_tests: 63
   - area: RULE
     title: Cross-column and grouped rules
     min_tests: 62
   - area: FILE
     title: File handlers and readers
-    min_tests: 63
+    min_tests: 64
   - area: CONT
     title: Container deliveries (zip archives, SAS transport libraries)
-    min_tests: 68
+    min_tests: 70
   - area: MATRIX
     title: Matrix datasets (type matrix)
-    min_tests: 58
+    min_tests: 59
   - area: STREAM
     title: Streaming validation and engine parity
-    min_tests: 40
+    min_tests: 42
   - area: META
     title: Transfer metadata
     min_tests: 28
   - area: TMPL
     title: Templates, inheritance and controlled vocabulary
-    min_tests: 191
+    min_tests: 192
   - area: EXPORT
     title: Document and data export
-    min_tests: 88
+    min_tests: 95
   - area: REPORT
     title: The standalone HTML validation report
-    min_tests: 22
+    min_tests: 23
   - area: APP
     title: The interactive application
-    min_tests: 93
+    min_tests: 99
   - area: ROBUST
     title: Error handling, integrity and isolation
     min_tests: 19

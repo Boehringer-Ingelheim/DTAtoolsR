@@ -1455,15 +1455,15 @@ test_that("OQ-TMPL-135 | token_unknown is a warning once per file and distinct p
     '    - {id: C, type: SAS Char, values: "${study.id}"}',
     '    - {id: D, type: SAS Char, values: "${study.protocol_id_underscore}"}'
   ))
-  # Both creation templates set the study identity in base metadata, so the
-  # study placeholders in their titles have a value (see OQ-TMPL-137 for one
-  # that has none).
+  # Both creation templates set the study identity and the version in base
+  # metadata, so the placeholders in their titles have a value (see OQ-TMPL-137
+  # and OQ-TMPL-193 for templates that set none).
   tmpl_put(root, "templates/typo_ct.dta-template.yaml", c(
     "kind: dta_creation_template", "id: typo_ct", 'version: "1.0"',
     "base:", "  metadata:",
     '    title: "${today} ${version} ${study.id} ${study.protocol_id}"',
     '    header: "${studyid}"',
-    "    study: {id: S-1, protocol_id: P-1}",
+    "    study: {id: S-1, protocol_id: P-1}", '    version: "2.0"',
     "datasets:", "  - id: ds1", "    type: tabular",
     "    files: {filename: x.csv, type: csv}",
     "    columns:", "      - {id: COL1, type: SAS Char}"
@@ -1473,7 +1473,7 @@ test_that("OQ-TMPL-135 | token_unknown is a warning once per file and distinct p
     "base:", "  metadata:",
     '    title: "${today} ${version} ${study.id} ${study.protocol_id}"',
     '    header: "${study.id_underscore} ${study.protocol_id_underscore}"',
-    "    study: {id: S-1, protocol_id: P-1}",
+    "    study: {id: S-1, protocol_id: P-1}", '    version: "2.0"',
     "datasets:", "  - id: ds1", "    type: tabular",
     "    files: {filename: x.csv, type: csv}",
     "    columns:", "      - {id: COL1, type: SAS Char}"
@@ -2180,4 +2180,73 @@ test_that("OQ-TMPL-188 | a party profile contact the reader drops is party_conta
     "and reports the dropped contact once, against the profile",
     "supplier_acme.dta-party.yaml", basename(result_used$file[result_used$code == "party_contact_dropped"])
   )
+})
+
+test_that("OQ-TMPL-193 | a misspelt key, a code to remove that is not there, an entry without an id and a version nobody sets are findings | REQ-TMPL-087", {
+  root <- qa_tempdir()
+  terms <- c("terms:", "  - code: SCR", "  - code: EOT")
+  vocabulary <- function(id, ...) c("kind: dta_vocabulary", paste0("id: ", id), "version: \"1.0\"", paste0("label: ", id), ...)
+  tmpl_put(root, "vocabulary/visit.dta-vocabulary.yaml", vocabulary("visit", terms))
+  tmpl_put(root, "vocabulary/fewer.dta-vocabulary.yaml", vocabulary("fewer", "extends: visit@1.0", "remove_terms: [EOTT]"))
+  tmpl_put(root, "vocabulary/more.dta-vocabulary.yaml", vocabulary("more", "extends: fewer@1.0", "add_terms: [C1]"))
+  tmpl_put(root, "templates/bound.dta-dataset-template.yaml", c(
+    "kind: dta_dataset_template", "id: bound", "version: \"1.0\"",
+    "dataset:", "  id: ds1", "  type: tabular", "  files: {filename: x.csv, type: csv}",
+    "  columns:", "    - {id: VISIT, type: SAS Char, values_from: {vocabulary: visit@1.0, exlude: [EOT]}}"
+  ))
+  creation <- function(id, title, ...) {
+    c(
+      "kind: dta_creation_template", paste0("id: ", id), "version: \"1.0\"",
+      "base:", "  metadata:", paste0("    title: \"", title, "\""),
+      "datasets:", "  - id: ds1", "    type: tabular", "    files: {filename: x.csv, type: csv}",
+      "    columns:", "      - {id: VISIT, type: SAS Char}", ...
+    )
+  }
+  tmpl_put(root, "templates/slot.dta-template.yaml", creation(
+    "slot", "Slot", "vocabulary_slots:",
+    "  - {id: v, target: datasets.ds1.columns.VISIT.values, vocabulary: visit@1.0, exlude: [EOT]}"
+  ))
+  tmpl_put(root, "templates/unnamed.dta-template.yaml", creation(
+    "unnamed", "Unnamed", "party_slots:", "  - {target: metadata.supplier, required: true}"
+  ))
+  tmpl_put(root, "templates/versionless.dta-template.yaml", creation("versionless", "Transfer ${version}"))
+  tmpl_put(root, "templates/versioned.dta-template.yaml", creation(
+    "versioned", "Transfer ${version}", "options:", "  - {id: v, type: text, target: metadata.version}"
+  ))
+  # ${version} in a label is written nowhere; `remove: true` drops the slot.
+  tmpl_put(root, "templates/label.dta-template.yaml", creation(
+    "label", "Label", "options:", "  - {id: o, label: \"As ${version}\", type: text, target: metadata.title}",
+    "vocabulary_slots:",
+    "  - {id: v, target: datasets.ds1.columns.VISIT.values, vocabulary: visit@1.0, remove: true}"
+  ))
+  tmpl_put(root, "templates/study.dta-template.yaml", sub(
+    "    title: \"Study\"", "    title: Study\n    study: {id: \"S ${version}\"}",
+    creation("study", "Study"),
+    fixed = TRUE
+  ))
+  # Sound choices that are not text, and an effects_all that is no list of effects.
+  tmpl_put(root, "templates/numbers.dta-template.yaml", creation(
+    "numbers", "Numbers", "options:", "  - {id: n, type: select, choices: [1, 2], target: metadata.version}",
+    "  - {id: b, type: select, choices: [true, false], target: metadata.title}"
+  ))
+  tmpl_put(root, "templates/shapeless.dta-template.yaml", creation(
+    "shapeless", "Shapeless", "options:", "  - {id: s, type: text, target: metadata.title, effects_all: foo}"
+  ))
+
+  # The reader warns about the entry it drops; the rows are what is judged here.
+  result <- suppressWarnings(validate_template(root))
+  finding <- function(code, severity, file, text) {
+    hit <- result[result$code == code, ]
+    qa_step(paste(code, "is reported once, on the file that wrote it"), file, basename(hit$file))
+    qa_step("at its severity", severity, hit$severity)
+    qa_check("naming what is wrong", all(grepl(text, hit$message, fixed = TRUE)))
+  }
+  finding("values_from_invalid", "error", "bound.dta-dataset-template.yaml", "exlude")
+  finding("vocab_slot_invalid", "error", "slot.dta-template.yaml", "exlude")
+  finding("vocabulary_extends_failed", "error", "fewer.dta-vocabulary.yaml", "EOTT")
+  finding("entry_id_missing", "error", "unnamed.dta-template.yaml", "party slot")
+  finding("version_token_unanswered", "warning", "versionless.dta-template.yaml", "${version}")
+  finding("token_unknown", "warning", "study.dta-template.yaml", "stays literal text")
+  qa_step("a label and a slot to remove give no row", 0L, sum(basename(result$file) == "label.dta-template.yaml"))
+  qa_step("nor do numbers and booleans as choices", 0L, sum(basename(result$file) == "numbers.dta-template.yaml"))
 })

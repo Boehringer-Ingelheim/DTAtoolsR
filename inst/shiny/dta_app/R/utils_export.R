@@ -7,16 +7,7 @@
 # wkhtmltopdf); pandoc on its own is not sufficient and otherwise fails with a
 # "pdflatex not found" / "PDF program not found" error.
 has_pdf_engine <- function() {
-  engines <- c(
-    "pdflatex", "xelatex", "lualatex", "tectonic", "wkhtmltopdf", "context"
-  )
-  if (any(nzchar(Sys.which(engines)))) {
-    return(TRUE)
-  }
-  isTRUE(tryCatch(
-    requireNamespace("tinytex", quietly = TRUE) && tinytex::is_tinytex(),
-    error = function(e) FALSE
-  ))
+  nzchar(dta_pandoc_pdf_engine())
 }
 
 # Locate a Chrome/Edge/Chromium executable usable for headless HTML -> PDF
@@ -241,7 +232,8 @@ template_has_placeholders <- function(path) {
 
   # A library-supplied archive is untrusted: utils::unzip() only neutralises
   # '..' members from R 4.5.1 on, so refuse such names before extracting. This
-  # mirrors DTAtools:::.dta_unzip_docx_checked(); the app reaches no internals.
+  # mirrors DTAtools:::.dta_unzip_docx_checked(), which aborts where a scan of the
+  # library has to go on to the next file.
   members <- tryCatch(
     utils::unzip(path, list = TRUE)$Name,
     warning = function(w) character(0),
@@ -384,6 +376,18 @@ csv_formula_safe <- function(df) {
     df[[nm]] <- x
   }
   df
+}
+
+# Writes a CSV/TSV download. The connection is binary: a text connection writes
+# every "\n" inside a value as "\r\n" on Windows. Rows end as they did there.
+write_delimited_download <- function(df, file, sep) {
+  con <- base::file(file, "wb")
+  on.exit(close(con))
+  utils::write.table(
+    df, con,
+    sep = sep, row.names = FALSE, na = "", qmethod = "double",
+    eol = if (.Platform$OS.type == "windows") "\r\n" else "\n"
+  )
 }
 
 # Format a single-line summary of datasets

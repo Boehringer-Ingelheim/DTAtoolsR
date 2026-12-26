@@ -600,7 +600,8 @@ apply_dataset_patch <- function(ds, patch) {
 # have no `base.metadata` equivalent to inherit from, so the second argument
 # is always NULL here) -- this just applies that, per option, across a whole
 # template rather than reimplementing option-default resolution a second
-# time.
+# time. A `default:` that lists several values is taken whole: nobody is asked
+# for a dataset template's option, so there is no one-value box to fill.
 dataset_template_selection_values <- function(def, selections = list()) {
   opts <- def$options %||% list()
   vals <- list()
@@ -609,6 +610,8 @@ dataset_template_selection_values <- function(def, selections = list()) {
     if (!nzchar(oid)) next
     vals[[oid]] <- if (!is.null(selections[[oid]])) {
       selections[[oid]]
+    } else if (length(opt[["default"]]) > 1L) {
+      opt[["default"]]
     } else {
       dta_template_default(opt, NULL)
     }

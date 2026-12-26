@@ -479,3 +479,31 @@ requirements:
       A rule finding whose rows cannot be read used to read as one that had no
       offending rows, which is the opposite of what is known. The batched
       inspect() is retried once per dataset, as the report's is.
+
+  - id: REQ-STREAM-030
+    text: >
+      check() on a streamed table whose file was replaced after load_file()
+      shall judge the file under the header it has now. A file that cannot be
+      opened again, and a query over a streamed table whose file has another
+      header now, shall fail the table with a message that says so. So shall a
+      union (arrow::open_dataset() over streamed tables) when a file in it has
+      another header now than it had at any time it was opened in the R session.
+    risk: high
+    category: integrity
+    covers: [check, load_file]
+    source: "R/DTADataSetTabular-class.R (check, dta_follow_delivery)"
+    notes: >
+      Column names are fixed when a file is opened. Under the old names a file
+      with two columns swapped has each column judged by the other's
+      specification. Which opening of a file is part of a union cannot be told,
+      so the union is refused when any of them is out of date (LIM-080).
+
+  - id: REQ-STREAM-031
+    text: >
+      For an object restored with readRDS(), results() shall still give the
+      recorded status of a streamed table, and check() shall stop with a
+      condition of class dta_table_detached that names the table.
+    risk: medium
+    category: functional
+    covers: [check, results]
+    source: "README, notes on check(); R/DTADataSetTabular-class.R (dta_assert_table_attached)"

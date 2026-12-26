@@ -8,6 +8,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- DTAtools requires arrow 14.0.0 or later and stringr 1.5.0 or later. No
+  minimum version was declared before.
+- `write_dta()`, `write_dataset_metadata()` and `export_with_template()` refuse
+  a path whose extension names another output format than the one to be written
+  (`write_dta(dta, "a.docx", format = "md")` wrote Markdown into `a.docx`), with
+  a condition of class `dta_export_extension_mismatch`. A Word document needs
+  the extension `.docx`: a path without one (`v1`, `v1.2`) is refused with the
+  same class, where it stopped with an error of the officer package.
+- A column, rule or row-label id with a control character, or with bytes that
+  are not valid text, is refused. This is a new refusal: a column id with a
+  control character matched a header that held the same one, so a delivery with
+  such a header can no longer be specified. The character cannot be seen in the
+  agreement, and a Word document drops those below U+0020 and so named another
+  column than the one checked. An id that is not valid text could match no
+  header, and hid a tab from the whitespace check.
+- `as_json_schema()` of a collection states `type: object` for a row and
+  `additionalProperties: false`, so a tool that applies the schema reports an
+  undeclared column, as `check()` does for a tabular dataset. A collection
+  without columns still allows any. For the `specs` of a matrix dataset, which
+  declare its row labels and not its data columns, pass the new argument
+  `additional_columns = TRUE`.
+- `run_qualification()` stops on a deviation register with a status other than
+  `open`, `pending` or `closed` (`Open` was read as not open and needed no
+  test), with a closing date that disagrees with the status or is no date, with
+  an entry without an id, or with an unknown key, in an entry or at the top
+  level (`Limitations:` was read as no limitations at all). Meta check M7 fails on an open deviation that is bound more than once.
+  The `resolution` of a closed deviation is part of the evidence files.
 - **`kind_unknown`, `id_missing` and `version_missing` are errors in
   `validate_template()` for a file whose name carries a template suffix.** They
   were warnings, though the app does not offer such a file (it only names it
@@ -67,6 +94,165 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- `check()` opens a streamed delivery again when its file was replaced after
+  `load_file()`. The column names were those of the header the file had when it
+  was loaded, so a file delivered again with two columns swapped, or one
+  renamed, was read under the old names and could pass. A file that can no
+  longer be opened fails its table with the reason. A query over a streamed
+  table, and a union of streamed tables, cannot follow a changed header; the
+  table fails and the message says how to build it again. A union is refused
+  when any opening of one of its files in the R session had another header.
+- `check(dta, datasets = )` no longer reports "All datasets are valid" with
+  `last_validation_ok = TRUE` while another dataset of the object has a failure
+  on record. That failure counts, and the console names the dataset. A verdict
+  outdated since makes the run "INCOMPLETE". Datasets that were never checked
+  are counted in the closing line, which then speaks of the checked datasets
+  only.
+- `results()`, `validation_status()` and the HTML report no longer show a pass
+  for a table, a file or a specification that was changed after the check. The
+  status is `"outdated"`, without a verdict or counts; the report shows it as
+  pending with a note, and marks the changed input. Labels and descriptions
+  are not checked, so a change to them no longer has a table validated again.
+- `validation_status()` and `results()` of a file dataset list a file, a
+  required entry or a file count that was not checked yet as `not_validated`.
+  A file added after a passed check was not mentioned, and the report showed no
+  pending target.
+- A dataset whose file entries are all optional (`min_number_of_files: 0`) and
+  for which nothing was delivered no longer makes the run "INCOMPLETE". The
+  console says that nothing was delivered and that it is optional.
+- A dataset written with `saveRDS()` no longer carries what the package remembers
+  during a session, such as the paths of converted files. This happened when the
+  package was installed with source references (`R_KEEP_PKG_SOURCE=yes`).
+- `check()` on a streamed table restored with `readRDS()` stops with the class
+  `dta_table_detached` and says to load the file again, where it ended in
+  Arrow's "external pointer" error. `inspect()` and `write_table_to_file()` do
+  the same, for a table in memory as well. `results()` and the report keep
+  working.
+- A larger `max_errors` takes effect on an unchanged table whose detail the
+  previous check had cut. The table was skipped, so the detail stayed cut
+  unless `force = TRUE` was given.
+- A constraint of a specification is no longer dropped or altered on its way
+  through another format or an editor:
+  - The YAML the app shows for a document or a dataset, and a dataset written out
+    in a creation template, keep the digits of every number; they were cut to 7
+    (`min: 0.12345678` became `0.1234568`).
+  - The missing member of `in: [x, ~]` survives the app's YAML and
+    `write_columns_to_json()`; the rule used to stop applying to missing values.
+    An `NA` inside a list (YAML `.na`) selects the same rows after JSON; where no
+    JSON list does so, as for `[5, .na]` on a column without a type, the export is
+    refused (`dta_json_export_error`). Write `~` for a missing value.
+    The open side of a range rule is read back by `import_specs_from_json()`,
+    which refused the file before.
+  - A pattern comes back from the Word table of `export_specs_table()` with its
+    quotes and spaces. A pattern with a line break, and a column whose own texts
+    hold `#@values:` or `#@pattern:`, are refused
+    (`dta_word_export_error`). The help pages say that the table holds no rules.
+  - `import_specs_from_yaml()` and `import_specs_from_json()` refuse a top-level
+    key that a tabular dataset does not have (`rule:`;
+    `dta_dataset_unknown_key`), and JSON with a repeated one
+    (`dta_duplicate_key`). The rules under it were ignored.
+  - Saving the column form of the app leaves permitted values and the pattern as
+    they were unless they were changed: spaces at the ends, line breaks, empty
+    values and all digits. A changed list that has a value of several lines or an
+    empty one is refused. A column that declares no type shows "(no type)" and
+    keeps none; saving it used to give it the library's text type and turn its
+    permitted numbers into text.
+  - A condition that names a column twice is refused, in R and in JSON. Only the
+    first entry was applied.
+  - An unknown key in a `values_from:` mapping or a vocabulary slot (`exlude:`) is
+    an error, `values_from_invalid` or `vocab_slot_invalid`, and the document is
+    not built; the editor schema marks it.
+  - An option of a dataset template with several values in `default:` writes all of
+    them, not the first, and applies the `effects:` of each. A target that takes
+    one value (`dataset.label`) refuses such a list.
+- `validate_template()` reports a `remove_terms:` code the parent vocabulary does
+  not have as the error `vocabulary_extends_failed` on the file that wrote it, an
+  option, a party slot or a vocabulary slot without an `id` as the new error
+  `entry_id_missing`, and metadata that uses `${version}` while nothing sets the
+  version as the new warning `version_token_unanswered`.
+- The app's dialog and the template guide take an option whose `choices:` are
+  numbers or booleans, as the schema allows; both stopped with an error.
+- The app's validation summary uses the configured document name in its title and
+  its notes, the app looks for the same PDF engines as the package, and its list
+  of example files has the same order in every locale.
+- `{DTA_DATE}` in a Word template is no longer blank for a DTA without a date
+  whose version history dates its current version; it reads the date the
+  built-in documents print.
+- `export_with_template()` no longer turns the characters U+E000 and U+E001 of a
+  template or a value (glyphs of a symbol font) into braces.
+- An agreement clause without text reads "(not specified)" in Word documents as
+  well; it was a heading over nothing there.
+- `import_specs_from_yaml()` and `import_specs_from_json()` no longer read a key
+  that merely begins with `columns` or `rules` (`columns_draft`) as that section;
+  such a key is refused.
+- Qualification: section 8.2 of the report and `summary()` show for a failed
+  case what failed; they showed a warning instead when the case had raised one
+  before failing.
+- Qualification: `SUMMARY.txt` no longer counts a skipped case as executed; the
+  report lists the warnings of test cases (section 8.4), shows a missing value
+  as "(not specified)" instead of `NA`, and states that a failure to write the
+  developer suite's result file fails the run; the developer suite runs with
+  `NOT_CRAN` set, so that its `skip_on_cran()` tests run.
+- `write_table_to_file()` writes a line break inside a value as it is. On
+  Windows every line feed, inside a value too, was written with a carriage
+  return before it, so the file did not read back as the data. Rows still end
+  with a carriage return and a line feed on Windows. The message downloads of
+  the app are fixed the same way.
+- `write_table_to_file(quote = TRUE)` writes a double quote inside a value
+  twice. It was escaped with a backslash, which the readers of the package do
+  not know.
+- `write_table_to_file(append = TRUE)` is refused with a
+  `dta_append_unsupported` error. With `overwrite = TRUE` it replaced the file
+  by the appended rows alone.
+- `write_table_to_file()` arranges a table with a factor column, by the text of
+  the factor. It failed with an error of Arrow.
+- A table with import errors is refused by `write_table_to_file()` also after
+  the column with the missing value was renamed to a new name.
+- The count in that refusal adds no more earlier values than were still
+  missing when the table was typed again, and says "At most" where it adds any.
+- `write_table_to_file()` refuses a column that holds a list or a struct in a
+  cell (`dta_list_column_unwritable`). It wrote `<int>` for a list, and the
+  text inside a struct without quotes. An `arrange_by` that names no column is
+  refused with `dta_arrange_column_unknown`.
+- A time of day held as `hms` (from R, or a time column of Parquet or Arrow
+  data) is written, and shown in the report, as `HH:MM:SS`. Where the hms
+  package had not been loaded, it appeared as its number of seconds (100000 as
+  `1e+05`). DTAtools now imports hms.
+- A gzip export that fails while compressing keeps the file it was to replace.
+  It was removed before the compression started.
+- `write_table_to_file()` of a lazily held table whose file is gone stops with
+  a `dta_file_not_found` error naming the file, on every filesystem.
+- The table of failing rows of the HTML report writes a large round number as
+  `100000`, not `1e+05`.
+- `inspect()` and that table keep a date a date and a time of day a time of
+  day. Where the first finding had no such column, they showed the number of
+  days since 1970 or of seconds.
+- **A SAS transport file with a hole in it is refused instead of read as rows of
+  zeros.** Zero bytes appended to an `.xpt` file, or left in it by an
+  interrupted copy, were read as rows whose text is missing and whose numbers
+  are 0, and passed `check()` when the text columns were nullable. A zero byte
+  in a character variable, anything but blanks after the last row (a file cut
+  inside a row), and nothing but zero bytes after the rows a version 8 header
+  announces now stop with `dta_xpt_read_error`. A zero byte inside a text value, which cut the
+  value short, is refused too. A hole that touches numeric values only still
+  reads as zeros, because that is how SAS stores the number 0.
+- **SAS date, datetime and time columns are recognised by their stored format,
+  on every version of haven.** With haven before 2.6.0 a datetime under
+  `DATEAMPMw.d` was read as a date (`2025-08-15 14:30:00` became
+  `5671857-02-14`) and passed a `SAS Date` or `SAS DateTime` declaration
+  without a format; columns under `MONYY`, `YYMM`, `YEAR`, `JULIAN`,
+  `WORDDATE`, `DTDATE`, `NLDATM`, `TOD` and other SAS formats stayed raw numbers,
+  so a true date failed its `SAS Date` declaration. A datetime under
+  `TIMEAMPMw.d`, which SAS writes for times and datetimes alike, was read as a
+  time (`575246:30:00`). `?DTAFileSAS7BDAT` lists the
+  recognised formats. A number under a user-defined format stays a number, also
+  when the format's name starts like a SAS one (`DATEFLAG.`).
+- The row count of a version 8 transport file is read from its own 15
+  characters. A count followed by zeros, as some SAS macros write it, was
+  ignored, and trailing blank rows were lost.
+- The documentation says that a version 8 transport file cut where a row and an
+  80-byte record both end is read without a message although its header
+  announces more rows; it claimed that such cuts are refused.
 - A specification that lists an unquoted number beside text for a text column,
   such as `values: [007, "A"]`, warns like one that lists only numbers. The
   number was turned into text (`"7"`) without a word.
@@ -97,7 +283,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - `check()` of a query over a streamed file that had been removed, or whose
   converted copy had been cleaned up, aborted with an Arrow error; the table now
-  fails and names the file, as a streamed table does. A query over, or a union
+  fails and names the delivered file, also where only its converted copy is
+  gone. A query over, or a union
   of, deliveries in another encoding of which one had changed was judged on the
   converted copy of the old file; it now fails. Load that file again and build
   the query or union from the new table.

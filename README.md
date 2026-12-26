@@ -365,9 +365,11 @@ What the reader hands to the validation, and what that means for a spec:
   (`2025-08-15`, `2025-08-15T14:30:00`, `14:30:00`) when no matching format is
   declared. Declared as any non-date type (`SAS Num`, `SAS Int`), the column
   stays the SAS number itself: days (dates) or seconds (datetimes, times) since
-  1960-01-01. A date stored without a SAS date format cannot be told from any
-  other number, so it arrives as a number, and a `SAS Date` declaration then
-  fails.
+  1960-01-01. The name of the stored format decides what the column holds:
+  `MONYY7.` or `YEAR4.` marks a date and `DATEAMPM22.` a datetime
+  (`?DTAFileSAS7BDAT` lists the formats). A date stored without a SAS date
+  format, or under a user-defined one, cannot be told from any other number, so
+  it arrives as a number, and a `SAS Date` declaration then fails.
 - The same columns declared in the [`R` type system](#the-r-type-system)
   arrive as text in the R format. `R Date`, `R POSIXct` and `R hms` show a SAS
   date, datetime or time under the declared `R` format, or under the default of
@@ -1795,8 +1797,15 @@ specs <- DTAColumnSpecCollection(columns = list(STUDYID = col1, VISIT = col2))
   the JSON Schema is built. A value that cannot be represented in it becomes
   `NA` and is reported as an import error, which fails validation on its own.
 - `check()` skips a table whose data and specs are unchanged since the last
-  run. Use `check(x, force = TRUE)` to override and re-validate every table
-  regardless.
+  run, unless a larger `max_errors` now asks for detail that run cut. Use
+  `check(x, force = TRUE)` to override and re-validate every table regardless.
+- A verdict is about the data and the specs it was reached over. When either
+  changes afterwards, `results()`, `validation_status()` and the HTML report
+  show the target as `outdated` (pending in the report) until `check()` runs
+  again.
+- A streamed table is a reference to its file. After `saveRDS()` and
+  `readRDS()` its recorded results can still be read, but `check()` stops with
+  the class `dta_table_detached`: load the file again.
 
 ## Credits
 

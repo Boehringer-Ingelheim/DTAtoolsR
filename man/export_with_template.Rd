@@ -19,7 +19,9 @@ export_with_template(
 
 \item{template}{Character. Path to the template \code{.docx} file.}
 
-\item{output}{Character. Path to the \code{.docx} file to create.}
+\item{output}{Character. Path to the \code{.docx} file to create. A path without
+that extension is refused, with a condition of class
+\code{dta_export_extension_mismatch}.}
 
 \item{variables}{Optional named list of additional or overriding placeholder
 values. Names may include or omit the surrounding braces. Default: \code{NULL}.}

@@ -3300,7 +3300,7 @@ test_that("a party slot problem is reported on the file that wrote it, not on ev
   expect_identical(basename(rows$file), "slot_parent.dta-template.yaml")
 })
 
-test_that("an id-less party or vocabulary slot on a template with no parent and no mixins is still dropped and warned about", {
+test_that("an id-less party or vocabulary slot on a template with no parent and no mixins is reported", {
   # slot_library()'s own merge path only runs -- and only there does
   # dta_template_drop_unidentified() fire -- when a template extends or
   # mixes in something; an abstract root has nothing to merge against, so
@@ -3328,7 +3328,10 @@ test_that("an id-less party or vocabulary slot on a template with no parent and 
       invokeRestart("muffleWarning")
     }
   )
-  expect_equal(nrow(result), 0, info = paste(utils::capture.output(print(result)), collapse = "\n"))
+  rows <- expect_code_row(result, "entry_id_missing", "error")
+  expect_equal(nrow(rows), 2L)
+  expect_match(rows$message, "The party slot at position 1", fixed = TRUE, all = FALSE)
+  expect_match(rows$message, "The vocabulary slot at position 1", fixed = TRUE, all = FALSE)
   expect_match(warned, "Dropping 1 party slot with a missing or empty id", fixed = TRUE, all = FALSE)
   expect_match(warned, "Dropping 1 vocabulary slot with a missing or empty id", fixed = TRUE, all = FALSE)
 })
@@ -3520,4 +3523,203 @@ test_that("a warning of the party reader that is not about a contact is not a fi
   cat(paste(party_lines("plain_party"), collapse = "\n"), file = path)
   expect_no_warning(result <- validate_template(dir))
   expect_identical(nrow(result), 0L)
+})
+
+# ---- a misspelt key or code that would leave a constraint out ------------------
+
+test_that("a misspelt key of a values_from mapping is values_from_invalid", {
+  dir <- withr::local_tempdir()
+  write_vocab_file(dir)
+  write_bound_dataset_tpl(dir, c(
+    "    - id: VISIT",
+    "      type: SAS Char",
+    "      values_from: {vocabulary: visit@1.0, exlude: [EOT]}"
+  ))
+
+  rows <- expect_code_row(validate_template(dir), "values_from_invalid", "error")
+  expect_match(rows$message, "exlude", fixed = TRUE)
+})
+
+test_that("a misspelt key of a vocabulary slot is vocab_slot_invalid", {
+  dir <- slot_library()
+  write_slot_child(dir, c("vocabulary_slots:", "  modify:", "    - id: status_codes", "      exlude: [EOT]"))
+
+  rows <- expect_code_row(validate_template(dir), "vocab_slot_invalid", "error")
+  expect_match(rows$message, "exlude", fixed = TRUE)
+})
+
+test_that("remove_terms naming a code the parent lacks is an error of the file that wrote it", {
+  dir <- withr::local_tempdir()
+  write_vocab_file(dir, id = "visit")
+  write_vocab_file(dir, id = "visit_onc", body = c("extends: visit@1.0", "remove_terms: [EOTT]"))
+  write_vocab_file(dir, id = "visit_late", body = c("extends: visit_onc@1.0", "add_terms: [C9D1]"))
+
+  expect_no_warning(result <- validate_template(dir))
+  rows <- expect_code_row(result, "vocabulary_extends_failed", "error")
+  expect_identical(basename(rows$file), "visit_onc.dta-vocabulary.yaml")
+  expect_match(rows$message, "EOTT", fixed = TRUE)
+})
+
+test_that("remove_terms naming a code of a vocabulary that has none left is reported too", {
+  dir <- withr::local_tempdir()
+  write_vocab_file(dir, id = "one", body = c("terms:", "  - code: A"))
+  write_vocab_file(dir, id = "none", body = c("extends: one@1.0", "remove_terms: [A]"))
+  write_vocab_file(dir, id = "child", body = c("extends: none@1.0", "remove_terms: [A]", "add_terms: [B]"))
+
+  rows <- expect_code_row(validate_template(dir), "vocabulary_extends_failed", "error")
+  expect_identical(basename(rows$file), "child.dta-vocabulary.yaml")
+})
+
+test_that("an option without an id is an entry_id_missing error", {
+  dir <- slot_library()
+  write_slot_child(dir, c("options:", "  - label: Title", "    type: text", "    target: metadata.title"))
+
+  rows <- expect_code_row(suppressWarnings(validate_template(dir)), "entry_id_missing", "error")
+  expect_match(rows$message, "option at position 1", fixed = TRUE)
+})
+
+test_that("${version} in the metadata of a template that sets no version is version_token_unanswered", {
+  dir <- withr::local_tempdir()
+  write <- function(extra = character(0)) {
+    writeLines(
+      c(
+        "kind: dta_creation_template", "id: ver_ct", "version: \"1.0\"",
+        "base:", "  metadata:", "    title: \"Transfer ${version}\"", extra,
+        "datasets:", "  - id: ds1", "    type: tabular", "    files: {filename: x.csv, type: csv}",
+        "    columns:", "      - {id: A, type: SAS Char}"
+      ),
+      lib_file(dir, "ver_ct.dta-template.yaml")
+    )
+    validate_template(dir)
+  }
+  rows <- expect_code_row(write(), "version_token_unanswered", "warning")
+  expect_equal(nrow(rows), 1L)
+  expect_no_code_row(write("    version: \"2.0\""), "version_token_unanswered")
+  expect_no_code_row(
+    write(c("options:", "  - {id: v, type: text, target: metadata.version}")), "version_token_unanswered"
+  )
+})
+
+test_that("${version} counts only where it is written to the metadata and filled in", {
+  dir <- withr::local_tempdir()
+  check <- function(...) {
+    writeLines(
+      c(
+        "kind: dta_creation_template", "id: ver_ct", "version: \"1.0\"",
+        "base:", "  metadata:", "    title: Transfer", ...,
+        "datasets:", "  - id: ds1", "    type: tabular", "    files: {filename: x.csv, type: csv}",
+        "    columns:", "      - {id: A, type: SAS Char}"
+      ),
+      lib_file(dir, "ver_ct.dta-template.yaml")
+    )
+    validate_template(dir)
+  }
+  option <- function(...) check("options:", "  - id: o", "    type: text", paste0("    ", c(...)))
+  # Shown to the author, written nowhere.
+  expect_no_code_row(
+    option("label: \"As ${version}\"", "description: \"${version}\"", "target: metadata.title"), "version_token_unanswered"
+  )
+  expect_code_row(option("target: metadata.title", "default: \"T ${version}\""), "version_token_unanswered", "warning")
+  expect_code_row(option("target: metadata.title", "choices: [\"T ${version}\", U]"), "version_token_unanswered", "warning")
+  expect_code_row(
+    option("choices: [a, b]", "effects:", "  b: [{path: metadata.title, value: \"T ${version}\"}]"),
+    "version_token_unanswered", "warning"
+  )
+  expect_code_row(
+    option("choices: [a, b]", "effects_all:", "  - set: {metadata.title: \"T ${version}\"}"),
+    "version_token_unanswered", "warning"
+  )
+  # A field that an option clears holds no placeholder.
+  expect_no_code_row(
+    option("choices: [a, b]", "effects:", "  b: [{path: metadata.title, value: ~}]"), "version_token_unanswered"
+  )
+
+  # The study identity is not filled in: the text stays, it does not become empty.
+  study <- check("    study: {id: \"S ${version}\"}")
+  expect_no_code_row(study, "version_token_unanswered")
+  expect_match(expect_code_row(study, "token_unknown", "warning")$message, "stays literal text", fixed = TRUE)
+  written <- option("target: metadata.study.id", "default: \"S ${version}\"")
+  expect_no_code_row(written, "version_token_unanswered")
+  expect_code_row(written, "token_unknown", "warning")
+})
+
+test_that("an option of any shape leaves the other findings of the library standing", {
+  dir <- withr::local_tempdir()
+  body <- c(
+    "datasets:", "  - id: ds1", "    type: tabular", "    files: {filename: x.csv, type: csv}",
+    "    columns:", "      - {id: A, type: SAS Char}"
+  )
+  writeLines(
+    c("kind: dta_creation_template", "id: other", "version: \"1.0\"", "base: {metadata: {title: \"${typo}\"}}", body),
+    lib_file(dir, "other.dta-template.yaml")
+  )
+  check <- function(entry, type = "select") {
+    writeLines(
+      c(
+        "kind: dta_creation_template", "id: shape", "version: \"1.0\"", "base: {metadata: {title: \"T ${version}\"}}",
+        "options:", paste0("  - {id: o, type: ", type, ", ", entry, "}"), body
+      ),
+      lib_file(dir, "shape.dta-template.yaml")
+    )
+    suppressWarnings(validate_template(dir))
+  }
+  shapes <- c(
+    "foo", "1", "1.5", "true", "~", "[]", "{}", "[1, 2]", "[true, false]", "[1, a, true, ~]", "[[1, 2], {a: 1}]",
+    "{a: 1, b: x}", "[{value: 1}, {label: x}]", "{path: [metadata.title, a], value: x}", "{path: 1, value: x}",
+    "[{path: ~}, 3, foo]", "{set: foo}", "{set: [a, b]}", "{set: {metadata.: x}}", "{a: foo, b: [1, 2], c: ~}"
+  )
+  for (key in c("choices", "effects", "effects_all", "default")) {
+    for (shape in shapes) {
+      found <- tryCatch(check(paste0(key, ": ", shape)), error = function(e) conditionMessage(e))
+      expect_true(
+        is.data.frame(found) && any(found$code == "token_unknown" & basename(found$file) == "other.dta-template.yaml"),
+        info = paste0(key, ": ", shape, if (is.character(found)) paste(" stopped with", found))
+      )
+    }
+  }
+  # Numbers and booleans are sound choices: the file has no finding.
+  for (sound in c("choices: [1, 2]", "choices: [true, false]")) {
+    found <- check(paste0(sound, ", target: metadata.version"))
+    expect_false("shape.dta-template.yaml" %in% basename(found$file), info = sound)
+  }
+})
+
+test_that("`remove:` on a vocabulary slot of a template without a parent is no finding", {
+  root <- function(flag) {
+    dir <- withr::local_tempdir(.local_envir = parent.frame())
+    write_vocab_file(dir, id = "visit")
+    writeLines(
+      c(
+        "kind: dta_creation_template", "id: rm_ct", "version: \"1.0\"",
+        "base: {metadata: {title: T}}",
+        "vocabulary_slots:",
+        paste0("  - {id: v, target: datasets.ds1.columns.VISIT.values, vocabulary: visit@1.0, remove: ", flag, "}"),
+        "datasets:", "  - id: ds1", "    type: tabular", "    files: {filename: x.csv, type: csv}",
+        "    columns:", "      - {id: VISIT, type: SAS Char}"
+      ),
+      lib_file(dir, "rm_ct.dta-template.yaml")
+    )
+    dir
+  }
+  for (flag in c("true", "false")) expect_equal(nrow(validate_template(root(flag))), 0L, info = flag)
+
+  slot <- list(id = "v", target = "datasets.d.columns.A.values", vocabulary = "visit@1.0")
+  normalise <- app_fn("normalise_vocabulary_slots")
+  expect_length(normalise(list(c(slot, remove = TRUE))), 0L)
+  expect_length(normalise(list(c(slot, remove = FALSE))), 1L)
+})
+
+test_that("an option of a dataset template without an id is an entry_id_missing error", {
+  dir <- withr::local_tempdir()
+  writeLines(
+    c(
+      "kind: dta_dataset_template", "id: no_option_id", "version: \"1.0\"",
+      "options:", "  - {type: text, target: dataset.columns.A.values, default: X}",
+      "dataset:", "  id: ds1", "  type: tabular", "  files: {filename: x.csv, type: csv}",
+      "  columns:", "    - {id: A, type: SAS Char}"
+    ),
+    lib_file(dir, "no_option_id.dta-dataset-template.yaml")
+  )
+  rows <- expect_code_row(validate_template(dir), "entry_id_missing", "error")
+  expect_equal(nrow(rows), 1L)
 })

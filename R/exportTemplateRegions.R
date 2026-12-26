@@ -10,51 +10,69 @@
 
 #' Write a value's braces as private-use stand-ins, and put them back
 #'
-#' `.tv_protect_braces()` replaces `{` and `}` in a character value with U+E000
-#' and U+E001, two code points from the Unicode Private Use Area that no
-#' placeholder grammar matches and no real document text uses.
+#' `.tv_protect_braces()` replaces `{` and `}` in a character value with the two
+#' stand-ins of [.tv_brace_stand_ins()], which no placeholder grammar matches.
+#' Each holds this export's nonce, so a private-use character that the template
+#' or a value itself holds (a symbol font's glyph, say) is not a stand-in and
+#' stays as it is.
 #' [.tv_expand_regions()] protects every dataset value it substitutes into a
 #' region copy, and [.tv_restore_braces_in_xml()] restores them once every
 #' later pass has run. Non-character values are returned unchanged.
 #' @param x A placeholder value.
+#' @param nonce Character. This export's nonce, from [.tv_block_nonce()].
 #' @return `x`, with its braces replaced (or restored).
 #' @keywords internal
-.tv_protect_braces <- function(x) {
+.tv_protect_braces <- function(x, nonce) {
   if (!is.character(x)) {
     return(x)
   }
-  gsub("}", intToUtf8(0xE001), gsub("{", intToUtf8(0xE000), x, fixed = TRUE), fixed = TRUE)
+  mark <- .tv_brace_stand_ins(nonce)
+  gsub("}", mark[["close"]], gsub("{", mark[["open"]], x, fixed = TRUE), fixed = TRUE)
+}
+
+#' The stand-ins for `{` and `}` in one export: its nonce between two U+E000 or
+#' two U+E001 characters (Unicode Private Use Area)
+#' @param nonce Character. This export's nonce, from [.tv_block_nonce()].
+#' @return A character vector with the elements `open` and `close`.
+#' @keywords internal
+.tv_brace_stand_ins <- function(nonce) {
+  edge <- c(open = intToUtf8(0xE000), close = intToUtf8(0xE001))
+  vapply(edge, function(e) paste0(e, nonce, e), character(1))
 }
 
 #' Put back the braces [.tv_protect_braces()] replaced
 #' @param x A character vector.
-#' @return `x`, with U+E000/U+E001 turned back into `{`/`}`.
+#' @param nonce Character. The nonce the braces were protected with.
+#' @return `x`, with this export's stand-ins turned back into `{`/`}`.
 #' @keywords internal
-.tv_restore_braces <- function(x) {
-  gsub(intToUtf8(0xE001), "}", gsub(intToUtf8(0xE000), "{", x, fixed = TRUE), fixed = TRUE)
+.tv_restore_braces <- function(x, nonce) {
+  mark <- .tv_brace_stand_ins(nonce)
+  gsub(mark[["close"]], "}", gsub(mark[["open"]], "{", x, fixed = TRUE), fixed = TRUE)
 }
 
 #' Restore protected braces in every text node of a document part
 #' @param xml_path Character. Path to the XML part, rewritten in place only when
 #'   it held a stand-in.
+#' @param nonce Character. The nonce the braces were protected with.
 #' @return Invisibly, `TRUE` when the part was rewritten.
 #' @keywords internal
-.tv_restore_braces_in_xml <- function(xml_path) {
+.tv_restore_braces_in_xml <- function(xml_path, nonce) {
   doc <- tryCatch(xml2::read_xml(xml_path), error = function(e) NULL)
   if (is.null(doc)) {
     return(invisible(FALSE))
   }
   nodes <- xml2::xml_find_all(doc, ".//*[local-name()='t']")
   texts <- xml2::xml_text(nodes)
-  hit <- (grepl(intToUtf8(0xE000), texts, fixed = TRUE) | grepl(intToUtf8(0xE001), texts, fixed = TRUE))
+  restored <- .tv_restore_braces(texts, nonce)
+  hit <- restored != texts
   if (!any(hit)) {
     return(invisible(FALSE))
   }
-  # A character-for-character swap, so the node's whitespace -- and therefore
+  # A stand-in holds no whitespace, so the node's whitespace -- and therefore
   # whether it needs xml:space="preserve" -- is unchanged; set the text in
   # place rather than rebuilding the run, which may hold several w:t nodes.
   for (k in which(hit)) {
-    xml2::xml_text(nodes[[k]]) <- .tv_restore_braces(texts[[k]])
+    xml2::xml_text(nodes[[k]]) <- restored[[k]]
   }
   xml2::write_xml(doc, xml_path)
   invisible(TRUE)
@@ -253,7 +271,7 @@
 #' @param nonce Character. This export's nonce, from [.tv_block_nonce()].
 #' @param variables Named list of caller-supplied placeholder values.
 #' A dataset value substituted into a copy is document data, not markup, so its
-#' braces are written as the private-use stand-ins of [.tv_protect_braces()]:
+#' braces are written as the stand-ins of [.tv_protect_braces()]:
 #' neither block stamping nor pass 1's inline substitution can then read a
 #' value that spells `{SIGNATURES_TABLE}` or `{DTA_TITLE}` as a placeholder.
 #' [.replace_docx_placeholders()] puts the braces back once both passes are
@@ -316,11 +334,11 @@
       # substituted HERE and then read again by block stamping and by pass 1,
       # after a write and a re-read of document.xml that leaves no paragraph
       # identity to tell "a value wrote this" from "the template wrote this".
-      # So the braces of a value are written as private-use stand-ins that no
+      # So the braces of a value are written as stand-ins that no
       # later pass can read as a token, and put back after the last one: a
       # dataset described as "{SIGNATURES_TABLE}" or "Title is {DTA_TITLE}"
       # renders as exactly that text (DEV-016, closed).
-      ds_vars <- lapply(ds_vars, .tv_protect_braces)
+      ds_vars <- lapply(ds_vars, .tv_protect_braces, nonce = nonce)
       if (is.null(region)) {
         next
       }

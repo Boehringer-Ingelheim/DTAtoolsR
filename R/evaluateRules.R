@@ -793,6 +793,14 @@ dta_normalize_conditions <- function(conditions, arg = "condition") {
   }
 
   clause_names <- names(conditions)
+  twice <- clause_names[duplicated(clause_names) & nzchar(clause_names)]
+  if (length(twice) > 0L) {
+    # Only the first would be applied.
+    cli::cli_abort(c(
+      "{.arg {arg}} constrains column {.field {twice[[1]]}} more than once.",
+      i = "Merge the operators for {.field {twice[[1]]}} into a single entry."
+    ))
+  }
   if (!is.null(clause_names) && all(nzchar(clause_names))) {
     return(dta_check_condition_arity(conditions, arg))
   }

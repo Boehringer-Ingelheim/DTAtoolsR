@@ -121,9 +121,10 @@ use \code{\link{load_delivery}()}.
 \item{\code{DTAtools.stream_block_size}}{Bytes per Arrow read block on a
 delimited file, 8 MiB by default. It is read when the file is opened, so
 set it before \code{load_file()}: changing it afterwards has no effect on
-a table already loaded. (One exception: a lazy table over a UTF-8 copy
-of a file in another encoding may be opened again, with the value then
-set, after the delivery changed or the copy was removed.) It sets the
+a table already loaded. (One exception: \code{check()} opens the file of
+a lazy table again, with the value then set, when the delivery changed
+or, for a file in another encoding than UTF-8, its UTF-8 copy was
+removed.) It sets the
 size of a batch; it does not bound a scan's memory, since Arrow reads
 ahead of the check.}
 \item{\code{DTAtools.transcode_block_bytes}}{Bytes per pass when a file
