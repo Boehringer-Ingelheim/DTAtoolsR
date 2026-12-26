@@ -579,6 +579,7 @@
     <a class="nav-item" href="#section-4-5">Exporting Data</a>
     <a class="nav-item" href="#section-4-6">Word Documentation</a>
     <a class="nav-item" href="#section-4-6b">HTML Validation Report</a>
+    <a class="nav-item" href="#section-4-7">group_condition (Advanced)</a>
     <a class="nav-item" href="#section-4-8">Large Files</a>
 
     <div class="nav-part">Part 5 — Quick Reference</div>
@@ -998,8 +999,8 @@ messages(dta)</code></pre>
           <tr>
             <td><code>type</code></td>
             <td><span class="badge badge-no">optional</span></td>
-            <td>SAS type (see above)</td>
-            <td><code>SAS Char</code></td>
+            <td>SAS or R type (see above)</td>
+            <td><code>SAS Char</code> or <code>R character</code></td>
           </tr>
           <tr>
             <td><code>nullable</code></td>
@@ -1028,8 +1029,8 @@ messages(dta)</code></pre>
           <tr>
             <td><code>format</code></td>
             <td><span class="badge badge-no">optional</span></td>
-            <td>SAS format; values that do not fit it are reported</td>
-            <td><code>SAS $10.</code></td>
+            <td>SAS format, or an R date/time format on <code>R Date</code>, <code>R POSIXct</code> and <code>R hms</code>; values that do not fit it are reported (<code>BEST</code> formats are not enforced)</td>
+            <td><code>SAS $10.</code> or <code>R %d/%m/%Y</code></td>
           </tr>
           <tr>
             <td><code>description</code></td>

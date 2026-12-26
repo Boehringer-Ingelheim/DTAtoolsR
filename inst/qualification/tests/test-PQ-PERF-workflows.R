@@ -13,25 +13,17 @@
 # under the specification. If the engine's reporting changes, they must be
 # re-derived from the fixtures rather than updated to match.
 
-pw_example <- function(...) {
-  path <- system.file("extdata", ..., package = "DTAtools")
-  if (!nzchar(path)) {
-    testthat::skip(paste0("bundled example not installed: ", paste(..., collapse = "/")))
-  }
-  path
-}
-
 # Load the shipped clinical specification and bind one delivery to it, the way
 # the vignette does.
 pw_clinical <- function(path, stream = "never") {
-  dta <- read_dta_from_yaml(pw_example("clinical_dta.yaml"))
+  dta <- read_dta_from_yaml(qa_example_path("clinical_dta.yaml"))
   ds <- dta[["clinical_data"]]
   ds <- load_file(ds, file = path, handler_index = 1, stream = stream)
   check(ds, persist = FALSE, quiet = TRUE)
 }
 
 pw_fixture <- function(kind) {
-  pw_example(sprintf("clinical_data%s.csv", if (nzchar(kind)) paste0("_error_", kind) else ""))
+  qa_example_path(sprintf("clinical_data%s.csv", if (nzchar(kind)) paste0("_error_", kind) else ""))
 }
 
 pw_axes <- function(ds) {
@@ -225,13 +217,13 @@ test_that("PQ-PERF-006 | the two engines agree on every shipped fixture | REQ-PE
 test_that("PQ-PERF-007 | a compressed delivery reaches the verdict of its plain twin | REQ-PERF-008", {
   qa_step(
     "the shipped gzipped delivery and the plain one agree",
-    pw_axes(pw_clinical(pw_example("clinical_data2.csv"))),
-    pw_axes(pw_clinical(pw_example("clinical_data2.csv.gz")))
+    pw_axes(pw_clinical(qa_example_path("clinical_data2.csv"))),
+    pw_axes(pw_clinical(qa_example_path("clinical_data2.csv.gz")))
   )
 
   # The shipped pair is clean, so it can show no difference in the findings. A
   # broken delivery compressed here can.
-  plain <- pw_example("clinical_data2_error_columnspec.csv")
+  plain <- qa_example_path("clinical_data2_error_columnspec.csv")
   gzipped <- file.path(qa_tempdir(), "clinical_data2_error_columnspec.csv.gz")
   con <- gzfile(gzipped, "wb")
   writeBin(readBin(plain, "raw", file.size(plain)), con)
@@ -250,7 +242,7 @@ test_that("PQ-PERF-007 | a compressed delivery reaches the verdict of its plain 
 
 test_that("PQ-PERF-008 | a validated delivery carries through the whole reporting chain | REQ-PERF-003", {
   dir <- qa_tempdir()
-  dta <- read_dta_from_yaml(pw_example("clinical_dta.yaml"))
+  dta <- read_dta_from_yaml(qa_example_path("clinical_dta.yaml"))
   ds <- load_file(dta[["clinical_data"]], file = pw_fixture("all"), handler_index = 1, stream = "never")
   ds <- check(ds, persist = FALSE, quiet = TRUE)
   dta@datasets[["clinical_data"]] <- ds
@@ -331,7 +323,7 @@ test_that("PQ-PERF-008 | a validated delivery carries through the whole reportin
 })
 
 test_that("PQ-PERF-009 | a specification naming several deliveries loads and validates | REQ-PERF-004", {
-  dta <- read_dta_from_yaml(pw_example("clinical_dta_multiple_files.yaml"))
+  dta <- read_dta_from_yaml(qa_example_path("clinical_dta_multiple_files.yaml"))
   qa_check("the specification loads", inherits(dta, "DTAtools::DTA"))
 
   ds <- dta[["clinical_data"]]
@@ -353,8 +345,8 @@ test_that("PQ-PERF-009 | a specification naming several deliveries loads and val
 
   # Two files matching the one pattern, one clean and one with seven planted
   # findings, so that neither verdict can stand in for the other.
-  ds <- load_file(ds, file = pw_example("clinical_data.csv"), handler_index = 1, stream = "never")
-  ds <- load_file(ds, file = pw_example("clinical_data2_error_columnspec.csv"), handler_index = 1, stream = "never")
+  ds <- load_file(ds, file = qa_example_path("clinical_data.csv"), handler_index = 1, stream = "never")
+  ds <- load_file(ds, file = qa_example_path("clinical_data2_error_columnspec.csv"), handler_index = 1, stream = "never")
   ds <- check(ds, persist = FALSE, quiet = TRUE)
 
   verdicts <- results(ds)
@@ -368,11 +360,11 @@ test_that("PQ-PERF-009 | a specification naming several deliveries loads and val
 })
 
 test_that("PQ-PERF-010 | a file-presence specification loads and validates | REQ-PERF-004", {
-  dta <- read_dta_from_yaml(pw_example("clinical_dta_with_file_dataset.yaml"))
+  dta <- read_dta_from_yaml(qa_example_path("clinical_dta_with_file_dataset.yaml"))
   qa_check("the specification loads", inherits(dta, "DTAtools::DTA"))
   dta@datasets[["clinical_data"]] <- load_file(
     dta[["clinical_data"]],
-    file = pw_example("clinical_data.csv"), handler_index = 1, stream = "never"
+    file = qa_example_path("clinical_data.csv"), handler_index = 1, stream = "never"
   )
 
   # A file-presence dataset checks that a deliverable arrived at all, which is
@@ -386,7 +378,7 @@ test_that("PQ-PERF-010 | a file-presence specification loads and validates | REQ
   qa_step("the one finding is the file that was not delivered", "raw_export file_presence", paste(msgs$dataset, msgs$rule_id))
   qa_check("naming it", any(grepl("clinical_data2.csv.gz", msgs$message, fixed = TRUE)))
 
-  dta@datasets[["raw_export"]] <- load_file(dta[["raw_export"]], file = pw_example("clinical_data2.csv.gz"), handler_index = 1)
+  dta@datasets[["raw_export"]] <- load_file(dta[["raw_export"]], file = qa_example_path("clinical_data2.csv.gz"), handler_index = 1)
   complete <- check(dta, persist = FALSE, quiet = TRUE)
   qa_step("with it both pass", c("validated", "validated"), results(complete)$status)
   qa_step("and nothing is reported", 0L, nrow(as.data.frame(messages(complete))))
@@ -394,11 +386,11 @@ test_that("PQ-PERF-010 | a file-presence specification loads and validates | REQ
 
 test_that("PQ-PERF-011 | the second-domain specification loads and validates | REQ-PERF-005", {
   checked <- function(data) {
-    ds <- read_dataset_from_yaml(pw_example("gf_dataset.yaml"))
+    ds <- read_dataset_from_yaml(qa_example_path("gf_dataset.yaml"))
     ds <- load_file(ds, file = data, handler_index = 1, stream = "never")
     check(ds, persist = FALSE, quiet = TRUE)
   }
-  shipped <- pw_example("gf_data_small_smirna.tsv")
+  shipped <- qa_example_path("gf_data_small_smirna.tsv")
 
   # A second domain with a different shape of specification, so the package is
   # not qualified only against the one example it was developed with.

@@ -9,12 +9,9 @@
 ^LICENSE\.md$
 ^doc$
 ^Meta$
-.github
-img
-.pre-commit-config.yaml
+^img$
 ^\.github$
-CHANGELOG.md
-.lock$
+^CHANGELOG\.md$
 ^\.Rprofile$
 ^DTATOOLSR_METADATA_IMPLEMENTATION\.md$
 ^bla\.md$

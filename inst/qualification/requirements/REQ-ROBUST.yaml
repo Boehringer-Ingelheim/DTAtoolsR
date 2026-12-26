@@ -53,6 +53,8 @@ requirements:
     category: integrity
     covers: [write_table_to_file, write_validation_report, write_dta]
     source: R/DTADataSetTabular-class.R
+    notes: >
+      For write_table_to_file() alone: REQ-FILE-028 and REQ-EXPORT-023.
 
   - id: REQ-ROBUST-005
     text: >
@@ -61,6 +63,8 @@ requirements:
     category: integrity
     covers: [write_table_to_file]
     source: R/DTADataSetTabular-class.R
+    notes: >
+      See also REQ-EXPORT-025.
 
   - id: REQ-ROBUST-006
     text: >
@@ -70,6 +74,8 @@ requirements:
     category: integrity
     covers: [write_table_to_file]
     source: README section "Write a table to file"
+    notes: >
+      See also REQ-FILE-027 and REQ-EXPORT-024.
 
   # ---- isolation ------------------------------------------------------------------
 

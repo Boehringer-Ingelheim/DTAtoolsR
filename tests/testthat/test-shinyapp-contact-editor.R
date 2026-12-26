@@ -11,6 +11,9 @@
 # browser's modal-state report (dta_modal_state, sent by modal_state_js for
 # every shown/hidden Bootstrap modal event), so a dialog the user closed, or
 # one another dialog replaced, can be opened again.
+#
+# showModal() is mocked outside shiny::testServer(): a mock made inside its block
+# is never undone.
 
 skip_if_not_installed("bslib")
 skip_if_not_installed("DT")
@@ -18,20 +21,23 @@ skip_if_not_installed("shinyjs")
 
 test_that("a repeat request for the open contact dialog is dropped, and a closed one can be reopened", {
   clean_session_file()
+  shown <- 0L
+  last_ui <- NULL
+  testthat::local_mocked_bindings(
+    showModal = function(ui, session = NULL) {
+      shown <<- shown + 1L
+      last_ui <<- ui
+      invisible(NULL)
+    },
+    .package = "shiny"
+  )
+
   shiny::testServer(app_server_dir(), {
     load_fixture(session)
     unlock_editing(session)
 
-    shown <- 0L
-    last_ui <- NULL
-    testthat::local_mocked_bindings(
-      showModal = function(ui, session = NULL) {
-        shown <<- shown + 1L
-        last_ui <<- ui
-        invisible(NULL)
-      },
-      .package = "shiny"
-    )
+    # The dialogs of the setup above are not counted.
+    shown <<- 0L
 
     # First click: the dialog opens, stamped so the browser's report can
     # tell it from any other dialog.
@@ -80,13 +86,14 @@ test_that("a late 'hidden' report from an earlier dialog does not disarm the ope
   # editor's record was set. Clearing on it left Save with no record, so Save
   # silently did nothing.
   clean_session_file()
+  testthat::local_mocked_bindings(
+    showModal = function(ui, session = NULL) invisible(NULL),
+    .package = "shiny"
+  )
+
   shiny::testServer(app_server_dir(), {
     load_fixture(session)
     unlock_editing(session)
-    testthat::local_mocked_bindings(
-      showModal = function(ui, session = NULL) invisible(NULL),
-      .package = "shiny"
-    )
 
     session$setInputs(editc_receiver_1 = 1)
     first <- rv$editing_contact_nonce
@@ -113,19 +120,22 @@ test_that("a request for a different contact replaces the open dialog rather tha
   # Only the SAME contact is a repeat. clinical_dta.yaml's receiver has more
   # than one contact, so the second dialog is a real, different request.
   clean_session_file()
+  shown <- 0L
+  testthat::local_mocked_bindings(
+    showModal = function(ui, session = NULL) {
+      shown <<- shown + 1L
+      invisible(NULL)
+    },
+    .package = "shiny"
+  )
+
   shiny::testServer(app_server_dir(), {
     load_fixture(session)
     unlock_editing(session)
     expect_gt(length(app_fn("dta_contacts")(rv$dta, "receiver")), 1)
 
-    shown <- 0L
-    testthat::local_mocked_bindings(
-      showModal = function(ui, session = NULL) {
-        shown <<- shown + 1L
-        invisible(NULL)
-      },
-      .package = "shiny"
-    )
+    # The dialogs of the setup above are not counted.
+    shown <<- 0L
 
     session$setInputs(editc_receiver_1 = 1)
     session$setInputs(editc_receiver_2 = 1)
@@ -138,18 +148,21 @@ test_that("a successful Save clears the open-dialog record", {
   # Save is the one close the server performs itself, so it must not rely on
   # the browser's report to make the contact editable again.
   clean_session_file()
+  shown <- 0L
+  testthat::local_mocked_bindings(
+    showModal = function(ui, session = NULL) {
+      shown <<- shown + 1L
+      invisible(NULL)
+    },
+    .package = "shiny"
+  )
+
   shiny::testServer(app_server_dir(), {
     load_fixture(session)
     unlock_editing(session)
 
-    shown <- 0L
-    testthat::local_mocked_bindings(
-      showModal = function(ui, session = NULL) {
-        shown <<- shown + 1L
-        invisible(NULL)
-      },
-      .package = "shiny"
-    )
+    # The dialogs of the setup above are not counted.
+    shown <<- 0L
 
     session$setInputs(editc_receiver_1 = 1)
     session$setInputs(
