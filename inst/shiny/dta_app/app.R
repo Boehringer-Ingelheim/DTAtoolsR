@@ -2120,10 +2120,11 @@ server <- function(input, output, session) {
   #
   # Everything else arrives as the literal string the option's field holds --
   # picked from its suggestions or typed in place, indistinguishable by
-  # design, which is why there is no "__custom__" sentinel to read. Only a
-  # strict dropdown's "(leave blank)" row still needs translating: it is a
-  # real, selectable row precisely so that "no value" is a deliberate choice
-  # rather than an empty box the author may just not have reached yet.
+  # design, which is why there is no "__custom__" sentinel to read. A strict
+  # dropdown's "(leave blank)" row is translated: it is a real, selectable row
+  # precisely so that "no value" is a deliberate choice rather than an empty
+  # box the author may just not have reached yet. Any other text the template
+  # declares is returned in its declared type (dta_template_typed_value()).
   collect_template_selections <- function(def) {
     out <- list()
     opts <- def$options %||% list()
@@ -2137,6 +2138,8 @@ server <- function(input, output, session) {
         val <- isTRUE(val) || identical(as.character(val %||% ""), "yes")
       } else if (identical(as.character(val %||% ""), "__blank__")) {
         val <- ""
+      } else {
+        val <- dta_template_typed_value(opt, val, def$base$metadata)
       }
       out[[oid]] <- val
     }

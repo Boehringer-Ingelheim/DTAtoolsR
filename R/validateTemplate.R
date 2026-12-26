@@ -1148,7 +1148,9 @@
       } else {
         setdiff(names(eff), c("", "__selection__"))
       }
-      as.list(unique(c(listed, keys)))
+      # A listed choice in its declared type, as the dialog hands it over.
+      typed <- .dta_template_engine_get("dta_template_typed_value")
+      lapply(unique(c(listed, keys)), function(text) typed(opt, text))
     }
     for (value in values) out[[length(out) + 1L]] <- stats::setNames(list(value), id)
   }

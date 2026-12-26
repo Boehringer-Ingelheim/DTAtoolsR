@@ -653,7 +653,8 @@ render_template_option_input <- function(opt, base_metadata = list()) {
   help <- as.character(opt$help %||% "")
   blank_val <- "__blank__"
   allow <- dta_template_allow_custom(opt, default = !identical(typ, "select"))
-  def_chr <- if (is.null(def)) "" else as.character(def)[[1]]
+  # The same text a choice has, so that dta_template_typed_value() finds it.
+  def_chr <- if (is.null(def)) "" else dta_values_as_text(def)[[1]]
 
   # The picker's rows -- "(leave blank)", the default when it is not itself a
   # suggestion, then the suggestions -- and the selection a strict dropdown

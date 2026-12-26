@@ -477,6 +477,23 @@ dta_template_choices <- function(opt) {
   stats::setNames(vals[ok], labs[ok])
 }
 
+# A control and a picker row hold text. The value the template declares under
+# that text -- a choice's, or the option's default -- with its own type, or
+# `value` itself for a text the template does not declare.
+dta_template_typed_value <- function(opt, value, base_metadata = NULL) {
+  if (!is.character(value) || length(value) != 1L || is.na(value) || !nzchar(value)) {
+    return(value)
+  }
+  declared <- lapply(unname(as.list(opt$choices)), function(x) if (is.list(x)) x[["value"]] else x)
+  declared <- c(declared, list(dta_template_default(opt, base_metadata)))
+  for (x in declared) {
+    if (is.atomic(x) && length(x) == 1L && !is.na(x) && identical(dta_values_as_text(x), value)) {
+      return(x)
+    }
+  }
+  value
+}
+
 # Is `target:` written? `effects:` takes its place unless every path it writes
 # is a dataset's files (`datasets.…`), which add to it. An `effects:` block that
 # names no path at all replaces it too. The dot matters: a dataset template's
@@ -769,6 +786,17 @@ apply_template_metadata_path <- function(dta, path, value) {
 
   if (!(top %in% dta_template_metadata_fields())) {
     stop(sprintf("Unsupported metadata top-level field '%s' in effect path '%s'.", top, path))
+  }
+
+  # A number for a field that holds text is that number's text, as the dialog
+  # shows it (`default: 1` is "1").
+  text_field <- if (length(tail_keys) == 0) {
+    !identical(top, "date")
+  } else {
+    identical(top, "study") && length(tail_keys) == 1L && tail_keys %in% c("id", "protocol_id")
+  }
+  if (text_field && is.numeric(value)) {
+    value <- dta_values_as_text(value)
   }
 
   # The branch turns on the PATH, not on the property's declared type: a nested
