@@ -2,7 +2,7 @@
 % Please edit documentation in R/DTAFileTabular-class.R
 \name{dta_refresh_transcoded_dataset}
 \alias{dta_refresh_transcoded_dataset}
-\title{Make a Transcoded Dataset Follow Its Delivery}
+\title{Make a Dataset Follow Its Delivery}
 \usage{
 dta_refresh_transcoded_dataset(table)
 }
@@ -13,11 +13,10 @@ dta_refresh_transcoded_dataset(table)
 The same object, or a freshly opened \code{arrow::Dataset}.
 }
 \description{
-Returns the dataset unchanged unless it is scanning a transcoded copy whose
-delivery has since changed, or whose copy has gone; in either case the file
-is converted again (through the cache, so an unchanged delivery already
-converted in this session costs nothing) and re-opened with the argument list
-the first open recorded.
+Returns the dataset unchanged unless its delivery has changed since it was
+opened, or the transcoded copy it scans has gone; in either case the file is
+opened again (converted again where need be) with the argument list the
+first open recorded.
 
 Called from \code{check()} after the skip gate, so an unchanged table never
 reaches it and the cost on the common path is one \code{attr()} lookup. Re-opening

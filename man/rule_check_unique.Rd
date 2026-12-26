@@ -16,7 +16,8 @@ Several columns are checked as a combination: it is the tuple that
 must be unique.
 }}
 
-\item{df}{A data.frame to validate.}
+\item{df}{A data.frame to validate. A lazy table is refused
+(condition class \code{dta_lazy_table_refused}).}
 
 \item{numeric_cache}{A named list from \code{\link[=dta_build_numeric_cache]{dta_build_numeric_cache()}}, or
 \code{NULL}. Ignored: uniqueness never compares columns numerically, but the

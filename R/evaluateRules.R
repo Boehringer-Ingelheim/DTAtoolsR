@@ -628,7 +628,8 @@ dta_equality_bound <- function(x, value) {
 #'
 #'   Both spellings resolve through `dta_range_target()`, so a rule read from
 #'   YAML and one built in R behave identically.
-#' @param df A data.frame to validate.
+#' @param df A data.frame to validate. A lazy table is refused
+#'   (condition class `dta_lazy_table_refused`).
 #' @param numeric_cache A named list from [dta_build_numeric_cache()] mapping
 #'   column name to its cached numeric conversion, or `NULL` to convert on
 #'   demand.
@@ -646,6 +647,7 @@ dta_equality_bound <- function(x, value) {
 #' @export
 rule_check_range <- function(rule, df, numeric_cache = NULL) {
   check_rule_class(rule)
+  dta_refuse_lazy_rows(df)
   target <- dta_range_target(rule)
   violated <- dta_range_violated(rule, df, numeric_cache)
 
@@ -771,7 +773,8 @@ dta_range_violation_message <- function(id, n, col, range) {
 #'   - the target columns, `@columns` (as [DTARuleColUnique()] stores them).
 #'     Several columns are checked as a combination: it is the tuple that
 #'     must be unique.
-#' @param df A data.frame to validate.
+#' @param df A data.frame to validate. A lazy table is refused
+#'   (condition class `dta_lazy_table_refused`).
 #' @param numeric_cache A named list from [dta_build_numeric_cache()], or
 #'   `NULL`. Ignored: uniqueness never compares columns numerically, but the
 #'   parameter is accepted so `apply_rules()` can dispatch to every rule
@@ -789,6 +792,7 @@ dta_range_violation_message <- function(id, n, col, range) {
 #' @export
 rule_check_unique <- function(rule, df, numeric_cache = NULL) {
   check_rule_class(rule)
+  dta_refuse_lazy_rows(df)
   cols <- dta_unique_columns(rule)
 
   missing_cols <- setdiff(cols, names(df))
@@ -1518,7 +1522,8 @@ evaluate_conditions <- function(conditions, df, numeric_cache = NULL) {
 #'       `greater`, `less`, `greater_equal`, `less_equal`, `min`, `max`,
 #'       `range`, `pattern`, `empty`
 #'   - `@then` list: same structure as `@condition`
-#' @param df A data.frame to validate.
+#' @param df A data.frame to validate. A lazy table is refused
+#'   (condition class `dta_lazy_table_refused`).
 #' @description Evaluates an **IF/THEN** rule across rows:
 #'   If all `@condition` predicates are TRUE for a row, then all `@then`
 #'   predicates must also be TRUE. For rows where the IF holds, `NA` in THEN
@@ -1587,6 +1592,7 @@ evaluate_conditions <- function(conditions, df, numeric_cache = NULL) {
 #' rule_check_col_condition(rule, df)
 #' @export
 rule_check_col_condition <- function(rule, df, numeric_cache = NULL) {
+  dta_refuse_lazy_rows(df)
   check_rule_class(rule)
 
   violated_count <- sum(dta_condition_violated(rule, df, numeric_cache))
@@ -1730,7 +1736,8 @@ dta_group_scope_truth <- function(mask, scope) {
 #' `id` (reported as `constraint_id`). Constraints of any other type are
 #' ignored.
 #' @param rule A `DTARuleGroupCondition` object.
-#' @param df A data.frame to validate.
+#' @param df A data.frame to validate. A lazy table is refused
+#'   (condition class `dta_lazy_table_refused`).
 #' @param numeric_cache A named list from [dta_build_numeric_cache()], or
 #'   `NULL` to convert each column on demand.
 #' @return A list with elements `id`, `valid`, and `message`. When the rule
@@ -1758,6 +1765,7 @@ dta_group_scope_truth <- function(mask, scope) {
 #' rule_check_group_condition(rule, df)
 #' @export
 rule_check_group_condition <- function(rule, df, numeric_cache = NULL) {
+  dta_refuse_lazy_rows(df)
   check_rule_class(rule)
 
   format_rows <- function(rows, max_show = 10L) {
@@ -2040,11 +2048,25 @@ rule_check_group_condition <- function(rule, df, numeric_cache = NULL) {
   )
 }
 
+# A lazy table has no rows here, so every rule would pass over nothing.
+dta_refuse_lazy_rows <- function(df) {
+  if (dta_table_is_lazy(df)) {
+    cli::cli_abort(
+      c(
+        "The table is held lazily, so a rule would pass without reading a row.",
+        i = "Use {.fn check} on its dataset, or {.fn validate_file_stream} on its file."
+      ),
+      class = "dta_lazy_table_refused"
+    )
+  }
+}
+
 #' @title Apply Rules
 #' @description Applies all rules to a data frame with CLI feedback.
 #' @importFrom cli cli_alert_success cli_alert_danger cli_alert_info
 #' @param rules A list of DTARule objects, or NULL.
-#' @param df A data.frame to validate.
+#' @param df A data.frame to validate. A lazy table is refused
+#'   (condition class `dta_lazy_table_refused`).
 #' @param verbose Logical. If TRUE (default), prints progress messages.
 #' @return (Invisibly) a list of rule validation results, each as a list with
 #'   elements `id`, `valid`, `message` and `import_errors` (a data.frame of
@@ -2066,6 +2088,7 @@ rule_check_group_condition <- function(rule, df, numeric_cache = NULL) {
 #' vapply(results, function(r) r$valid, logical(1))
 #' @export
 apply_rules <- function(rules, df, verbose = TRUE) {
+  dta_refuse_lazy_rows(df)
   if (is.null(rules)) {
     rules <- list()
   }
@@ -2156,7 +2179,8 @@ apply_rules <- function(rules, df, verbose = TRUE) {
 #' @description Validates a table using rules defined in a `DTAColumnSpecCollection`.
 #'   Aborts with a CLI error if any rule fails.
 #' @param DTAColumnSpecCollection A `DTAColumnSpecCollection` with rules defined.
-#' @param table A data.frame to validate.
+#' @param table A data.frame to validate. A lazy table is refused
+#'   (condition class `dta_lazy_table_refused`).
 #' @importFrom stats setNames
 #' @return (Invisibly) the list of rule results from [apply_rules()], each a
 #'   list with elements `id`, `valid`, `message` and `import_errors`, plus

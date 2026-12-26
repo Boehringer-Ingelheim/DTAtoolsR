@@ -3,7 +3,7 @@
 # DOSE must lie between 0 and 50, WEIGHT has no bound. The one row is DOSE 10,
 # WEIGHT 80: valid as written, and not when the two columns are swapped.
 
-sv_load <- function(path) {
+sv_load <- function(path, encoding = "UTF-8") {
   specs <- DTAColumnSpecCollection(
     columns = list(
       DOSE = DTAColumnSpec(id = "DOSE", type = "SAS Num"),
@@ -12,10 +12,19 @@ sv_load <- function(path) {
     rules = list(DTARuleFactory("dose_range", "col_range", columns = "DOSE", min = 0, max = 50))
   )
   writeLines(c("DOSE,WEIGHT", "10,80"), path)
-  ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = basename(path))))
+  ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = basename(path), encoding = encoding)))
   load_file(ds, file = path, handler_index = 1, stream = "always")
 }
 sv_check <- function(ds) check(ds, persist = FALSE, quiet = TRUE)
+sv_judged <- function(ds) {
+  tryCatch(
+    {
+      sv_check(ds)
+      "judged"
+    },
+    dta_dataset_not_counted = function(e) "refused"
+  )
+}
 
 test_that("OQ-STREAM-041 | a streamed file replaced after loading is judged under the header it has now | REQ-STREAM-030", {
   dir <- qa_tempdir()
@@ -51,25 +60,53 @@ test_that("OQ-STREAM-041 | a streamed file replaced after loading is judged unde
   parts <- list(tables(sv_load(path))[[1]], tables(sv_load(file.path(dir, "two.csv")))[[1]])
   ds <- sv_load(file.path(dir, "union.csv"))
   ds@tables[[1]] <- arrow::open_dataset(parts)
-  qa_step("a union of two files is valid as delivered", TRUE, validation_status(sv_check(ds))$ok)
+  qa_step("a union of two files is not judged", "refused", sv_judged(ds))
   writeLines(c("WEIGHT,DOSE", "10,80"), path)
   ds <- sv_check(ds)
   qa_step("with the names swapped in one of them it fails", FALSE, validation_status(ds)$ok)
   qa_check(
-    "and the message says to build it again",
-    any(grepl("build the query or union again", messages(ds)$message, fixed = TRUE))
+    "and the message names that file",
+    any(grepl("one.csv' changed after it was loaded", messages(ds)$message, fixed = TRUE))
   )
 
   path <- file.path(dir, "query.csv")
   ds <- sv_load(path)
   ds@tables[[1]] <- dplyr::select(ds@tables[[1]], DOSE, WEIGHT)
-  qa_step("a query over the file is valid as delivered", TRUE, validation_status(sv_check(ds))$ok)
+  qa_step("a query over the file is not judged", "refused", sv_judged(ds))
   writeLines(c("WEIGHT,DOSE", "10,80"), path)
   ds <- sv_check(ds)
   qa_step("with the names swapped the query is not valid", FALSE, validation_status(ds)$ok)
   qa_check(
-    "and the message says to build it again",
-    any(grepl("build the query again", messages(ds)$message, fixed = TRUE))
+    "and the message names the file",
+    any(grepl("query.csv' changed after it was loaded", messages(ds)$message, fixed = TRUE))
+  )
+
+  # A file in another encoding is scanned as a converted copy, which does not
+  # follow the delivery, so any change to it counts.
+  path <- file.path(dir, "latin.csv")
+  other <- file.path(dir, "other.csv")
+  parts <- list(tables(sv_load(path, "latin1"))[[1]], tables(sv_load(other, "latin1"))[[1]])
+  ds <- sv_load(file.path(dir, "converted.csv"))
+  ds@tables[[1]] <- arrow::open_dataset(parts)
+  qa_step("a union of two latin1 files is not judged", "refused", sv_judged(ds))
+  writeLines(c("DOSE,WEIGHT", "60,80"), path)
+  ds <- sv_check(ds)
+  qa_step("with another DOSE in one of them it fails", FALSE, validation_status(ds)$ok)
+  qa_check(
+    "and the message names that file",
+    any(grepl("latin.csv' changed after it was loaded", messages(ds)$message, fixed = TRUE))
+  )
+
+  path <- file.path(dir, "broken.csv")
+  parts <- list(tables(sv_load(path))[[1]], tables(sv_load(file.path(dir, "intact.csv")))[[1]])
+  ds <- sv_load(file.path(dir, "unreadable.csv"))
+  ds@tables[[1]] <- arrow::open_dataset(parts)
+  writeLines(c("DOSE,WEIGHT", "10,\"80"), path)
+  ds <- sv_check(ds)
+  qa_step("with a quote left open in one of them it fails", FALSE, validation_status(ds)$ok)
+  qa_check(
+    "and the message names that file",
+    any(grepl("broken.csv' changed after it was loaded", messages(ds)$message, fixed = TRUE))
   )
 })
 

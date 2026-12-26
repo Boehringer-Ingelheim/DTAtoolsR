@@ -9,7 +9,8 @@ validate_rules(DTAColumnSpecCollection, table)
 \arguments{
 \item{DTAColumnSpecCollection}{A \code{DTAColumnSpecCollection} with rules defined.}
 
-\item{table}{A data.frame to validate.}
+\item{table}{A data.frame to validate. A lazy table is refused
+(condition class \code{dta_lazy_table_refused}).}
 }
 \value{
 (Invisibly) the list of rule results from \code{\link[=apply_rules]{apply_rules()}}, each a

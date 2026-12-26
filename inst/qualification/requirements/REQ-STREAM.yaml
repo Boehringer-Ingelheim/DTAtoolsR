@@ -125,7 +125,7 @@ requirements:
     text: >
       on_missing_column = "scan" shall read the file and restate a required,
       absent column once per row scanned. on_missing_column = "stop" shall
-      report the same absence once, structurally, without reading a row, and
+      report the same absence once, structurally, without checking a row, and
       the result shall carry a structural_only attribute; the "scan" result
       shall carry none.
     risk: medium
@@ -484,19 +484,21 @@ requirements:
     text: >
       check() on a streamed table whose file was replaced after load_file()
       shall judge the file under the header it has now. A file that cannot be
-      opened again, and a query over a streamed table whose file has another
-      header now, shall fail the table with a message that says so. So shall a
-      union (arrow::open_dataset() over streamed tables) when a file in it has
-      another header now than it had at any time it was opened in the R session.
+      opened again shall fail the table with a message that says so. A query
+      over a streamed table, and a union (arrow::open_dataset() over streamed
+      tables), is not judged (REQ-STREAM-033). Where a file in it can no longer
+      be opened or has another header than when it was opened in the R session,
+      or is in another encoding and was changed, the table shall fail with a
+      message that names the file.
     risk: high
     category: integrity
     covers: [check, load_file]
-    source: "R/DTADataSetTabular-class.R (check, dta_follow_delivery)"
+    source: "R/DTADataSetTabular-class.R (check, dta_header_changed_files)"
     notes: >
       Column names are fixed when a file is opened. Under the old names a file
       with two columns swapped has each column judged by the other's
       specification. Which opening of a file is part of a union cannot be told,
-      so the union is refused when any of them is out of date (LIM-080).
+      so any of them that is out of date counts.
 
   - id: REQ-STREAM-031
     text: >
@@ -507,3 +509,42 @@ requirements:
     category: functional
     covers: [check, results]
     source: "README, notes on check(); R/DTADataSetTabular-class.R (dta_assert_table_attached)"
+
+  - id: REQ-STREAM-032
+    text: >
+      The data rows of a delimited file shall be counted in one pass over its
+      bytes before it is parsed. check(), validate_file_stream(),
+      cache_as_parquet() or write_table_to_file() reading it whole shall raise a
+      condition of class dta_read_incomplete when the read ends with another
+      number of rows, and shall then give no verdict, leave an existing cache as
+      it was and write no export.
+    risk: high
+    category: integrity
+    covers: [check, validate_file_stream, cache_as_parquet, write_table_to_file, load_file]
+    source: R/delimScan.R (dta_counted_reader, dta_assert_complete_read)
+
+  - id: REQ-STREAM-033
+    text: >
+      check() shall raise a condition of class dta_dataset_not_counted for a
+      lazy table that scans a text file DTAtools did not open, such as an
+      arrow::open_dataset() of the caller's own or a query over a loaded file,
+      and shall judge a lazy table over Parquet files. Where a file of such a
+      query or union is gone or REQ-STREAM-030 applies to it, the table fails
+      instead.
+    risk: high
+    category: integrity
+    covers: [check, load_file]
+    source: R/delimScan.R (dta_refuse_uncounted)
+
+  - id: REQ-STREAM-034
+    text: >
+      check() on a lazy table over a delimited file that changed since it was
+      loaded shall judge the file as it now is, under its own header. A matrix
+      dataset, whose labels are those of the header it was loaded with, shall
+      be reported as failed when the header changed.
+      An export of such a table that was not checked again shall raise
+      dta_delivery_changed.
+    risk: high
+    category: integrity
+    covers: [check, load_file, write_table_to_file]
+    source: R/DTAFileTabular-class.R (dta_refresh_transcoded_dataset, dta_reopen_dataset); R/delimScan.R (dta_expected_rows)

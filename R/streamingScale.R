@@ -354,6 +354,7 @@ dta_stream_unique_precompute <- function(specs, source, rules_list) {
   }
 
   arrow_enabled <- dta_stream_unique_arrow_enabled()
+  expected <- dta_expected_rows(source)
 
   lapply(rules_list, function(rule) {
     if (!isTRUE(arrow_enabled) || !identical(dta_rule_stream_kind(rule), "keyed")) {
@@ -439,6 +440,11 @@ dta_stream_unique_precompute <- function(specs, source, rules_list) {
             dplyr::across(dplyr::starts_with(".r_differs_"), ~ max(.x, na.rm = TRUE))
           )
         )
+        # A scan that ended early says nothing: the per-batch path reads again,
+        # and counts.
+        if (!is.null(expected) && !isTRUE(counts$total[[1]] == expected)) {
+          return(NULL)
+        }
         if (length(int_cols) > 0 &&
           any(unlist(counts[paste0(".r_differs_", int_cols)]) > 0, na.rm = TRUE)) {
           # Arrow and R read some key differently: let the per-batch path,

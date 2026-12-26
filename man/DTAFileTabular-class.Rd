@@ -17,7 +17,6 @@ DTAFileTabular(
   sep = "\\t",
   has_header = TRUE,
   quote = "\\"",
-  newlines_in_values = FALSE,
   encoding = "UTF-8",
   container = NULL
 )
@@ -62,51 +61,27 @@ is \code{TRUE}.}
 \item{quote}{Character; the quoting character for fields, or \code{""} for
 no quoting. Default is \code{'"'}.}
 
-\item{newlines_in_values}{Logical; \code{TRUE} if a quoted field may contain
-a line break. Default is \code{FALSE}, which is Arrow's own default and
-what every file written by a well-behaved exporter satisfies.
-
-The setting exists because a quoted line break is a problem in a file
-larger than one of the fixed-size blocks it is read in (see
-\code{DTAtools.stream_block_size}), where the boundary between two blocks
-can fall in the row that holds it. A file that fits in one block is read
-correctly either way. Across a boundary, \code{FALSE} can end in an Arrow
-CSV parse error or, without any error, split the row in two. \code{TRUE}
-makes the reader hold a block open until the quoted value ends, at some
-cost in parse speed -- which is why it is not the default. It does not
-cover every case: where a boundary falls between the CR and the LF of a CR
-LF inside a quoted value, the LF is lost without an error, under
-\code{TRUE} too, streamed and in memory. This is a known defect.
-A block at least as large as the file's
-uncompressed text in UTF-8, set before loading it, reads it in one piece.}
-
 \item{encoding}{Character; the character encoding of the file, as accepted by
 \code{\link[base]{iconv}}. Default is \code{"UTF-8"}.
 
-Both readers honour it, by different means. The in-memory reader passes it
-to Arrow, which re-encodes by wrapping the input stream it owns. The
-dataset scanner has no such step -- it opens its own files -- so a
-non-UTF-8 file is instead converted once, streaming and in bounded memory,
-to a UTF-8 copy under \code{\link[base]{tempdir}()} that the scan reads;
-the copy is cached for the session, so repeated loads of an unchanged file
-convert once, and a re-delivery replaces it rather than adding to it. Both
-paths therefore produce the same verdict for the same file, which is the
-point -- including for a quoted value containing a line break, which is
-copied byte for byte rather than normalised. A known defect is the
-exception: a streamed check can, at random, stop early without an error and
-pass a file with a malformed row, which the in-memory reader refuses.
+A file in another encoding is converted once, streaming and in bounded
+memory, to a UTF-8 copy under \code{\link[base]{tempdir}()}, and both
+readers -- in memory and streamed -- read that copy, so both give the same
+verdict for the same file. The copy is cached for the session, so repeated
+loads of an unchanged file convert once, and a re-delivery replaces it
+rather than adding to it. A file that starts with a UTF-8 byte order mark
+is refused under any other declared encoding.
 
 The cost is disk and one pass, not memory. Conversion runs at an order of
-20 MB/s -- 21 MB/s measured here on a 172 MiB, 1,000,000 x 20 latin1 CSV,
-and 19 MB/s of decoded output when the source is gzip-compressed -- and the
+20 MB/s (21 MB/s measured on a 172 MiB, 1,000,000 x 20 latin1 CSV) and the
 copy is the size of the decoded text: roughly the size of the source for
 latin1 that is mostly ASCII, up to twice it for text that is wholly
 accented, and the full decoded size for a \code{.gz} source. A very large
-non-UTF-8
-delivery needs that much free space in the package's temporary directory
-(\code{tempdir()}, or the option \code{DTAtools.temp_dir}); declaring
-\code{"UTF-8"} for a file that really is UTF-8 costs nothing at all. The
-block the conversion works in is
+non-UTF-8 delivery needs that much free space in the package's temporary
+directory (\code{tempdir()}, or the option \code{DTAtools.temp_dir}) and
+may not grow past \code{DTAtools.container_max_bytes}; declaring
+\code{"UTF-8"} for a file that really is UTF-8 converts nothing. The block
+the conversion works in is
 \code{options(DTAtools.transcode_block_bytes = )}, 4 MiB by default; it
 bounds the buffer and has no effect on the copy.
 

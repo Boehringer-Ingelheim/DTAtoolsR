@@ -8,6 +8,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- **The handler option `newlines_in_values` is gone.** A quoted value may
+  always hold a line break, in memory and streamed. A specification that still
+  has the key is refused with a message to delete the line: the DTA readers
+  report it as a lint finding (`dta_lint_error`), `dta_dataset_from_list()`
+  and `DTAFileFactory()` refuse it with `dta_file_unknown_key`. The checkbox
+  in the app's file dialog is gone with it.
+- **`check()` refuses a text file that DTAtools did not open**
+  (`dta_dataset_not_counted`): an `arrow::open_dataset()` of your own, or a
+  query over a loaded file or a union of loaded files. Its rows cannot be
+  counted, so a short read cannot be told from a complete one. Load the file
+  with `load_file()`, or convert it with `cache_as_parquet()`.
+- **Malformed quoting is refused** (`dta_quote_malformed`): a quote that is
+  never closed, or text after a closing quote, which used to be read by
+  dropping the quote characters.
+- **`validate_table()` refuses a lazy table** (`dta_lazy_table_refused`).
+- Opening a delimited file now reads it once from start to end (a matrix file
+  twice), to count its rows and check its quoting, before Arrow parses it. A streamed check takes
+  that much longer, `fail_fast = TRUE` included. Loading into memory takes
+  about 1.5 times as long (measured on 200 MB: 7.7 s became 11.6 s for UTF-8,
+  23 s became 35 s for latin1).
+  `validate_file_stream(on_missing_column = "stop")` reads the whole file once
+  before it answers, where it read the header only. A file in another encoding
+  than UTF-8 is converted to UTF-8 in `tempdir()` on both routes. A converted
+  copy is reused only for a file with the same checksum.
+  `options(DTAtools.container_max_bytes = )` limits that copy, so it now
+  applies to such a file read into memory too.
+- A line longer than 64 MiB, and than twice the read block, is refused
+  (`dta_header_too_large`, `dta_line_too_long`) before it fills the memory.
+
 - DTAtools requires arrow 14.0.0 or later and stringr 1.5.0 or later. No
   minimum version was declared before.
 - `write_dta()`, `write_dataset_metadata()` and `export_with_template()` refuse
@@ -91,6 +120,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- The application no longer shows a verdict that does not belong to the data and
+  the specification on screen:
+  - A change to a column's name or type, to how a file entry reads its file, or
+    to a matrix's cell type (in an editor or by applying Raw YAML) reads the
+    loaded file again. Before, the values converted under the old specification
+    were checked against the new one. A table that cannot be read again is
+    unloaded, with a message. A matrix whose row labels are renamed or moved
+    asks for its file again, as before.
+  - A file that arrives in a `type: file` dataset drops its earlier result.
+    The reports went on naming the file as not delivered.
+  - Saving the column form without a change keeps the result; the data is not
+    checked again.
+  - Applying Raw YAML that changes how a file entry reads its file, or the
+    number of files or the container it asks for, keeps the loaded files. They
+    were unloaded without a word. A file also stays when its own entry is
+    removed and another entry has the same `filename` and `pattern`, and is then
+    read as that entry says. A change to an entry's `filename` or `pattern`
+    still unloads its file, also where the changed entry would take it; the
+    application now names the file and asks for it to be loaded again.
+  - A loaded table stays counted against its file entry when entries change
+    places or one is removed.
+  - The validation report and summary count the files and their packaging as
+    they are when written. After applying Raw YAML the report could drop a
+    file-count failure the application still showed, and after a container edit
+    it did not name files that now had to arrive inside one.
+  - A check that fails as a whole leaves its datasets pending; earlier results
+    are dropped.
+  - "Restore previous session" brought a table streamed from its file back as an
+    ordinary one with every column as text, under the old verdict. It is now
+    streamed from the saved copy and checked again. A streamed matrix table is
+    not restored; its dataset is pending and the file is loaded again.
+  - "Restore previous session" shows no saved result as it was saved: the
+    datasets that have one are checked again. It unloads a file of a file
+    dataset that is no longer there.
+  - The validation summary no longer reports as passed a dataset whose file
+    changed after the check, and the CSV, TSV and XLSX exports of its messages
+    say that the result is outdated instead of reading as clean.
+  - Applying Raw YAML that changes a number only after its seventh digit no
+    longer keeps the verdict reached under the old number.
+  - A check of one dataset no longer changes the status of another: one that
+    was pending after a file was removed turned back to passed. Removing a file
+    now drops the dataset's results.
+  - "Replace" no longer discards what was loaded while its dialog was open;
+    the delivery is refused instead.
+  - Editing a container checks the file datasets that had a result again.
 - A failed PDF conversion by LibreOffice or Word whose output is not valid
   UTF-8 stopped with base R's "input string 1 is invalid UTF-8" instead of
   saying why. Such bytes are now shown as `<xx>`, and the failure has the class
@@ -193,14 +267,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - A rule with a list of thousands of numbers is evaluated quickly again: the
   exact check of each number took up to several seconds, for every batch of a
   streamed table.
+- **A check could pass on part of a file.** Arrow sometimes ends a scan of a
+  delimited file early without any error, so that a streamed check of a
+  malformed file passed on the rows before the loss. Every complete read is now
+  compared with a count made beforehand (`dta_read_incomplete`).
+- **A quoted line break could be read wrongly without an error**: the line feed
+  of a quoted CR LF was lost where a read block started on it, and a row could
+  be split in two. The read block size is now chosen so that no quoted CR LF is
+  split (`dta_block_size_unusable` if none in range does).
+- **A cut-off `.csv.gz` or a zero-filled file in another encoding than UTF-8
+  passed a streamed check.** Both are refused (`dta_archive_truncated`,
+  `dta_nul_byte`).
+- A quote never closed, or a stray quote closed by a later one with more text
+  after it, hid the rows in between from a check. Two stray quotes that
+  together form a valid value still do: no reader can tell them from a quoted
+  line break (`?load_file`).
+- `validate_table()` returned an `open_file()` dataset as valid without
+  reading it.
+- A file in another encoding than UTF-8 is read the same in memory and
+  streamed: a UTF-8 byte order mark in it, a delimiter byte inside a
+  multi-byte character, `UTF8` as a spelling of UTF-8 and an upper-case
+  `.GZ` suffix are handled alike. Refusals name the delivered file, and a
+  header without a final line break is a table of no rows.
+- `apply_rules()`, `validate_rules()` and the `rule_check_*()` functions passed
+  rules over a lazy table without reading a row of it. They now refuse it, as
+  `validate_table()` does.
 - `check()` opens a streamed delivery again when its file was replaced after
   `load_file()`. The column names were those of the header the file had when it
   was loaded, so a file delivered again with two columns swapped, or one
   renamed, was read under the old names and could pass. A file that can no
-  longer be opened fails its table with the reason. A query over a streamed
-  table, and a union of streamed tables, cannot follow a changed header; the
-  table fails and the message says how to build it again. A union is refused
-  when any opening of one of its files in the R session had another header.
+  longer be opened fails its table with the reason, and a matrix whose header
+  changed fails and has to be loaded again. A query over a streamed table, and a
+  union of streamed tables, is not judged: `check()` stops with
+  `dta_dataset_not_counted`. Where a file in it is gone, can no longer be opened
+  or has another header, or is in another encoding and was changed, its table
+  fails instead and names the file.
+  An export of a file changed and not yet checked again is refused
+  (`dta_delivery_changed`); of a file in another encoding it wrote the old
+  rows.
 - `check(dta, datasets = )` no longer reports "All datasets are valid" with
   `last_validation_ok = TRUE` while another dataset of the object has a failure
   on record. That failure counts, and the console names the dataset. A verdict
@@ -383,8 +487,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   fails and names the delivered file, also where only its converted copy is
   gone. A query over, or a union
   of, deliveries in another encoding of which one had changed was judged on the
-  converted copy of the old file; it now fails. Load that file again and build
-  the query or union from the new table.
+  converted copy of the old file; it now fails. Load that file again.
 
 - `check()` failed a streamed table over a file system other than the local one
   (an S3 bucket, a subtree) as "file not found". Such a table is now judged,
@@ -441,18 +544,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   size or governed by the read block: Arrow reads ahead of the check, and
   uniqueness and grouped rules keep state per distinct key and group. The
   help of `load_file()` also said that `DTAtools.stream_block_size` is read
-  during `check()`; it is read when the file is opened. `?check` and
-  `?DTAFileTabular` now say that the block size can change a result: in a file
-  larger than one read block, the default size included, a quoted line break
-  can be read wrongly without any error, so that data passes that should fail.
-  With `newlines_in_values = FALSE`, the default, a row can be split in two,
-  and a CR LF inside a value can lose its LF even with `TRUE`. This is not
-  fixed yet; it is registered as DEV-022, and the "no result changes either
-  way" of the 0.25.0 entry does not hold for such a file. A second defect found
-  in review is registered as DEV-023, also not fixed: a streamed check of a
-  file with a malformed row can, at random, end early without an
-  error and report the table as validated. Stale comments, test titles and
-  statements in the qualification suite's documents are corrected too.
+  during `check()`; it is read when the file is opened. The "no result
+  changes either way" of the 0.25.0 entry did not hold for a file larger than
+  one read block with a quoted line break (DEV-022, fixed above with DEV-023).
+  Stale comments, test titles and statements in the qualification suite's
+  documents are corrected too.
 
 - The installation qualification fails on a file under the installed `shiny/`
   or `extdata/` folder that the released file list does not hold (IQ-ENV-025);

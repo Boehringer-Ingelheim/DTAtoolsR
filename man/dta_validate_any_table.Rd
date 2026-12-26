@@ -54,7 +54,7 @@ memory, which is validated in one pass.}
 \item{on_missing_column}{One of \code{"scan"} or \code{"stop"}. \code{"scan"}, the default,
 preserves existing behaviour: a column the specs require but the table
 lacks is reported once per row. \code{"stop"} decides it from the column names
-alone and reads nothing.
+alone and checks no row.
 
 Note this gate runs ahead of the lazy/in-memory dispatch, so unlike
 \code{fail_fast} it applies to a materialised table as well -- the column names

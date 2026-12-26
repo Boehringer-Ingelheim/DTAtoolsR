@@ -10,7 +10,7 @@ dta_is_read_refusal(e)
 \item{e}{A condition.}
 }
 \value{
-\code{TRUE} for \code{dta_encoding_invalid} and \code{dta_archive_truncated}.
+\code{TRUE} for a refusal of the file's bytes, or of an incomplete read.
 }
 \description{
 For a caller that otherwise carries on past an error: a delivery that cannot

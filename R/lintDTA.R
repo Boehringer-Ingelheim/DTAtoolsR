@@ -1526,7 +1526,13 @@ dta_lint_files_list <- function(files, dataset, container_ids = NULL) {
       shown <- ifelse(nzchar(unknown), sQuote(unknown, FALSE), "(no name)")
       out <- rbind(out, dta_lint_row(
         dataset, "file", id, "error", "file_field_unknown",
-        sprintf("Unknown file field(s): %s.", paste(shown, collapse = ", "))
+        paste0(
+          sprintf("Unknown file field(s): %s.", paste(shown, collapse = ", ")),
+          # A key this package read until 0.30: say what to do with it.
+          if ("newlines_in_values" %in% unknown) {
+            " 'newlines_in_values' is no longer needed: a quoted value may always hold a line break. Delete this line."
+          }
+        )
       ))
     }
     if (!is.null(entry[["container"]])) {

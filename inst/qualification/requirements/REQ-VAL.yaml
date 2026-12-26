@@ -590,7 +590,7 @@ requirements:
       that the column specification checks passed. The in-memory engine and
       the streaming engine shall report the same finding, once, whatever the
       batch size, and a missing column shall not hide it, including in a run
-      that stops at the missing column without reading a row.
+      that stops at the missing column without checking a row.
     risk: high
     category: functional
     covers: [check, validate_table, validation_status, messages]
@@ -715,3 +715,14 @@ requirements:
     notes: >
       A tabular dataset without tables has no target. A file dataset has one for
       each required entry, and a missing file fails it (REQ-FILE-031).
+
+  - id: REQ-VAL-046
+    text: >
+      validate_table(), apply_rules(), validate_rules() and the rule_check_*
+      functions shall raise a condition of class dta_lazy_table_refused for a
+      lazy table, an Arrow dataset, a query over one or a record batch reader,
+      and shall not return it as valid.
+    risk: high
+    category: integrity
+    covers: [validate_table, apply_rules, validate_rules, open_file]
+    source: R/validationFunctions.R (validate_table_detailed); R/evaluateRules.R (dta_refuse_lazy_rows)

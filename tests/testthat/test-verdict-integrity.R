@@ -22,10 +22,17 @@ vi_streamed <- function(specs, lines, path) {
   ds <- DTADataSetTabular(id = "D", specs = specs, files = list(DTAFileCSV(filename = basename(path))))
   load_file(ds, file = path, handler_index = 1, stream = "always")
 }
+vi_query <- function(parquet) {
+  table <- dplyr::filter(arrow::open_dataset(parquet), A == "a")
+  DTADataSetTabular(id = "D", specs = vi_code(), tables = list(t = table))
+}
 vi_memory <- function(values, id = "D") {
   DTADataSetTabular(id = id, specs = vi_code(), tables = list(t = data.frame(A = values)))
 }
 vi_check <- function(x, ...) check(x, quiet = TRUE, persist = FALSE, ...)
+# A union or a query over text is not judged; one whose file has another header
+# by now fails its table and says which file.
+vi_uncounted <- function(ds) expect_error(vi_check(ds), class = "dta_dataset_not_counted")
 vi_dta <- function(...) DTA(metadata = DTAMetaData(title = "T"), datasets = list(...))
 vi_reload <- function(x) {
   path <- withr::local_tempfile(fileext = ".rds")
@@ -70,20 +77,20 @@ test_that("a replaced file that cannot be opened again fails its table and not t
   expect_match(messages(ds)$message, "changed after it was loaded and cannot be opened again", fixed = TRUE)
 })
 
-test_that("a query over a streamed file whose header changed is refused, not read under the old names", {
+test_that("a query over a streamed file is not judged, and fails its table once the header changed", {
   path <- withr::local_tempfile(fileext = ".csv")
   ds <- vi_streamed(vi_dose(), c("DOSE,WEIGHT", "10,80"), path)
   ds@tables[[1]] <- dplyr::select(ds@tables[[1]], DOSE, WEIGHT)
-  expect_true(validation_status(vi_check(ds))$ok)
+  vi_uncounted(ds)
 
-  # Same header, other rows: the query reads them.
+  # Same header, other rows: still not judged.
   writeLines(c("DOSE,WEIGHT", "60,80"), path)
-  expect_identical(validation_status(vi_check(ds))$n_rule_errors, 1L)
+  vi_uncounted(ds)
 
   writeLines(c("WEIGHT,DOSE", "10,80"), path)
   ds <- vi_check(ds)
   expect_false(validation_status(ds)$ok)
-  expect_match(messages(ds)$message, "load it again and build the query again", fixed = TRUE)
+  expect_match(messages(ds)$message, "changed after it was loaded; load it again", fixed = TRUE)
 })
 
 vi_union <- function(...) {
@@ -92,26 +99,23 @@ vi_union <- function(...) {
 vi_refused_union <- function(ds) {
   ds <- vi_check(ds)
   expect_false(validation_status(ds)$ok)
-  expect_match(
-    messages(ds)$message,
-    "load it from another folder, or in a new R session, and build the query or union again",
-    fixed = TRUE
-  )
+  expect_match(messages(ds)$message, "a[.]csv' changed after it was loaded; load it again")
 }
 
-test_that("a union of streamed files is refused once a header changed", {
+test_that("a union of streamed files is not judged, and fails its table once a header changed", {
   dir <- withr::local_tempdir()
   path <- file.path(dir, "a.csv")
   a <- vi_streamed(vi_dose(), c("DOSE,WEIGHT", "10,80"), path)@tables[[1]]
   b <- vi_streamed(vi_dose(), c("DOSE,WEIGHT", "20,90"), file.path(dir, "b.csv"))@tables[[1]]
-  ds <- vi_check(vi_union(a, b))
-  expect_true(validation_status(ds)$ok)
+  ds <- vi_union(a, b)
+  vi_uncounted(ds)
   query <- ds
   query@tables$u <- dplyr::select(ds@tables$u, DOSE, WEIGHT)
+  vi_uncounted(query)
 
-  # Same header, other rows: 60 is above 50.
+  # Same header, other rows: still not judged.
   writeLines(c("DOSE,WEIGHT", "60,80"), path)
-  expect_identical(messages(vi_check(ds))$rule_id, "dose_range")
+  vi_uncounted(ds)
 
   # The DOSE of a.csv is 80 now; under the old names it would be 10.
   writeLines(c("WEIGHT,DOSE", "10,80"), path)
@@ -119,14 +123,9 @@ test_that("a union of streamed files is refused once a header changed", {
   vi_refused_union(query)
 
   # Loading the file again says nothing of a union built before.
-  a <- vi_streamed(vi_dose(), c("WEIGHT,DOSE", "10,80"), path)@tables[[1]]
+  vi_streamed(vi_dose(), c("WEIGHT,DOSE", "10,80"), path)
   vi_refused_union(ds)
   vi_refused_union(query)
-
-  # What the message says does help, under the name the specification asks for.
-  dir.create(file.path(dir, "again"))
-  a <- vi_streamed(vi_dose(), c("WEIGHT,DOSE", "10,80"), file.path(dir, "again", "a.csv"))@tables[[1]]
-  expect_identical(messages(vi_check(vi_union(a, b)))$rule_id, "dose_range")
 })
 
 test_that("a union built after check() opened a file again is refused when the old header returns", {
@@ -153,11 +152,12 @@ test_that("a union keeps the settings its files were loaded with", {
   }
   b <- vi_streamed(vi_dose(), c("DOSE,WEIGHT", "20,90"), file.path(dir, "b.csv"))@tables[[1]]
   ds <- vi_union(load(missing_values = "-9"), b)
-  # -9 says missing, and WEIGHT must not be.
-  expect_false(validation_status(vi_check(ds))$ok)
+  vi_uncounted(ds)
+  # Another load of the file with other settings, and a new time: the header is
+  # the same under either, so the union is not taken for changed.
   load()
   Sys.setFileTime(path, Sys.time() + 60)
-  expect_false(validation_status(vi_check(ds))$ok)
+  vi_uncounted(ds)
 })
 
 test_that("a union is refused although the same file was also loaded without a header line", {
@@ -175,7 +175,7 @@ test_that("a union is refused although the same file was also loaded without a h
   plain <- DTADataSetTabular(id = "D", specs = specs, files = list(DTAFileCSV(filename = "a.csv", has_header = FALSE)))
   plain <- load_file(plain, file = path, handler_index = 1, stream = "always")@tables[[1]]
   expect_identical(names(plain), c("f0", "f1"))
-  expect_true(validation_status(vi_check(ds))$ok)
+  vi_uncounted(ds)
   # f0 is 80 now; under the old names it would be 10.
   writeLines(c("f1,f0", "10,80"), path)
   vi_refused_union(ds)
@@ -195,8 +195,8 @@ test_that("a union with a converted copy is refused once the header of the other
   b <- DTADataSetTabular(id = "D", specs = specs, files = list(DTAFileCSV(filename = "b.csv", encoding = "latin1")))
   b <- load_file(b, file = latin1, handler_index = 1, stream = "always")@tables[[1]]
   ds <- DTADataSetTabular(id = "D", specs = specs, tables = list(u = arrow::open_dataset(list(a, b))))
-  expect_true(validation_status(vi_check(ds))$ok)
-  a <- vi_streamed(specs, c("WEIGHT,DOSE,SITE", "10,80,x"), path)
+  vi_uncounted(ds)
+  vi_streamed(specs, c("WEIGHT,DOSE,SITE", "10,80,x"), path)
   vi_refused_union(ds)
 })
 
@@ -212,15 +212,15 @@ test_that("a union whose converted copy is gone names the delivered file and wha
   other <- vi_streamed(specs, c("SITE", "Bonn"), file.path(dir, "a.csv"))@tables[[1]]
   union <- function(x) DTADataSetTabular(id = "D", specs = specs, tables = list(u = arrow::open_dataset(list(x, other))))
   old <- union(load("K"))
-  expect_true(validation_status(vi_check(old))$ok)
+  vi_uncounted(old)
   # Longer, so the file is another one whatever the clock says.
   new <- union(load("Neu-K"))
 
   said <- messages(vi_check(old))$message
   expect_match(said, "the converted copy of file '.*/b[.]csv' it was built over is gone")
-  expect_match(said, "load the file again and build the query or union again", fixed = TRUE)
+  expect_match(said, "load the file again.", fixed = TRUE)
   expect_no_match(said, "dta_transcode", fixed = TRUE)
-  expect_true(validation_status(vi_check(new))$ok)
+  vi_uncounted(new)
 
   unlink(path)
   expect_match(messages(vi_check(old))$message, "file '.*/b[.]csv' not found")
@@ -232,7 +232,7 @@ test_that("a union with a file this package did not open is refused once a heade
   writeLines(c("DOSE,WEIGHT", "20,90"), file.path(dir, "b.csv"))
   b <- arrow::open_dataset(file.path(dir, "b.csv"), format = "csv", schema = a$schema, skip = 1)
   ds <- vi_union(a, b)
-  expect_true(validation_status(vi_check(ds))$ok)
+  vi_uncounted(ds)
   writeLines(c("WEIGHT,DOSE", "10,80"), file.path(dir, "a.csv"))
   vi_refused_union(ds)
 })
@@ -366,8 +366,10 @@ test_that("a lazy table without files is outdated once another one takes its pla
   }
 
   # Another filter over the same file is another table.
-  ds <- vi_streamed(vi_code(), c("A", "a", "ZZZ"), withr::local_tempfile(fileext = ".csv"))
-  file <- ds@tables[[1]]
+  path <- withr::local_tempfile(fileext = ".parquet")
+  arrow::write_parquet(data.frame(A = c("a", "ZZZ")), path)
+  file <- arrow::open_dataset(path)
+  ds <- DTADataSetTabular(id = "D", specs = vi_code(), tables = list(t = file))
   ds@tables[[1]] <- dplyr::filter(file, A == "a")
   ds <- vi_check(ds)
   expect_true(validation_status(ds)$ok)
@@ -452,9 +454,9 @@ test_that("a streamed table, a query and a file dataset are outdated once their 
   dir <- withr::local_tempdir()
   path <- file.path(dir, "s.csv")
   ds <- vi_check(vi_streamed(vi_code(), c("A", "a"), path))
-  query <- ds
-  query@tables[[1]] <- dplyr::filter(query@tables[[1]], A == "a")
-  query <- vi_check(query)
+  parquet <- file.path(dir, "q.parquet")
+  arrow::write_parquet(data.frame(A = "a"), parquet)
+  query <- vi_check(vi_query(parquet))
   pdf <- file.path(dir, "p.pdf")
   writeLines("%PDF-1.4", pdf)
   files <- vi_check(DTADataSetFile(id = "F", files = list(DTAFileAny("p.pdf")), paths = pdf))
@@ -464,6 +466,7 @@ test_that("a streamed table, a query and a file dataset are outdated once their 
   expect_identical(status(), rep("validated", 3))
 
   writeLines(c("A", "ZZZ"), path)
+  arrow::write_parquet(data.frame(A = c("a", "ZZZ", "ZZZ")), parquet)
   writeLines("%PDF-1.4 replaced", pdf)
   expect_identical(status(), rep("outdated", 3))
 })
@@ -497,17 +500,19 @@ test_that("a dataset of optional entries with nothing delivered does not hold th
 test_that("a restored streamed dataset keeps its status and check() says to load it again", {
   path <- withr::local_tempfile(fileext = ".csv")
   ds <- vi_check(vi_streamed(vi_code(), c("A", "a"), path))
-  query <- ds
-  query@tables[[1]] <- dplyr::filter(query@tables[[1]], A == "a")
-  query <- vi_check(query)
+  parquet <- withr::local_tempfile(fileext = ".parquet")
+  arrow::write_parquet(data.frame(A = "a"), parquet)
+  query <- vi_check(vi_query(parquet))
 
-  for (restored in list(vi_reload(ds), vi_reload(query))) {
+  files <- c(path, parquet)
+  for (i in 1:2) {
+    restored <- vi_reload(list(ds, query)[[i]])
     expect_identical(results(restored)$status, "validated")
     expect_error(vi_check(restored), class = "dta_table_detached")
     out <- withr::local_tempfile(fileext = ".html")
     write_validation_report(vi_dta(D = restored), out, quiet = TRUE)
     inputs <- .report_inputs_df(vi_dta(D = restored))
-    expect_identical(inputs$`Size (bytes)`, as.character(file.size(path)))
+    expect_identical(inputs$`Size (bytes)`, as.character(file.size(files[[i]])))
   }
 
   # One wrong value: inspect() would read its row, from the file or in memory.
@@ -603,4 +608,193 @@ test_that("a larger max_errors also brings back import errors that were cut", {
   expect_identical(nrow(validation_errors(ds, 1)$import_errors), 2L)
   ds <- vi_check(ds, max_errors = 10)
   expect_identical(nrow(validation_errors(ds, 1)$import_errors), 5L)
+})
+
+# ---- whatever happens to a delivery, its old pass is gone ---------------------
+
+# Two streamed tables, one of which is changed: that one must not pass, the
+# other is judged as before. Read through a converted copy (latin1) or not.
+test_that("a delivery changed after load_file() never keeps its pass, and takes no other table with it", {
+  delivered <- c("DOSE,WEIGHT", "10,80", "20,90")
+  rewrite <- function(...) {
+    lines <- c(...)
+    function(path) writeLines(lines, path)
+  }
+  cut_short <- function(path) writeBin(utils::head(readBin(path, "raw", file.size(path)), -6), path)
+  # What happens to the file, and what its failed table says; NULL where the
+  # file can still be read, so that what it holds now is judged.
+  changes <- list(
+    "shortened, DOSE now 60" = list(to = rewrite("DOSE,WEIGHT", "60,80"), says = NULL),
+    "columns swapped" = list(to = rewrite("WEIGHT,DOSE", "10,80"), says = NULL),
+    "a quote never closed" = list(to = rewrite("DOSE,WEIGHT", "10,\"80"), says = "cannot be opened again"),
+    "deleted" = list(to = unlink, says = "not found"),
+    "a gzip stream cut short" = list(to = cut_short, says = "cannot be opened again", gz = ".gz")
+  )
+  for (encoding in c("UTF-8", "latin1")) {
+    for (change in names(changes)) {
+      case <- paste(encoding, change)
+      says <- changes[[change]]$says
+      dir <- withr::local_tempdir()
+      load <- function(name) {
+        path <- file.path(dir, name)
+        con <- if (endsWith(name, ".gz")) gzfile(path) else file(path)
+        writeLines(delivered, con)
+        close(con)
+        handler <- DTAFileCSV(filename = name, encoding = encoding)
+        ds <- DTADataSetTabular(id = "D", specs = vi_dose(), files = list(handler))
+        load_file(ds, file = path, handler_index = 1, stream = "always")@tables[[1]]
+      }
+      a <- paste0("a.csv", changes[[change]]$gz)
+      parts <- list(a = load(a), b = load("b.csv"))
+      ds <- vi_check(DTADataSetTabular(id = "D", specs = vi_dose(), tables = parts))
+      expect_true(all(validation_status(ds)$ok), label = case)
+      restored <- vi_reload(ds)
+      union <- vi_union(parts$a, parts$b)
+
+      changes[[change]]$to(file.path(dir, a))
+      expect_identical(validation_status(ds)$status, c("outdated", "validated"), label = case)
+      ds <- vi_check(ds)
+      expect_identical(validation_status(ds)$ok, c(FALSE, TRUE), label = case)
+      said <- messages(ds)$message
+      if (is.null(says)) {
+        expect_identical(messages(ds)$rule_id, "dose_range", label = case)
+      } else {
+        expect_match(said, says, fixed = TRUE, label = case)
+        expect_match(said, a, fixed = TRUE, label = case)
+        expect_no_match(said, "dta_transcode", label = case)
+      }
+
+      # Restored, the tables cannot be read: refused, or failed; never passed.
+      expect_identical(validation_status(restored)$status, c("outdated", "validated"), label = case)
+      again <- tryCatch(
+        validation_status(vi_check(restored))$ok[[1]],
+        dta_table_detached = function(e) "detached"
+      )
+      expect_true(identical(again, "detached") || isFALSE(again), label = case)
+
+      # A union over the same files fails its table and names the delivery,
+      # except that a UTF-8 one under an unchanged header is only refused, as an
+      # unchanged one is. Opening `a` again above replaced the converted copy of
+      # a latin1 file wherever it could still be converted.
+      if (encoding == "UTF-8" && change == "shortened, DOSE now 60") {
+        vi_uncounted(union)
+      } else {
+        judged <- vi_check(union)
+        expect_false(validation_status(judged)$ok, label = case)
+        said <- messages(judged)$message
+        expect_match(said, a, fixed = TRUE, label = case)
+        expect_match(said,
+          if (change == "deleted") {
+            "not found"
+          } else if (encoding == "latin1" && !endsWith(a, ".gz")) {
+            "converted copy"
+          } else {
+            "changed after it was loaded"
+          },
+          fixed = TRUE, label = case
+        )
+      }
+    }
+  }
+})
+
+test_that("a streamed matrix delivered again fails its table or is judged on what it holds now", {
+  spec <- dta_dataset_from_list(list(
+    id = "m", type = "matrix",
+    files = list(filename = "m.csv", type = "csv"),
+    row_labels = list(list(id = "ID", type = "SAS Char", header = "")),
+    matrix = list(cells = list(type = "SAS Int", nullable = FALSE))
+  ))
+  csv <- file.path(withr::local_tempdir(), "m.csv")
+  again <- list(
+    other_column = c(",S1,S3", "r1,1,2"),
+    a_column_less = c(",S1", "r1,1"),
+    emptied = character(0),
+    empty_cell = c(",S1,S2", "r1,1,")
+  )
+  for (lines in again) {
+    writeLines(c(",S1,S2", "r1,1,2"), csv)
+    ds <- vi_check(load_file(spec, csv, stream = "always", name = "tbl"))
+    expect_true(validation_status(ds)$ok)
+    writeLines(lines, csv)
+    ds <- vi_check(ds)
+    expect_false(validation_status(ds)$ok)
+  }
+})
+
+vi_matrix <- function(encoding = "UTF-8") {
+  spec <- dta_dataset_from_list(list(
+    id = "m", type = "matrix",
+    files = list(filename = "m.csv", type = "csv"),
+    row_labels = list(list(id = "ID", type = "SAS Char", header = "")),
+    matrix = list(cells = list(type = "SAS Int", nullable = FALSE))
+  ))
+  spec@files <- list(DTAFileCSV(filename = "m.csv", encoding = encoding))
+  spec
+}
+
+test_that("a matrix table held by a plain dataset, or queried, fails once its labels moved", {
+  held <- function(table) {
+    DTADataSetTabular(
+      id = "p",
+      specs = vi_specs(
+        DTAColumnSpec(id = "ID", type = "SAS Char"),
+        DTAColumnSpec(id = "S1", type = "SAS Int"),
+        DTAColumnSpec(id = "S2", type = "SAS Int")
+      ),
+      tables = list(t = table)
+    )
+  }
+  csv <- file.path(withr::local_tempdir(), "m.csv")
+  for (take in list(identity, function(table) dplyr::filter(table, ID != "zz"))) {
+    writeLines(c(",S1,S2", "r1,1,2"), csv)
+    ds <- held(take(load_file(vi_matrix(), csv, stream = "always", name = "tbl")@tables[[1]]))
+    writeLines(c(",S2,S1", "r1,1,2"), csv)
+    ds <- vi_check(ds)
+    expect_false(validation_status(ds)$ok)
+    expect_match(messages(ds)$message, "m[.]csv' changed after it was loaded; load it again")
+  }
+})
+
+test_that("a converted delivery that cannot be opened again is named, not its copy", {
+  # A field too many, which arrow finds while opening the converted copy, and a
+  # quote never closed, which is refused before it. Both fail after the
+  # conversion, so the copy the table was opened on is gone by then.
+  damaged <- list("r1,1,2,3", c("r1,1,2", "\"q,1,2"))
+  for (rows in damaged) {
+    csv <- file.path(withr::local_tempdir(), "m.csv")
+    writeLines(c(",S1,S2", "r1,1,2"), csv)
+    ds <- load_file(vi_matrix("latin1"), csv, stream = "always", name = "tbl")
+    writeLines(c(",S1,S2", rows), csv)
+    ds <- vi_check(ds)
+    expect_false(validation_status(ds)$ok)
+    expect_match(messages(ds)$message, "cannot be opened again")
+    expect_match(messages(ds)$message, "m.csv", fixed = TRUE)
+    expect_no_match(messages(ds)$message, "dta_transcode")
+  }
+})
+
+test_that("a cell past 2^53 gets one verdict in memory, streamed and after a reopen", {
+  # 2^60 and the next double up, as a CSV file holds them; 2^60 is permitted.
+  cells <- c("1152921504606846976", "1152921504606847232")
+  specs <- vi_specs(DTAColumnSpec(id = "V", type = "SAS Num", values = 2^60))
+  errors <- function(ds) as.numeric(validation_status(ds)$n_columnspec_errors)
+  for (encoding in c("UTF-8", "latin1")) {
+    path <- file.path(withr::local_tempdir(), "d.csv")
+    load <- function(cell, stream) {
+      writeLines(c("V", cell), path)
+      handler <- DTAFileCSV(filename = "d.csv", encoding = encoding)
+      ds <- DTADataSetTabular(id = "d", specs = specs, files = list(handler))
+      vi_check(load_file(ds, file = path, handler_index = 1, stream = stream))
+    }
+    for (i in seq_along(cells)) {
+      case <- paste(encoding, cells[[i]])
+      expect_identical(errors(load(cells[[i]], "never")), i - 1, label = case)
+      expect_identical(errors(load(cells[[i]], "always")), i - 1, label = case)
+      # Loaded with the other cell and delivered again with this one.
+      ds <- load(cells[[3 - i]], "always")
+      writeLines(c("V", cells[[i]]), path)
+      expect_identical(errors(vi_check(ds)), i - 1, label = case)
+    }
+  }
 })

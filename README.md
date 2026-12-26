@@ -302,6 +302,13 @@ written), `quiet`, and `tables` (restrict to named or indexed tables;
 
 ### Compressed input
 
+A delimited file is refused rather than read short or differently: a truncated
+or damaged `.gz`, a `0x00` byte, a quote that is never closed or has text after
+its closing quote, and a read that ends before the rows counted beforehand.
+`check()` likewise refuses a lazy table over a text file that DTAtools did not
+open itself, and `validate_table()` and the rule functions (`apply_rules()`,
+`validate_rules()`, `rule_check_*()`) any lazy table. See `?load_file`.
+
 A gzipped data file is read exactly like an uncompressed one. Arrow
 decompresses `.gz` on the fly, and a specification that declares `data.csv` is
 satisfied by `data.csv.gz` — compression is a transport detail, so the YAML
@@ -314,8 +321,8 @@ dta <- load_file(dta, 1, file = "clinical_data.csv.gz")   # accepted
 dta <- check(dta, quiet = TRUE)
 ```
 
-Apart from the known streaming defect described below, the results are identical
-to validating the uncompressed file, including row numbers.
+The results are identical to validating the uncompressed file, including row
+numbers.
 `validate_file_stream()` still reads a compressed file in batches,
 without building it as one table. An anchored filename pattern such as
 `^clinical_data\.csv$` matches the gzipped form too.
@@ -565,7 +572,7 @@ dta <- load_file(dta, 1, file = "transfer.csv", stream = "always")
 # Default: "never" below 512 MB on disk, "always" above it.
 dta <- load_file(dta, 1, file = "transfer.csv")
 
-dta <- check(dta, quiet = TRUE)   # same verdict either way (one exception below)
+dta <- check(dta, quiet = TRUE)   # same verdict either way
 ```
 
 Set the threshold, or the default itself, once per session:
@@ -575,10 +582,9 @@ options(DTAtools.stream = "always")             # or "never" / "auto"
 options(DTAtools.stream_threshold = 2 * 1024^3) # bytes; default 512 MB
 ```
 
-Both paths find the same errors and reach the same verdict, apart from a known
-defect: a streamed check can, at random, stop early without an error and pass a
-file with a malformed row, which reading into memory refuses. The paths also
-differ in *when* import errors are found: reading into memory reports them during
+Both paths find the same errors and reach the same verdict. A delimited file is
+counted before it is parsed, and a read that comes out short raises an error
+instead of giving a result. The paths differ in *when* import errors are found: reading into memory reports them during
 `load_file()`, while streaming finds them during `check()` — so after a
 streaming load the dataset's `@import_issues` is empty until `check()` has run.
 

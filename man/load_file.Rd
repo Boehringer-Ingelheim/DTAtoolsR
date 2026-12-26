@@ -79,8 +79,9 @@ The \code{stream} argument decides how the file is held once loaded.
 reports import errors at load time -- but it needs the file to fit in
 memory, several times over once strings are materialised.}
 \item{\code{"always"}}{Keep the file lazy as an Arrow \code{Dataset}.
-Nothing is read until \code{\link{check}()} scans it in batches, so a
-file far larger than memory can be validated.}
+Loading reads it once (a matrix file twice), to count its rows and check its quoting, without
+holding it, and \code{\link{check}()} scans it in batches, so a file far
+larger than memory can be validated.}
 \item{\code{"auto"} (default)}{\code{"never"} for a file at or below
 \code{getOption("DTAtools.stream_threshold")} bytes (512 MB by default),
 \code{"always"} above it.}
@@ -90,10 +91,7 @@ file far larger than memory can be validated.}
 \code{"never"}. The session-wide default is
 \code{getOption("DTAtools.stream")}.
 
-Both paths find the same errors and produce the same verdict, apart from a
-known defect: a streamed check can, at random, stop early without an error
-and pass a file with a malformed row, which reading into memory refuses. The
-paths also differ in
+Both paths find the same errors and produce the same verdict. They differ in
 \emph{when}: the in-memory path computes import errors during
 \code{load_file()}, while the streaming path finds them per batch during
 \code{\link{check}()}. So after a streaming load, the dataset's
@@ -121,9 +119,8 @@ use \code{\link{load_delivery}()}.
 \item{\code{DTAtools.stream_block_size}}{Bytes per Arrow read block on a
 delimited file, 8 MiB by default. It is read when the file is opened, so
 set it before \code{load_file()}: changing it afterwards has no effect on
-a table already loaded. (One exception: \code{check()} opens the file of
-a lazy table again, with the value then set, when the delivery changed
-or, for a file in another encoding than UTF-8, its UTF-8 copy was
+a table already loaded. (One exception: a lazy table is opened again,
+with the value then set, after its file changed or its converted copy was
 removed.) It sets the
 size of a batch; it does not bound a scan's memory, since Arrow reads
 ahead of the check.}
@@ -167,18 +164,54 @@ and \code{get_table()} return the lazy table as it is, so converting it is
 the caller's own read and meets Arrow's own error.
 }
 
+\section{Delimited text that is refused}{
+
+A delimited file is scanned whole before either reader sees it, and these are
+refused, each with a condition of its own class:
+\describe{
+\item{\code{dta_quote_malformed}}{A quoted value that is never closed, or
+one whose closing quote is followed by more text (\verb{"5" pipe}; a
+quote inside a quoted value is written twice). A quote inside an unquoted
+value (\verb{5" pipe}) is text.}
+\item{\code{dta_nul_byte}}{A \code{0x00} byte.}
+\item{\code{dta_archive_truncated}}{A gzip file that is cut short, damaged,
+or followed by further bytes.}
+\item{\code{dta_block_size_unusable}}{A file with a CR LF inside a quoted
+value for which no read block size from
+\code{DTAtools.stream_block_size} to 4095 bytes above it keeps every such
+pair in one block; set the option to another size.}
+\item{\code{dta_header_too_large}, \code{dta_line_too_long}}{A first line,
+or a later one, longer than 64 MiB and than twice the read block. A file
+converted to UTF-8 is first refused with
+\code{dta_transcode_line_too_long} when a line is longer than 64
+conversion blocks.}
+}
+The scan also counts the rows. A read that returns fewer of them --- in
+\code{load_file()}, \code{\link{check}()}, an export or
+\code{\link{inspect}()} --- is refused with \code{dta_read_incomplete} and
+leaves no verdict.
+
+A quoted value may hold the delimiter and line breaks. Two stray quotes, one
+opening a value and a later one ending its line or field, are such a value:
+the lines between them are part of it, and no reader can tell that they were
+meant to be rows. A gzip file cut exactly between two of its members reads
+as a complete, shorter file.
+}
+
 \section{A file that cannot be read}{
 
 A file that does not exist is refused with a condition of class
 \code{dta_file_not_found}; a delimited file whose first lines hold no usable
 header (a binary file, an empty one, a row of the wrong width among the first
-rows, repeated names) with \code{dta_header_unreadable}; and a compressed
+rows, repeated names) with \code{dta_header_unreadable}, which a \code{0x00}
+byte or a malformed quote in the first line carries as well; and a compressed
 archive that ends before its data does with \code{dta_archive_truncated}, by
-\code{load_file()} when it reads the file into memory and by
-\code{\link{check}()} when the scan of a lazy table reaches the cut. Arrow's
-message is the condition's \code{parent}. Match on the class, not on the
-message. A row of the wrong width further down a file is refused without a
-class of its own.
+\code{load_file()} on both routes. A header Arrow refused is quoted in the
+message, and a cut archive carries the reader's condition as \code{parent}.
+Match on the class, not on the message. A row of the wrong width further down
+a file is refused without a class of its own. A lazy table whose file was
+delivered again and cannot be opened any more, cut short for instance, fails
+that table in \code{\link{check}()}, with the reason in its message.
 }
 
 \section{Arguments for a DTA}{
@@ -259,7 +292,7 @@ file <- system.file("extdata", "clinical_data.csv", package = "DTAtools")
 ds <- load_file(ds, file = file, handler_index = 1)
 names(tables(ds))
 
-# The same file kept lazy: nothing is read until check() scans it.
+# The same file kept lazy: no rows are held in memory, check() scans them.
 ds_lazy <- load_file(
   ds,
   file = file, handler_index = 1, stream = "always"

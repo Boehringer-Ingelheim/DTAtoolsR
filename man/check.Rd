@@ -175,17 +175,21 @@ so no table of that call is given a verdict.
 
 \section{Options that tune a scan}{
 
-Four options change how a streamed table is read. Where no quoted field
-holds a line break, none of them changes what is reported: a table that can
-be read gets the same verdict, the same counts and the same error detail
-whatever they are set to. (A file with a malformed row is another matter:
-see \code{\link{load_file}()}.) The block size matters in two ways. A row longer
-than the block can stop the read. And in a file larger than one block, the
-default size included, a quoted line break can be read wrongly without any
-error, so that data passes which should fail, or fails which should pass:
-with \code{newlines_in_values = FALSE} a row can be split in two (or the
-read is refused), and a CR LF inside a value can lose its LF even with
-\code{TRUE}. See \code{\link{DTAFileTabular}()}.
+Four options change how a streamed table is read. None of them changes what
+is reported: a table that can be read gets the same verdict, the same counts
+and the same error detail whatever they are set to. A row longer than the
+read block can stop the read.
+
+A lazily held table is checked when DTAtools opened it (\code{load_file()},
+\code{open_file()}, \code{validate_file_stream()}) or when it reads Parquet,
+Arrow IPC or data in memory. A scan of a delimited or JSON file opened with
+\pkg{arrow} directly is refused with \code{dta_dataset_not_counted}: a
+partial read of it cannot be told from a complete one. So is a query over a
+scan of such a file, or a union of such scans, over loaded files too. Where a
+file in it is gone, can no longer be opened or has another header by then, or
+is in another encoding and was changed, that table fails instead, with a
+message that names the file. An \code{arrow::RecordBatchReader} cannot
+be told apart, so what it delivers is checked as it comes.
 
 \describe{
 \item{\code{DTAtools.stream_block_size}}{Bytes per Arrow read block on a
@@ -362,7 +366,7 @@ table held in memory.}
 decidable from the column names alone. \code{"scan"} preserves existing
 behaviour and reports the absence once per row -- which on a 60 GB table
 means reading all of it to restate one fact hundreds of millions of
-times. \code{"stop"} reports it structurally and reads nothing; the
+times. \code{"stop"} reports it structurally and checks no row; the
 result carries a \code{structural_only} attribute so no reader mistakes
 it for a verdict on the rows. Falls back to scanning when the columns
 cannot be determined without consuming the table.
