@@ -981,4 +981,10 @@ test_that("OQ-RULE-074 | a nested sequence in a rule is read as the flat list of
     2L,
     ro_selected("in", list(factor(c("A", "B"))), c("A", "B", "1", "2"))
   )
+  # 20089 is the day count stored behind 2025-01-01.
+  qa_step(
+    "a date in a list is compared as its text, not its day count",
+    1L,
+    ro_selected("in", list(as.Date("2025-01-01")), c("2025-01-01", "20089"))
+  )
 })

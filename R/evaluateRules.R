@@ -923,7 +923,8 @@ dta_normalize_conditions <- function(conditions, arg = "condition") {
 #'
 #' A nested sequence, such as a YAML alias inside a list, is its entries: the
 #' operand is returned as the flat list, so that the evaluation, the linter, the
-#' rule text and an export all read it alike. A `~` in a list counts as a value.
+#' rule text and an export all read it alike. A list of one entry, except one
+#' `NA`, is that entry. A `~` in a list counts as a value.
 #'
 #' Unknown operators are left to [dta_condition_mask()], which already aborts
 #' on them with the list of supported ones.

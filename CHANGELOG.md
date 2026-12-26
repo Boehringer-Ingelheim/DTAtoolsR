@@ -169,10 +169,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   accepts a missing value and `not_in: [A, []]` now passes one (write `~` for a
   missing value), and `in: [[]]` is refused.
 - A list of one entry in a rule is read as that entry, as YAML reads `[x]`; a
-  JSON specification, or a list built in R, kept the list.
-  `not_equals: ["UNK"]` on a numeric column reported every row, and
-  `empty: [true]` was read as `empty: false`, so filled cells passed and empty
-  ones failed.
+  JSON specification, or a list built in R, kept the list (a list of one `NA`,
+  which only R code builds, still does). `not_equals: ["UNK"]` on a numeric
+  column reported every row, and `empty: [true]` was read as `empty: false`, so
+  filled cells passed and empty ones failed.
 - A factor, date or date-time in a rule built in R was compared with a text
   column by the number stored behind it, when it stood in a list (a date-time
   vector too), so `in` accepted a day count and rejected the date itself. It is
