@@ -808,7 +808,7 @@ requirements:
       shiny::testServer cannot deliver one, so that binding rests on the
       developer suite's wiring and Shiny-contract tests
       (tests/testthat/test-shinyapp-upload-guard.R) and on a browser run, not on
-      this suite. This requirement is verified here for the value itself.
+      this suite (LIM-122). This requirement is verified here for the value itself.
 
   # ---- the two type systems in the application (data_types.default) ----------
   #

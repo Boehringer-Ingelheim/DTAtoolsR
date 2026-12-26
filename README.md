@@ -181,6 +181,9 @@ DTA                              ← top-level agreement container
 ├── metadata                     ← title, version, receiver/supplier
 |   (DTAMetaData)                     contacts, transmission schedule, ..
 │
+├── containers                   ← delivery archives named once, which
+|   (list of DTAContainer)            file entries refer to by id
+│
 └── datasets (named list of DTADataSet)  ← one or more datasets per DTS
     │
     ├── DTADataSetTabular        ← tabular data: for tables with
@@ -1161,7 +1164,7 @@ Column specifications can contain:
 - `id`: (mandatory) the column identifier
 - `label`: (optional) a human-readable label
 - `description`: (optional) free-text description
-- `type`: (mandatory) the type, always written with the name of its type
+- `type`: (optional) the type, always written with the name of its type
   system in front. The `SAS` types are `SAS Char`, `SAS Num`, `SAS Int`,
   `SAS Date`, `SAS Time`, and `SAS DateTime`; the `R` types are `R character`,
   `R numeric`, `R integer`, `R logical`, `R Date`, `R POSIXct`, and `R hms`
@@ -1176,9 +1179,10 @@ Column specifications can contain:
   format such as `SAS 10.` or `SAS $10.` on a `SAS` column, or an R date/time
   format such as `R %d/%m/%Y` on `R Date`, `R POSIXct` and `R hms`. Values
   must fit the declared format; `BEST` formats are not enforced.
-- `length`: (optional) maximum character length
-- `nullable`: (mandatory) whether the column may be empty (`true`/`false` or
-  `Yes`/`No`)
+- `length`: (optional) maximum character length; needs a `type` or a `format`,
+  whose prefix names the type system
+- `nullable`: (optional) whether the column may be empty (`true`/`false` or
+  `Yes`/`No`). Set it explicitly: when it is left out, missing values fail
 - `pattern`: (optional) a regex the values must match; it may contain a date
   mask such as `<<yyyy-MM-dd>>` (see "Date masks in patterns" in
   [`DTA_YAML_GUIDE.md`](DTA_YAML_GUIDE.md))
@@ -1698,6 +1702,9 @@ directly in vectorised R.
 | `DTAFileSAS7BDAT`         | SAS dataset (`.sas7bdat`) handler, read via haven, in memory only |
 | `DTAFileXPT`              | SAS transport (`.xpt`) handler, one dataset, read via haven, in memory only |
 | `DTAFileAny`              | Handler for a file that is never parsed; optional `extensions` |
+| `DTAFile`, `DTAFileTabular` | Base classes of the file handlers                          |
+| `DTARule`                 | Base class of the rules                                     |
+| `DTAColumnSpecStructure`  | Type, format and length of a column; built as `DTAColumnSpecStructureSAS` or `DTAColumnSpecStructureR` |
 
 ### Key Functions
 
@@ -1707,10 +1714,13 @@ directly in vectorised R.
 | `read_dataset_from_yaml(file)` | Load a single, self-contained dataset definition from YAML |
 | `import_specs_from_yaml(file)`| Load bare column specs + rules from a standalone YAML      |
 | `columns_specs_from_word(file)`| Import column specs from a Word table                     |
-| `load_file(dta, dataset, file, stream)`| Read a data file into a dataset using its YAML-defined handler; `stream` keeps it lazy instead |
+| `load_file(x, dataset, file, stream)`| Read a data file into a dataset using its YAML-defined handler; `stream` keeps it lazy instead |
 | `load_delivery(x, files, stream, on_error, exdir, route, datasets)` | Load loose files, `.zip` archives and SAS transport libraries into the datasets whose entries match them; `route` settles an ambiguous file, `datasets` restricts the load to chosen datasets |
-| `read_file(handler, file)`     | Read a file using a file handler (`DTAFileCSV`, etc.)       |
-| `open_file(handler, file)`     | Open a file lazily as an Arrow `Dataset` (the counterpart of `read_file()`) |
+| `container_assignments(x)`     | List where every file entry must arrive: its container, or none |
+| `container_findings(x)`        | List the files not verified inside their container          |
+| `file_name_conflicts(x)`       | Find file entries of different datasets that could match the same file |
+| `read_file(x, file)`     | Read a file using the file handler `x` (`DTAFileCSV`, etc.)       |
+| `open_file(x, file)`     | Open a file lazily, using the file handler `x`, as an Arrow `Dataset` (the counterpart of `read_file()`) |
 | `check(x, force, persist, quiet, batch_rows, max_errors, …)` | Validate all datasets/tables; returns the updated object |
 | `validate_file_stream(specs, path, …)` | Validate a delimited file by scanning it, without loading it |
 | `cache_as_parquet(specs, path, …)` | Rewrite a delimited file as Parquet for repeated validation (measure first) |
@@ -1731,17 +1741,45 @@ directly in vectorised R.
 | `rules(x)`                     | List of DTARule objects from a collection or dataset          |
 | `metadata(x)`                  | DTAMetaData from a DTA object                                |
 | `write_table_to_file(...)`     | Write a table to disk (TSV/CSV, gzip, MD5)                   |
-| `write_columns_to_yaml(x, file)` | Serialise specs to YAML                                    |
-| `write_columns_to_json(x, file)` | Serialise specs to JSON                                    |
+| `write_columns_to_yaml(columns, file)` | Serialise specs to YAML                                    |
+| `write_columns_to_json(columns, file)` | Serialise specs to JSON                                    |
 | `write_dta(x, file, format)`   | Write the whole DTA as a document (docx, pdf, md)            |
 | `write_validation_report(x, file, max_repeats, …)` | Write a standalone, self-contained HTML validation report |
 | `dta_pdf_backend()`            | Report the DOCX-to-PDF backend this machine will use, or NULL |
 | `export_with_template(dta, template, output)` | Fill a user-authored Word template from a DTA |
-| `dta_template_placeholders(x)` | List the `{PLACEHOLDER}` tokens a Word template can use, or resolve them for a DTA |
-| `export_specs_table(x, file)`  | Export spec table to Word                                    |
-| `export_column_value_table(x, file, id)` | Export a column's allowed values to Word           |
+| `dta_template_placeholders(dta)` | List the `{PLACEHOLDER}` tokens a Word template can use, or resolve them for a DTA |
+| `export_specs_table(DTAColumnSpecCollection, file)`  | Export spec table to Word                                    |
+| `export_column_value_table(DTAColumnSpecCollection, file, id)` | Export a column's allowed values to Word           |
 | `as_json_schema(x)`            | Convert specs to a JSON Schema string                        |
 | `run_dta_app()`                | Launch the bundled Shiny application                         |
+
+Further exported helpers:
+
+| Function | Purpose |
+|---|---|
+| `dta_from_list(x)`, `dta_dataset_from_list(x)` | Build a DTA, or a dataset, from an already parsed list such as `yaml::read_yaml()` returns |
+| `specs_from_list(columns, rules)`, `dta_file_handlers_from_list(files)` | Build the column specs, or the file handlers of a dataset, from such a list |
+| `import_specs_from_json(file)` | Read the specs back from a file written by `write_columns_to_json()` |
+| `apply_rules(rules, df)`, `validate_rules(DTAColumnSpecCollection, table)` | Run rules on a data frame without a dataset: `apply_rules()` returns the results, `validate_rules()` aborts when a rule fails |
+| `rule_check_col_condition(rule, df)`, `rule_check_range(rule, df)`, `rule_check_unique(rule, df)`, `rule_check_group_condition(rule, df)` | Check one rule of that type on a data frame |
+| `validate_table(specs, table)` | Check a data frame against column specs without a dataset |
+| `collect_full_errors(details, axis)` | All error rows of a validation result, including those a streamed check wrote to disk beyond `max_errors` |
+| `lint_dta(x)` | List every problem of a specification in one pass instead of stopping at the first |
+| `write_dataset_metadata(x, file)`, alias `write_file_specification()` | Write the specification of one dataset as `docx`, `pdf` or `md` |
+| `validation_benchmark(x)` | Metrics of a `check()` on a DTA, or of a `validate_file_stream()` call, made with `benchmark = TRUE` |
+| `set_dta_compute_threads(n)` | Report or set the thread count of arrow's compute kernels |
+| `validate_transmission_dates(x)` | Check the transfer dates of `metadata(dta)`; returns `is_valid` and `messages` |
+| `get_transmission_dates(x)`, `get_version_history_df(x)`, `get_receiver_reviewers(x)`, `get_authorized_for_corrections(x)` | Read the transfer dates, the version history and the contacts from `metadata(dta)` |
+| `columns(x)`, `files(x)`, `labels(object)` | The column specs, the file entries and the table names of a dataset |
+| `matches_filename(x, …)`, `min_number_of_files(x)`, `max_number_of_files(x)` | Whether a file name fits a file entry, and how many files are expected |
+| `print(x)`, `print_info(x)`, `print_short_info(x)` | Print an object as a summary, in full, or in short form |
+| `column_preview(x)`, `rule_preview(x)` | The first and last column or rule ids of a specification, as one string |
+| `get_arrow_type(x)`, `as_json_schema_type(x)`, `as_json_schema_length(x)` | The Arrow type, JSON Schema type and maximum length of a column |
+| `DTADataSetFactory()`, `DTAFileFactory()`, `DTARuleFactory()`, `DTAColumnSpecStructureFactory()` | Construct the class that a `type` names |
+| `read_file_execution(x, …)`, `open_file_execution(x, …)` | The part of `read_file()` and `open_file()` that differs by file handler class; only the CSV, TSV and delimited handlers can open a file lazily |
+| `create_template_repo(path)`, `validate_template(path)`, `lint_template_repo(path)`, `write_template_guide(path, dir)` | Create, check and document a template library |
+| `run_qualification(output_dir)`, `qualification_requirements(area)` | Qualify the installed package, and list the requirements that are verified |
+| `create_example_DTA()` and the other `create_example_*()` functions | Build small example objects |
 
 ### Manually defining specs
 

@@ -31,7 +31,7 @@ test_that("OQ-SPEC-059 | a column id may hold spaces between characters and is c
   # a row, and every id that has no whitespace at all.
   accepted <- c(
     "Subject ID", "Visit Date (UTC)", "Dose mg/kg", "Subject  ID", "%Change",
-    "{id}", "Length 5\"", "O'Brien", "Wt. (kg)", "SUBJID"
+    "{id}", "Length 5\"", "O'Brien", "Wt. (kg)", "Sample #1", "SUBJID"
   )
   qa_step(
     "each id is carried unchanged by the column specification",
@@ -44,7 +44,7 @@ test_that("OQ-SPEC-059 | a column id may hold spaces between characters and is c
 
   # REQ-SPEC-033: carried through write_columns_to_yaml() and
   # import_specs_from_yaml(). Ids YAML would misread unquoted (%Change, {id},
-  # " #") are the ones a writer can get wrong.
+  # Sample #1) are the ones a writer can get wrong.
   path <- file.path(qa_tempdir(), "spaced_ids.yaml")
   write_columns_to_yaml(coll, file = path)
   back <- import_specs_from_yaml(path)

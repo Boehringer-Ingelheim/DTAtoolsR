@@ -121,11 +121,24 @@ if (length(missing) > 0L) {
   quit(status = 1)
 }
 
+if (!check_only) {
+  # Normalise every VISITED file, not just the ones styler reports as changed.
+  # A file that is already correctly styled but happens to hold CRLF is never
+  # rewritten by styler -- it compares the parsed text, which carries no line
+  # endings, finds it identical and skips the write -- so a `changed`-only
+  # filter would walk straight past exactly the file that needs fixing.
+  normalised <- vapply(visited$file, normalise_eol, logical(1L), USE.NAMES = FALSE)
+}
+
+# NA means styler could not process the file at all, so nothing is known about
+# its style: fail, in both modes. The files styler did rewrite are normalised by
+# now.
+unread <- visited$file[is.na(visited$changed)]
+if (length(unread) > 0L) {
+  cat(sprintf("::error file=%s::styler could not process this file\n", unread), sep = "")
+}
+
 if (check_only) {
-  # NA means styler could not process the file at all; it has already warned
-  # about it by name. Not treated as a style violation, because dry = "fail"
-  # did not treat it as one either and this change is not the place to widen
-  # what the check rejects.
   unstyled <- visited$file[which(visited$changed)]
   if (length(unstyled) > 0L) {
     cat("\n")
@@ -135,18 +148,13 @@ if (check_only) {
       " 'Rscript .github/scripts/style.R' locally and commit the result.\n",
       sep = ""
     )
-    quit(status = 1L)
   }
+  if (length(unstyled) + length(unread) > 0L) quit(status = 1L)
   cat(sprintf("styler: %d file(s) checked, all styled\n", nrow(visited)))
 } else {
-  # Normalise every VISITED file, not just the ones styler reports as changed.
-  # A file that is already correctly styled but happens to hold CRLF is never
-  # rewritten by styler -- it compares the parsed text, which carries no line
-  # endings, finds it identical and skips the write -- so a `changed`-only
-  # filter would walk straight past exactly the file that needs fixing.
-  normalised <- vapply(visited$file, normalise_eol, logical(1L), USE.NAMES = FALSE)
   cat(sprintf(
     "styler: %d file(s) visited, %d restyled, %d line ending(s) normalised to LF\n",
     nrow(visited), sum(visited$changed, na.rm = TRUE), sum(normalised)
   ))
+  if (length(unread) > 0L) quit(status = 1L)
 }

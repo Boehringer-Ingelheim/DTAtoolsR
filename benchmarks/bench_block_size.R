@@ -37,6 +37,7 @@
 #   Rscript benchmarks/bench_block_size.R
 #   Rscript benchmarks/bench_block_size.R --rows 2000000 --cols 60
 #   Rscript benchmarks/bench_block_size.R --blocks 1,4,8,16 --reps 5
+#   Rscript benchmarks/bench_block_size.R --rows 50000 --out benchmarks/block_size_test.csv
 #
 # The `--cols` sweep is worth running before trusting the default on a wide
 # delivery: rows per batch is about the block divided by the width of a row, so
@@ -58,6 +59,7 @@ n_cols <- as.integer(arg_value("--cols", "20"))
 batch_rows <- as.integer(arg_value("--batch", "131072"))
 blocks_mib <- as.numeric(strsplit(arg_value("--blocks", "1,2,4,8,16,32,64"), ",")[[1]])
 reps <- as.integer(arg_value("--reps", "3"))
+out_path <- arg_value("--out", "benchmarks/block_size.csv")
 fixture <- arg_value("--file", file.path(tempdir(), sprintf("block_bench_%d_%d.csv", n_rows, n_cols)))
 
 # ---- fixture -----------------------------------------------------------------
@@ -418,6 +420,6 @@ message("adds to the process peak -- read together with arrow_pool_mb. Elapsed")
 message("time saturates long before memory does, so the largest block that is")
 message("still faster is rarely the one worth defaulting to.")
 
-utils::write.csv(results, file.path("benchmarks", "block_size.csv"), row.names = FALSE)
+utils::write.csv(results, out_path, row.names = FALSE)
 message("")
-message("wrote benchmarks/block_size.csv")
+message("wrote ", out_path)

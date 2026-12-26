@@ -29,7 +29,7 @@ sl_has_code <- function(msg, code) {
   !is.null(msg) && grepl(code, msg, fixed = TRUE)
 }
 
-sl_codes <- c(
+sl_contradictions <- c(
   "rule_id_duplicate", "rule_column_undeclared", "rule_range_non_numeric",
   "rule_condition_value_outside_values"
 )
@@ -94,8 +94,8 @@ test_that("OQ-SPEC-049 | a collection whose rules contradict its columns is refu
   msg <- sl_refusal(DTAColumnSpecCollection(columns = sl_columns(), rules = all_four))
   qa_step(
     "all four contradictions in one collection are named in the one refusal",
-    setNames(rep(TRUE, 4), sl_codes),
-    vapply(sl_codes, function(code) sl_has_code(msg, paste0("(", code, ")")), logical(1))
+    setNames(rep(TRUE, 4), sl_contradictions),
+    vapply(sl_contradictions, function(code) sl_has_code(msg, paste0("(", code, ")")), logical(1))
   )
 })
 
@@ -292,8 +292,7 @@ test_that("OQ-SPEC-052 | each remaining code is reported alone, at its severity 
 })
 
 test_that("OQ-SPEC-053 | a clean specification lints with zero rows | REQ-SPEC-028", {
-  path <- system.file("extdata", "clinical_dta.yaml", package = "DTAtools")
-  if (!nzchar(path)) testthat::skip("bundled example not installed: clinical_dta.yaml")
+  path <- qa_example_path("clinical_dta.yaml")
 
   out <- lint_dta(path)
   qa_step("the bundled clinical specification has no findings", 0L, nrow(out))
@@ -335,8 +334,8 @@ test_that("OQ-SPEC-054 | strict mode and the readers abort with every error and 
   msg <- if (inherits(got, "condition")) conditionMessage(got) else ""
   qa_step(
     "and the message names all four codes",
-    setNames(rep(TRUE, 4), sl_codes),
-    vapply(sl_codes, function(code) grepl(code, msg, fixed = TRUE), logical(1))
+    setNames(rep(TRUE, 4), sl_contradictions),
+    vapply(sl_contradictions, function(code) grepl(code, msg, fixed = TRUE), logical(1))
   )
 
   # import_specs_from_yaml() reads columns as a mapping keyed by id.

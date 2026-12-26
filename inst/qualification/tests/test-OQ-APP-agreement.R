@@ -100,6 +100,15 @@ test_that("OQ-APP-030 | ordered agreement section editing is safe and renders pl
   app <- qapp_skip_unless_app_installed()
   qapp_clean_session_files()
 
+  errors <- character()
+  testthat::local_mocked_bindings(
+    showNotification = function(ui, type = "default", ...) {
+      if (identical(type, "error")) errors <<- c(errors, as.character(ui))
+      invisible(NULL)
+    },
+    .package = "shiny"
+  )
+
   shiny::testServer(app, {
     session$setInputs(dta_file = qapp_file_input("clinical_dta.yaml"))
     qapp_enter_edit_mode(session)
@@ -148,14 +157,7 @@ test_that("OQ-APP-030 | ordered agreement section editing is safe and renders pl
       )
     )
 
-    errors <- character()
-    testthat::local_mocked_bindings(
-      showNotification = function(ui, type = "default", ...) {
-        if (identical(type, "error")) errors <<- c(errors, as.character(ui))
-        invisible(NULL)
-      },
-      .package = "shiny"
-    )
+    errors <<- character()
     saved_document <- rv$dta
     session$setInputs(agreement_add = 3)
     session$setInputs(agreement_id = "invalid id", agreement_title = "Title", agreement_text = "Draft")

@@ -7,11 +7,7 @@
 # way round but only if it is written down.
 
 sa_transfer <- function() {
-  path <- system.file("extdata", "clinical_dta.yaml", package = "DTAtools")
-  if (!nzchar(path)) {
-    testthat::skip("the bundled example specification is not installed")
-  }
-  read_dta_from_yaml(path)
+  read_dta_from_yaml(qa_example_path("clinical_dta.yaml"))
 }
 
 sa_loaded <- function() {

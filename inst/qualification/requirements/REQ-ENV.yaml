@@ -126,6 +126,9 @@ requirements:
     category: functional
     covers: [set_dta_compute_threads]
     source: R/arrowCompute.R:191 set_dta_compute_threads()
+    notes: >
+      REQ-STREAM-016 repeats this and adds that the thread count does not
+      change a verdict.
 
   - id: REQ-ENV-012
     text: >
@@ -148,6 +151,9 @@ requirements:
     category: functional
     covers: [create_example_DTA, create_example_DTAColumnSpec, create_example_DTAColumnSpecCollection, create_example_DTADataSetTabular, create_example_DTAFileCSV, create_example_DTAFileTSV, create_example_DTAMetaData, create_example_DTARuleColCondition, create_example_DTARuleColRange, create_example_DTARuleColUnique]
     source: inst/qualification/requirements/_api.yaml create_example_* exports
+    notes: >
+      The same behaviour as REQ-SPEC-023. Here it is evidence that this
+      installation works (IQ); there it is evidence that the help examples do.
 
   - id: REQ-ENV-014
     text: >

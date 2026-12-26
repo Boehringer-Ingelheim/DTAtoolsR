@@ -17,6 +17,8 @@ renv/library
 renv/staging
 renv/settings.json
 .Renviron
+# At any depth on purpose: an exported or template document can carry real names
+# and contacts, so it must not show up as addable anywhere.
 *docx
 # Keep the bundled Word templates: the numbered reference template used by the built-in
 # write_dta() DOCX/PDF writer (a required package asset, not a scratch export).

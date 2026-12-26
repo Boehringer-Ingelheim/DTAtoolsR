@@ -212,6 +212,9 @@ requirements:
     category: functional
     covers: [set_dta_compute_threads]
     source: R/arrowCompute.R set_dta_compute_threads()
+    notes: >
+      The reporting and restoring half is also required of the installation
+      stage, by REQ-ENV-011.
 
   - id: REQ-STREAM-017
     text: >

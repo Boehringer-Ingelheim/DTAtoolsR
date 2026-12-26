@@ -905,6 +905,7 @@ test_that("a restored dataset whose table is gone is pending again, and the user
   clean_session_file()
   ct_clean_autosave()
   spec <- ct_spec()
+  ae <- cont_write("ae.csv", CONT_AE_CSV)
   id <- paste0(strrep("4", 31), "b")
   ct_notes()
   tables <- NULL
@@ -912,7 +913,7 @@ test_that("a restored dataset whose table is gone is pending again, and the user
   shiny::testServer(app_server_dir(), {
     session$setInputs(dta_client_id = id)
     session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
-    session$setInputs(up_1_1 = ct_fi(cont_write("ae.csv", CONT_AE_CSV), "ae.csv"))
+    session$setInputs(up_1_1 = ct_fi(ae, "ae.csv"))
     session$setInputs(check_all = 1)
     expect_false(identical(rv$status[["ae"]], "pending"))
     rds <- list.files(tempdir(), "^dtatools_app_session.*[.]rds$", full.names = TRUE)
@@ -937,13 +938,14 @@ test_that("a restore refuses a snapshot saved by another version of the package"
   clean_session_file()
   ct_clean_autosave()
   spec <- ct_spec()
+  ae <- cont_write("ae.csv", CONT_AE_CSV)
   id <- strrep("6", 32)
   ct_notes()
 
   shiny::testServer(app_server_dir(), {
     session$setInputs(dta_client_id = id)
     session$setInputs(dta_file = ct_fi(spec, "spec.yaml"))
-    session$setInputs(up_1_1 = ct_fi(cont_write("ae.csv", CONT_AE_CSV), "ae.csv"))
+    session$setInputs(up_1_1 = ct_fi(ae, "ae.csv"))
     session$close()
   })
   f <- list.files(tempdir(), "^dtatools_app_session.*[.]rds$", full.names = TRUE)
