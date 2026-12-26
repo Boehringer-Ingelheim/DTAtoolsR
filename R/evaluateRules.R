@@ -544,7 +544,10 @@ dta_equality_bound <- function(x, value) {
     # A number meets text as `pattern` matches it: R's own coercion writes the
     # double 100000 as "1e+05", which no cell holds.
     if (is.character(x) || is.factor(x)) {
-      as_written <- function(v) if (is.numeric(v)) dta_numeric_text(v) else v
+      # A factor or a date is its text, not the number stored behind it.
+      as_written <- function(v) {
+        if (is.numeric(v)) dta_numeric_text(v) else if (is.object(v)) as.character(v) else v
+      }
       return(if (is.list(value)) lapply(value, as_written) else as_written(value))
     }
     return(value)
@@ -957,7 +960,10 @@ dta_check_condition_arity <- function(conditions, arg = "condition") {
     for (operator in names(clause)) {
       value <- clause[[operator]]
       # A member that is not one value or a `~`: a sequence, or an empty vector.
-      if (is.list(value) && any(vapply(value, function(m) is.list(m) || (length(m) != 1L && !is.null(m)), logical(1)))) {
+      # A list of one entry is that entry: YAML reads [x] so, JSON does not. A
+      # list of one NA, which neither file gives, stays: on text it is "NA".
+      if (is.list(value) && ((length(value) == 1L && !isTRUE(is.na(value[[1]]))) ||
+        any(vapply(value, function(m) is.list(m) || (length(m) != 1L && !is.null(m)), logical(1))))) {
         value <- dta_flat_members(value)
         # YAML gives a flat list written of one type as a vector: so here.
         if (all(lengths(value) == 1L) && !any(vapply(value, is.object, logical(1))) &&
@@ -1124,8 +1130,7 @@ dta_condition_mask <- function(column_name, operator, value, x, converted = NULL
         empty_mask <- is.na(x_chr) | trimws(x_chr) == ""
       }
 
-      # JSON writes [true] as a list.
-      if (isTRUE(unlist(value))) empty_mask else !empty_mask
+      if (isTRUE(value)) empty_mask else !empty_mask
     },
     cli::cli_abort(c(
       "Unsupported condition operator {.val {operator}} for column {.field {column_name}}.",

@@ -970,4 +970,15 @@ test_that("OQ-RULE-074 | a nested sequence in a rule is read as the flat list of
   # Counted as the flat list: two values, where one is taken.
   two <- tryCatch(ro_rule("equals", list("A", NULL)), error = function(e) e)
   qa_check("equals [A, ~] is refused", inherits(two, "dta_condition_arity_error"))
+
+  qa_step(
+    "a list of one, as JSON holds [UNK]: not_equals excludes no number",
+    3L,
+    ro_selected("not_equals", list("UNK"), c(1, 2, 5))
+  )
+  qa_step(
+    "factors in a list are compared by their labels, not their level codes",
+    2L,
+    ro_selected("in", list(factor(c("A", "B"))), c("A", "B", "1", "2"))
+  )
 })

@@ -125,13 +125,110 @@ test_that("a nested list is stored as the flat list is", {
   for (case in list(
     c("SAS Num", "[1, 5]", "[[1, 5]]"), c("R logical", "[true, false]", "[[true], false]"),
     c("R logical", "[.na, true]", "[[.na], true]"), c("SAS Char", "[.na, .na]", "[[.na, .na]]"),
-    c("SAS Char", "[A, B]", "[[A], [B]]"), c("SAS Char", "[1, A]", "[[1], A]")
+    c("SAS Char", "[A, B]", "[[A], [B]]"), c("SAS Char", "[1, A]", "[[1], A]"),
+    # A mapping's key is no part of its entry.
+    c("SAS Char", "[A, 1]", "[{a: A}, 1]")
   )) {
     stored <- function(members) yaml_rules(paste0("{in: ", members, "}"), case[[1]])@rules[[1]]@then
     expect_identical(stored(case[[3]]), stored(case[[2]]), info = case[[3]])
   }
   # An empty sequence holds no entry, so it is no missing one.
   expect_identical(passes(yaml_rules("{in: [A, []]}"), c("A", NA)), c(TRUE, FALSE))
+})
+
+test_that("a JSON list of one entry is read as YAML reads it", {
+  json_rules <- function(then, type) {
+    path <- withr::local_tempfile(fileext = ".json")
+    writeLines(paste0(
+      '{"columns": [{"id": "A", "type": "', type, '", "nullable": true}, {"id": "B", "type": "SAS Char"}], ',
+      '"rules": [{"id": "r", "type": "col_condition", "condition": {"B": {"equals": "y"}}, ',
+      '"then": {"A": ', then, "}}]}"
+    ), path)
+    suppressWarnings(import_specs_from_json(path))
+  }
+  cases <- c(
+    lapply(c("equals", "equal", "not_equals", "not_equal", "in", "not_in", "pattern"), function(op) {
+      c("SAS Char", op, '"A"')
+    }),
+    lapply(c("greater", "less", "greater_equal", "less_equal", "min", "max"), function(op) c("SAS Num", op, "1")),
+    list(c("SAS Num", "not_equals", '"UNK"'), c("SAS Char", "empty", "true"))
+  )
+  for (case in cases) {
+    then <- paste0("[", case[[3]], "]")
+    expect_identical(
+      json_rules(paste0('{"', case[[2]], '": ', then, "}"), case[[1]])@rules[[1]]@then,
+      yaml_rules(paste0("{", case[[2]], ": ", then, "}"), case[[1]])@rules[[1]]@then,
+      info = paste(case, collapse = " ")
+    )
+  }
+  # "UNK" is no number, so every number differs from it.
+  expect_identical(passes(json_rules('{"not_equals": ["UNK"]}', "SAS Num"), c(1, 2)), c(TRUE, TRUE))
+})
+
+test_that("a factor, a date and a time in a list are compared as their text", {
+  mask <- function(operator, value, cells) {
+    rule <- DTARuleColCondition(
+      id = "r", condition = list(A = list(empty = FALSE)),
+      then = list(A = stats::setNames(list(value), operator))
+    )
+    evaluate_conditions(rule@then, data.frame(A = cells))
+  }
+  days <- as.Date(c("2025-01-01", "2025-01-02"))
+  times <- as.POSIXct("2025-01-01 10:00:00", tz = "UTC") + 0:1
+  local_times <- as.POSIXlt(times)
+  # The third cell is what is stored behind the first value: level code, day
+  # count since 1970, seconds since 1970.
+  kinds <- list(
+    factor = list(
+      cells = c("A", "B", "1", "x"),
+      forms = list(list(factor(c("A", "B"))), list(factor("A"), factor("B")), factor(c("A", "B")))
+    ),
+    Date = list(
+      cells = c("2025-01-01", "2025-01-02", "20089", "x"),
+      forms = list(list(days), list(days[1], days[2]), days)
+    ),
+    POSIXct = list(
+      cells = c("2025-01-01 10:00:00", "2025-01-01 10:00:01", "1735725600", "x"),
+      forms = list(list(times), list(times[1], times[2]), times)
+    ),
+    POSIXlt = list(
+      cells = c("2025-01-01 10:00:00", "2025-01-01 10:00:01", "1735725600", "x"),
+      forms = list(list(local_times), list(local_times[1], local_times[2]), local_times)
+    )
+  )
+  for (kind in names(kinds)) {
+    for (i in seq_along(kinds[[kind]]$forms)) {
+      operand <- kinds[[kind]]$forms[[i]]
+      info <- paste(kind, i)
+      expect_identical(mask("in", operand, kinds[[kind]]$cells), c(TRUE, TRUE, FALSE, FALSE), info = info)
+      expect_identical(mask("not_in", operand, kinds[[kind]]$cells), c(FALSE, FALSE, TRUE, TRUE), info = info)
+    }
+  }
+})
+
+test_that("an in list longer than an R name loads", {
+  # 1,000 codes of nine bytes pass the 10,000 bytes a name may hold.
+  for (n in c(1000, 10000)) {
+    codes <- paste0("CODE", 10000 + seq_len(n))
+    specs <- yaml_rules(paste0("{in: [", paste(codes, collapse = ", "), "]}"))
+    expect_identical(passes(specs, c(codes[[1]], codes[[n]], "x")), c(TRUE, TRUE, FALSE), info = n)
+  }
+  numbers <- yaml_rules(paste0("{in: [", paste(100000 + 1:1500, collapse = ", "), "]}"), "SAS Num")
+  expect_identical(passes(numbers, c(100001, 101500, 1)), c(TRUE, TRUE, FALSE))
+})
+
+test_that("the lint compares a number with the values in all its digits", {
+  found <- function(equals) {
+    lint_dta(list(
+      columns = list(list(id = "A", type = "SAS Num", values = c(0.1 + 0.2, 1))),
+      rules = list(list(
+        id = "r", type = "col_condition",
+        condition = list(A = list(empty = FALSE)), then = list(A = list(equals = equals))
+      ))
+    ))$code
+  }
+  expect_false("rule_condition_value_outside_values" %in% found("0.30000000000000004"))
+  expect_true("rule_condition_value_outside_values" %in% found("0.3"))
 })
 
 test_that("empty: [true], as JSON holds it, is empty: true", {
@@ -159,6 +256,18 @@ test_that("a clause assigned after construction is exported and described flat",
   cells <- c("7", "NA", NA)
   expect_identical(passes(specs, cells), c(TRUE, TRUE, FALSE))
   expect_identical(passes(import_specs_from_json(json), cells), c(TRUE, TRUE, FALSE))
+
+  # The condition of a column rule and a group rule are exported flat too.
+  rule@condition <- list(B = list(`in` = list(c("y", "z"))))
+  expect_identical(as.list(rule)$condition, list(B = list(`in` = c("y", "z"))))
+  group <- DTARuleFactory("g", "group_condition",
+    group_by = "B",
+    conditions = list(p = list(A = list(`in` = c("A", "B"))), q = list(B = list(equals = "y"))),
+    constraints = list(list(type = "mutually_exclusive", left = "p", right = "q"))
+  )
+  assigned <- group
+  assigned@conditions <- list(p = list(A = list(`in` = list(c("A", "B")))), q = list(B = list(equals = "y")))
+  expect_identical(as.list(assigned), as.list(group))
 })
 
 test_that("an operand is counted as its flat list", {

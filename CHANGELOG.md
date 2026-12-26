@@ -166,9 +166,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `range: [{a: 1}, 2]` and `greater: [{a: 1}]` are evaluated with 1 where every
   row was reported. A `~` in a nested list is a missing entry, as in a flat
   one. An empty sequence inside a list holds no entry: `in: [A, []]` no longer
-  accepts a missing value (write `~` for that), and `in: [[]]` is refused.
-- `empty: [true]` in a JSON specification, or a list built in R, was read as
-  `empty: false`, so filled cells passed and empty ones failed.
+  accepts a missing value and `not_in: [A, []]` now passes one (write `~` for a
+  missing value), and `in: [[]]` is refused.
+- A list of one entry in a rule is read as that entry, as YAML reads `[x]`; a
+  JSON specification, or a list built in R, kept the list.
+  `not_equals: ["UNK"]` on a numeric column reported every row, and
+  `empty: [true]` was read as `empty: false`, so filled cells passed and empty
+  ones failed.
+- A factor, date or date-time in a rule built in R was compared with a text
+  column by the number stored behind it, when it stood in a list (a date-time
+  vector too), so `in` accepted a day count and rejected the date itself. It is
+  compared as its text.
+- An `in` list of more than 10,000 bytes, about 1,000 nine-character codes,
+  stopped the loading of the specification with a plain R error.
+- The linter refused an operand that stands in the column's `values`, such as
+  `equals: "0.30000000000000004"`, because it compared 15 digits.
 - An operator that takes one value, or `range`, counts a `~` as a value.
   `equals: [A, ~]` was taken for one value and then compared with both in turn,
   so its verdict depended on the order of the rows; it is now refused
