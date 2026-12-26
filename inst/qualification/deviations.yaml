@@ -1926,7 +1926,7 @@ limitations:
 
   - id: LIM-039
     title: A number that R's parser misread is written as the text of the double it holds, and the readers of text can disagree
-    affects: [REQ-EXPORT-052, REQ-EXPORT-019, REQ-REPORT-020]
+    affects: [REQ-EXPORT-052, REQ-EXPORT-019, REQ-REPORT-020, REQ-RULE-002, REQ-RULE-003, REQ-RULE-004]
     reference: >
       R/columnSpecChecks.R (dta_display_number); R/DTAColumnSpecCollection-class.R
       (columns_specs_from_word); tests/test-OQ-EXPORT-documents.R (OQ-EXPORT-088);
@@ -1963,13 +1963,23 @@ limitations:
       specification permitting 8.590808 reports a finding for a CSV cell
       8.590808 on Windows (also before this change), a Word table permitting it
       does not, and the Word table reports one for an XPT file holding the
-      correctly rounded double. The steps pin the writer's half of the first
-      effect only: they build the neighbour by arithmetic (the correctly
+      correctly rounded double. In a rule the disagreement can pass wrong data:
+      on Windows, a YAML condition equals: 8.590808 or in: [8.590808] does not
+      select the CSV cell 8.590808, so its then is not checked for that row,
+      and min or greater_equal 8.590808 treats the cell as below the bound.
+      The steps pin the writer's half of the first effect only: they build the neighbour by arithmetic (the correctly
       rounded double minus 2^-49), so they hold on every platform, and no step
       observes the parser. The second effect depends on the machine's parser
       and is not pinned. The package has no switch for the reader. When a
       correctly rounded reader of data files lands, LIM-039 is closed by hand,
       and the steps stay as writer steps.
+      On macOS arm64, where R's long double is a plain double, as.numeric()
+      misses by more on long texts. A data cell, or an operand compared with
+      one, that writes a whole number from 2^53 to 2^64 in plain digits is read
+      again by a correctly rounded reader, as is the largest finite double. Any
+      other long spelling (a fraction, an exponent, a number past 2^64) keeps
+      as.numeric()'s reading there, so a specification listing the number can
+      reject such a cell. Not measured on that platform.
 
   - id: LIM-040
     title: A declared column that is absent from the table is reported once for every row
@@ -2061,26 +2071,42 @@ limitations:
       errors before editing it.
 
   - id: LIM-046
-    title: YAML reads an unquoted number before the package does, and can change its value
-    affects: [REQ-SPEC-006, REQ-RULE-002, REQ-RULE-003, REQ-RULE-004, REQ-RULE-005,
-      REQ-RULE-006, REQ-RULE-009, REQ-RULE-010, REQ-RULE-014, REQ-MATRIX-040]
-    reference: R/DTAColumnSpecCollection-class.R (dta_warn_numeric_values_on_text_column); tests/test-OQ-SPEC-yaml.R (OQ-SPEC-006)
+    title: YAML reads an unquoted decimal number before the package does, and drops its trailing zeros
+    affects: [REQ-SPEC-006, REQ-RULE-002, REQ-RULE-003, REQ-RULE-010, REQ-MATRIX-040]
+    reference: R/lintDTA.R (dta_lint_yaml_rewritten, dta_specs_findings); tests/test-OQ-SPEC-yaml.R (OQ-SPEC-006)
     consequence: >
-      YAML types an unquoted value before the package sees it, wherever in a
-      specification it stands. A whole number written with a leading zero and
-      only the digits 0 to 7 is read as octal, among the permitted values of a
-      numeric column as of a text column, in the operands of a rule and in the
-      bounds of a range rule: values: [010, 011] permits 8 and 9, so a
-      delivered 8 passes and a delivered 10 is rejected, and equals: 010
-      compares with 8. A hexadecimal number is read as its decimal
-      value. A whole number beyond 2147483647 in magnitude is read as missing,
-      with a warning of the YAML reader. 08, 1e3, 1_000 and 12:30 stay text.
-      The package raises no warning for a numeric column or for the cell
-      values of a matrix. On a text column reading the specification warns,
-      naming the column, but what was written is not recovered:
-      values: [007, "A"] permits 7 and A and rejects the delivered text 007,
-      and 1.10 is permitted as 1.1. Write numbers without leading zeros, and
-      quote every permitted value that is text.
+      YAML types an unquoted value before the package sees it. A number that
+      would be read as another value than the one written is refused
+      (REQ-SPEC-006), but a number with a decimal point or an exponent is
+      otherwise read as the nearest double: 1.10 is 1.1, 1.0 is 1, and
+      123456789012345678901.5 keeps only about 16 digits. On a numeric column
+      1.10 is the number written. On a text column the written text is lost:
+      values: [1.10] permits 1.1 and rejects a delivered 1.10, and the rule
+      not_equals: 1.10 passes a delivered 1.10. The package warns, for the
+      permitted values when the specification is read and for a rule operand
+      when it is read or linted (any number where the column declares no
+      permitted values, one with a decimal point also where it does), but it
+      cannot recover the text. A creation or dataset template is read by the
+      template reader, which this check does not cover. Quote every value that
+      is text.
+
+  - id: LIM-060
+    title: A number of 2^53 or more in a data file is compared as the double it reads as
+    affects: [REQ-RULE-045]
+    reference: R/00_helpers.R (dta_refuse_rounded_cells, dta_inexact_whole); tests/test-OQ-RULE-operators.R (OQ-RULE-073)
+    consequence: >
+      A numeric column of a data file is read as doubles, which hold a whole
+      number past 9007199254740992 only approximately: the cell
+      9007199254740993 is read as 9007199254740992. A bound, codelist or rule
+      operand that a double holds is compared with that rounded cell, so the
+      maximum 9007199254740992 passes the cell 9007199254740993, and two such
+      cells can count as duplicates. An operand that a double does not hold is
+      refused or not evaluated (REQ-RULE-045). From 2^63 on an operand of at
+      most 17 digits is taken as the double it reads as, and compared like
+      any other. A permitted value below 2^63
+      that a Word table states as rounded text is refused on import:
+      export_specs_table() writes 2^60 as 1152921504606847000. Declare an
+      identifier of this size as text.
 
   - id: LIM-080
     title: A changed file is recognised by its size and modification time, and not everywhere

@@ -165,8 +165,10 @@ requirements:
       shall accept its bounds either as a range of two values or as separate
       min and max values. The two bounds may be equal; a lower bound greater
       than the upper bound shall be refused with a condition of class
-      dta_rule_invalid_range. Giving a range together with min or max shall
-      be refused with a condition of class dta_rule_range_conflict.
+      dta_rule_invalid_range, and so shall a bound of TRUE or FALSE, which
+      YAML reads from an unquoted yes or no. Giving a range together with min
+      or max shall be refused with a condition of class
+      dta_rule_range_conflict.
     risk: high
     category: functional
     covers: [DTARuleColRange, rule_check_range]
@@ -371,7 +373,13 @@ requirements:
       TRUE or FALSE for empty. A missing value does not count as a value for
       the single-value operators or range; a missing member of in or not_in
       is allowed, and matches missing values; an empty YAML entry (~) is a
-      missing member.
+      missing member. A rule that names a column twice in a condition or
+      consequent, or an operator twice for one column, shall be rejected when
+      it is constructed, with a condition of class
+      dta_condition_duplicate_error, also where the column is named by two
+      entries of the sequence form. A TRUE or FALSE as the operand of greater,
+      less, greater_equal, less_equal, min, max or range shall be rejected when
+      it is constructed, with a condition of class dta_condition_bound_error.
     risk: high
     category: functional
     covers: [DTARuleColCondition, DTARuleGroupCondition]
@@ -452,9 +460,10 @@ requirements:
       read as SAS Int a verdict that the same numbers read as SAS Num did not
       get, because the first is held as integers and the second as doubles
       (DEV-020). The text is the one a column's own pattern is matched against
-      (REQ-VAL-009): a whole number in full, a fraction to at most 15
-      significant digits, so a fraction that needs more can read as a whole
-      number. A value that is not a number (a logical, a date, a factor) is
+      (REQ-VAL-009): a whole number below 1e15 in full, a fraction below 1e15
+      rounded to 15 significant digits (16 where 15 would round it up to 1e15),
+      so a fraction that needs more can read as a whole number, and a number of
+      1e15 or more as a whole number. A value that is not a number (a logical, a date, a factor) is
       matched as the text R writes for it.
 
   - id: REQ-RULE-038
@@ -533,7 +542,11 @@ requirements:
       passed. A date bound on a date-time column shall be read in the time zone
       of the column, and a time that does not exist in that zone shall leave
       the rule not evaluated. On a date or date-time column, the values of
-      equals, not_equals, in and not_in shall be read as such bounds.
+      equals, not_equals, in and not_in shall be read as such bounds. A bound
+      given in R as a Date on a date-time column shall be read as its midnight
+      in the column's time zone, and one given as a date-time on a Date column
+      as its date when it is a midnight, and otherwise leave the rule not
+      evaluated.
     risk: high
     category: functional
     covers: [rule_check_col_condition]
@@ -582,3 +595,57 @@ requirements:
       without testing anything, hence the warning. On a date-time
       column 2025-01-31 does not match the cell 2025-01-31 00:00:00, and a value
       with a space does not match a cell with a T.
+
+  - id: REQ-RULE-045
+    text: >
+      A 64-bit integer (bit64 integer64) in the data, in the permitted values
+      or a bound of a column, or in a rule, also as a member of a list and
+      beside a missing entry, shall be compared with a number exactly: no
+      fraction is cut off either side, and a value beyond 2^53 is not rounded
+      to a double, in as_json_schema() too. A whole number written as text
+      that a double does not hold shall be refused for a column declared
+      numeric (SAS Num, SAS Int, R numeric, R integer): in its permitted
+      values with class dta_spec_number_inexact, and as the operand of any
+      rule operator other than pattern with the finding
+      rule_condition_value_unfit, so that the specification does not load. A
+      rule that compares such a whole number, held as a 64-bit integer or
+      written as text on a column of no declared type, with data holding a
+      value of 2^53 or more read as a double -- which may have been rounded --
+      shall be neither passed nor failed on it: the rule is reported as not
+      evaluated, by the whole-table and the streamed check alike; so shall a
+      rule that spells such a number with a fraction, an exponent or in
+      hexadecimal where 64-bit data holds a value of that size. "A double
+      does not hold" is judged on the digits written: a fraction, exponent or
+      hexadecimal spelling of such a size counts too, unless it has no more
+      than the 15 digits a double keeps and is not hexadecimal. From 2^63 on,
+      where no 64-bit integer exists, a number of at most 17 significant
+      digits is taken as the double it reads as.
+      import_specs_from_json() shall read a JSON integer beyond 2^53 as the
+      digits written; a range bound that a double holds shall be that number,
+      and one that it does not hold shall be refused. It shall refuse, with
+      class dta_spec_number_inexact, a number it would have to round: a whole
+      number outside the 64-bit range or written with .0 that a double does
+      not hold, one written with a fraction or an exponent that a double does
+      not hold as judged above (the double's own 17-digit form, which the
+      writer may produce, is read), one too large for a double, and one that
+      is not zero but would be read as 0. A column not declared as text shall
+      keep the digits of the numbers of a JSON list of permitted values or
+      examples that also holds integers beyond 2^53, where a double holds each
+      of those; where it does not, and a number of the list has more than 15
+      digits, the list shall be refused with class dta_spec_number_inexact. A
+      list of an in or not_in operator that holds an NA (YAML .na) shall select
+      a missing 64-bit integer exactly where it selects a missing number. Whether
+      a number text of a specification is a double shall be judged alike on every
+      platform, and a data cell that writes a whole number from 2^53 to 2^64 in
+      plain digits shall be read as the nearest double.
+      write_columns_to_yaml() and write_columns_to_json() shall abort with
+      class dta_spec_number_not_writable where a specification holds a 64-bit
+      integer beyond 2^53, which neither file is read back from exactly.
+    risk: high
+    category: integrity
+    covers: [rule_check_col_condition, rule_check_range, validate_table, check, as_json_schema, write_columns_to_yaml, write_columns_to_json, DTAColumnSpec, DTAColumnSpecCollection, import_specs_from_json]
+    source: R/00_helpers.R (dta_compare, dta_in, dta_without_int64, dta_exact_number, dta_inexact_whole, dta_refuse_rounded_cells); R/DTAColumnSpec-class.R (validator, as_json_schema); R/lintDTA.R (dta_specs_findings); R/evaluateRules.R (dta_equality_bound); R/DTAColumnSpecCollection-class.R (dta_refuse_unwritable, dta_refuse_rounded_json, dta_json_numbers)
+    notes: >
+      No file read produces a 64-bit integer; data and rules built in R can
+      hold one. bit64 converts the other side of a comparison to 64 bits first,
+      under which 1.5 was not greater than 1.

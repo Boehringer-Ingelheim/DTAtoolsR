@@ -68,15 +68,30 @@ requirements:
   - id: REQ-SPEC-006
     text: >
       A quoted value written in a specification shall keep the text it was
-      written with, so that a code such as "007" is read as 007. Among the
-      permitted values of a text column, an unquoted value that YAML reads as
-      a number shall not be taken silently: reading the specification shall
-      warn, naming the column. Among those of a numeric column, an unquoted
-      decimal number that the column's type admits, whose whole-number part
-      does not begin with a zero followed by a further digit, and that is at
-      most 2147483647 in magnitude where it has no fraction, shall be read as
-      that number and raise no warning. What YAML makes of other unquoted
-      spellings is a limitation (LIM-046).
+      written with, so that a code such as "007" is read as 007. An unquoted
+      number that YAML would not read as written -- a whole one with a leading
+      zero (read as octal), with 0x (hexadecimal), with a leading plus sign or
+      beyond 2147483647 in magnitude (read as missing), one with a comma or
+      beyond the largest double or too small for one (read as missing), and,
+      each read as a neighbour, a number from 2^53 to 2^63 written with .0
+      whose digits a double does not hold, or spelt with a fraction or an
+      exponent and more than 15 digits it does not hold, and one from 2^63 on
+      with more than 17 digits
+      -- shall be reported by lint_dta() with code yaml_value_rewritten at
+      severity error, wherever in a YAML file it stands, and shall keep the
+      specification from loading; -0, read as 0, is not reported. For equals,
+      not_equals, in and not_in in a rule on a text column, a number YAML made
+      of an unquoted value shall be reported as the warning
+      rule_condition_value_unfit, member by member of a list: any number where
+      the column declares no values, and one that is not of YAML's whole-number
+      type also where it does. Among the permitted values of a text column, an unquoted
+      value that YAML reads as a number shall not be taken silently: reading
+      the specification shall warn, naming the column. Among those of a numeric
+      column, an unquoted decimal number that the column's type admits, whose
+      whole-number part does not begin with a zero followed by a further digit,
+      and that is at most 2147483647 in magnitude where it has no fraction,
+      shall be read as that number and raise no warning. What YAML makes of an
+      unquoted decimal number is a limitation (LIM-046).
     risk: high
     category: integrity
     covers: [import_specs_from_yaml, DTAColumnSpec]
@@ -582,9 +597,10 @@ requirements:
       at severity error, for the negated operators as well. It shall report a
       range rule on an R logical column as rule_range_non_numeric at severity
       error, and an operand written as an unquoted YAML true or false against a
-      column of any type but logical (R character, R numeric, SAS Char) as
-      rule_condition_value_unfit at severity error. A specification with such
-      an error shall not be built.
+      column of any type but logical (R character, R numeric, SAS Char), or of
+      no declared type, as rule_condition_value_unfit at severity error: for
+      equals, not_equals, in, not_in and pattern, also when it stands in a list
+      beside text. A specification with such an error shall not be built.
     risk: high
     category: functional
     covers: [lint_dta, DTAColumnSpecCollection]

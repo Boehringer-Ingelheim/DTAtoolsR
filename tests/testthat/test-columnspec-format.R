@@ -362,3 +362,71 @@ test_that("a fraction in an integer-only column is reported once, as a type", {
     c(12, 1234), "2 format"
   )
 })
+
+test_that("a `w.d` format counts the decimals of a large number too", {
+  # Rows 1 to 3 carry three decimals. 5000000.12 carries two, and 0.1 + 0.2 is
+  # 0.3 up to floating-point noise.
+  cf_expect(
+    cf_col(type = "SAS Num", format = "SAS 12.2", nullable = FALSE),
+    c(5000000.129, 4999999.123, 12345678.129, 5000000.12, 0.1 + 0.2),
+    c("1 format", "2 format", "3 format")
+  )
+  cf_expect(
+    cf_col(type = "SAS Num", format = "SAS 12.4", nullable = FALSE),
+    c(50000.12345678, 50000.1234), "1 format"
+  )
+  cf_expect(
+    cf_col(type = "SAS Num", format = "SAS 12.", nullable = FALSE),
+    c(1234567890.5, 1234567890), "1 format"
+  )
+})
+
+test_that("a NaN is a missing value whatever backs the column", {
+  # From Arrow, anyNA() answers from the count of nulls and misses the NaN.
+  x <- as.data.frame(arrow::arrow_table(A = c(1, NaN, 3)))$A
+  expect_identical(dta_check_column_spec("A", list(type = "number"), x)$row, 2L)
+  expect_null(dta_check_column_spec(
+    "A", list(type = c("number", "null"), enum = c(1, 3, NA)), x
+  ))
+  expect_null(dta_check_column_spec(
+    "A", list(type = c("number", "null"), enum = c(1, 3, NA)), c(1, NaN, 3)
+  ))
+  cf_expect(
+    cf_col(type = "SAS Num", nullable = FALSE), c(1, NaN, 3), "2 type"
+  )
+})
+
+test_that("a logical column is no number", {
+  # TRUE and FALSE are not 1 and 0: every row is a type violation.
+  for (type in c("SAS Num", "SAS Int", "R numeric", "R integer")) {
+    specs <- cf_col(type = type, nullable = FALSE)
+    cf_expect(specs, c(TRUE, FALSE), c("1 type", "2 type"))
+
+    ds <- DTADataSetTabular(
+      id = "D", specs = specs,
+      tables = list(t = data.frame(X = c(TRUE, FALSE)))
+    )
+    ds <- suppressMessages(check(ds, quiet = TRUE, persist = FALSE))
+    expect_false(validation_status(ds)$ok, info = type)
+    found <- as.data.frame(validation_errors(ds, 1))
+    expect_identical(sort(as.integer(found$row)), 1:2, info = type)
+  }
+})
+
+test_that("the noise a subtraction of larger numbers leaves is no extra decimal", {
+  # Both differences carry the noise of operands far larger than their last
+  # declared decimal; more than a thousandth of that decimal is a real digit.
+  cf_expect(
+    cf_col(type = "SAS Num", format = "SAS 16.6", nullable = FALSE),
+    c(8983.896850 - 6811.237240, 2172.65961001), "2 format"
+  )
+  cf_expect(
+    cf_col(type = "SAS Num", format = "SAS 16.4", nullable = FALSE),
+    c(746999.1767 - 692751.8799, 54247.296801), "2 format"
+  )
+  # 1234567890123.09 times 100 is a 64th off a whole number: two ulps of it.
+  cf_expect(
+    cf_col(type = "SAS Num", format = "SAS 20.2", nullable = FALSE),
+    c(1234567890123.09, 1), character(0)
+  )
+})

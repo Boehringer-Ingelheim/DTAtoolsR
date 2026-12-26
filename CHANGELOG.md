@@ -57,20 +57,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   template's is never delivered in silence.
 - `columns_specs_from_word()` reads the Nullable cell from two fixed lists:
   `yes`, `y` and `true` mean nullable, `no`, `n` and `false` not nullable, in
-  any letter case. The word ends the cell, or is followed by white space (a
-  no-break space too), by one of `( [ , ; : ! ) ]`, by a full stop that ends
-  the cell or is followed by white space, or by a hyphen, en dash or em dash
-  that is followed by white space; what follows is a qualification
-  (`Yes (if consented)`, `Yes!`, `No. Not applicable`). A cell that, after the
-  word and white space, goes on with a slash, a bar or the word `or` or `oder`
-  lists both choices and is no answer (`Y / N`, `Yes or No`, `N / A`): a
-  template whose Nullable cell was never filled in no longer makes every column
-  nullable. Any other text aborts
-  with class `dta_word_import_error` and names the column and the cell: those
-  placeholders, `N/A`, `Y/N`, `1`, and a word that merely begins with a yes or
-  no word and runs on
-  (`N-A`, `N.A.`, `y-axis`, `No-go`, `Nothing`). Before, anything but yes read
-  as not nullable without a word.
+  any letter case, alone or with a remark in brackets or after `,`, `;`, `:`,
+  a full stop or a dash (`Yes (see note)`, `Yes, if consented`, `No. Not
+  applicable`, `Yes!`). A remark is words and plain punctuation and names no `Yes`, `No`, `Y`, `N`, `True` or `False`; one with
+  a slash, a blank line, a box, an ellipsis or a question mark, or that says
+  the answer is still open, is refused. So a template whose Nullable cell was
+  never filled in no longer makes every column nullable. Any other text aborts
+  with class `dta_word_import_error` and names the column and the cell:
+  `Y / N`, `Yes or No`, `N/A`, `1`, `N.A.`, `y-axis`, `No-go`, `Nothing`, and
+  also `Yes mandatory` and `Yes (if DTHFL = N)`. A check box inserted from a
+  symbol font is no longer dropped from a Word Nullable cell. Before, anything but yes read as not nullable
+  without a word.
 - CI: the two `test-coverage` jobs stop with an error when `COVERAGE_FLOOR` is
   empty, not a number or outside 0 to 100, where they used to pass without a
   gate. `R-CMD-check`, `r-style` and `test-coverage` run with `contents: read`
@@ -92,6 +89,74 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- A failed PDF conversion by LibreOffice or Word whose output is not valid
+  UTF-8 stopped with base R's "input string 1 is invalid UTF-8" instead of
+  saying why. Such bytes are now shown as `<xx>`, and the failure has the class
+  `dta_pdf_conversion_failed`.
+- A YAML specification that writes, without quotes, a number YAML reads as
+  another value is refused, and `lint_dta()` reports it as
+  `yaml_value_rewritten`: `010` was read as 8 and `007` as 7, `0x1F` as 31, `+5`
+  as 5, `2147483648`, `1,000`, `1,234.5`, `1.0e+400` and `1.0e-400` as missing
+  and
+  `9007199254740993.0` as 9007199254740992, so `not_in: [2147483648]` and
+  `not_equals: 010` passed the very value they exclude. Quote the value where it
+  is text. Other numbers with a decimal point are still read as before; against
+  a text column they now warn for `not_equals` and `not_in` too, as a member of
+  a list beside text, and also where the column declares `values`.
+- A rule operand that YAML reads as `TRUE` or `FALSE` (an unquoted `Y`, `N`,
+  `yes` or `no`) is refused on a column that declares no type too, in a list
+  that holds text as well, and as a `pattern`: against text such a rule never
+  applied, or excluded nothing. A rule about logical data needs the column
+  declared `R logical`.
+- `TRUE` or `FALSE` as a numeric bound is refused. `range: [no, 5]` was read as
+  0 to 5.
+- A logical column under a numeric type (`SAS Num`, `SAS Int`, `R numeric`,
+  `R integer`) fails the type check. It was read as 1 and 0 and passed.
+- A `NaN` in a numeric column that must not be missing is reported also when the
+  table is backed by Arrow (a data frame read by Arrow, a Parquet delivery). It
+  passed unless the column held another missing value.
+- A `w.d` format reports more decimals than `d` in a large number too:
+  `5000000.129` passed `12.2`. Floating-point noise, up to a thousandth of a
+  unit of the last decimal on a large number, is still no decimal.
+- A rule built in R with a `Date` bound on a date-time column, or a date-time
+  bound on a `Date` column, compared days with seconds. A `Date` now means its
+  midnight in the column's time zone, and a date-time is a date only at
+  midnight.
+- A rule that names a column twice in a clause, or an operator twice for a
+  column, is refused (`dta_condition_duplicate_error`); only the first entry
+  was read.
+- 64-bit integers (`bit64::integer64`) are compared with numbers exactly in
+  codelists, bounds and rules. A bound of 64 bits cut the fraction off the data,
+  so a maximum of 1 let 1.5 pass, and `c()` or `unlist()` of such a bound beside
+  a number read its bits. A numeric column now refuses a whole number past
+  2^53 written as text that a double does not hold, in `values` and in rules
+  (`dta_spec_number_inexact`, `rule_condition_value_unfit`): no value read from
+  a file can be compared with it (from 2^63 on, up to 17 significant digits
+  are read as the nearest double). A rule that spells such a number with an
+  exponent or in hexadecimal is not run against 64-bit data of that size
+  either. A rule with such a 64-bit operand, built in R
+  or on a column without a type, is not run when the data holds a value of 2^53
+  or more that was read as a double, instead of passing or failing it on a
+  rounded number. A JSON specification's integer past 2^53 is read as
+  written, not as its neighbour, and a range bound that a double does not
+  hold is refused. A JSON number that had to be rounded is refused too
+  (`dta_spec_number_inexact`): one past the 64-bit range or written with `.0`
+  that a double does not hold, one too large for a double, and one that is not
+  zero but would be read as 0. So a maximum of `12345678901234569001` no longer
+  passes `12345678901234569216`, `1e400` is no longer read as infinity, nor
+  `1e-400` as 0. A data cell written as a whole number from 2^53 to 2^64 is
+  read as the nearest double on macOS arm64 too, where R's own reader misses
+  it. A nested list in an `in` or `not_in` rule on a numeric column is
+  compared as its entries. A JSON list of permitted values or examples is also
+  refused
+  when it holds an integer that no double holds beside a number of more than
+  15 digits, on a column not declared as text. An `in: [5, .na]` rule now
+  selects a missing 64-bit integer, as it selects a missing number. A rule
+  without an `id` is refused by name
+  (`dta_rule_no_id`), not with R's missing-argument error. A specification
+  holding such a 64-bit integer is not written
+  to YAML or JSON (`dta_spec_number_not_writable`), where it came out as
+  another number. `bit64` is now imported.
 - `check()` opens a streamed delivery again when its file was replaced after
   `load_file()`. The column names were those of the header the file had when it
   was loaded, so a file delivered again with two columns swapped, or one
@@ -155,8 +220,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     empty one is refused. A column that declares no type shows "(no type)" and
     keeps none; saving it used to give it the library's text type and turn its
     permitted numbers into text.
-  - A condition that names a column twice is refused, in R and in JSON. Only the
-    first entry was applied.
   - An unknown key in a `values_from:` mapping or a vocabulary slot (`exlude:`) is
     an error, `values_from_invalid` or `vocab_slot_invalid`, and the document is
     not built; the editor schema marks it.

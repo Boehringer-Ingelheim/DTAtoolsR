@@ -138,7 +138,7 @@ requirements:
   - id: REQ-TYPE-010
     text: >
       A table already typed in R -- a factor, a Date, a time of day held as a
-      difftime, or (when bit64 is installed) an integer64 column -- shall
+      difftime, or an integer64 column -- shall
       reach the same column-specification and rule error counts as a file
       carrying an equivalent textual representation of the same values.
     risk: medium
