@@ -20,6 +20,14 @@ Reads a JSON file written by \code{\link{write_columns_to_json}} and creates
 the DTAColumnSpecCollection it describes, including its rules. The reader
 of the YAML counterpart is \code{\link{import_specs_from_yaml}}.
 
+The top level holds \code{columns} and, optionally, \code{rules}. The other
+keys of a tabular dataset are accepted and not read; any other key is an error
+of class \code{dta_dataset_unknown_key} that names it, and a key written twice
+one of class \code{dta_duplicate_key}. The text \code{"Inf"} or
+\code{"-Inf"} as the \code{min} or \code{max} of a range rule is an open
+side: JSON has no infinity, and that is how
+\code{\link{write_columns_to_json}} writes one.
+
 An integer within the 64-bit range written in plain digits is read digit for
 digit. A number that would have to be rounded is refused with class
 \code{dta_spec_number_inexact}: a larger one, or one written with \code{.0}, that a

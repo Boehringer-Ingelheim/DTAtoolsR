@@ -361,6 +361,11 @@ test_that("a JSON specification reads an integer past 2^53 as written", {
   for (rule in c('"range": [9007199254740993, 1e20]', '"min": 9007199254740993, "max": 1e20')) {
     expect_error(bounds(rule), class = "dta_spec_number_inexact", info = rule)
   }
+  # "Inf" opens a side; other text that only reads as infinite is no bound.
+  expect_identical(bounds('"min": 0, "max": "Inf"')@max, Inf)
+  for (rule in c('"min": 0, "max": "1e400"', '"min": 0, "max": "infinity"')) {
+    expect_error(bounds(rule), "@max must be", info = rule)
+  }
 })
 
 test_that("a matrix cell bound past 2^53 is read where a double holds it, and refused otherwise", {

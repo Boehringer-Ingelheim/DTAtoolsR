@@ -146,6 +146,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   is no longer read as infinity. A specification holding such a 64-bit integer is not written
   to YAML or JSON (`dta_spec_number_not_writable`), where it came out as
   another number. `bit64` is now imported.
+- A constraint of a specification is no longer dropped or altered on its way
+  through another format or an editor:
+  - The YAML the app shows for a document or a dataset, and a dataset written out
+    in a creation template, keep the digits of every number; they were cut to 7
+    (`min: 0.12345678` became `0.1234568`).
+  - The missing member of `in: [x, ~]` survives the app's YAML and
+    `write_columns_to_json()`; the rule used to stop applying to missing values.
+    An `NA` inside a list (YAML `.na`) selects the same rows after JSON; where no
+    JSON list does so, as for `[5, .na]` on a column without a type, the export is
+    refused (`dta_json_export_error`). Write `~` for a missing value.
+    The open side of a range rule is read back by `import_specs_from_json()`,
+    which refused the file before.
+  - A pattern comes back from the Word table of `export_specs_table()` with its
+    quotes and spaces. A pattern with a line break, and a column whose own texts
+    hold `#@values:` or `#@pattern:`, are refused
+    (`dta_word_export_error`). The help pages say that the table holds no rules.
+  - `import_specs_from_yaml()` and `import_specs_from_json()` refuse a top-level
+    key that a tabular dataset does not have (`rule:`;
+    `dta_dataset_unknown_key`), and JSON with a repeated one
+    (`dta_duplicate_key`). The rules under it were ignored.
+  - Saving the column form of the app leaves permitted values and the pattern as
+    they were unless they were changed: spaces at the ends, line breaks, empty
+    values and all digits. A changed list that has a value of several lines or an
+    empty one is refused. A column that declares no type shows "(no type)" and
+    keeps none; saving it used to give it the library's text type and turn its
+    permitted numbers into text.
+  - An unknown key in a `values_from:` mapping or a vocabulary slot (`exlude:`) is
+    an error, `values_from_invalid` or `vocab_slot_invalid`, and the document is
+    not built; the editor schema marks it.
+  - An option of a dataset template with several values in `default:` writes all of
+    them, not the first, and applies the `effects:` of each. A target that takes
+    one value (`dataset.label`) refuses such a list.
+- `validate_template()` reports a `remove_terms:` code the parent vocabulary does
+  not have as the error `vocabulary_extends_failed` on the file that wrote it, an
+  option, a party slot or a vocabulary slot without an `id` as the new error
+  `entry_id_missing`, and metadata that uses `${version}` while nothing sets the
+  version as the new warning `version_token_unanswered`.
+- The app's dialog and the template guide take an option whose `choices:` are
+  numbers or booleans, as the schema allows; both stopped with an error.
+- The app's validation summary uses the configured document name in its title and
+  its notes, the app looks for the same PDF engines as the package, and its list
+  of example files has the same order in every locale.
 - `{DTA_DATE}` in a Word template is no longer blank for a DTA without a date
   whose version history dates its current version; it reads the date the
   built-in documents print.
@@ -154,7 +196,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - An agreement clause without text reads "(not specified)" in Word documents as
   well; it was a heading over nothing there.
 - `import_specs_from_yaml()` and `import_specs_from_json()` no longer read a key
-  that merely begins with `columns` or `rules` (`columns_draft`) as that section.
+  that merely begins with `columns` or `rules` (`columns_draft`) as that section;
+  such a key is refused.
 - Qualification: section 8.2 of the report and `summary()` show for a failed
   case what failed; they showed a warning instead when the case had raised one
   before failing.
