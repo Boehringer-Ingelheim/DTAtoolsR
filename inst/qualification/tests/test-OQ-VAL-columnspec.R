@@ -1112,3 +1112,49 @@ test_that("OQ-VAL-064 | text that is not valid UTF-8 is reported as not checked 
     inherits(example, "dta_spec_example_not_checked")
   )
 })
+
+test_that("OQ-VAL-069 | a NaN is a missing value, also in a table Arrow backs | REQ-VAL-005 REQ-VAL-010", {
+  specs <- function(nullable) {
+    vs_specs(list(DTAColumnSpec(id = "N", type = "SAS Num", nullable = nullable, values = c(1, 3))))
+  }
+  # Read back from Arrow, a column answers anyNA() from the count of nulls,
+  # which a NaN is not.
+  frame <- as.data.frame(arrow::arrow_table(N = c(1, NaN, 3)))
+  checked <- function(nullable) {
+    ds <- DTADataSetTabular(id = "qual", specs = specs(nullable), tables = list(t = frame))
+    vs_found(check(ds, persist = FALSE, quiet = TRUE))
+  }
+  qa_step(
+    "not nullable: the NaN row is reported as no number and as no permitted value",
+    rbind(vs_expect("columnspec", 2, "N", "enum"), vs_expect("columnspec", 2, "N", "type")),
+    {
+      found <- checked(FALSE)
+      data.frame(found[order(found$keyword), ], row.names = NULL)
+    }
+  )
+  qa_step("nullable: the NaN row passes", 0L, nrow(checked(TRUE)))
+})
+
+test_that("OQ-VAL-070 | the decimals of a large number are counted against a w.d format | REQ-VAL-031", {
+  dir <- qa_tempdir()
+  specs <- vs_specs(list(
+    DTAColumnSpec(id = "F", type = "SAS Num", format = "SAS 12.2", nullable = TRUE)
+  ))
+  # Rows 1 to 3 are written with three decimals, rows 4 and 5 with two.
+  frame <- data.frame(
+    F = c("5000000.129", "4999999.123", "12345678.129", "5000000.12", "500000.13"),
+    stringsAsFactors = FALSE
+  )
+  expected <- rbind(
+    vs_expect("columnspec", 1, "F", "format"),
+    vs_expect("columnspec", 2, "F", "format"),
+    vs_expect("columnspec", 3, "F", "format")
+  )
+  for (engine in names(vs_engines)) {
+    ds <- vs_check(frame, specs, dir, stream = vs_engines[[engine]])
+    qa_step(
+      sprintf("exactly the rows with a third decimal are reported (%s engine)", engine),
+      expected, vs_found(ds)
+    )
+  }
+})

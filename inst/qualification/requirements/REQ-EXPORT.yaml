@@ -300,20 +300,33 @@ requirements:
       is deleted rather than read as a space (a cell holding SUB, a line break
       and JID reads as SUBJID). A nullable cell shall be read from two fixed
       lists, without regard to letter case: yes, y and true read as nullable,
-      no, n and false as not nullable. The word shall end the cell, or be
-      followed by white space (a no-break space included), by one of the
-      characters ( [ , ; : ! ) ], by a full stop that ends the cell or is
-      followed by white space, or by a hyphen, en dash or em dash that is
-      followed by white space; whatever follows is a qualification and is
-      ignored ("No (default)", "Yes!" and "Yes. If consented" read as the word
-      says). A cell that, after the word and white space, goes on with a slash,
-      a bar or the word or / oder lists both choices and is no answer ("Y / N",
-      "Yes or No", "N / A"). A nullable cell that is empty leaves nullable
-      unset. Any other
-      cell shall abort with class dta_word_import_error naming the column and
-      the cell: those placeholders, "N/A", "Y/N", "1", and every word that
-      merely begins with a yes or no word and runs on ("N-A", "N.A.", "y-axis",
-      "No-go", "Nothing") included. A table
+      no, n and false as not nullable. It shall be read only in these forms:
+      the word alone, or closed by one of . ! ); or the word followed by a
+      remark that stands in brackets ( [ or follows one of , ; :, a full stop
+      and white space, or a hyphen, en dash or em dash and white space. White
+      space alone, a no-break space included, sets off no remark ("Yes
+      mandatory" is refused). A remark shall be accepted only where it has
+      two letters or digits together; holds nothing but letters, digits, white
+      space and the punctuation . , ; : ! ' " ( ) [ ] = < > + % & * # -, the
+      degree sign, typographic quotes and dashes and the signs for at most and
+      at least (so no slash, bar, underscore, question mark, ellipsis, box or
+      tick); has no two dots together and no empty bracket pair; names none of
+      the six words as a word of its own ("N.A." and "No-go" are none); does
+      not begin with or / oder; and holds no TBA, TBC or TBD (also dotted),
+      "undecided", "pending", "not (yet) decided", "to be confirmed",
+      "decided", "determined", "completed", "defined" or "specified",
+      "specify", "please select", "choose", "tick", "delete" or "circle",
+      "select", "choose", "tick", "delete" or "circle one", "delete as",
+      "if" or "where", "Nein", "ankreuzen", or the placeholder of an
+      unfilled Word form field. A symbol inserted from a symbol font, a check
+      box among them, shall count as a symbol of a nullable cell and not be
+      dropped; in every other cell it is left out of the text.
+      A nullable cell that is empty leaves nullable unset. Any
+      other cell shall abort with class dta_word_import_error naming the
+      column and the cell and saying what to write instead: among them
+      "Y / N", "Yes or No", "N/A", "1", "N.A.", "y-axis", "No-go",
+      "Nothing", a form with check boxes, blanks or dots still to be filled
+      in, and a remark that names an answer ("Yes (if DTHFL = N)"). A table
       row that has no id but other cells filled shall abort with the same class
       and name the row and the table, rather than be dropped.
     risk: high
@@ -1167,7 +1180,10 @@ requirements:
       what the converter printed, one line to a bullet and the last twenty
       lines at most (the earlier ones counted), each line cut at 300
       characters with "..." where it was cut, so that the cause can be found
-      without running the converter again.
+      without running the converter again. The failure shall have the class
+      dta_pdf_conversion_failed, also when the converter printed a byte that is
+      not valid text, which is shown as its hexadecimal value in angle
+      brackets.
     risk: low
     category: functional
     covers: [write_dta, write_dataset_metadata]

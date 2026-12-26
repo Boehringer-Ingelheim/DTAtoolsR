@@ -394,7 +394,10 @@ What the reader hands to the validation, and what that means for a spec:
   holds a double, so a whole number passes and a fraction, or a value outside
   the 32-bit integer range, is a type violation.
 - Numeric values under a `w.d` display format are checked as stored, not
-  rounded to how SAS would display them.
+  rounded to how SAS would display them: a value with more than `d` decimals is
+  reported. Floating-point noise does not count as a decimal: a difference of up to
+  a billionth of the value (at least a billionth, at most a thousandth, of a
+  unit of the `d`-th decimal), or two units in the last place of a large number.
 - The dataset is always read into memory, with about three times its size as the
   peak. `stream = "auto"` reads it whatever its size and, when the size alone
   would have streamed it, says so in a message (class
@@ -1380,8 +1383,9 @@ Supported operators in both `condition` and `then`:
 - `empty`: Boolean
 - `pattern`: Regex string. A missing value and an empty string never match
   (not even `^$` or `.*`; use `empty` to test for them), and a number is matched
-  as its plain decimal text, `100000` and not `1e+05` (a fraction keeps at most
-  15 significant digits)
+  as its plain decimal text, `100000` and not `1e+05` (a fraction below 1e15 is
+  rounded to 15 significant digits, 16 where 15 would round it up to 1e15; a
+  number of 1e15 or more is a whole number)
 
 The app's rule editor shows one row per column and operator, keeps the value of
 a row you did not touch, and refuses to open a rule it cannot show faithfully;

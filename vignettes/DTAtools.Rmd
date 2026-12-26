@@ -987,9 +987,11 @@ expression: not even `^$` or `.*` select them. In a `then` block they are
 therefore violations, and in a `condition` block their rows are out of scope. A
 value of spaces only is ordinary text for `pattern`; use `empty` to ask whether a
 value is missing or blank. A number is matched as its plain decimal text, never
-in scientific notation (`100000` is matched as `100000`, not `1e+05`; a fraction
-keeps at most 15 significant digits), so a whole number gets the same verdict
-whether it is stored as an integer or as a double.
+in scientific notation (`100000` is matched as `100000`, not `1e+05`), so a
+whole number below 1e15 gets the same verdict whether it is stored as an integer
+or as a double. A fraction below 1e15 is matched rounded to 15 significant digits
+(16 where 15 would round it up to 1e15), and a number of 1e15 or more as a whole
+number.
 
 ```yaml
 rules:
@@ -1382,7 +1384,10 @@ What the reader does with a SAS dataset:
   declared `SAS Int` holds a double, so a whole number passes and a fraction,
   or a value outside the 32-bit integer range, is a type violation.
 - **Numeric values under a `w.d` display format are checked as stored**, not
-  rounded the way SAS would display them.
+  rounded the way SAS would display them: a value with more than `d` decimals is
+  reported. Floating-point noise does not count as a decimal: a difference of up to
+  a billionth of the value (at least a billionth, at most a thousandth, of a
+  unit of the `d`-th decimal), or two units in the last place of a large number.
 - **The dataset is always held in memory.** With `stream = "auto"` the file is
   read whatever its size, and when the size alone would have streamed it a
   message (class `dta_sas7bdat_in_memory`) says so; `stream = "always"` is

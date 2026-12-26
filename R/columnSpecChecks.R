@@ -111,7 +111,9 @@ dta_columnspec_error_rows <- function(rows, column, keyword, message, columnspec
 #' @keywords internal
 dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_pattern_state()) {
   n <- length(x)
-  has_na <- anyNA(x)
+  # anyNA() of a vector Arrow backs answers from Arrow's count of nulls, which
+  # does not see a NaN; is.na() does.
+  has_na <- if (is.double(x)) any(is.na(x)) else anyNA(x)
   base_type <- dta_base_json_type(x)
   parts <- list()
 
@@ -238,7 +240,11 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
     # `%in%` matches NA against NA, which is what the generated schema relies on
     # when it appends NA to a nullable column's permitted values.
     compared <- as_compared(allowed_values)
-    bad <- which(!(compared$x %in% compared$allowed))
+    bad <- which(!dta_in(compared$x, compared$allowed))
+    # A NaN is a missing value, which match() does not take for NA.
+    if (has_na && any(is.na(allowed_values))) {
+      bad <- bad[!na_mask()[bad]]
+    }
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
       bad, column_name, "enum",
       "must be equal to one of the allowed values",
@@ -248,7 +254,7 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
   } else if (!is.null(col_spec$const)) {
     const_value <- col_spec$const
     compared <- as_compared(const_value)
-    bad <- which(!(compared$x %in% compared$allowed))
+    bad <- which(!dta_in(compared$x, compared$allowed))
     parts[[length(parts) + 1]] <- dta_columnspec_error_rows(
       bad, column_name, "const",
       "must be equal to constant",
@@ -395,7 +401,7 @@ dta_check_column_spec <- function(column_name, col_spec, x, pattern_state = dta_
       if (is.null(bound) || length(bound) != 1L || is.na(bound)) {
         next
       }
-      outside <- if (kw == "minimum") x < bound else x > bound
+      outside <- dta_compare(x, if (kw == "minimum") "<" else ">", bound)
       outside <- !is.na(outside) & outside
       if (isTRUE(col_spec$finite)) {
         outside <- outside & !inf
@@ -626,14 +632,32 @@ dta_display_exponent <- function(sci) {
 }
 
 # Decimal texts read by arrow's parser (a cast of the strings to float64), which
-# rounds correctly. Only the writer, dta_display_number(), and the rule phrasing
-# use it, to check that a text this package wrote from a finite double reads
-# back as that double. It is not the reader of anything the package is given:
-# a data file and a table in a Word document go through as.numeric(), a YAML
-# specification through yaml::read_yaml(), a JSON one through jsonlite. A text
-# that is not a number is an error here, not an NA.
+# rounds correctly. The writer, dta_display_number() and the rule phrasing use
+# it to check that a text this package wrote reads back as that double, and
+# dta_nearest_double() to judge a number it is given. A data cell is read by
+# dta_cell_number(), a YAML specification by yaml::read_yaml(), a JSON one by
+# jsonlite. A text that is not a number is an error here, not an NA.
 dta_read_doubles <- function(text) {
   as.vector(arrow::Array$create(text)$cast(arrow::float64()))
+}
+
+# Each number written as text as the double it denotes, for deciding whether a
+# text is a double: the same on every platform where that can matter. as.numeric()
+# is not correctly rounded, and where a long double is a plain double (macOS
+# arm64) it misreads long texts and reads the largest double as Inf. A number it
+# reads as 2^52 or more, as Inf or as 0 is read again; the rest, which no check
+# depends on to the last bit, and text that is no decimal number are left to it.
+# A value compared with data cells is read as they are (dta_cell_number()).
+dta_nearest_double <- function(text) {
+  number <- suppressWarnings(as.numeric(text))
+  # Only a number is read again: other text may not even be valid UTF-8.
+  known <- which(abs(number) >= 2^52 | number == 0)
+  written <- trimws(text[known])
+  decimal <- which(grepl("^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$", written))
+  if (length(decimal) > 0L) {
+    number[known[decimal]] <- dta_read_doubles(written[decimal])
+  }
+  number
 }
 
 #' @title Width and Decimals of a SAS Format
@@ -752,8 +776,15 @@ dta_sas_numeric_format_bad <- function(x, w, d, decimals = TRUE) {
   idx <- which(is.finite(v))
   y <- v[idx]
   scaled <- y * 10^d
-  too_precise <- decimals & is.finite(scaled) &
-    abs(scaled - round(scaled)) > 1e-9 * pmax(1, abs(scaled))
+  # Floating-point noise is forgiven, counted in units of the last declared
+  # decimal: a relative 1e-9, never more than a thousandth of a unit, or the two
+  # ulps a large number cannot do without. A difference of two larger numbers
+  # carries noise of their size, not of its own, hence a thousandth and no less.
+  noise <- pmax(
+    2 * .Machine$double.eps * abs(scaled),
+    pmin(1e-9 * pmax(1, abs(scaled)), 1e-3)
+  )
+  too_precise <- decimals & is.finite(scaled) & abs(scaled - round(scaled)) > noise
 
   r <- abs(round(y, d))
   a <- pmax(r, 1)
