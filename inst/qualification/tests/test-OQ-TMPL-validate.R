@@ -1,16 +1,11 @@
 # validate_template(): the codes it emits, and its strict/kinds/path arguments.
-# REQ-TMPL-001 .. REQ-TMPL-018, REQ-TMPL-031, REQ-TMPL-033, REQ-TMPL-034,
-# REQ-TMPL-057, REQ-TMPL-058 (its dry-run half), REQ-TMPL-059,
-# REQ-TMPL-061, REQ-TMPL-062, REQ-TMPL-067, REQ-TMPL-068, REQ-TMPL-075,
-# REQ-TMPL-079 and REQ-TMPL-080.
+# The requirements each case verifies are in its title.
 #
-# OQ-TMPL-160, OQ-TMPL-161, OQ-TMPL-173, OQ-TMPL-178 and OQ-TMPL-179, at the end
-# of the file, write their own small libraries to qa_tempdir(). Every other fixture below lives under fx/t/ and is built to trigger
-# EXACTLY the one code its test names -- verified by running validate_template()
-# over it and reading back what actually came out, not by reasoning about the
-# source alone. Where a fixture is abstract: true, that is deliberate: it stops
-# the dry-run instantiate step from adding an unrelated instantiate_failed row
-# on top of the structural check under test.
+# A fixture lives under fx/t/ or is written to qa_tempdir() by its case. Each is
+# built to break the one rule its case names, so the expected code and severity
+# are those the requirement gives that rule. Where a fixture is abstract: true, that is
+# deliberate: it stops the dry-run instantiate step from adding an unrelated
+# instantiate_failed row on top of the structural check under test.
 
 tmpl_fixture <- function(...) file.path(qa_suite_root(), "fx", "t", ...)
 

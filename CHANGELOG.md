@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- DTAtools requires arrow 14.0.0 or later and stringr 1.5.0 or later. No
+  minimum version was declared before.
 - `write_dta()`, `write_dataset_metadata()` and `export_with_template()` refuse
   a path whose extension names another output format than the one to be written
   (`write_dta(dta, "a.docx", format = "md")` wrote Markdown into `a.docx`), with

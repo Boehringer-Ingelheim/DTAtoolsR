@@ -513,7 +513,8 @@ requirements:
   - id: REQ-TMPL-026
     text: >
       create_template_repo(path, examples = TRUE, ci = TRUE, overwrite =
-      FALSE, agent_skill = TRUE) shall write .gitignore and README.md at the
+      FALSE, agent_skill = TRUE) shall write .gitignore (the three lines
+      .Rproj.user, .Rhistory and *.Rproj) and README.md at the
       repository root, the editor assets of REQ-TMPL-066, the agent skill of
       REQ-TMPL-060,
       and -- when examples is TRUE -- every file of the bundled skeleton
