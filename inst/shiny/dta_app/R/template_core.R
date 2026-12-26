@@ -788,14 +788,14 @@ apply_template_metadata_path <- function(dta, path, value) {
     stop(sprintf("Unsupported metadata top-level field '%s' in effect path '%s'.", top, path))
   }
 
-  # A number for a field that holds text is that number's text, as the dialog
-  # shows it (`default: 1` is "1").
+  # A number or a boolean for a field that holds text is its text, as the
+  # dialog shows it (`default: 1` is "1").
   text_field <- if (length(tail_keys) == 0) {
     !identical(top, "date")
   } else {
     identical(top, "study") && length(tail_keys) == 1L && tail_keys %in% c("id", "protocol_id")
   }
-  if (text_field && is.numeric(value)) {
+  if (text_field && (is.numeric(value) || is.logical(value))) {
     value <- dta_values_as_text(value)
   }
 
@@ -858,7 +858,8 @@ effect_key_candidates <- function(selected_value) {
   } else if (identical(v, FALSE)) {
     c("FALSE", "no", "false", "0")
   } else {
-    as.character(v)
+    # 100000 is the key "100000", not "1e+05".
+    dta_values_as_text(v)
   }
   keys[!is.na(keys) & nzchar(keys)]
 }
@@ -1379,6 +1380,11 @@ create_dta_from_template <- function(template_def, template_path, selections = l
               next
             }
             val <- chosen
+            # What a text option puts into the metadata is text.
+            type <- tolower(as.character(opt$type %||% "text"))
+            if (!to_dataset && type %in% c("text", "textarea") && is.numeric(val)) {
+              val <- dta_values_as_text(val)
+            }
           }
           if (to_dataset) {
             # Built with list(), so that a NULL value ("remove this field")

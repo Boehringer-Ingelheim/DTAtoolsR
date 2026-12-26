@@ -125,9 +125,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   arrived as text: a whole number was refused for a field that holds a number,
   and a `yes`/`no` choice was written as `TRUE`/`FALSE`. `validate_template()`
   now builds the listed answers in the same types.
-- A number as the value of a metadata field that holds text (`default: 1`, say)
-  is taken as its text instead of failing with a type error. YAML reads `1.10`
-  as the number 1.1, so quote a value whose spelling matters.
+- A number or boolean as the value of a metadata field that holds text
+  (`default: 1`, say) is taken as its text instead of failing with a type error,
+  and so is a number that a text option writes into the metadata. YAML reads
+  `1.10` as the number 1.1, so quote a value whose spelling matters.
+- A large number in a template option (100000) is shown in the dialog and matched
+  against its `effects:` key in plain digits, not as `1e+05`.
 - `as_json_schema()` warns (class `dta_schema_data_columns_refused`) when it
   renders the row labels of a matrix without `additional_columns = TRUE`: that
   schema refuses the data columns.

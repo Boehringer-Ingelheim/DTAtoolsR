@@ -2114,9 +2114,10 @@ requirements:
       over a value the template declares, as a choice of an option or as its
       default, with the type the template declares it in, and
       validate_template() shall build each listed answer of an option that
-      writes a dataset's files in that type. A number written to a metadata
-      field that holds text (a top-level field other than date, study.id,
-      study.protocol_id) shall be written as that number's text.
+      writes a dataset's files in that type. A number or a boolean written to a
+      metadata field that holds text (a top-level field other than date,
+      study.id, study.protocol_id), and a number that a text option writes into
+      the metadata, shall be written as its text.
     risk: high
     category: integrity
     covers: [run_dta_app, validate_template]

@@ -53,6 +53,7 @@ test_that("the dialog returns a choice in the type the template declares", {
     expect_true(dta@datasets[["d"]]@files[[1]]@pattern)
     expect_true(dta@metadata@transmission$blinded_transfer)
     expect_identical(dta@metadata@version, "3")
+    expect_identical(dta@metadata@transmission$type, "100000")
 
     # A blank row and a typed text that is no choice stay what they are.
     session$setInputs(tmpl_opt_blind = "__blank__", tmpl_opt_preset = "by hand")
@@ -80,4 +81,33 @@ test_that("a number as the default of a text field is taken as its text", {
   expect_null(created$error)
   expect_identical(created$value@metadata@title, "1")
   expect_identical(created$value@metadata@study$id, "1199")
+})
+
+test_that("a number a text option puts into the metadata is written as its text", {
+  lib <- typed_library(c(
+    "  - {id: preset, type: text, default: 100000, target: metadata.transmission.type}",
+    "  - {id: flag, type: select, choices: [true, false], target: metadata.title}"
+  ))
+
+  # Unanswered: the default.
+  created <- app_fn("create_dta_from_template")(lib$def, lib$path)
+  expect_null(created$error)
+  expect_identical(created$value@metadata@transmission$type, "100000")
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(tmpl_opt_preset = "100000", tmpl_opt_flag = "TRUE")
+    chosen <- collect_template_selections(lib$def)
+    created <- app_fn("create_dta_from_template")(lib$def, lib$path, selections = chosen)
+    expect_null(created$error)
+    expect_identical(created$value@metadata@transmission$type, "100000")
+    expect_identical(created$value@metadata@title, "TRUE")
+  })
+})
+
+test_that("a number is shown and matched in plain digits", {
+  shown <- app_fn("render_template_option_input")(list(id = "n", type = "text", default = 100000))
+  expect_match(as.character(shown), 'value="100000"', fixed = TRUE)
+
+  opt <- list(effects = list("100000" = list(list(path = "metadata.header", value = "big"))))
+  expect_length(app_fn("collect_option_effects")(opt, 100000), 1L)
 })
