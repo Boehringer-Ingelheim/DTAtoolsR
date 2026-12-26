@@ -440,6 +440,47 @@ test_that("a changed file is not exported under the old names", {
   expect_false(file.exists(out))
 })
 
+test_that("a changed file in another encoding is not exported from its converted copy", {
+  # With the copy still there, and with it removed: it may not be made again
+  # from the new delivery behind an export's back.
+  for (copy_removed in c(FALSE, TRUE)) {
+    path <- csp_file("l.csv", "ID,V\nA1,\xe4lt\n")
+    ds <- csp_load(path, c("ID", "V"), "always", "latin1")
+    if (copy_removed) unlink(ds@tables[[1L]]$files)
+    writeBin(charToRaw("ID,V\nB1,x\nB2,y\n"), path)
+    out <- file.path(dirname(path), "out.tsv")
+    expect_error(
+      write_table_to_file(ds, names(ds@tables)[[1L]], out, quiet = TRUE),
+      class = "dta_delivery_changed"
+    )
+    expect_false(file.exists(out))
+  }
+})
+
+test_that("the UTF-8 code page number with a byte order mark is read as UTF-8", {
+  path <- csp_file("b.csv", c(as.raw(c(0xef, 0xbb, 0xbf)), charToRaw("ID,V\nA1,\xc3\xa4\n")))
+  for (stream in csp_routes) {
+    ds <- csp_load(path, c("ID", "V"), stream, "CP65001")
+    expect_true(csp_ok(ds))
+    expect_identical(csp_values(ds)$V, "\u00e4")
+  }
+})
+
+test_that("a YAML specification that still says newlines_in_values is told to delete the line", {
+  yaml <- file.path(withr::local_tempdir(), "d.yaml")
+  writeLines(c(
+    "metadata:", "  title: T", "  version: '1'",
+    "datasets:",
+    "  - id: d", "    type: tabular",
+    "    files:",
+    "      - {type: csv, filename: a.csv, newlines_in_values: true}",
+    "    columns:",
+    "      - {id: ID, type: SAS Char}"
+  ), yaml)
+  e <- expect_error(read_dta_from_yaml(yaml), class = "dta_lint_error")
+  expect_match(cli::ansi_strip(conditionMessage(e)), "newlines_in_values.*Delete\\s+this\\s+line")
+})
+
 test_that("a converted file delivered again at the same size and time is converted again", {
   path <- csp_file("t.csv", "ID,V\nA1,xxxxx\n")
   when <- as.POSIXct("2026-01-02 03:04:05", tz = "UTC")

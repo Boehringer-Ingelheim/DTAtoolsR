@@ -2466,11 +2466,12 @@ dta_changed_files <- function(x, validated) {
 #' @title Make a Dataset's Cleaned-Up Converted Copy Again
 #' @param x A table representation.
 #' @return `x`, or for a dataset whose converted copy is gone the dataset opened
-#'   on a new one, as `check()` would open it.
+#'   on a new one, as `check()` would open it. A delivery that changed is left as
+#'   it is: reading it is refused.
 #' @keywords internal
 dta_restore_copy <- function(x) {
   if (inherits(x, "Dataset") && !is.null(attr(x, dta_dataset_transcode_key, exact = TRUE)) &&
-    !all(file.exists(x$files))) {
+    !all(file.exists(x$files)) && length(dta_outdated_copy_files(x)) == 0) {
     return(dta_refresh_transcoded_dataset(x))
   }
   x
@@ -2575,7 +2576,7 @@ dta_table_column_names <- function(table) {
 #' @param on_missing_column One of `"scan"` or `"stop"`. `"scan"`, the default,
 #'   preserves existing behaviour: a column the specs require but the table
 #'   lacks is reported once per row. `"stop"` decides it from the column names
-#'   alone and reads nothing.
+#'   alone and checks no row.
 #'
 #'   Note this gate runs ahead of the lazy/in-memory dispatch, so unlike
 #'   `fail_fast` it applies to a materialised table as well -- the column names
@@ -3161,9 +3162,9 @@ cache_as_parquet <- function(specs,
 #' @param on_missing_column One of `"scan"` or `"stop"`. A column the specs
 #'   require but the file lacks is decidable from the header alone. `"scan"`,
 #'   the default, preserves existing behaviour: the file is read and the absence
-#'   is reported once per row. `"stop"` reports it structurally and reads
-#'   nothing, which on a large file is the difference between an immediate
-#'   answer and hours spent restating it per row.
+#'   is reported once per row. `"stop"` reports it structurally and checks no
+#'   row: the file is read once, to count its rows and check its quoting, not
+#'   for hours to restate one fact per row.
 #' @param use_threads Logical. Whether Arrow's Scanner should use multiple
 #'   threads for I/O and decompression. Arrow buffers batches ahead of R in its
 #'   own C++ pool, outside the R heap. It does not apply to the extra pass over
@@ -3268,8 +3269,7 @@ validate_file_stream <- function(specs,
     has_header = has_header
   )
 
-  # Opening a dataset reads the header, not the data, so this costs nothing
-  # even on a file of any size.
+  # Opening it counted the rows and checked the quoting; no row is parsed yet.
   findings <- dta_structure_findings(specs, names(dataset$schema))
 
   if (isTRUE(verbose) && length(findings$unexpected) > 0) {
@@ -3288,7 +3288,7 @@ validate_file_stream <- function(specs,
   if (length(findings$missing) > 0 && identical(on_missing_column, "stop")) {
     if (isTRUE(verbose)) {
       cli::cli_alert_danger(
-        "Missing required column{?s}: {.field {findings$missing}}. Stopping without reading the file."
+        "Missing required column{?s}: {.field {findings$missing}}. Stopping before any row is checked."
       )
     }
     structural_details <- dta_structural_failure_details(

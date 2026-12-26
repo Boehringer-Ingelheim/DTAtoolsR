@@ -318,8 +318,8 @@ dta <- load_file(dta, 1, file = "clinical_data.csv.gz")   # accepted
 dta <- check(dta, quiet = TRUE)
 ```
 
-Apart from the known streaming defect described below, the results are identical
-to validating the uncompressed file, including row numbers.
+The results are identical to validating the uncompressed file, including row
+numbers.
 `validate_file_stream()` still reads a compressed file in batches,
 without building it as one table. An anchored filename pattern such as
 `^clinical_data\.csv$` matches the gzipped form too.
@@ -576,10 +576,9 @@ options(DTAtools.stream = "always")             # or "never" / "auto"
 options(DTAtools.stream_threshold = 2 * 1024^3) # bytes; default 512 MB
 ```
 
-Both paths find the same errors and reach the same verdict, apart from a known
-defect: a streamed check can, at random, stop early without an error and pass a
-file with a malformed row, which reading into memory refuses. The paths also
-differ in *when* import errors are found: reading into memory reports them during
+Both paths find the same errors and reach the same verdict. A delimited file is
+counted before it is parsed, and a read that comes out short raises an error
+instead of giving a result. The paths differ in *when* import errors are found: reading into memory reports them during
 `load_file()`, while streaming finds them during `check()` — so after a
 streaming load the dataset's `@import_issues` is empty until `check()` has run.
 

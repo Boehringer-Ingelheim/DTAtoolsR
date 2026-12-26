@@ -1395,16 +1395,20 @@ deviations:
       A dataset loaded with stream = "always" on a UTF-8 file kept the column
       names of the header it was loaded with. After the file was replaced by one
       with its columns in another order, check() judged each column under
-      another one's name and reported it valid.
+      another one's name and reported it valid. An export of a changed file
+      in another encoding that was not checked again wrote the old rows of its
+      converted copy.
     expected: >
-      REQ-STREAM-034: a changed file is judged under its own header.
+      REQ-STREAM-034: a changed file is judged under its own header, and not
+      exported before it was checked again.
     impact: >
       A delivery that should fail passed.
     workaround: >
       Load a file again after it was delivered again.
     resolution: >
-      Closed by opening a changed file again before it is scanned, and by
-      failing a matrix whose header changed. OQ-STREAM-045 asserts both.
+      Closed by opening a changed file again before it is scanned, by failing
+      a matrix whose header changed, and by comparing the delivered file as
+      well as its copy before a read. OQ-STREAM-045 asserts all three.
     reference: >
       R/DTAFileTabular-class.R (dta_refresh_transcoded_dataset)
     opened: 2026-12-25

@@ -119,6 +119,22 @@ test_that("OQ-STREAM-045 | a file delivered again is judged under its own header
   )
   qa_check("delivered again with the columns swapped and no ID, it fails", !ok(held))
 
+  # In another encoding the table is read from a converted copy, which a new
+  # delivery leaves as it was.
+  latin_path <- file.path(qa_tempdir(), "a.csv")
+  writeBin(charToRaw("ID,V\nA1,\xe4\n"), latin_path)
+  latin <- DTADataSetTabular(
+    id = "d", specs = sc_specs, files = list(DTAFileCSV(filename = "a.csv", encoding = "latin1"))
+  )
+  latin <- load_file(latin, file = latin_path, stream = "always")
+  writeBin(charToRaw("ID,V\nB1,x\nB2,y\n"), latin_path)
+  latin_out <- file.path(dir, "latin.tsv")
+  qa_step(
+    "the same export of a file in another encoding is refused", "dta_delivery_changed",
+    sc_class(write_table_to_file(latin, names(latin@tables)[[1L]], latin_out, quiet = TRUE))
+  )
+  qa_check("and writes nothing", !file.exists(latin_out))
+
   matrix_path <- file.path(dir, "m.tsv")
   writeBin(charToRaw("ID\tS1\nr1\t1\n"), matrix_path)
   matrix <- DTADataSetMatrix(

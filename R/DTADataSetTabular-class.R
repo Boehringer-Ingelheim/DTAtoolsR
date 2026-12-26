@@ -1257,7 +1257,7 @@ method(print_short_info, DTADataSetTabular) <- function(x, ...) {
 #' ds <- load_file(ds, file = file, handler_index = 1)
 #' names(tables(ds))
 #'
-#' # The same file kept lazy: nothing is read until check() scans it.
+#' # The same file kept lazy: no rows are held in memory, check() scans them.
 #' ds_lazy <- load_file(
 #'   ds,
 #'   file = file, handler_index = 1, stream = "always"
@@ -1903,7 +1903,7 @@ invalidate_by_spec_change <- function(x, tables = NULL) {
 #'       decidable from the column names alone. \code{"scan"} preserves existing
 #'       behaviour and reports the absence once per row -- which on a 60 GB table
 #'       means reading all of it to restate one fact hundreds of millions of
-#'       times. \code{"stop"} reports it structurally and reads nothing; the
+#'       times. \code{"stop"} reports it structurally and checks no row; the
 #'       result carries a \code{structural_only} attribute so no reader mistakes
 #'       it for a verdict on the rows. Falls back to scanning when the columns
 #'       cannot be determined without consuming the table.
@@ -2155,7 +2155,7 @@ S7::method(check, DTADataSetTabular) <- function(
       )
     } else if (length(outdated_files) > 0) {
       sprintf(
-        "Table '%s' cannot be read: file '%s' changed after it was loaded; load it again and build the query or union again.",
+        "Table '%s' cannot be read: file '%s' changed after it was loaded; load it again.",
         table_name, outdated_files[[1]]
       )
     } else {

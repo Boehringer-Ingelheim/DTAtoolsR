@@ -79,8 +79,9 @@ The \code{stream} argument decides how the file is held once loaded.
 reports import errors at load time -- but it needs the file to fit in
 memory, several times over once strings are materialised.}
 \item{\code{"always"}}{Keep the file lazy as an Arrow \code{Dataset}.
-Nothing is read until \code{\link{check}()} scans it in batches, so a
-file far larger than memory can be validated.}
+Loading reads it once, to count its rows and check its quoting, without
+holding it, and \code{\link{check}()} scans it in batches, so a file far
+larger than memory can be validated.}
 \item{\code{"auto"} (default)}{\code{"never"} for a file at or below
 \code{getOption("DTAtools.stream_threshold")} bytes (512 MB by default),
 \code{"always"} above it.}
@@ -118,9 +119,9 @@ use \code{\link{load_delivery}()}.
 \item{\code{DTAtools.stream_block_size}}{Bytes per Arrow read block on a
 delimited file, 8 MiB by default. It is read when the file is opened, so
 set it before \code{load_file()}: changing it afterwards has no effect on
-a table already loaded. (One exception: a lazy table over a UTF-8 copy
-of a file in another encoding may be opened again, with the value then
-set, after the delivery changed or the copy was removed.) It sets the
+a table already loaded. (One exception: a lazy table is opened again,
+with the value then set, after its file changed or its converted copy was
+removed.) It sets the
 size of a batch; it does not bound a scan's memory, since Arrow reads
 ahead of the check.}
 \item{\code{DTAtools.transcode_block_bytes}}{Bytes per pass when a file
@@ -290,7 +291,7 @@ file <- system.file("extdata", "clinical_data.csv", package = "DTAtools")
 ds <- load_file(ds, file = file, handler_index = 1)
 names(tables(ds))
 
-# The same file kept lazy: nothing is read until check() scans it.
+# The same file kept lazy: no rows are held in memory, check() scans them.
 ds_lazy <- load_file(
   ds,
   file = file, handler_index = 1, stream = "always"

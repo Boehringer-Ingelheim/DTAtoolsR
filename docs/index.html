@@ -1708,10 +1708,8 @@ dta &lt;- check(dta, batch_rows = 262144L, max_errors = 1000L)</code></pre>
       <div class="callout-icon">⚠️</div>
       <div class="callout-body">
         <strong>Streaming finds import errors later.</strong>
-        <p>Both paths reach the same verdict and the same error counts, apart from a
-        known defect: a streamed check can, at random, stop early without an error and
-        pass a file with a malformed row, which reading into memory refuses. The paths
-        also differ in
+        <p>Both paths reach the same verdict and the same error counts. The paths
+        differ in
         <em>when</em>: reading into memory coerces the columns during
         <code>load_file()</code> and records the issues there and then, while a lazy table
         has no rows yet — so its issues surface during <code>check()</code>. After a

@@ -36,10 +36,11 @@ An \code{arrow::Dataset}.
 }
 \description{
 The lazy half of \code{\link[=dta_delim_reader_plan]{dta_delim_reader_plan()}}: the plan says how the file is to
-be read, this opens it as an \code{arrow::Dataset} so nothing is read until a scan
-asks for it. Its eager twin is \code{\link[=dta_read_delim_normalized]{dta_read_delim_normalized()}}; the two are
-given the identical names, skip and column types, so a file cannot present
-itself differently depending on which one loaded it.
+be read, this opens it as an \code{arrow::Dataset}, after counting its rows
+(\code{\link[=dta_parse_input]{dta_parse_input()}}), so that no row is held until a scan asks for it. Its
+eager twin is \code{\link[=dta_read_delim_normalized]{dta_read_delim_normalized()}}; the two are given the
+identical names, skip and column types, so a file cannot present itself
+differently depending on which one loaded it.
 
 The scan's read block -- and with it the size of a batch -- comes from
 \code{\link[=dta_stream_block_size]{dta_stream_block_size()}}; see there for why \code{batch_rows} cannot set it on a

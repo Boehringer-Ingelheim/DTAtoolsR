@@ -880,7 +880,7 @@ method(read_file, DTAFile) <- function(x, file, namecheck = TRUE, specs = NULL, 
 #' path <- system.file("extdata", "clinical_data.csv", package = "DTAtools")
 #'
 #' ds <- open_file_execution(handler, file = path)
-#' # Nothing has been read yet; the columns come from the header alone.
+#' # No rows are held in memory; the columns come from the header.
 #' names(ds)
 #'
 #' @name open_file_execution
@@ -975,7 +975,7 @@ method(open_file_execution, DTAFile) <- function(x, ...) {
 #' handler <- DTAFileCSV(filename = "clinical_data.csv")
 #' file <- system.file("extdata", "clinical_data.csv", package = "DTAtools")
 #' ds <- open_file(handler, file)
-#' # Nothing has been read yet; the columns are known from the header alone.
+#' # No rows are held in memory; the columns are known from the header.
 #' names(ds)
 #' @importFrom stringr str_glue
 #' @importFrom cli cli_abort

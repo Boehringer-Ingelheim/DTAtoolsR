@@ -82,7 +82,7 @@ it to UTF-8 first.
 handler <- DTAFileCSV(filename = "clinical_data.csv")
 file <- system.file("extdata", "clinical_data.csv", package = "DTAtools")
 ds <- open_file(handler, file)
-# Nothing has been read yet; the columns are known from the header alone.
+# No rows are held in memory; the columns are known from the header.
 names(ds)
 }
 \seealso{

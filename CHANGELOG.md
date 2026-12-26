@@ -11,8 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - **The handler option `newlines_in_values` is gone.** A quoted value may
   always hold a line break, in memory and streamed. A specification that still
-  has the key is refused with `dta_file_unknown_key`; delete the line. The
-  checkbox in the app's file dialog is gone with it.
+  has the key is refused with a message to delete the line: the DTA readers
+  report it as a lint finding (`dta_lint_error`), `dta_dataset_from_list()`
+  and `DTAFileFactory()` refuse it with `dta_file_unknown_key`. The checkbox
+  in the app's file dialog is gone with it.
 - **`check()` refuses a text file that DTAtools did not open**
   (`dta_dataset_not_counted`): an `arrow::open_dataset()` of your own, or a
   query over a loaded file or a union of loaded files. Its rows cannot be
@@ -24,9 +26,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **`validate_table()` refuses a lazy table** (`dta_lazy_table_refused`).
 - Opening a delimited file now reads it once from start to end (a matrix file
   twice), to count its rows and check its quoting, before Arrow parses it. A streamed check takes
-  that much longer, `fail_fast = TRUE` included. A file in another encoding
+  that much longer, `fail_fast = TRUE` included. Loading into memory takes
+  about 1.5 times as long (measured on 200 MB: 7.7 s became 11.6 s for UTF-8,
+  23 s became 35 s for latin1).
+  `validate_file_stream(on_missing_column = "stop")` reads the whole file once
+  before it answers, where it read the header only. A file in another encoding
   than UTF-8 is converted to UTF-8 in `tempdir()` on both routes. A converted
   copy is reused only for a file with the same checksum.
+  `options(DTAtools.container_max_bytes = )` limits that copy, so it now
+  applies to such a file read into memory too.
 - A line longer than 64 MiB, and than twice the read block, is refused
   (`dta_header_too_large`, `dta_line_too_long`) before it fills the memory.
 
@@ -125,8 +133,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **A cut-off `.csv.gz` or a zero-filled file in another encoding than UTF-8
   passed a streamed check.** Both are refused (`dta_archive_truncated`,
   `dta_nul_byte`).
-- A quote never closed, or a stray quote closed by a later one, hid the rows in
-  between from a check.
+- A quote never closed, or a stray quote closed by a later one with more text
+  after it, hid the rows in between from a check. Two stray quotes that
+  together form a valid value still do: no reader can tell them from a quoted
+  line break (`?load_file`).
 - `validate_table()` returned an `open_file()` dataset as valid without
   reading it.
 - A file in another encoding than UTF-8 is read the same in memory and
@@ -141,7 +151,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   another order judged them under the old names. The changed file is now opened
   again; a matrix whose header changed fails and has to be loaded again. An export
   of a file changed and not yet checked again is refused
-  (`dta_delivery_changed`).
+  (`dta_delivery_changed`); of a file in another encoding it wrote the old
+  rows.
 - A constraint of a specification is no longer dropped or altered on its way
   through another format or an editor:
   - The YAML the app shows for a document or a dataset, and a dataset written out

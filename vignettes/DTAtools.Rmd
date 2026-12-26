@@ -1291,8 +1291,7 @@ identical(plain, gzipped)
 The same holds for an anchored pattern (`^clinical_data2\.csv$` matches the
 gzipped form), for `check()`, and for `validate_file_stream()` — a compressed
 file is still scanned in batches, not built as one table, and the row
-numbers it reports are positions in the file. The known streaming defect
-described further down limits this for `check()` and `validate_file_stream()`.
+numbers it reports are positions in the file.
 
 Only gzip is claimed. Arrow can read other codecs, but accepting a suffix here
 that the reader then fails on would trade a clear "no file matched" for an
@@ -1724,9 +1723,8 @@ c(
 ```
 
 Both reach the same verdict — `check()` scans the lazy one without building
-the table as one object. A known defect is the exception: a streamed check can,
-at random, stop early without an error and pass a file with a malformed row,
-which reading into memory refuses.
+the table as one object. A delimited file is counted before it is parsed,
+and a read that comes out short raises an error instead of giving a result.
 
 ```{r stream-load-file-check}
 eager_res <- results(check(eager_dta, quiet = TRUE, persist = FALSE))
@@ -1742,7 +1740,7 @@ What differs is *when* import errors are found. Reading into memory coerces the
 columns during `load_file()` and records the issues there and then; the lazy
 path has no rows yet, so its issues appear during `check()`. After a streaming
 load the dataset's `@import_issues` is empty until the check has run — the same
-issues, found later, apart from the defect described above.
+issues, found later.
 
 `TRUE` and `FALSE` work as aliases for `"always"` and `"never"`, and the
 session-wide default and threshold are options:
@@ -1870,7 +1868,8 @@ duplicate further into the file was simply never read.
 `on_missing_column = "stop"` uses the fact that a missing column is decidable
 from the header alone. The default, `"scan"`, reads the file and reports the
 absence once per row — faithful, but on a 400-million-row file that restates
-one fact 400 million times.
+one fact 400 million times. `"stop"` still reads the file once when it opens it,
+to count its rows and check its quoting.
 
 ```{r stream-structural}
 missing_specs <- DTAColumnSpecCollection(

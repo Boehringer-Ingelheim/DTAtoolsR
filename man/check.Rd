@@ -346,7 +346,7 @@ table held in memory.}
 decidable from the column names alone. \code{"scan"} preserves existing
 behaviour and reports the absence once per row -- which on a 60 GB table
 means reading all of it to restate one fact hundreds of millions of
-times. \code{"stop"} reports it structurally and reads nothing; the
+times. \code{"stop"} reports it structurally and checks no row; the
 result carries a \code{structural_only} attribute so no reader mistakes
 it for a verdict on the rows. Falls back to scanning when the columns
 cannot be determined without consuming the table.

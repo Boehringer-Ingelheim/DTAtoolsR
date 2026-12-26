@@ -353,7 +353,7 @@ dta_reader_parse_settings <- function(handler = NULL) {
 #' @return `TRUE` when the file needs no conversion.
 #' @keywords internal
 dta_encoding_is_utf8 <- function(encoding) {
-  toupper(encoding) %in% c("UTF-8", "UTF8")
+  toupper(encoding) %in% c("UTF-8", "UTF8", "CP65001")
 }
 
 #' @title Is This Encoding One That Cannot Be Split on Newline Bytes?
@@ -1948,10 +1948,11 @@ dta_delim_reader_plan <- function(
 #' @title Open a Delimited File Lazily, With Clean Column Names
 #' @description
 #' The lazy half of [dta_delim_reader_plan()]: the plan says how the file is to
-#' be read, this opens it as an `arrow::Dataset` so nothing is read until a scan
-#' asks for it. Its eager twin is [dta_read_delim_normalized()]; the two are
-#' given the identical names, skip and column types, so a file cannot present
-#' itself differently depending on which one loaded it.
+#' be read, this opens it as an `arrow::Dataset`, after counting its rows
+#' ([dta_parse_input()]), so that no row is held until a scan asks for it. Its
+#' eager twin is [dta_read_delim_normalized()]; the two are given the
+#' identical names, skip and column types, so a file cannot present itself
+#' differently depending on which one loaded it.
 #'
 #' The scan's read block -- and with it the size of a batch -- comes from
 #' [dta_stream_block_size()]; see there for why `batch_rows` cannot set it on a

@@ -378,12 +378,17 @@ dta_expected_rows <- function(x) {
     return(NULL)
   }
   read <- attr(x, dta_dataset_read_key, exact = TRUE)
-  if (is.null(read) || !file.exists(read$path)) {
+  if (is.null(read)) {
+    return(NULL)
+  }
+  # A converted copy does not change with its delivery, which is asked too.
+  outdated <- length(dta_outdated_copy_files(x)) > 0
+  if (!outdated && !file.exists(read$path)) {
     return(NULL)
   }
   # Names, types and block size are those of the file as it was opened: a
   # changed one is not read under them.
-  if (!identical(dta_source_fingerprint(read$path), read$fingerprint)) {
+  if (outdated || !identical(dta_source_fingerprint(read$path), read$fingerprint)) {
     delivered <- basename(read$source)
     cli::cli_abort(
       "{.file {delivered}} changed after it was loaded; run {.fn check} or load it again.",

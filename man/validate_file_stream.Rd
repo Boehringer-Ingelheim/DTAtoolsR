@@ -59,9 +59,9 @@ yet has not passed -- a duplicate later in the file was never read.}
 \item{on_missing_column}{One of \code{"scan"} or \code{"stop"}. A column the specs
 require but the file lacks is decidable from the header alone. \code{"scan"},
 the default, preserves existing behaviour: the file is read and the absence
-is reported once per row. \code{"stop"} reports it structurally and reads
-nothing, which on a large file is the difference between an immediate
-answer and hours spent restating it per row.}
+is reported once per row. \code{"stop"} reports it structurally and checks no
+row: the file is read once, to count its rows and check its quoting, not
+for hours to restate one fact per row.}
 
 \item{use_threads}{Logical. Whether Arrow's Scanner should use multiple
 threads for I/O and decompression. Arrow buffers batches ahead of R in its
