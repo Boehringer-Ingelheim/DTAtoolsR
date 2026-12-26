@@ -1226,28 +1226,9 @@ dta_inspect_records_to_df <- function(records) {
 #' @keywords internal
 dta_rule_failure_row_indices <- function(rule, df) {
   if (inherits(rule, "DTAtools::DTARuleColRange")) {
-    col <- rule@columns[[1]]
-    # The refusal rule_check_range() makes, with its class: a rule the table
-    # cannot answer is not a rule with no failing rows. dta_inspect_tabular_message()
-    # turns it into a finding.
-    if (!col %in% names(df)) {
-      cli::cli_abort(
-        "Column '{col}' not found in table.",
-        class = "dta_rule_not_applicable"
-      )
-    }
-
-    lower <- if (length(rule@min) > 0) rule@min[1] else -Inf
-    upper <- if (length(rule@max) > 0) rule@max[1] else Inf
-    # This must reproduce rule_check_range() exactly. The two carried the same
-    # defect independently -- `as.numeric()` on a factor read its level codes,
-    # and `!is.na(values)` waved an unconvertible value through -- and any
-    # divergence makes messages() report N violated rows while inspect() shows
-    # failing_row_count = 0.
-    converted <- dta_as_numeric_strict(df[[col]])
-    mask <- ((converted$values < lower | converted$values > upper) %in% TRUE) |
-      converted$unconvertible
-    return(which(mask))
+    # The rows rule_check_range() counts, from the same mask: the two cannot
+    # disagree about a value. A table without the column is refused there.
+    return(which(dta_range_violated(rule, df)))
   }
 
   if (inherits(rule, "DTAtools::DTARuleColUnique")) {

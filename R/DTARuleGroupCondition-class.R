@@ -115,7 +115,7 @@ DTARuleGroupCondition <- S7::new_class(
         description = description
       ),
       group_by = as.character(group_by),
-      conditions = normalized_conditions,
+      conditions = dta_without_int64(normalized_conditions),
       constraints = normalized_constraints
     )
   },

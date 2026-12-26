@@ -58,9 +58,12 @@ match, whatever the expression: \verb{^$} and \verb{.*} select neither, so a \co
 out of scope. Text of spaces only is not empty here, and is matched like
 any other text. Use \code{empty} to test for missing or empty values. A number
 is matched as its plain decimal text, never in scientific notation (\code{100000}
-is matched as \code{"100000"}, not \code{"1e+05"}; a fraction keeps at most 15
-significant digits), so a whole number gets the same
-verdict whether it is stored as an integer or as a double. Any other value
+is matched as \code{"100000"}, not \code{"1e+05"}), so a whole number below \code{1e15}
+gets the same verdict whether it is stored as an integer or as a double. A
+fraction below \code{1e15} is matched rounded to 15 significant digits (16 where
+15 would round it up to \code{1e15}), so \code{1/3} is \code{"0.333333333333333"}. A
+number of \code{1e15} or more is matched as a whole number; \code{dta_numeric_text()}
+says which. Any other value
 is matched as \code{as.character()} writes it, so a logical is \code{"TRUE"} or
 \code{"FALSE"}.
 \item Emptiness: \code{empty} (TRUE means empty: \code{NA}, \code{NaN}, \code{""}, or a text value

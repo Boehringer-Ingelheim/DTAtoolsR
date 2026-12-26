@@ -30,6 +30,7 @@ dta_normalise_spec_values <- function(values) {
   if (length(values) == 0L) {
     return(NULL)
   }
+  values <- dta_without_int64(values)
   if (!is.list(values)) {
     result <- values
   } else {
@@ -352,6 +353,19 @@ DTAColumnSpec <- S7::new_class(
       if (!(self@colclass %in% valid_colclasses)) {
         cli_abort(
           "'colclass' must be one of: {paste(valid_colclasses, collapse = ', ')}"
+        )
+      }
+    }
+
+    if (isTRUE(dta_type_family(self@structure) %in% c("number", "integer"))) {
+      inexact <- dta_inexact_numbers(self@values)
+      if (length(inexact) > 0L) {
+        cli_abort(
+          c(
+            "{self@id}: {.val {inexact}} in 'values' is a whole number that a numeric value does not hold exactly.",
+            i = "No value read from a file can be compared with it. Declare the column as text to compare it as written."
+          ),
+          class = "dta_spec_number_inexact"
         )
       }
     }
@@ -790,9 +804,14 @@ method(as_json_schema, DTAColumnSpec) <- function(x) {
       values_flat
     } else {
       base_type <- non_null_types[1]
+      # A 64-bit integer, built in R, stays one: as a double it is another
+      # number. The validator refuses such a number written as text.
+      if (base_type %in% c("integer", "number") && inherits(values_flat, "integer64")) {
+        base_type <- "integer64"
+      }
       switch(base_type,
         "integer" = as.integer(values_flat),
-        "number" = as.numeric(values_flat),
+        "number" = dta_cell_number(values_flat),
         "boolean" = as.logical(values_flat),
         # A declared number is spelt in plain notation, as data spells it:
         # as.character() writes 100000 as "1e+05".

@@ -51,7 +51,8 @@ dta_as_numeric_strict <- function(x) {
   raw <- if (is.factor(x)) as.character(x) else x
 
   if (is.numeric(raw) || is.logical(raw)) {
-    values <- as.numeric(raw)
+    # A 64-bit integer stays one: as a double it would be rounded past 2^53.
+    values <- if (inherits(raw, "integer64")) raw else as.numeric(raw)
     return(list(
       values = values,
       source = x,
@@ -68,7 +69,7 @@ dta_as_numeric_strict <- function(x) {
   # a handful of rows, so the trimws() pass -- two regex substitutions and a
   # full character-vector reallocation per numeric column per batch on the
   # streaming path -- runs on that subset instead of the whole column.
-  values <- dta_reread_overflow(raw_chr, suppressWarnings(as.numeric(raw_chr)))
+  values <- dta_cell_number(raw_chr)
   missing <- is.na(raw_chr)
   # as.numeric() also reads hex ("0x1A" is 26) and "Inf" spellings. That is
   # deliberate: the oracle matrix (vc_numeric_edges) and the qualification
@@ -90,12 +91,33 @@ dta_as_numeric_strict <- function(x) {
   )
 }
 
-#' @title Re-read Overflowed Numbers With the C Library's Parser
+# A number written as text, read as a data cell is: what a cell is compared with
+# goes through here too. A list member by member.
+dta_cell_number <- function(x) {
+  if (is.list(x)) {
+    return(vapply(x, dta_cell_number, numeric(1), USE.NAMES = FALSE))
+  }
+  if (is.factor(x)) {
+    x <- as.character(x)
+  }
+  values <- suppressWarnings(as.numeric(x))
+  if (is.character(x)) dta_reread_overflow(x, values) else values
+}
+
+#' @title Re-read Numbers R's Parser Gets Wrong
 #' @description
 #' R's own text-to-number conversion is not correctly rounded (what was
-#' measured is in [columns_specs_from_word()]). On macOS arm64 `as.numeric()`
-#' reads the largest finite double, `"1.7976931348623157e308"`, as `Inf`, which
-#' is the case this function repairs.
+#' measured is in [columns_specs_from_word()]). It accumulates the digits in a
+#' `long double`, which on macOS arm64 is a plain `double`. This function
+#' repairs the two cases where that changes what a number is.
+#'
+#' A whole number written in plain digits whose magnitude is between 2^53 and
+#' 2^64 is read again with a correctly rounded reader (arrow's). An 80-bit
+#' `long double` holds every such number exactly, so on x86 this changes no
+#' reading below 2^64; where the `long double` is a `double`, `as.numeric()` can miss the
+#' nearest one. Other spellings (a fraction, an exponent) keep their first
+#' reading. On macOS arm64 `as.numeric()` also reads the largest finite double,
+#' `"1.7976931348623157e308"`, as `Inf`.
 #'
 #' The rows that came back infinite and whose text holds a digit are read again
 #' with `jsonlite::parse_json()`, which uses the C library's `strtod`. It is not
@@ -109,9 +131,14 @@ dta_as_numeric_strict <- function(x) {
 #' platform whose parser was already correct.
 #' @param raw_chr The character vector that was parsed.
 #' @param values `as.numeric(raw_chr)`.
-#' @return `values`, with misread infinities replaced by the finite value.
+#' @return `values`, with the misread numbers replaced.
 #' @keywords internal
 dta_reread_overflow <- function(raw_chr, values) {
+  big <- which(abs(values) >= 2^53 & abs(values) <= 2^64)
+  big <- big[grepl("^[+-]?[0-9]+$", trimws(raw_chr[big]))]
+  if (length(big) > 0L) {
+    values[big] <- dta_read_doubles(trimws(raw_chr[big]))
+  }
   idx <- which(is.infinite(values))
   idx <- idx[grepl("[0-9]", raw_chr[idx])]
   for (i in idx) {
@@ -249,11 +276,14 @@ dta_numeric_cache_get <- function(df, column, numeric_cache = NULL) {
 #'   row without a word.
 #' @keywords internal
 dta_numeric_operands <- function(x, value, converted = NULL) {
+  value <- dta_without_int64(value)
   text <- any(vapply(as.list(value), function(v) is.character(v) || is.factor(v), logical(1)))
   # Dates and date-times carry their own comparison semantics.
   if (inherits(x, "Date") || inherits(x, "POSIXt")) {
     if (is.list(value)) {
-      value <- do.call(c, unname(value))
+      value <- do.call(c, unname(lapply(value, dta_temporal_bound, x = x)))
+    } else {
+      value <- dta_temporal_bound(x, value)
     }
     if (text) {
       value <- dta_date_bound(x, as.character(value))
@@ -264,7 +294,7 @@ dta_numeric_operands <- function(x, value, converted = NULL) {
   bound <- value
   if (text || is.list(value)) {
     # A list is read member by member, so a number in it keeps all its digits.
-    bound <- suppressWarnings(as.numeric(if (is.factor(value)) as.character(value) else value))
+    bound <- dta_cell_number(value)
     unread <- is.na(bound) & !is.na(value)
     if (any(unread)) {
       given <- as.character(value)[unread]
@@ -289,9 +319,14 @@ dta_numeric_operands <- function(x, value, converted = NULL) {
       }
       return(list(x = rep(NA_real_, length(x)), value = bound))
     }
+    exact <- dta_exact_numbers(value)
+    if (dta_holds_int64(exact)) {
+      bound <- if (length(exact) == 1L) exact[[1L]] else exact
+    }
   }
 
   values <- if (!is.null(converted)) converted$values else dta_as_numeric_strict(x)$values
+  dta_refuse_rounded_cells(values, c(as.list(value), as.list(bound)))
   list(x = values, value = bound)
 }
 
@@ -351,13 +386,27 @@ dta_date_bound <- function(x, value) {
   parsed
 }
 
+# A Date or date-time bound as the column holds times. One of the other kind is
+# read as the text a rule in YAML would hold, so that days are never compared
+# with seconds: a Date is its midnight in the column's time zone, and a
+# date-time is a date only at midnight. Anything else is returned as it is.
+dta_temporal_bound <- function(x, bound) {
+  day <- inherits(x, "Date")
+  if (!inherits(bound, if (day) "POSIXt" else "Date")) {
+    return(bound)
+  }
+  if (!day) {
+    return(dta_date_bound(x, format(bound, "%Y-%m-%d")))
+  }
+  text <- format(bound, "%Y-%m-%d %H:%M:%OS3")
+  dta_date_bound(x, sub(" 00:00:00[.]000$", "", text))
+}
+
 # The operand of equals, not_equals, in and not_in on a date or date-time
 # column, read member by member as the bound of a comparison is. A number
 # counts days or seconds.
 dta_date_equality_bound <- function(x, value) {
-  if (inherits(value, "Date") || inherits(value, "POSIXt")) {
-    return(value)
-  }
+  # A vector of dates too: a missing entry of one is a missing member.
   members <- as.list(value)
   if (is.list(value)) {
     # A member may be a vector or a nested sequence: its entries are members.
@@ -372,7 +421,8 @@ dta_date_equality_bound <- function(x, value) {
     } else if (is.character(m) || is.factor(m)) {
       as.numeric(dta_date_bound(x, as.character(m)))
     } else if (inherits(m, "Date") || inherits(m, "POSIXt")) {
-      as.numeric(if (day) as.Date(m) else as.POSIXct(m))
+      m <- dta_temporal_bound(x, m)
+      as.numeric(if (day) m else as.POSIXct(m))
     } else {
       as.numeric(m)
     }
@@ -479,6 +529,9 @@ dta_logical_bound <- function(value) {
 #'   or date-times; `value` unchanged otherwise.
 #' @keywords internal
 dta_equality_bound <- function(x, value) {
+  if (is.list(value)) {
+    value <- dta_without_int64(value)
+  }
   if (inherits(x, "Date") || inherits(x, "POSIXt")) {
     return(dta_date_equality_bound(x, value))
   }
@@ -497,13 +550,27 @@ dta_equality_bound <- function(x, value) {
     return(value)
   }
 
-  # bit64::integer64 answers TRUE to is.numeric() but its values do not
-  # survive as.numeric() beyond 2^53 -- parsing the bound would round it and
-  # break an equality that bit64's own comparison kept exact
-  # ("9007199254740993" matched its cell before; the parsed double cannot).
-  # Mirrors dta_row_key()'s integer64 guard.
-  if (inherits(x, "integer64")) {
-    return(value)
+  # A nested sequence is its entries: unlist() below would turn a number beside
+  # text into 15-digit text.
+  if (is.list(value)) {
+    value <- dta_flat_members(value)
+  }
+
+  # A 64-bit integer on either side, or a whole number past 2^53 written as
+  # text, is read member by member: unlist() would read its bits, and
+  # as.numeric() would round it. A set of one is its one value.
+  exact <- dta_exact_numbers(value)
+  # The operand as written too: past 2^63 it is no 64-bit integer.
+  dta_refuse_rounded_cells(x, c(as.list(value), exact))
+  if (inherits(x, "integer64") || dta_holds_int64(exact)) {
+    # As against a double: beside text that is no number, or in a list with no
+    # number at all, an NA of a list is the text "NA" and no missing value.
+    # NA_character_ (YAML `~`) stays one.
+    words <- vapply(exact, function(v) is.character(v) && !is.na(v), logical(1))
+    if (is.list(value) && (any(words) || !any(vapply(exact, mode, "") == "numeric"))) {
+      exact <- lapply(exact, function(v) if (!is.character(v) && isTRUE(is.na(v))) "NA" else v)
+    }
+    return(if (length(exact) == 1L) exact[[1L]] else exact)
   }
   # A list is judged member by member: unlist() would coerce the numbers in
   # `[0.30000000000000004, "5"]` or `[0.30000000000000004, ~]` (the missing
@@ -527,7 +594,7 @@ dta_equality_bound <- function(x, value) {
         switch(kind[[i]],
           na = NA_real_,
           num = as.numeric(value[[i]]),
-          chr = suppressWarnings(as.numeric(as.character(value[[i]])))
+          chr = if (is.numeric(exact[[i]])) exact[[i]] else NA_real_
         )
       }, numeric(1))
       return(if (any(is.na(parsed) & kind != "na")) value else parsed)
@@ -540,7 +607,7 @@ dta_equality_bound <- function(x, value) {
   if (!is.character(values) && !is.factor(values)) {
     return(value)
   }
-  parsed <- suppressWarnings(as.numeric(as.character(values)))
+  parsed <- dta_cell_number(as.character(values))
   # All-or-nothing: only when EVERY non-missing element parses does the
   # comparison go numeric. A mixed set like c("1", "UNK") keeps today's
   # string behaviour, which is predictable and backward compatible.
@@ -630,11 +697,14 @@ dta_range_target <- function(rule) {
     min_value <- rule_get_slot(rule, "min")
     max_value <- rule_get_slot(rule, "max")
     if (!is.null(min_value) && !is.null(max_value)) {
-      range <- c(min_value, max_value)
+      # A list, not c(): c() of a double and a 64-bit integer reads its bits.
+      range <- list(min_value, max_value)
     }
   }
 
-  if (is.null(range) || length(range) != 2 || !is.numeric(range)) {
+  # Bound by bound: a 64-bit integer past 2^53 stays one, beside a double.
+  range <- lapply(as.list(range), dta_without_int64)
+  if (length(range) != 2 || !all(vapply(range, is.numeric, logical(1)))) {
     cli::cli_abort("Range rules require numeric bounds via 'range' or 'min'/'max'.")
   }
 
@@ -667,7 +737,9 @@ dta_range_violated <- function(rule, df, numeric_cache = NULL) {
   }
 
   converted <- dta_numeric_cache_get(df, col, numeric_cache)
-  in_range <- converted$values >= target$range[1] & converted$values <= target$range[2]
+  dta_refuse_rounded_cells(converted$values, target$range)
+  in_range <- dta_compare(converted$values, ">=", target$range[[1]]) &
+    dta_compare(converted$values, "<=", target$range[[2]])
 
   # A genuinely missing value is ignored: it neither passes nor violates.
   # A value that is present but not representable as a number is a violation,
@@ -689,7 +761,7 @@ dta_range_violation_message <- function(id, n, col, range) {
   # rendering -- after the whole scan has already run.
   sprintf(
     "Rule '%s' violated: %s rows where %s not in range [%s, %s]",
-    id, dta_format_count(n), col, range[1], range[2]
+    id, dta_format_count(n), col, range[[1]], range[[2]]
   )
 }
 
@@ -793,14 +865,6 @@ dta_normalize_conditions <- function(conditions, arg = "condition") {
   }
 
   clause_names <- names(conditions)
-  twice <- clause_names[duplicated(clause_names) & nzchar(clause_names)]
-  if (length(twice) > 0L) {
-    # Only the first would be applied.
-    cli::cli_abort(c(
-      "{.arg {arg}} constrains column {.field {twice[[1]]}} more than once.",
-      i = "Merge the operators for {.field {twice[[1]]}} into a single entry."
-    ))
-  }
   if (!is.null(clause_names) && all(nzchar(clause_names))) {
     return(dta_check_condition_arity(conditions, arg))
   }
@@ -839,7 +903,7 @@ dta_normalize_conditions <- function(conditions, arg = "condition") {
         cli::cli_abort(c(
           "{.arg {arg}} constrains column {.field {column_name}} more than once.",
           i = "Merge the operators for {.field {column_name}} into a single entry."
-        ))
+        ), class = "dta_condition_duplicate_error")
       }
       out[column_name] <- entry[column_name]
     }
@@ -874,11 +938,24 @@ dta_check_condition_arity <- function(conditions, arg = "condition") {
     "min", "max", "pattern"
   )
 
+  # Read by name, a second entry of the same name is never looked at.
+  dta_refuse_twice <- function(given, what) {
+    twice <- unique(given[duplicated(given)])
+    if (length(twice) > 0L) {
+      cli::cli_abort(
+        "{.arg {arg}}: {what} {.field {twice}} more than once.",
+        class = "dta_condition_duplicate_error"
+      )
+    }
+  }
+  dta_refuse_twice(names(conditions), "constrains column")
+
   for (column_name in names(conditions)) {
     clause <- conditions[[column_name]]
     if (!is.list(clause) || is.null(names(clause))) {
       next
     }
+    dta_refuse_twice(names(clause), paste0("column ", column_name, " has operator"))
     for (operator in names(clause)) {
       value <- clause[[operator]]
       flat <- if (is.list(value)) unlist(value, use.names = FALSE) else value
@@ -916,6 +993,15 @@ dta_check_condition_arity <- function(conditions, arg = "condition") {
             hint
           ),
           class = "dta_condition_arity_error"
+        )
+      }
+
+      # YAML reads an unquoted yes, no, on or off as a logical, which a numeric
+      # comparison would take for 1 or 0.
+      if (operator %in% dta_numeric_condition_operators() && dta_holds_logical(value)) {
+        cli::cli_abort(
+          "{.arg {arg}}: operator {.field {operator}} on column {.field {column_name}} needs a number, not {.code TRUE} or {.code FALSE}.",
+          class = "dta_condition_bound_error"
         )
       }
 
@@ -1004,16 +1090,16 @@ dta_condition_mask <- function(column_name, operator, value, x, converted = NULL
 
   switch(operator,
     equals = ,
-    equal = x == value,
+    equal = dta_compare(x, "==", value),
     not_equals = ,
-    not_equal = x != value,
-    `in` = x %in% value,
-    not_in = !(x %in% value),
-    greater = x > value,
-    less = x < value,
-    greater_equal = x >= value,
-    less_equal = x <= value,
-    range = x >= value[1] & x <= value[2],
+    not_equal = dta_compare(x, "!=", value),
+    `in` = dta_in(x, value),
+    not_in = !dta_in(x, value),
+    greater = dta_compare(x, ">", value),
+    less = dta_compare(x, "<", value),
+    greater_equal = dta_compare(x, ">=", value),
+    less_equal = dta_compare(x, "<=", value),
+    range = dta_compare(x, ">=", value[[1]]) & dta_compare(x, "<=", value[[2]]),
     pattern = dta_pattern_mask(x, value),
     empty = {
       empty_mask <- is.na(x)
@@ -1357,8 +1443,8 @@ evaluate_condition <- function(column_name, condition, df, numeric_cache = NULL)
     lower_operands <- dta_numeric_operands(x, lower, converted)
     upper_operands <- dta_numeric_operands(x, upper, converted)
     masks[[length(masks) + 1L]] <-
-      lower_operands$x >= lower_operands$value &
-        upper_operands$x <= upper_operands$value
+      dta_compare(lower_operands$x, ">=", lower_operands$value) &
+        dta_compare(upper_operands$x, "<=", upper_operands$value)
   }
 
   for (i in seq_along(condition)) {
@@ -1438,9 +1524,12 @@ evaluate_conditions <- function(conditions, df, numeric_cache = NULL) {
 #'   out of scope. Text of spaces only is not empty here, and is matched like
 #'   any other text. Use `empty` to test for missing or empty values. A number
 #'   is matched as its plain decimal text, never in scientific notation (`100000`
-#'   is matched as `"100000"`, not `"1e+05"`; a fraction keeps at most 15
-#'   significant digits), so a whole number gets the same
-#'   verdict whether it is stored as an integer or as a double. Any other value
+#'   is matched as `"100000"`, not `"1e+05"`), so a whole number below `1e15`
+#'   gets the same verdict whether it is stored as an integer or as a double. A
+#'   fraction below `1e15` is matched rounded to 15 significant digits (16 where
+#'   15 would round it up to `1e15`), so `1/3` is `"0.333333333333333"`. A
+#'   number of `1e15` or more is matched as a whole number; `dta_numeric_text()`
+#'   says which. Any other value
 #'   is matched as `as.character()` writes it, so a logical is `"TRUE"` or
 #'   `"FALSE"`.
 #' - Emptiness: `empty` (TRUE means empty: `NA`, `NaN`, `""`, or a text value

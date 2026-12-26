@@ -343,6 +343,23 @@ test_that("OQ-RULE-050 | an operator given the wrong number of values is rejecte
   qa_check("range with three values is rejected", rejects("range", c(0, 100, 5)))
   qa_check("in with no values is rejected", rejects("in", character(0)))
   qa_check("empty with a non-logical value is rejected", rejects("empty", "yes"))
+  # YAML reads an unquoted no as FALSE, which is no number.
+  for (operator in c("greater", "less_equal", "range")) {
+    value <- if (identical(operator, "range")) list(FALSE, 5) else FALSE
+    cond <- tryCatch(ro_rule(operator, value), error = function(e) e)
+    qa_check(
+      paste("TRUE or FALSE as the operand of", operator, "is rejected"),
+      inherits(cond, "dta_condition_bound_error")
+    )
+  }
+  twice <- tryCatch(
+    DTARuleColCondition(
+      id = "seq", condition = list(list(A = list(greater = 0)), list(A = list(less = 5))),
+      then = list(B = list(equals = "y"))
+    ),
+    error = function(e) e
+  )
+  qa_check("a column named by two entries of a sequence is rejected", inherits(twice, "dta_condition_duplicate_error"))
   qa_check(
     "a consequent with two values is rejected as a condition clause is",
     inherits(
@@ -677,4 +694,234 @@ test_that("OQ-RULE-070 | a pattern that cannot be matched against a value leaves
   Encoding(broken) <- "UTF-8"
   qa_step("a value that is not valid UTF-8", "not evaluated", run(broken))
   qa_step("control: a value that plainly does not match is evaluated", "evaluated", run("abc"))
+})
+
+test_that("OQ-RULE-071 | a date bound on a date-time column, and a date-time bound on a date column, are not compared in seconds | REQ-RULE-041", {
+  # In Berlin, 1 January 2025 begins at midnight local time. The three rows are
+  # before it, exactly on it and ten hours after it.
+  times <- data.frame(
+    A = as.POSIXct(c("2024-12-31 23:00", "2025-01-01 00:00", "2025-01-01 10:00"), tz = "Europe/Berlin"),
+    B = "n", stringsAsFactors = FALSE
+  )
+  day <- as.Date("2025-01-01")
+  selected <- function(clause, frame) {
+    result <- rule_check_col_condition(ro_if_a(clause), frame)
+    if (isTRUE(result$valid)) 0L else as.integer(sub("^.*: ([0-9]+) rows.*$", "\\1", result$message))
+  }
+  qa_step("greater than the day selects the last row only", 1L, selected(list(greater = day), times))
+  qa_step("equals the day selects the row at midnight", 1L, selected(list(equals = day), times))
+  qa_step("less than the day selects the first row only", 1L, selected(list(less = day), times))
+
+  days <- data.frame(
+    A = as.Date(c("2024-12-31", "2025-01-01", "2025-01-02")),
+    B = "n", stringsAsFactors = FALSE
+  )
+  midnight <- as.POSIXct("2025-01-01", tz = "UTC")
+  qa_step("less than a midnight selects the day before it", 1L, selected(list(less = midnight), days))
+  qa_step("not_equals a midnight selects the two other days", 2L, selected(list(not_equals = midnight), days))
+  qa_step(
+    "ten o'clock is no date, so the rule is not evaluated",
+    "not evaluated",
+    ro_class_of(rule_check_col_condition(ro_if_a(list(less = midnight + 36000)), days))
+  )
+})
+
+test_that("OQ-RULE-072 | a column or an operator given twice in a clause is refused | REQ-RULE-033", {
+  build <- function(then) {
+    tryCatch(
+      {
+        DTARuleColCondition(id = "r", condition = list(K = list(equals = "1")), then = then)
+        "built"
+      },
+      dta_condition_duplicate_error = function(e) "refused"
+    )
+  }
+  qa_step(
+    "a column named twice",
+    "refused", build(list(A = list(greater = 0), A = list(less = 5)))
+  )
+  qa_step("min given twice", "refused", build(list(A = list(min = 0, min = 5))))
+  qa_step("an operator given twice", "refused", build(list(A = list(greater = 0, greater = 5))))
+  qa_step("control: min and max together", "built", build(list(A = list(min = 0, max = 5))))
+})
+
+test_that("OQ-RULE-073 | a 64-bit integer is compared with a number exactly, in rules, codelists and bounds | REQ-RULE-045", {
+  one <- bit64::as.integer64(1)
+  # A maximum of 1 as a 64-bit integer: 0.5 and 1 are within it, 1.5 is not.
+  frame <- data.frame(A = c(0.5, 1, 1.5), stringsAsFactors = FALSE)
+  rule <- DTARuleColRange(id = "r", columns = "A", min = 0, max = one)
+  qa_step("a range up to 1 fails one row", FALSE, rule_check_range(rule, frame)$valid)
+  qa_step("and it is the row holding 1.5", c(FALSE, FALSE, TRUE), dta_range_violated(rule, frame))
+
+  # 2^53 + 1 is no double. As one it would round to 2^53, which the data holds.
+  big <- DTARuleColCondition(
+    id = "c",
+    condition = list(A = list(`in` = list(bit64::as.integer64("9007199254740993")))),
+    then = list(B = list(equals = "y"))
+  )
+  qa_check(
+    "the 64-bit 2^53 is not in a list holding 2^53 + 1",
+    isTRUE(rule_check_col_condition(big, data.frame(A = bit64::as.integer64("9007199254740992"), B = "n"))$valid)
+  )
+  # A double 2^53 may be 2^53 + 1 rounded on reading: no pass and no failure.
+  cond <- tryCatch(rule_check_col_condition(big, data.frame(A = 2^53, B = "n")), error = function(e) e)
+  qa_check("against a double of 2^53 the rule is not evaluated", inherits(cond, "dta_rule_not_applicable"))
+
+  # A list of doubles against 64-bit data: 3000000000 is in it, 1 is not.
+  listed <- DTARuleColCondition(
+    id = "l",
+    condition = list(A = list(not_in = list(3e9, 5))),
+    then = list(B = list(equals = "y"))
+  )
+  data <- data.frame(A = bit64::as.integer64(c("3000000000", "1")), B = "n")
+  qa_step("only the row holding 1 is outside the list", c(FALSE, TRUE), dta_condition_mask("A", "not_in", list(3e9, 5), data$A))
+  qa_step("and the rule fails on it", FALSE, rule_check_col_condition(listed, data)$valid)
+
+  # A permitted value past 2^53 is another number as a double, and no file.
+  exact <- DTAColumnSpecCollection(columns = list(
+    ID = DTAColumnSpec(id = "ID", type = "SAS Num", values = bit64::as.integer64("9007199254740993"))
+  ))
+  errors <- function(x) validate_table_detailed(exact, data.frame(ID = x), verbose = FALSE)$n_columnspec_errors
+  qa_step(
+    "2^53 + 1 is permitted and 2^53 is not",
+    c(listed = 0L, neighbour = 1L),
+    c(listed = errors(bit64::as.integer64("9007199254740993")), neighbour = errors(2^53))
+  )
+  for (write in list(write_columns_to_yaml, write_columns_to_json)) {
+    cond <- tryCatch(write(exact, tempfile()), error = function(e) e)
+    qa_check("a writer refuses it", inherits(cond, "dta_spec_number_not_writable"))
+  }
+
+  # Quoted, such a number cannot be compared with a value read from a file, so a
+  # numeric column refuses it, among its permitted values and in a rule.
+  cond <- tryCatch(DTAColumnSpec(id = "ID", type = "SAS Num", values = "9007199254740993"), error = function(e) e)
+  qa_check("the quoted 2^53 + 1 is refused as a permitted value", inherits(cond, "dta_spec_number_inexact"))
+  for (op in c("not_in", "not_equals", "less")) {
+    cond <- tryCatch(
+      DTAColumnSpecCollection(
+        columns = list(ID = DTAColumnSpec(id = "ID", type = "SAS Num")),
+        rules = list(DTARuleColCondition(
+          id = "q", condition = list(ID = list(empty = FALSE)),
+          then = list(ID = stats::setNames(list("9007199254740993"), op))
+        ))
+      ),
+      error = function(e) e
+    )
+    qa_check(
+      paste("a specification with the quoted 2^53 + 1 as operand of", op, "does not load"),
+      inherits(cond, "error") && grepl("rule_condition_value_unfit", conditionMessage(cond), fixed = TRUE)
+    )
+  }
+
+  # Only the digits written count: 2^53 + 1 spelt with an exponent or in
+  # hexadecimal is read as another number, also against exact 64-bit data.
+  cell <- bit64::as.integer64("9007199254740993")
+  qa_step("written in plain digits it equals the 64-bit cell", TRUE, dta_condition_mask("A", "equals", "9007199254740993", cell))
+  for (written in c("9.007199254740993e15", "0x20000000000001")) {
+    cond <- tryCatch(dta_condition_mask("A", "not_equals", written, cell), error = function(e) e)
+    qa_check(paste("not_equals", written, "is not evaluated"), inherits(cond, "dta_rule_not_applicable"))
+  }
+  # Past 2^63 a number of more than 17 digits is refused; 17 are a double.
+  for (written in c("9007199254740992.5", "12345678901234567890")) {
+    cond <- tryCatch(DTAColumnSpec(id = "ID", type = "SAS Num", values = written), error = function(e) e)
+    qa_check(paste(written, "is refused"), inherits(cond, "dta_spec_number_inexact"))
+  }
+  for (written in c("12345678901234567000", "1.0e+30")) {
+    cond <- tryCatch(DTAColumnSpec(id = "ID", type = "SAS Num", values = written), error = function(e) e)
+    qa_check(paste(written, "loads"), !inherits(cond, "error"))
+  }
+
+  # A JSON integer past 2^53 is read as written.
+  json <- file.path(qa_tempdir(), "specs.json")
+  column <- function(type, extra = "") {
+    writeLines(paste0('{"columns": [{"id": "V", "type": "', type, '"', extra, "}]}"), json)
+    tryCatch(import_specs_from_json(json), error = function(e) e)
+  }
+  qa_check(
+    "the JSON 2^53 + 1 is refused on a numeric column",
+    inherits(column("SAS Num", ', "values": [9007199254740993]'), "dta_spec_number_inexact")
+  )
+  qa_step(
+    "and kept digit for digit on a text column",
+    "12345678901234567",
+    column("SAS Char", ', "values": [12345678901234567]')@columns$V@values
+  )
+  ranged <- function(max) {
+    writeLines(paste0(
+      '{"columns": [{"id": "V", "type": "SAS Num"}], "rules": [{"id": "r", "type": "col_range", "columns": ["V"], "min": 5, "max": ',
+      max, "}]}"
+    ), json)
+    tryCatch(import_specs_from_json(json), error = function(e) e)
+  }
+  qa_step("a JSON bound of 1e16 written as an integer is that number", 1e16, ranged("10000000000000000")@rules[[1]]@max)
+  qa_check("and one of 2^53 + 1 is refused", inherits(ranged("9007199254740993"), "dta_spec_number_inexact"))
+  # Past 2^63 the parser rounds: doubles are 2048 apart near 1.2e19, so these
+  # are not held, and 2^64 is.
+  qa_check(
+    "a JSON bound it would round is refused",
+    inherits(ranged("12345678901234569001"), "dta_spec_number_inexact")
+  )
+  qa_check(
+    "so is a listed number of a text column",
+    inherits(column("SAS Char", ', "values": [12345678901234567890]'), "dta_spec_number_inexact")
+  )
+  qa_check(
+    "and 9007199254740995.0, which lies between two doubles",
+    inherits(ranged("9007199254740995.0"), "dta_spec_number_inexact")
+  )
+  qa_step("a JSON bound of 2^64 is that number", 2^64, ranged("18446744073709551616")@rules[[1]]@max)
+  qa_step(
+    "and 2^60 written with 17 digits, as the writer may, is 2^60",
+    2^60,
+    ranged("1.152921504606847e+18")@rules[[1]]@max
+  )
+  # The smallest double above 0 is 2^-1074, about 4.94e-324.
+  qa_check("a JSON bound that would be read as 0 is refused", inherits(ranged("1e-400"), "dta_spec_number_inexact"))
+  # 1234567 + 2^-20 is a double, and its 15 digits are those of another.
+  mixed <- column("SAS Num", ', "values": [1234567.00000095367431640625, 9007199254740994]')
+  qa_check(
+    "a fraction listed beside an integer past 2^53 keeps its digits",
+    identical(mixed@columns$V@values, c(1234567 + 2^-20, 2^53 + 2))
+  )
+  # No double holds 2^53 + 1: beside it the fraction would be cut, so refused.
+  writeLines('{"columns": [{"id": "V", "values": [1234567.00000095367431640625, 9007199254740993]}]}', json)
+  qa_check(
+    "a fraction beside an integer no double holds is refused",
+    inherits(tryCatch(import_specs_from_json(json), error = function(e) e), "dta_spec_number_inexact")
+  )
+  # A missing cell of 64 bits is taken as a missing number is.
+  missing <- function(members) dta_condition_mask("A", "in", members, bit64::NA_integer64_)
+  qa_step(
+    "an NA among numbers selects a missing 64-bit integer, beside text it does not",
+    c(TRUE, FALSE),
+    c(missing(list(5, NA)), missing(list("a", NA)))
+  )
+
+  # 2^60 and the next double up, 256 above it, written as a data file holds them.
+  listed <- column("SAS Num", ', "values": [1152921504606846976]')
+  path <- file.path(qa_tempdir(), "big.csv")
+  found <- function(cell) {
+    writeLines(c("V", cell), path)
+    ds <- DTADataSetTabular(id = "big", specs = listed, files = list(DTAFileCSV(filename = "big.csv")))
+    ds <- check(load_file(ds, file = path, handler_index = 1), persist = FALSE, quiet = TRUE)
+    as.integer(validation_status(ds)$n_columnspec_errors)
+  }
+  qa_step(
+    "a cell past 2^53 passes where it is listed, and the next double does not",
+    c(0L, 1L),
+    c(found("1152921504606846976"), found("1152921504606847232"))
+  )
+
+  # 64-bit data against a fractional bound and a codelist of doubles.
+  specs <- DTAColumnSpecCollection(columns = list(
+    LOW = DTAColumnSpec(id = "LOW", type = "SAS Num", nullable = FALSE),
+    CODE = DTAColumnSpec(id = "CODE", type = "SAS Num", nullable = FALSE, values = c(100000, 2))
+  ), rules = list(DTARuleColRange(id = "r", columns = "LOW", min = 0.5, max = 10)))
+  data <- data.frame(LOW = bit64::as.integer64(c(0, 1)), CODE = bit64::as.integer64(c(100000, 2)))
+  found <- validate_table_detailed(specs, data, verbose = FALSE)
+  qa_step(
+    "0 is below a minimum of 0.5, and 100000 is in the list",
+    c(columnspec = 0L, rule = 1L),
+    c(columnspec = found$n_columnspec_errors, rule = found$n_rule_errors)
+  )
 })

@@ -1313,3 +1313,204 @@ dta_temp_dir <- function() {
   d <- getOption("DTAtools.temp_dir")
   if (is.character(d) && length(d) == 1L && !is.na(d) && nzchar(d) && dir.exists(d)) d else tempdir()
 }
+
+# ---- 64-bit integers ----------------------------------------------------------
+
+# A `bit64::integer64` keeps its bits in a double, and bit64 converts the other
+# side of a mixed operation to a 64-bit integer first: `1.5 > as.integer64(1)`
+# is FALSE, `Inf` becomes NA, and `c(0, as.integer64(1))` is 0 and 4.9e-324. So
+# no comparison of a number is left to it (dta_compare(), dta_in()), and no
+# specification or rule holds one (dta_without_int64()).
+
+# A 64-bit integer of at most 2^53 in magnitude is the double it equals. A larger
+# one equals no double and stays as it is; a list of values holding one becomes
+# one 64-bit vector, so that neither as.numeric() nor unlist() can read its bits.
+# A named list maps columns or operators to values and is only walked through.
+dta_without_int64 <- function(x) {
+  # A list of components to is.list(), which the walk below must not enter.
+  if (inherits(x, "POSIXlt")) {
+    return(as.POSIXct(x))
+  }
+  if (is.list(x) && !is.object(x)) {
+    x[] <- lapply(x, dta_without_int64)
+    big <- vapply(x, inherits, logical(1), "integer64")
+    if (!any(big) || !is.null(names(x)) || !all(lengths(x) == 1L)) {
+      return(x)
+    }
+    whole <- function(v) {
+      inherits(v, "integer64") || (is.atomic(v) && is.na(v) && !is.nan(v)) ||
+        (is.numeric(v) && is.finite(v) && v == trunc(v) && abs(v) < 2^63)
+    }
+    if (all(vapply(x, whole, logical(1)))) {
+      return(do.call(c, unname(lapply(x, bit64::as.integer64))))
+    }
+    # A fraction or text among them leaves only text to hold them all;
+    # dta_exact_number() reads a whole number past 2^53 back from it.
+    return(lapply(x, function(v) if (is.numeric(v)) dta_numeric_text(v) else v))
+  }
+  if (!inherits(x, "integer64")) {
+    return(x)
+  }
+  limit <- bit64::as.integer64(2^53)
+  if (all(x >= -limit & x <= limit, na.rm = TRUE)) as.double(x) else x
+}
+
+# The members of a list, however deeply nested, as a column's permitted values
+# and a rule on numbers read a nested sequence. A NULL stays a member.
+dta_flat_members <- function(x) {
+  if (is.null(x)) {
+    return(list(NULL))
+  }
+  if (is.list(x)) as.list(unlist(lapply(x, dta_flat_members), recursive = FALSE)) else as.list(x)
+}
+
+# `x op y` for numbers, exact when one side is a 64-bit integer and the other is
+# not. Anything else (text, dates, two 64-bit integers) goes to `op` as it is.
+dta_compare <- function(x, op, y) {
+  op <- match.fun(op)
+  x64 <- inherits(x, "integer64")
+  y64 <- inherits(y, "integer64")
+  if (x64 == y64 || !is.numeric(if (x64) y else x)) {
+    return(op(x, y))
+  }
+  n <- if (length(x) && length(y)) max(length(x), length(y)) else 0L
+  x <- x[rep_len(seq_along(x), n)]
+  y <- y[rep_len(seq_along(y), n)]
+  op(if (x64) dta_int64_order(x, y) else -dta_int64_order(y, x), 0L)
+}
+
+# -1, 0 or 1 as the 64-bit integers `i` are below, equal to or above the numbers
+# `d` of the same length; NA where either is missing.
+dta_int64_order <- function(i, d) {
+  d <- as.double(d)
+  whole <- floor(d)
+  order <- ifelse(d > 0, -1L, 1L) # a number outside the 64-bit range, Inf too
+  inside <- which(abs(whole) < 2^63)
+  cut <- bit64::as.integer64(whole[inside])
+  at <- i[inside]
+  order[inside] <- ifelse(at > cut, 1L, ifelse(at < cut | d[inside] > whole[inside], -1L, 0L))
+  order[is.na(i) | is.na(d)] <- NA_integer_
+  order
+}
+
+# `x %in% table`, exact when one side holds 64-bit integers and the other
+# numbers. match() compares a 64-bit integer by its text, under which 100000 is
+# not in c(1e+05).
+dta_in <- function(x, table) {
+  if (!dta_holds_int64(x) && !dta_holds_int64(table)) {
+    return(x %in% table)
+  }
+  dta_int64_key(x) %in% dta_int64_key(table)
+}
+
+# Whether a value, or a member of a list, is a 64-bit integer.
+dta_holds_int64 <- function(x) {
+  inherits(x, "integer64") || (is.list(x) && any(vapply(x, dta_holds_int64, logical(1))))
+}
+
+# Whether a value, or a member of a list, is TRUE or FALSE.
+dta_holds_logical <- function(x) {
+  any(vapply(as.list(x), function(m) isTRUE(m) || isFALSE(m), logical(1)))
+}
+
+# The text two equal numbers share, one of them a 64-bit integer. A list member
+# by member: unlist() would read a 64-bit integer's bits.
+dta_int64_key <- function(v) {
+  if (is.list(v)) {
+    return(unlist(lapply(v, dta_int64_key), use.names = FALSE))
+  }
+  if (inherits(v, "integer64") || is.character(v) || is.factor(v)) {
+    return(as.character(v))
+  }
+  v <- as.double(v)
+  whole <- which(v == trunc(v) & abs(v) < 2^63)
+  key <- sprintf("%.17g", v) # no 64-bit integer is written as the others are
+  key[whole] <- as.character(bit64::as.integer64(v[whole]))
+  key[is.na(v)] <- NA_character_
+  key
+}
+
+# One number written as text, exactly: a whole number past 2^53 that a double
+# does not hold becomes a 64-bit integer. Text that is no number stays text, and
+# anything that is not text is returned as it is.
+dta_exact_number <- function(v) dta_exact_numbers(list(v))[[1L]]
+
+# dta_exact_number() of each member of a list, the texts read in one pass: the
+# exact reader costs too much to be asked once for every member.
+dta_exact_numbers <- function(values) {
+  out <- lapply(as.list(values), function(v) if (is.factor(v)) as.character(v) else v)
+  at <- which(vapply(out, function(v) is.character(v) && length(v) == 1L, logical(1)))
+  number <- dta_cell_number(as.character(unlist(out[at], use.names = FALSE)))
+  at <- at[!is.na(number)]
+  number <- number[!is.na(number)]
+  text <- as.character(unlist(out[at], use.names = FALSE))
+  out[at] <- as.list(number)
+  whole <- sub("^[+]", "", sub("[.]0*$", "", trimws(text)))
+  int64 <- which(dta_inexact_whole(text) & abs(number) < 2^63 & grepl("^-?[0-9]+$", whole))
+  out[at[int64]] <- lapply(whole[int64], bit64::as.integer64)
+  out
+}
+
+# TRUE for a number of 2^53 or more, written as text, that a double does not
+# hold as written: whole digits that differ from the double's, or another
+# spelling (a fraction, an exponent) with more than the 15 digits a double
+# keeps, so that 1.0e+30 stays a number. Hexadecimal is never taken. From 2^63
+# on there is no 64-bit integer to compare as, and the package itself writes a
+# double with up to 17 digits (2^70 as 1180591620717411300000): only more than
+# that is another number.
+dta_inexact_whole <- function(v) {
+  nearest <- dta_nearest_double(v)
+  vapply(seq_along(v), function(i) {
+    text <- v[[i]]
+    number <- nearest[[i]]
+    if (!is.finite(number) || abs(number) < 2^53) {
+      return(FALSE)
+    }
+    held <- sprintf("%.0f", abs(number))
+    text <- sub("^[+-]?0*(?=[0-9])", "", trimws(text), perl = TRUE)
+    if (abs(number) < 2^63 && grepl("^[0-9]+([.]0*)?$", text)) {
+      return(sub("[.].*", "", text) != held)
+    }
+    # only zeros may be dropped: 9007199254740992.5 is not the held number
+    if (sub("[.]0*$", "", text) == held) {
+      return(FALSE)
+    }
+    if (grepl("[xX]", text)) {
+      return(TRUE)
+    }
+    digits <- sub("0+$", "", sub("^0+", "", sub(".", "", sub("[eE].*", "", text), fixed = TRUE)))
+    if (abs(number) >= 2^63) {
+      return(nchar(digits) > 17L && digits != sub("0+$", "", held))
+    }
+    nchar(digits) > 15L && digits != sub("0+$", "", held)
+  }, logical(1))
+}
+
+# Those among `values`. No value read from a file can be compared with one, so
+# a numeric column refuses them.
+dta_inexact_numbers <- function(values) {
+  text <- lapply(as.list(values), function(m) if (is.character(m) || is.factor(m)) as.character(m))
+  text <- as.character(unlist(text, use.names = FALSE))
+  text[dta_inexact_whole(text)]
+}
+
+# A rule's operand can be a whole number past 2^53 that the cells cannot be
+# compared with: a double cell of that size was rounded on reading, and against
+# a 64-bit cell, which is exact, an operand spelt with a fraction, an exponent
+# or in hexadecimal is not, since it stayed a double. The rule is then not run,
+# rather than passed or failed on a guess. Asked of the cells.
+dta_refuse_rounded_cells <- function(x, value) {
+  refuse <- function(text) cli::cli_abort(text, class = "dta_rule_not_applicable")
+  if (inherits(x, "integer64")) {
+    lost <- dta_inexact_numbers(value)
+    int64 <- vapply(dta_exact_numbers(lost), inherits, logical(1), "integer64")
+    lost <- lost[!int64 & abs(dta_nearest_double(lost)) < 2^63]
+    if (length(lost) > 0L && any(abs(x) >= bit64::as.integer64("9007199254740992"), na.rm = TRUE)) {
+      refuse("The rule writes a whole number past 9007199254740992 with a fraction, an exponent or in hexadecimal, which is read as another number. Write it in plain digits.")
+    }
+  } else if (is.numeric(x) &&
+    (dta_holds_int64(value) || length(dta_inexact_numbers(value)) > 0L) &&
+    any(is.finite(x) & abs(x) >= 2^53)) {
+    refuse("A value of the column is 9007199254740992 or more and was read rounded, so it cannot be compared with the rule's whole number. Declare the column as text to compare it as written.")
+  }
+}

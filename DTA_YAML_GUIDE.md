@@ -414,7 +414,7 @@ column and an undeclared extra column are both errors. Declare every column.
 | `label` | Short human label (≤ 40 chars, SAS-label style). |
 | `description` | What the value means, its unit, origin, derivation, and when it may be blank. |
 | `type` | Always prefixed with its type system, `SAS ` or `R `. **`SAS`**: `SAS Char`, `SAS Num` (decimal), `SAS Int` (whole number), `SAS Date`, `SAS Time`, `SAS DateTime`. **`R`**: `R character`, `R numeric` (`R double` is accepted), `R integer`, `R logical`, `R Date`, `R POSIXct`, `R hms` — see *The `R` type system* below. A bare `Char` or `character` is refused. A dataset may mix the two. |
-| `format` | Optional, prefixed like the type. **SAS**: prefixed `SAS `, then `$w.` (Char), `w.` / `w.d` / `BESTw.` (Num), `w.` / `BESTw.` (Int), `DATEw.`, `TIMEw.`, `DATETIMEw.`. **R**: prefixed `R `, then a date/time format such as `R %d/%m/%Y`, only on `R Date`, `R POSIXct` and `R hms`. Must fit the type. A declared format **is** checked: a value that cannot be displayed in it (too wide, too many decimals, not date/time display text) or, for R, does not match it, is reported. For `SAS Date`, `SAS Time` and `SAS DateTime` only the shape of the text is checked: `31FEB2025` and `15AUG` pass `DATE9.`, `12:75:99` passes `TIME8.` and `01OCT25:45:99:99` passes `DATETIME18.`. Use an `R` date or time type when the value must be a real one (`R Date` rejects `31/02/2025` under `%d/%m/%Y`). |
+| `format` | Optional, prefixed like the type. **SAS**: prefixed `SAS `, then `$w.` (Char), `w.` / `w.d` / `BESTw.` (Num), `w.` / `BESTw.` (Int), `DATEw.`, `TIMEw.`, `DATETIMEw.`. **R**: prefixed `R `, then a date/time format such as `R %d/%m/%Y`, only on `R Date`, `R POSIXct` and `R hms`. Must fit the type. A declared format **is** checked: a value that cannot be displayed in it (too wide, too many decimals, not date/time display text) or, for R, does not match it, is reported. For `w.d`, floating-point noise does not count as a decimal: a difference of up to a billionth of the value (at least a billionth, at most a thousandth, of a unit of the d-th decimal), or two units in the last place of a large number. For `SAS Date`, `SAS Time` and `SAS DateTime` only the shape of the text is checked: `31FEB2025` and `15AUG` pass `DATE9.`, `12:75:99` passes `TIME8.` and `01OCT25:45:99:99` passes `DATETIME18.`. Use an `R` date or time type when the value must be a real one (`R Date` rejects `31/02/2025` under `%d/%m/%Y`). |
 | `length` | Max length in characters (applies to text values; of the R types only `R character` takes it). Together with a declared `format`, this is what enforces width. |
 | `nullable` | `true` / `false`. **Always set it explicitly** — if omitted, missing values fail. |
 | `values` | Closed list of permitted values (controlled terminology). |
@@ -716,9 +716,11 @@ that makes them violations, as a missing value is under most operators
 ordinary text for `pattern` (it is `empty` that counts blanks), so use `empty`
 to ask whether a value is missing or empty. A number is matched as its plain
 decimal text, never in scientific notation: `100000` is matched as `100000`, not
-`1e+05`, and `0.00001` as `0.00001` (a fraction keeps at most 15 significant
-digits). A whole number is therefore matched the same way whether the column is
-declared as an integer or as a number. A column's own
+`1e+05`, and `0.00001` as `0.00001`. A whole number below 1e15 is therefore
+matched the same way whether the column is declared as an integer or as a
+number. A fraction below 1e15 is matched rounded to 15 significant digits (16
+where 15 would round it up to 1e15), so `1/3` is `0.333333333333333`; a number
+of 1e15 or more is matched as a whole number. A column's own
 `pattern` (in `columns:`) is a different check, whether a value may stand in the
 column, and judges an empty string like any other text; a file never delivers
 one, because an empty field is read as missing.
@@ -1001,9 +1003,20 @@ header line or without a row label column; sparse and single-cell formats;
   zeros. Unquoted `yes/no/on/off/y/n` become booleans, `1.10` becomes `1.1`.
 - `values` for a text column: quote them all. For a numeric column, unquoted numbers.
   For an `R logical` column quote `"TRUE"` and `"FALSE"` as well.
-- An unquoted whole number written with a leading zero and only the digits 0 to 7
-  is read as octal (`010` is 8), and one beyond 2147483647 is read as missing.
-  Write numbers without leading zeros.
+- A whole number that YAML would not read as written is refused
+  (`yaml_value_rewritten`): with a leading zero and only the digits 0 to 7 it is
+  octal (`010` is 8), `0x1F` is 31, a leading `+` is dropped, and one beyond
+  2147483647, or with a comma, is missing; so is a number too large or too
+  small for a double (`1.0e400`, `1.0e-400`). Quote it where it is text; write a
+  number in plain digits, a very large one with `.0`.
+- A whole number past 9007199254740992 that a numeric value does not hold
+  cannot be compared with a `SAS Num`, `SAS Int`, `R numeric` or `R integer`
+  column, quoted or not, and is refused (from 9223372036854775808 on, only one
+  of more than 17 significant digits). Declare an identifier of that size as
+  text. A number of that size that a double does hold is compared with the
+  double a data file's cell reads as, which is rounded past 9007199254740992.
+- A number with a decimal point is read as that number, so `1.10` is `1.1`. On a
+  text column quote it, or `not_equals: 1.10` passes a delivered `1.10`.
 - An R date/time `format` that holds a colon followed by a space (`%H: %M`) must
   be quoted: `format: 'R %H: %M'`. Unquoted, the file is unreadable.
 - Regexes: in double quotes, backslashes are doubled (`"\\."`); in single
