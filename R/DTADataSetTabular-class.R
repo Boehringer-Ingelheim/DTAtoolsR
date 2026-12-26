@@ -2402,7 +2402,9 @@ S7::method(check, DTADataSetTabular) <- function(
     # derived from state recorded at load time, so it can have gone stale. That
     # is this table's failure, reported exactly as an absent file is, and never
     # an abort: check(DTA) runs its datasets unguarded.
-    table_structure <- dta_table_structure(x, table_name, current_table)
+    # A reopen that failed may have removed the converted copy the old opening
+    # reads, so that table is not looked at again.
+    table_structure <- if (is.null(reopen_failure)) dta_table_structure(x, table_name, current_table)
     # Only a matrix whose header changed stays on its old opening. Held as a
     # plain table it has no header finding to fail with.
     read <- attr(current_table, dta_dataset_read_key, exact = TRUE)

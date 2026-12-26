@@ -2290,8 +2290,11 @@ limitations:
       batch reader the caller read with Arrow is judged as given. A lazy text
       dataset of the caller's own, a query over a loaded file and a union of
       loaded files, which check() refuses, are still exported uncounted, and
-      exporting one before a check does not notice that its file changed.
-      Arrow can end such a read early without an error. A Parquet cache
+      exporting one before a check does not notice that its file changed. Nor
+      does an export after a check() that failed because the file came back
+      with its columns renamed or swapped: a query over it then writes the new
+      rows under the old names. Arrow can end such a read early without an
+      error. A Parquet cache
       written by cache_as_parquet() before this check may be short: write it
       again.
 

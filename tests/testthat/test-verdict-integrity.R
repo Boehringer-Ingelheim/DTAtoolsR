@@ -757,15 +757,21 @@ test_that("a matrix table held by a plain dataset, or queried, fails once its la
 })
 
 test_that("a converted delivery that cannot be opened again is named, not its copy", {
-  csv <- file.path(withr::local_tempdir(), "m.csv")
-  writeLines(c(",S1,S2", "r1,1,2"), csv)
-  ds <- load_file(vi_matrix("latin1"), csv, stream = "always", name = "tbl")
-  writeLines(c(",S1,S2", "r1,1,2,3"), csv)
-  ds <- vi_check(ds)
-  expect_false(validation_status(ds)$ok)
-  expect_match(messages(ds)$message, "cannot be opened again")
-  expect_match(messages(ds)$message, "m.csv", fixed = TRUE)
-  expect_no_match(messages(ds)$message, "dta_transcode")
+  # A field too many, which arrow finds while opening the converted copy, and a
+  # quote never closed, which is refused before it. Both fail after the
+  # conversion, so the copy the table was opened on is gone by then.
+  damaged <- list("r1,1,2,3", c("r1,1,2", "\"q,1,2"))
+  for (rows in damaged) {
+    csv <- file.path(withr::local_tempdir(), "m.csv")
+    writeLines(c(",S1,S2", "r1,1,2"), csv)
+    ds <- load_file(vi_matrix("latin1"), csv, stream = "always", name = "tbl")
+    writeLines(c(",S1,S2", rows), csv)
+    ds <- vi_check(ds)
+    expect_false(validation_status(ds)$ok)
+    expect_match(messages(ds)$message, "cannot be opened again")
+    expect_match(messages(ds)$message, "m.csv", fixed = TRUE)
+    expect_no_match(messages(ds)$message, "dta_transcode")
+  }
 })
 
 test_that("a cell past 2^53 gets one verdict in memory, streamed and after a reopen", {
