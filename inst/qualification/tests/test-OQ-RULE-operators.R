@@ -291,6 +291,11 @@ test_that("OQ-RULE-012 | empty selects absent values, and blanks in text columns
     "in a factor column a blank level and a missing value are both empty",
     2L, ro_selected("empty", TRUE, factor(c("a", "", NA)))
   )
+  qa_step(
+    "written as a list of one value, as a JSON [true] is read, empty: true selects the same row",
+    1L,
+    ro_selected("empty", list(TRUE), c("x", ""))
+  )
 })
 
 test_that("OQ-RULE-013 | a numeric bound is compared as a number, not as text | REQ-RULE-009", {

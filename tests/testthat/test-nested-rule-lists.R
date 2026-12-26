@@ -120,6 +120,47 @@ test_that("the rule text, the linter and an export read the flat list", {
   expect_identical(passes(import_specs_from_json(json), cells), c(TRUE, TRUE, FALSE))
 })
 
+test_that("a nested list is stored as the flat list is", {
+  # What the flat list gives is what the nested one gives, whatever reads it.
+  for (case in list(
+    c("SAS Num", "[1, 5]", "[[1, 5]]"), c("R logical", "[true, false]", "[[true], false]"),
+    c("R logical", "[.na, true]", "[[.na], true]"), c("SAS Char", "[.na, .na]", "[[.na, .na]]"),
+    c("SAS Char", "[A, B]", "[[A], [B]]"), c("SAS Char", "[1, A]", "[[1], A]")
+  )) {
+    stored <- function(members) yaml_rules(paste0("{in: ", members, "}"), case[[1]])@rules[[1]]@then
+    expect_identical(stored(case[[3]]), stored(case[[2]]), info = case[[3]])
+  }
+  # An empty sequence holds no entry, so it is no missing one.
+  expect_identical(passes(yaml_rules("{in: [A, []]}"), c("A", NA)), c(TRUE, FALSE))
+})
+
+test_that("empty: [true], as JSON holds it, is empty: true", {
+  json <- withr::local_tempfile(fileext = ".json")
+  for (value in c("true", "[true]", "[[true]]")) {
+    writeLines(paste0(
+      '{"columns": [{"id": "A", "type": "SAS Char", "nullable": true}], "rules": [{"id": "r", ',
+      '"type": "col_condition", "condition": {"A": {"not_equals": "z"}}, "then": {"A": {"empty": ',
+      value, "}}}]}"
+    ), json)
+    expect_identical(passes(import_specs_from_json(json), c("x", "")), c(FALSE, TRUE), info = value)
+  }
+})
+
+test_that("a clause assigned after construction is exported and described flat", {
+  specs <- yaml_rules('{in: [.na, "7", "5"]}')
+  flat <- specs@rules[[1]]
+  rule <- flat
+  rule@then <- list(A = list(`in` = list(list(NA, "7"), "5")))
+  specs@rules[[1]] <- rule
+  expect_identical(.rule_text(rule, specs), .rule_text(flat, specs))
+  json <- withr::local_tempfile(fileext = ".json")
+  suppressMessages(write_columns_to_json(specs, json))
+  # An NA of a list is the text "NA" on a text column.
+  cells <- c("7", "NA", NA)
+  expect_identical(passes(specs, cells), c(TRUE, TRUE, FALSE))
+  expect_identical(passes(import_specs_from_json(json), cells), c(TRUE, TRUE, FALSE))
+})
+
 test_that("an operand is counted as its flat list", {
   # `[A, ~]` was two values to the comparison and one to the count, so the
   # verdict followed the order of the rows.

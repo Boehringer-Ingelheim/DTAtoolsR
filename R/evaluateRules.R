@@ -956,8 +956,14 @@ dta_check_condition_arity <- function(conditions, arg = "condition") {
     dta_refuse_twice(names(clause), paste0("column ", column_name, " has operator"))
     for (operator in names(clause)) {
       value <- clause[[operator]]
-      if (is.list(value) && any(vapply(value, function(m) is.list(m) || length(m) > 1L, logical(1)))) {
+      # A member that is not one value or a `~`: a sequence, or an empty vector.
+      if (is.list(value) && any(vapply(value, function(m) is.list(m) || (length(m) != 1L && !is.null(m)), logical(1)))) {
         value <- dta_flat_members(value)
+        # YAML gives a flat list written of one type as a vector: so here.
+        if (all(lengths(value) == 1L) && !any(vapply(value, is.object, logical(1))) &&
+          length(unique(vapply(value, typeof, ""))) == 1L) {
+          value <- unlist(value)
+        }
         conditions[[column_name]][operator] <- list(value)
       }
       # unlist() alone would drop a `~` and count one value less.
@@ -1118,7 +1124,8 @@ dta_condition_mask <- function(column_name, operator, value, x, converted = NULL
         empty_mask <- is.na(x_chr) | trimws(x_chr) == ""
       }
 
-      if (isTRUE(value)) empty_mask else !empty_mask
+      # JSON writes [true] as a list.
+      if (isTRUE(unlist(value))) empty_mask else !empty_mask
     },
     cli::cli_abort(c(
       "Unsupported condition operator {.val {operator}} for column {.field {column_name}}.",

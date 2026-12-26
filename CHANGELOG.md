@@ -163,7 +163,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `A`, `not_in: [[1, "UNK"], 2]` on a numeric column excludes 1, and
   `range: [{a: 1}, 2]` and `greater: [{a: 1}]` are evaluated with 1 where every
   row was reported. A `~` in a nested list is a missing entry, as in a flat
-  one, and `in: [[]]`, which holds no value, is refused.
+  one. An empty sequence inside a list holds no entry: `in: [A, []]` no longer
+  accepts a missing value (write `~` for that), and `in: [[]]` is refused.
+- `empty: [true]` in a JSON specification, or a list built in R, was read as
+  `empty: false`, so filled cells passed and empty ones failed.
 - An operator that takes one value, or `range`, counts a `~` as a value.
   `equals: [A, ~]` was taken for one value and then compared with both in turn,
   so its verdict depended on the order of the rows; it is now refused
