@@ -554,8 +554,6 @@ dta_equality_bound <- function(x, value) {
   # text into 15-digit text.
   if (is.list(value)) {
     value <- dta_flat_members(value)
-    # A nested YAML `~`, as dta_condition_mask() takes one of the list itself.
-    value[lengths(value) == 0L] <- list(NA_character_)
   }
 
   # A 64-bit integer on either side, or a whole number past 2^53 written as
