@@ -962,3 +962,44 @@ test_that("of two entries naming a file, the one that holds it keeps it", {
     expect_length(rv$uploads[["dm||1"]], 1)
   })
 })
+
+test_that("the column form saved unchanged keeps the data and the result", {
+  stale_clean_session()
+  dir <- withr::local_tempdir()
+  spec <- file.path(dir, "spec.yaml")
+  writeLines(c(
+    "metadata:", "  title: Form", '  version: "1.0"', "datasets:",
+    "  - id: dm", "    type: tabular", "    files: {filename: a.csv, type: csv}",
+    "    columns:",
+    "      - {id: V, label: Val, type: SAS Num, values: [1, 2], description: one}"
+  ), spec)
+  data <- stale_csv()
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(spec, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(data, "a.csv"))
+    session$setInputs(check_all = 1)
+    expect_equal(unname(rv$status[["dm"]]), "pass")
+    unlock_editing(session)
+    # Unlocking starts a new version, so the snapshot is taken after it.
+    before <- rv$dta
+    # A file that is gone cannot be read again.
+    unlink(rv$uploads[["dm||1"]][[1]]$path)
+
+    session$setInputs(edit_cols = 1)
+    session$setInputs(col_edit_click = 1)
+    session$setInputs(
+      col_id = "V", col_label = "Val", col_backend = "SAS", col_type = "Num",
+      col_format = "", col_length = "", col_nullable = FALSE, col_values = "1\n2",
+      col_pattern = "", col_desc = "one", col_examples = ""
+    )
+    session$setInputs(col_save = 1)
+
+    expect_null(rv$col_msg)
+    expect_identical(rv$col_view, "list")
+    expect_length(rv$dta@datasets[["dm"]]@tables, 1)
+    # The result is the one of the check, with its time, not a new one.
+    expect_true(identical(rv$dta, before))
+    expect_equal(unname(rv$status[["dm"]]), "pass")
+  })
+})

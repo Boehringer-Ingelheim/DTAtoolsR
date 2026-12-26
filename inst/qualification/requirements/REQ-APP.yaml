@@ -874,7 +874,8 @@ requirements:
       column declared R character with the length 12 as the backend R, the
       type character and the length 12; each in a configuration that prefers
       SAS and in one that prefers R. A column that declares no type shall open
-      with the preselected backend and its text type (REQ-APP-051).
+      with the preselected backend (REQ-APP-051) and no type chosen, and saving
+      the form unchanged shall leave it without one.
     risk: high
     category: integrity
     covers: [run_dta_app]
@@ -1343,10 +1344,12 @@ requirements:
       counts, the row key, descriptions), is not such a change. Renaming, adding,
       removing or moving a row label of a matrix is not either: the loaded table
       is not read again, and its file is asked for (REQ-APP-037, REQ-APP-049).
+      Saving the column form as it was shown shall change nothing: no file is
+      read again, and the result of the dataset stays.
     risk: high
     category: integrity
     covers: [run_dta_app]
-    source: inst/shiny/dta_app/app.R (reread_stale); R/utils_dta.R (dta_read_signature, dta_reread)
+    source: inst/shiny/dta_app/app.R (reread_stale, col_save); R/utils_dta.R (dta_read_signature, dta_reread)
     notes: >
       Values are converted as a file is read, so a check of a table read under
       the previous specification judged neither the file nor the specification.
@@ -1398,6 +1401,42 @@ requirements:
     source: inst/shiny/dta_app/R/utils_dta.R (dta_specs_signature)
     notes: >
       The signature compared wrote numbers to seven significant digits.
+
+  - id: REQ-APP-084
+    text: >
+      The YAML the application shows for a document or a dataset, applied
+      unchanged, shall give the same specification: every number of a rule and
+      every numeric permitted value the same double as long as 15 significant
+      digits write it, and the missing member of an in list still a member. A
+      dataset written out in a creation template shall reach the document built
+      from it with the same numbers.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: >
+      inst/shiny/dta_app/R/utils_dta.R (dta_as_yaml, .dta_compact);
+      inst/shiny/dta_app/R/template_core.R (dta_template_inline_dataset)
+
+  - id: REQ-APP-085
+    text: >
+      Saving the column form without a change to its permitted values or its
+      pattern shall leave both exactly as they were: a space at an end of a
+      value, a line break in a value or in the pattern (a carriage return
+      included), an empty value wherever it stands and every digit of a number
+      included, also when the column declares no type. Unchanged means that the
+      box holds the text a browser makes of what it was given: each line break
+      as a line feed, without one that comes first in the box. When a line is
+      added, the values whose lines still stand shall be kept as they were and
+      the new one trimmed. A changed list of a column that has a value the form
+      cannot show on one line (one with a line break, or an empty one) shall be
+      refused with a message, and the document left as it was; removing the
+      blank line of an empty value is such a change.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: >
+      inst/shiny/dta_app/R/utils_dta.R (dta_box_unchanged, dta_values_from_lines,
+      dta_set_column); inst/shiny/dta_app/app.R (col_modal_body, col_save)
 
   - id: REQ-APP-086
     text: >

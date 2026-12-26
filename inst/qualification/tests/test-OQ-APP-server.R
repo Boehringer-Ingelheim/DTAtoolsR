@@ -1832,6 +1832,16 @@ test_that("OQ-APP-100 | a loaded file is read again when its column types change
     qa_step("as numbers the values are 7 and 10", c(7, 10), values(rv$dta))
 
     qapp_unlock_editing(session)
+    before <- rv$dta
+    session$setInputs(edit_cols = 1)
+    session$setInputs(col_edit_click = 2)
+    session$setInputs(
+      col_id = "V", col_label = "", col_backend = "SAS", col_type = "Num",
+      col_format = "", col_length = "", col_nullable = FALSE, col_values = "",
+      col_pattern = "", col_desc = ""
+    )
+    session$setInputs(col_save = 3)
+    qa_check("a form saved as it was shown keeps data and result", identical(rv$dta, before))
     save_type(session, "Char")
     qa_step("as text they are what the file holds", c("007", "010"), values(rv$dta))
     qa_step("and the dataset was checked again", "pass", as_status(rv$status, "dm"))

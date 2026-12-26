@@ -806,7 +806,7 @@ dta_example_data_files <- function() {
   files <- files[!dir.exists(file.path(dir, files))] # drop any subdirectories
   ext <- tolower(tools::file_ext(files))
   files <- files[!ext %in% c("yaml", "yml")] # drop YAML specification docs
-  sort(files)
+  sort(files, method = "radix") # the same order in every locale
 }
 
 # Absolute path to a bundled example data file (given its basename). Returns ""
@@ -1937,22 +1937,10 @@ dta_soffice_to_pdf <- function(soffice, docx, file) {
 
 # First pandoc-usable PDF engine found on the system, or "" when none exists.
 # pandoc CANNOT make a PDF without one, so we probe before attempting (otherwise
-# it errors with "pdflatex not found").
+# it errors with "pdflatex not found"). The probe is the package's own, so the app
+# offers a PDF exactly where the package's PDF writers find an engine.
 dta_pandoc_pdf_engine <- function() {
-  engines <- c(
-    "pdflatex", "xelatex", "lualatex", "tectonic",
-    "wkhtmltopdf", "weasyprint", "typst", "context", "pdfroff"
-  )
-  for (eng in engines) {
-    if (nzchar(Sys.which(eng))) {
-      return(eng)
-    }
-  }
-  if (requireNamespace("tinytex", quietly = TRUE) &&
-    isTRUE(tryCatch(tinytex::is_tinytex(), error = function(e) FALSE))) {
-    return("pdflatex")
-  }
-  ""
+  get(".pandoc_pdf_engine", envir = asNamespace("DTAtools"))()
 }
 
 # Convert docx -> pdf via pandoc, but only when a PDF engine is actually present.
@@ -2724,20 +2712,21 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
     },
     "."
   )
+  doc_name <- paste(document_name %||% "Data Transfer Agreement", collapse = " / ")
   # The caveat points at the table below it, so it is only worth printing when
   # that table actually has rows to point at.
   caveat <- paste0(
     if (identical(banner_cls, "warn") && n_outside > 0) {
       paste0(
         "<div class='caveat'>Files arrived outside the container the agreement ",
-        "requires, so this DTA fails. See &ldquo;Delivery&rdquo; below.</div>"
+        "requires, so this ", esc(doc_name), " fails. See &ldquo;Delivery&rdquo; below.</div>"
       )
     } else {
       ""
     },
     if (identical(banner_cls, "incomplete") && n_unvalidated > 0) {
       paste0(
-        "<div class='caveat'>Not every dataset was validated, so this DTA ",
+        "<div class='caveat'>Not every dataset was validated, so this ", esc(doc_name), " ",
         "cannot be reported as passed. Load the missing data and re-check the ",
         "datasets listed below as &ldquo;No data&rdquo; or &ldquo;Not ",
         "validated&rdquo;.</div>"
@@ -2748,7 +2737,7 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
     if (identical(banner_cls, "incomplete") && n_unverified > 0) {
       paste0(
         "<div class='caveat'>Some files were not verified inside their ",
-        "container, so this DTA cannot be reported as passed. See ",
+        "container, so this ", esc(doc_name), " cannot be reported as passed. See ",
         "&ldquo;Delivery&rdquo; below.</div>"
       )
     } else {
@@ -2757,7 +2746,7 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
     if (identical(banner_cls, "incomplete") && n_not_checkable > 0) {
       paste0(
         "<div class='caveat'>The packaging of the files could not be checked, ",
-        "so this DTA cannot be reported as passed. See ",
+        "so this ", esc(doc_name), " cannot be reported as passed. See ",
         "&ldquo;Delivery&rdquo; below.</div>"
       )
     } else {
@@ -2796,7 +2785,6 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
     ""
   }
   # The document name is the main heading; the DTA's title sits beneath it.
-  doc_name <- paste(document_name %||% "Data Transfer Agreement", collapse = " / ")
   org_line <- paste(Filter(nzchar, trimws(c(organisation, organisation_unit))), collapse = " · ")
   org_html <- if (nzchar(org_line)) paste0("<div class='subtitle'>", esc(org_line), "</div>") else ""
 
@@ -2820,7 +2808,7 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
 
   paste0(
     "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
-    "<title>DTA Validation Summary</title><style>", css, "</style></head><body>",
+    "<title>", esc(doc_name), " - Validation Summary</title><style>", css, "</style></head><body>",
     "<h1>", esc(doc_name), "</h1>",
     "<div class='subtitle'>Validation Summary</div>", subtitle, org_html,
     "<div class='meta'>Generated ", esc(ts), "</div>",
@@ -3136,11 +3124,25 @@ dta_condition_operators <- function() {
 # as.list(structure) yields "SAS " for a NULL format (paste("SAS", NULL)); here
 # type/format/length are emitted only when actually present.
 
-# Drop NULL and zero-length elements recursively so emitted YAML has no blanks.
+# YAML text of a specification. Every number is written as write_columns_to_yaml()
+# writes it (up to 15 significant digits): the default of yaml::as.yaml() is 7,
+# which moves a range bound or a permitted value.
+dta_as_yaml <- function(x) {
+  yaml::as.yaml(
+    x,
+    indent = 2, line.sep = "\n",
+    handlers = list(numeric = get("dta_yaml_number", envir = asNamespace("DTAtools")))
+  )
+}
+
+# Drop unset (NULL) and zero-length elements recursively so emitted YAML has no
+# blanks. A NULL member of a sequence is not unset: it is the `~` (missing) of
+# `in: [x, ~]`, and dropping it would change the condition.
 .dta_compact <- function(x) {
   if (is.list(x)) {
+    member <- if (is.null(names(x))) vapply(x, is.null, logical(1)) else rep(FALSE, length(x))
     x <- lapply(x, .dta_compact)
-    keep <- vapply(x, function(v) !(is.null(v) || length(v) == 0), logical(1))
+    keep <- member | lengths(x) > 0
     x <- x[keep]
     if (length(x) == 0) {
       return(NULL)
@@ -3709,7 +3711,7 @@ dta_to_yaml_text <- function(dta) {
   dta_try({
     lst <- .dta_compact(dta_to_list(dta))
     dta_yaml_blank_lines(
-      yaml::as.yaml(lst %||% list(), indent = 2, line.sep = "\n"),
+      dta_as_yaml(lst %||% list()),
       max_depth = 3L
     )
   })
@@ -3724,7 +3726,7 @@ dta_dataset_to_yaml_text <- function(dta, dataset) {
     # max_depth 1, not 3: this document is a `datasets:` entry hoisted to the
     # root, so the same keys sit two levels shallower than in the full document.
     dta_yaml_blank_lines(
-      yaml::as.yaml(lst %||% list(), indent = 2, line.sep = "\n"),
+      dta_as_yaml(lst %||% list()),
       max_depth = 1L
     )
   })
@@ -3998,8 +4000,8 @@ dta_columns_overview_rows <- function(cols) {
 # Editable fields of a single column (backend/type/format split out).
 #
 # `default_backend` is the backend of a column that declares NO type, so the
-# editor opens it in the type system the library prefers (its text type is then
-# what the form preselects) rather than saving it as SAS on a label edit. A type
+# editor offers it the types of the type system the library prefers; the form
+# shows "no type" until one is chosen, and saves none until then. A type
 # written without a backend ("Char") is a legacy SAS one and stays SAS.
 dta_column_fields <- function(dta, dataset, id, default_backend = "SAS") {
   ds <- dta_get_dataset(dta, dataset)
@@ -4027,9 +4029,9 @@ dta_column_fields <- function(dta, dataset, id, default_backend = "SAS") {
     format = fmt,
     length = if (is.null(l$length)) "" else as.character(l$length),
     nullable = isTRUE(l$nullable),
-    values = if (!is.null(l$values)) paste(unlist(l$values), collapse = "\n") else "",
+    values = paste(dta_values_as_text(l$values), collapse = "\n"),
     pattern = l$pattern %||% "",
-    examples = if (!is.null(l$examples)) paste(unlist(l$examples), collapse = "\n") else "",
+    examples = paste(dta_values_as_text(l$examples), collapse = "\n"),
     description = l$description %||% "",
     header_mode = dta_row_label_header_mode(col),
     header_text = {
@@ -4077,6 +4079,69 @@ dta_row_label_header_value <- function(mode, text = NULL) {
       txt
     }
   )
+}
+
+# A column's permitted values as the lines of the form's box. A number is written
+# so that it reads back as itself (100000, not 1e+05; 0.30000000000000004, not
+# 0.3).
+dta_values_as_text <- function(values) {
+  values <- unlist(values)
+  if (is.numeric(values)) {
+    get("dta_display_number", envir = asNamespace("DTAtools"))(values)
+  } else {
+    as.character(values)
+  }
+}
+
+# Whether a text box still holds the text it was given. A browser hands a box back
+# with every line break as "\n", and drops one that directly follows <textarea>.
+# The whole text is compared: "b" and "b\n" are the same lines, not the same box.
+dta_box_unchanged <- function(text, shown) {
+  lines <- function(x) gsub("\r\n?", "\n", paste(x, collapse = "\n"))
+  lines(text) %in% c(lines(shown), sub("^\n", "", lines(shown)))
+}
+
+# The permitted values the text of the box stands for (one string, or its lines);
+# `existing` are those the column has. A box nobody changed holds those very
+# values, and a line that still shows one of them is that value, spaces at its
+# ends and all digits included; any other line is trimmed text, and a blank one is
+# none. `same_type` FALSE (the column got another type) keeps the text of a value
+# only.
+#
+# A value with a line break, and an empty one, are not one line each: a changed
+# list could not say what became of them, so it is refused.
+dta_values_from_lines <- function(text, existing = NULL, same_type = TRUE) {
+  existing <- unlist(existing)
+  shown <- dta_values_as_text(existing)
+  if (length(existing) > 0 && same_type && dta_box_unchanged(text, shown)) {
+    return(existing)
+  }
+  lines <- strsplit(paste(text, collapse = "\n"), "\n", fixed = TRUE)[[1]]
+  hit <- match(lines, shown)
+  text <- ifelse(is.na(hit), trimws(lines), lines)
+  keep <- nzchar(trimws(text)) | (!is.na(hit) & nzchar(text))
+  text <- text[keep]
+  hit <- hit[keep]
+  if (length(text) == 0) {
+    return(NULL)
+  }
+  if (any(is.na(shown) | !nzchar(shown) | grepl("[\r\n]", shown))) {
+    stop(
+      "This column has a permitted value that is empty or holds a line break, which one line per value cannot show. ",
+      "Change its values in the Raw YAML, or clear them here first."
+    )
+  }
+  if (same_type && !anyNA(hit)) {
+    return(existing[hit])
+  }
+  if (same_type && is.numeric(existing)) {
+    number <- suppressWarnings(as.numeric(text))
+    number[!is.na(hit)] <- existing[hit[!is.na(hit)]]
+    if (!anyNA(number)) {
+      return(number)
+    }
+  }
+  text
 }
 
 # Add or update a column (rename when old_id differs). Returns dta_try().
@@ -4142,23 +4207,31 @@ dta_set_column <- function(dta, dataset, id, label = NULL, backend = "SAS",
       if (is.na(len_arg)) stop("Length must be a whole number.")
       if (len_arg < 1L) stop("Length must be a whole number of at least 1.")
     }
-    vals <- NULL
-    if (!is.null(values) && length(values) > 0) {
-      v <- trimws(values)
-      v <- v[nzchar(v)]
-      if (length(v) > 0) vals <- v
-    }
+    same_type <- !is.null(existing) &&
+      identical(dta_column_to_list(existing)$type, type_arg)
+    vals <- dta_values_from_lines(values, if (!is.null(existing)) existing@values, same_type)
     patt <- if (!is.null(pattern) && nzchar(pattern)) pattern else NULL
+    # A one-line box drops the line breaks of a pattern; handed back otherwise
+    # as it was shown, it is the pattern the column has.
+    if (!is.null(existing) && identical(patt, gsub("[\r\n]", "", existing@pattern))) {
+      patt <- existing@pattern
+    }
     lbl <- if (!is.null(label) && nzchar(label)) label else NULL
     desc <- if (!is.null(description) && nzchar(description)) description else NULL
-    # `examples`: NULL keeps the column's own (callers without the field);
-    # a character vector replaces them, and an empty one clears them.
-    ex <- if (is.null(examples)) {
+    if (!is.null(existing) && dta_box_unchanged(desc, existing@description)) {
+      desc <- existing@description
+    }
+    # `examples`: NULL keeps the column's own (callers without the field), and so
+    # does an unchanged box; other text replaces them, and an empty one clears them.
+    ex <- if (is.null(examples) ||
+      (!is.null(existing) && dta_box_unchanged(examples, dta_values_as_text(existing@examples)))) {
       if (!is.null(existing)) existing@examples else NULL
     } else {
-      e <- trimws(as.character(examples))
+      e <- trimws(strsplit(paste(examples, collapse = "\n"), "\n", fixed = TRUE)[[1]])
       if (any(nzchar(e))) e[nzchar(e)] else NULL
     }
+    # An unticked box is also what a column that does not say it shows.
+    if (!is.null(existing) && is.null(existing@nullable) && isFALSE(nullable)) nullable <- NULL
     spec <- DTAtools::DTAColumnSpec(
       id = id, label = lbl, type = type_arg, format = format_arg,
       length = len_arg, nullable = nullable, pattern = patt, values = vals,
