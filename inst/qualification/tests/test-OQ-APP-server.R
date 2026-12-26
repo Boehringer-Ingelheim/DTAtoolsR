@@ -2087,6 +2087,11 @@ test_that("OQ-APP-113 | no result is shown after a restore or in the summary tha
 
     file.create(rv$uploads[["raw_export||1"]][[1]]$path)
     qa_check("and not once the file has changed", grepl("0 passed, 0 failed", validation_report_html(), fixed = TRUE))
+    rv$active <- "raw_export"
+    qa_check(
+      "the exported messages say the result is outdated",
+      any(grepl("result is outdated", readLines(output$dl_msgs_csv), fixed = TRUE))
+    )
   })
   qapp_clean_session_files()
 })
@@ -2280,11 +2285,16 @@ test_that("OQ-APP-111 | loaded files stay with their entry through Raw YAML, and
     session$setInputs(check_all = 2)
     qa_step("still missing after the entries changed places", "fail", as_status(rv$status, "both"))
 
-    apply_spec(session, sub("a.*[.]csv", "c.*[.]csv", qs_count_spec(), fixed = TRUE), 3)
-    qa_step("no entry takes them", 0L, length(rv$dta@datasets[["both"]]@tables))
+    # The new pattern would still take both files.
+    apply_spec(session, sub("a.*[.]csv", "a[0-9].*[.]csv", qs_count_spec(), fixed = TRUE), 3)
+    qa_step("a changed pattern unloads them", 0L, length(rv$dta@datasets[["both"]]@tables))
     qa_check(
-      "and they are named",
-      any(grepl("'a1.csv' (both), 'a2.csv' (both)", shown$said, fixed = TRUE))
+      "and they are named, with what has to be done",
+      any(grepl(
+        "their file entry or dataset has changed: 'a1.csv' (both), 'a2.csv' (both). Load them again.",
+        shown$said,
+        fixed = TRUE
+      ))
     )
   })
   qapp_clean_session_files()
@@ -2311,6 +2321,21 @@ test_that("OQ-APP-111 | loaded files stay with their entry through Raw YAML, and
       as.data.frame(rv$dta@datasets[["dm"]]@tables[["a"]])$V
     )
     qa_step("without the old result", "pending", as_status(rv$status, "dm"))
+  })
+  qapp_clean_session_files()
+
+  # The file sits with the second of two equal entries; the first is edited.
+  writeLines(twice(c(plain, plain)), spec)
+  shiny::testServer(app, {
+    session$setInputs(dta_file = qapp_upload_value(spec, "twice.yaml"))
+    session$setInputs(up_1_2 = qapp_upload_value(data, "a.csv"))
+    qapp_unlock_editing(session)
+
+    apply_spec(session, twice(c('{filename: "a.csv", type: csv, encoding: latin1}', plain)), 1)
+    qa_step(
+      "the file stays with its own entry", "\u00e4",
+      as.data.frame(rv$dta@datasets[["dm"]]@tables[["a"]])$V
+    )
   })
   qapp_clean_session_files()
 })

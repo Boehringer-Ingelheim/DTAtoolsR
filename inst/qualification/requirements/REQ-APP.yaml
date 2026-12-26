@@ -1474,10 +1474,13 @@ requirements:
     text: >
       Applying edited Raw YAML shall keep each loaded file with the file entry
       that names the same file, whatever else of the entry changed. A file shall
-      stay loaded while a remaining entry names it, also where its own entry was
-      removed: it is then read as the remaining entry says, without the old
-      result. A file that no entry takes any more shall be unloaded, and the
-      application shall name it. A loaded table shall be counted against the
+      stay loaded while an entry with the same filename and pattern remains, also
+      where its own entry was removed: it is then read as the remaining entry
+      says, without the old result. A file that is not kept shall be unloaded,
+      also where a changed entry would take it; the application shall name it,
+      say that its file entry or dataset has changed, and ask for it to be loaded
+      again. Of entries with the same filename and pattern, one that kept its
+      place shall keep its files. A loaded table shall be counted against the
       entry it was loaded for, wherever that entry has moved.
     risk: high
     category: integrity
@@ -1501,7 +1504,9 @@ requirements:
       A restored session shall show no saved result as it was saved: every
       dataset that has a result and lost no table shall be checked again, so
       that it reads pass only if the restored data pass. The validation summary
-      shall not report as passed a dataset whose file changed after the check.
+      shall not report as passed a dataset whose file changed after the check,
+      and the downloaded messages of such a dataset shall say that the result is
+      outdated.
     risk: high
     category: integrity
     covers: [run_dta_app, validation_status]

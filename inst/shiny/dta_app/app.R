@@ -8436,13 +8436,24 @@ server <- function(input, output, session) {
 
   # Downloadable messages (CSV / TSV / XLSX). Same display shape as the table;
   # falls back to a one-row note when the dataset has no messages.
-  msgs_dl_df <- reactive({
+  # Built at each download, not cached: a file changes on disk without anything
+  # in the session taking note, and the export then says so.
+  msgs_dl_df <- function() {
     disp <- messages_display(msgs_r())
-    if (is.null(disp) || nrow(disp) == 0) {
+    none <- is.null(disp) || nrow(disp) == 0
+    state <- dta_try(DTAtools::validation_status(dta_get_dataset(rv$dta, rv$active))$status)
+    if ("outdated" %in% state$value) {
+      note <- "The result is outdated, as a file has changed since the check. Check the dataset again."
+      if (none) {
+        return(data.frame(Message = note))
+      }
+      disp <- disp[c(NA, seq_len(nrow(disp))), , drop = FALSE]
+      disp$Message[[1]] <- note
+    } else if (none) {
       disp <- data.frame(Message = "No validation messages for this dataset.")
     }
     disp
-  })
+  }
   msgs_dl_base <- function() {
     nm <- rv$active %||% "dataset"
     paste0(gsub("[^A-Za-z0-9._-]+", "_", nm), "_validation_messages")
@@ -9991,7 +10002,7 @@ server <- function(input, output, session) {
     }
     div(
       class = "msg-hint",
-      HTML("Edit the document and click <b>Apply changes</b>. It is validated as YAML <i>and</i> as a full DTA / DTADataSet before it replaces the loaded document — on any error nothing changes and the reason is shown below. Loaded files are kept, including when you edit <code>files:</code>, as long as the dataset still has a slot to show them under; files belonging to a slot you deleted are unloaded with it. A dataset's validation is cleared whenever its files, columns or rules changed, and deleted datasets drop everything.")
+      HTML("Edit the document and click <b>Apply changes</b>. It is validated as YAML <i>and</i> as a full DTA / DTADataSet before it replaces the loaded document — on any error nothing changes and the reason is shown below. A loaded file is kept while its dataset has a file entry with the same <code>filename</code> and <code>pattern</code>. Otherwise it is unloaded and named, also where a changed entry would take it: load it again. A dataset's validation is cleared whenever its files, columns or rules changed, and deleted datasets drop everything.")
     )
   })
 
@@ -10160,8 +10171,9 @@ server <- function(input, output, session) {
         new_dta@metadata <- new_md
       }
     }
-    # Whatever the applied document has no entry for any more was unloaded, and
-    # is named: the file is still on disk and nothing else says where it went.
+    # Whatever was not carried over was unloaded, and is named: the file is still
+    # on disk and nothing else says where it went. A changed entry may well take
+    # it again, so the notice does not say that none does.
     kept <- unlist(lapply(unlist(new_uploads, recursive = FALSE), `[[`, "path"))
     for (k in names(old_uploads)) {
       nm <- sub("\\|\\|[^|]*$", "", k)
@@ -10173,7 +10185,10 @@ server <- function(input, output, session) {
     }
     if (length(dropped) > 0) {
       showNotification(
-        paste0("Unloaded, as no file entry takes them any more: ", paste(dropped, collapse = ", "), "."),
+        paste0(
+          "Unloaded, as their file entry or dataset has changed: ", paste(dropped, collapse = ", "),
+          ". Load them again."
+        ),
         type = "warning", duration = NULL
       )
     }

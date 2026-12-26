@@ -4220,11 +4220,6 @@ dta_set_column <- function(dta, dataset, id, label = NULL, backend = "SAS",
       patt <- existing@pattern
     }
     lbl <- if (!is.null(label) && nzchar(label)) label else NULL
-    # An empty text and none look the same in the form: the column keeps its own.
-    if (!is.null(existing)) {
-      if (is.null(lbl) && identical(existing@label, "")) lbl <- ""
-      if (is.null(patt) && identical(existing@pattern, "")) patt <- ""
-    }
     desc <- if (!is.null(description) && nzchar(description)) description else NULL
     if (!is.null(existing) && dta_box_unchanged(desc, existing@description)) {
       desc <- existing@description
@@ -4262,6 +4257,11 @@ dta_set_column <- function(dta, dataset, id, label = NULL, backend = "SAS",
         }
       }
       spec <- dta_pkg_row_label(spec, hdr)
+    }
+    # An empty label or pattern text reads like none in the form, and neither is
+    # written out. A column that is written as before was not edited and is kept.
+    if (!is.null(existing) && identical(dta_column_to_list(spec), dta_column_to_list(existing))) {
+      spec <- existing
     }
     if (renaming) {
       # A rename carries the column's name into the dataset's rules in the same
@@ -5260,8 +5260,9 @@ dta_handler_index_map <- function(n, action = c("add", "remove", "move"),
 # First the entries that say the same, on their serialised form; then, of what
 # is left, those that name the same files (filename, pattern): the same slot
 # with another reading option, count or container, as the Edit-files dialog
-# treats it. Equal ones are matched in order, so two identical entries still map
-# 1->1, 2->2. An entry left over shares one that names the same files: a file is
+# treats it. Each time an entry that is still in its place keeps it before equal
+# ones are matched elsewhere, so a file does not move to the entry edited beside
+# its own. An entry left over shares one that names the same files: a file is
 # unloaded only when no entry names it.
 dta_match_handlers <- function(old_ds, new_ds) {
   old <- lapply(dta_handlers(old_ds), dta_handler_to_list)
@@ -5273,11 +5274,14 @@ dta_match_handlers <- function(old_ds, new_ds) {
   for (part in list(identity, names_files)) {
     sig <- function(h) yaml::as.yaml(part(h))
     new_sigs <- vapply(new, sig, character(1))
-    for (i in which(is.na(map))) {
-      hit <- which(!taken & new_sigs == sig(old[[i]]))
-      if (length(hit) > 0) {
-        map[i] <- hit[1]
-        taken[hit[1]] <- TRUE
+    for (in_place in c(TRUE, FALSE)) {
+      for (i in which(is.na(map))) {
+        hit <- which(!taken & new_sigs == sig(old[[i]]))
+        if (in_place) hit <- hit[hit == i]
+        if (length(hit) > 0) {
+          map[i] <- hit[1]
+          taken[hit[1]] <- TRUE
+        }
       }
     }
   }

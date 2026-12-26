@@ -820,7 +820,34 @@ test_that("raw YAML that drops an entry's file names the file it unloaded", {
     session$setInputs(apply_yaml = 1)
 
     expect_length(rv$dta@datasets[["dm"]]@tables, 0)
-    expect_match(shown, "Unloaded, as no file entry takes them any more: 'dm.csv' (dm).", fixed = TRUE, all = FALSE)
+    notice <- "Unloaded, as their file entry or dataset has changed: 'dm.csv' (dm). Load them again."
+    expect_match(shown, notice, fixed = TRUE, all = FALSE)
+  })
+})
+
+test_that("a changed entry that would still take the file does not claim that none does", {
+  stale_clean_session()
+  files <- stale_entry_files()
+  stale_notes()
+  writeLines(stale_entry_spec(", pattern: true", "dm.*[.]csv"), files$spec)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(files$spec, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(files$data, "dm.csv"))
+    unlock_editing(session)
+
+    spec <- stale_entry_spec(", pattern: true", "d.*[.]csv")
+    session$setInputs(raw_yaml_editor = paste(spec, collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+
+    expect_length(rv$dta@datasets[["dm"]]@tables, 0)
+    notice <- "Unloaded, as their file entry or dataset has changed: 'dm.csv' (dm). Load them again."
+    expect_match(shown, notice, fixed = TRUE, all = FALSE)
+    expect_no_match(shown, "no file entry takes", fixed = TRUE)
+
+    # And the file can be loaded again, as the notice says.
+    session$setInputs(up_1_1 = app_upload_value(files$data, "dm.csv"))
+    expect_length(rv$dta@datasets[["dm"]]@tables, 1)
   })
 })
 
@@ -909,6 +936,69 @@ test_that("the column form saved unchanged keeps the result over empty texts", {
     expect_null(rv$col_msg)
     expect_identical(rv$dta, before)
     expect_equal(unname(rv$status[["dm"]]), "pass")
+  })
+})
+
+test_that("an empty pattern or label text does not block a real edit", {
+  stale_clean_session()
+  files <- stale_entry_files()
+  spec <- stale_entry_spec()
+  spec[length(spec)] <- '      - {id: V, type: SAS Char, label: "", pattern: ""}'
+  writeLines(spec, files$spec)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(files$spec, "spec.yaml"))
+    unlock_editing(session)
+    session$setInputs(edit_cols = 1)
+    session$setInputs(col_edit_click = 1)
+    session$setInputs(
+      col_id = "V", col_label = "", col_backend = "SAS", col_type = "Char",
+      col_format = "", col_length = "", col_nullable = FALSE, col_values = "a\nb",
+      col_pattern = "", col_desc = ""
+    )
+    session$setInputs(col_save = 1)
+
+    expect_null(rv$col_msg)
+    expect_equal(rv$dta@datasets[["dm"]]@specs@columns[["V"]]@values, c("a", "b"))
+  })
+})
+
+test_that("a file does not move to an equal entry edited beside its own", {
+  files <- stale_entry_files()
+  plain <- '{filename: "dm.csv", type: csv}'
+  latin <- '{filename: "dm.csv", type: csv, encoding: latin1}'
+  writeLines(stale_twice_spec(c(plain, plain)), files$spec)
+  value <- function(dta) as.data.frame(dta@datasets[["dm"]]@tables[[1]])$V
+
+  # The first entry is edited; the file sits in the second one, then in the first.
+  for (slot in 2:1) {
+    stale_clean_session()
+    shiny::testServer(app_server_dir(), {
+      session$setInputs(dta_file = app_upload_value(files$spec, "spec.yaml"))
+      upload <- stats::setNames(list(app_upload_value(files$data, "dm.csv")), paste0("up_1_", slot))
+      do.call(session$setInputs, upload)
+      unlock_editing(session)
+
+      session$setInputs(raw_yaml_editor = paste(stale_twice_spec(c(latin, plain)), collapse = "\n"))
+      session$setInputs(apply_yaml = 1)
+
+      expect_length(rv$uploads[[paste0("dm||", slot)]], 1)
+      expect_equal(value(rv$dta), if (slot == 1) "\u00c3\u00a4" else "\u00e4")
+    })
+  }
+})
+
+test_that("the message exports say so when a file changed since the check", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+
+  shiny::testServer(app_server_dir(), {
+    eval(stale_file_loaded)
+    rv$active <- "raw_export"
+    expect_equal(msgs_dl_df()$Message, "No validation messages for this dataset.")
+
+    file.create(rv$uploads[["raw_export||1"]][[1]]$path)
+    expect_match(readLines(output$dl_msgs_csv), "result is outdated", all = FALSE)
   })
 })
 

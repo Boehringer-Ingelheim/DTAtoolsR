@@ -2122,13 +2122,14 @@ limitations:
   - id: LIM-071
     title: The screen shows the result of the last check when a file changes on disk
     affects: [REQ-APP-091]
-    reference: inst/shiny/dta_app/app.R (run_check, validation_report_html)
+    reference: inst/shiny/dta_app/app.R (run_check, validation_report_html, msgs_dl_df)
     consequence: >
-      The status chips, the sidebar counts and the summary button are not
-      redrawn when a file the application holds is changed on disk. The next
-      check, a restore and the downloaded validation summary notice it, so the
-      summary can read INCOMPLETE under a button offered as a pass. Check again
-      to renew what is shown.
+      The status chips, the sidebar counts, the summary button and the messages
+      on screen are not redrawn when a file the application holds is changed on
+      disk. The next check, a restore and the downloads (validation summary,
+      report, message exports) notice it, so the summary can read INCOMPLETE
+      under a button offered as a pass. After a file has changed on disk, press
+      "Check all datasets" before relying on what is on screen.
 
   - id: LIM-080
     title: A changed file is recognised by its size and modification time, and not everywhere

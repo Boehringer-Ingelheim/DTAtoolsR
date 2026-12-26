@@ -104,8 +104,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Applying Raw YAML that changes how a file entry reads its file, or the
     number of files or the container it asks for, keeps the loaded files. They
     were unloaded without a word. A file also stays when its own entry is
-    removed and another entry names it, and is then read as that entry says. A
-    file that no entry takes any more is still unloaded, and is now named.
+    removed and another entry has the same `filename` and `pattern`, and is then
+    read as that entry says. A change to an entry's `filename` or `pattern`
+    still unloads its file, also where the changed entry would take it; the
+    application now names the file and asks for it to be loaded again.
   - A loaded table stays counted against its file entry when entries change
     places or one is removed.
   - The validation report and summary count the files and their packaging as
@@ -122,7 +124,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     datasets that have one are checked again. It unloads a file of a file
     dataset that is no longer there.
   - The validation summary no longer reports as passed a dataset whose file
-    changed after the check.
+    changed after the check, and the CSV, TSV and XLSX exports of its messages
+    say that the result is outdated instead of reading as clean.
   - Applying Raw YAML that changes a number only after its seventh digit no
     longer keeps the verdict reached under the old number.
   - A check of one dataset no longer changes the status of another: one that
