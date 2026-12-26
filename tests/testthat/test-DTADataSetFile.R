@@ -248,7 +248,7 @@ test_that("re-loading the same name replaces rather than appends", {
   ds <- load_file(ds, file = path2, handler_index = 1)
 
   # stale verdict must have been cleared
-  expect_equal(nrow(validation_status(ds)), 0)
+  expect_identical(validation_status(ds)$status, "not_validated")
   # and there is still only one path
   expect_equal(length(ds@file_paths), 1)
   expect_equal(ds@file_paths, path2)
@@ -324,9 +324,9 @@ test_that("clear_validation() clears a single target and leaves others", {
 
   ds2 <- clear_validation(ds, tables = "a.txt")
   vs <- validation_status(ds2)
-  # only the cleared one is gone
-  expect_equal(nrow(vs), 1)
-  expect_equal(vs$table, "b.txt")
+  # only the cleared one has lost its verdict
+  expect_identical(vs$status[vs$table == "a.txt"], "not_validated")
+  expect_identical(vs$status[vs$table == "b.txt"], "validated")
 })
 
 test_that("clear_validation() with no tables clears all", {
@@ -338,7 +338,7 @@ test_that("clear_validation() with no tables clears all", {
   expect_equal(nrow(validation_status(ds)), 1)
 
   ds2 <- clear_validation(ds)
-  expect_equal(nrow(validation_status(ds2)), 0)
+  expect_identical(validation_status(ds2)$status, "not_validated")
 })
 
 test_that("clear_validation(remove_artifacts=TRUE) unlinks the artifact file", {
@@ -751,7 +751,7 @@ test_that("a restored dataset whose artifact directory is gone can still be used
   expect_false(dir.exists(artifact_dir))
 
   cleared <- clear_validation(restored)
-  expect_equal(nrow(validation_status(cleared)), 0)
+  expect_identical(validation_status(cleared)$status, "not_validated")
 
   rechecked <- check(restored, persist = FALSE, quiet = TRUE)
   expect_true(validation_status(rechecked)$ok)

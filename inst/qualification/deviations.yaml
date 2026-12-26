@@ -58,7 +58,8 @@ deviations:
     impact: >
       Cost only, never a wrong answer. The digest is still taken of real
       contents, so it cannot report "unchanged" for data that changed, and a
-      re-check of the same object is still skipped.
+      re-check of the same object is still skipped. The status of such a rebuilt
+      table is "outdated" until it is checked again.
     workaround: Name the timezone when constructing POSIXct columns.
     reference: inst/qualification/tests/test-OQ-VAL-check.R (OQ-VAL-038); tests/testthat/test-DTADataSetTabular-validation.R
     opened: 2026-09-09
@@ -683,6 +684,134 @@ deviations:
     reference: >
       R/streamingValidation.R (validate_file_stream, dta_validate_table_stream)
     opened: 2026-12-24
+
+  - id: DEV-060
+    title: A streamed file replaced after loading was judged under its old header
+    status: closed
+    severity: critical
+    affects: [REQ-STREAM-030]
+    observed: >
+      check() read a file replaced after load_file() with the column names
+      of the header it had when it was loaded, so a file with two columns
+      swapped or renamed could pass, alone or in a union of streamed files.
+    expected: >
+      The file is judged under the header it has when it is checked.
+    impact: >
+      A wrong delivery could be reported as valid.
+    workaround: Load the file again after it was replaced.
+    reference: inst/qualification/tests/test-OQ-STREAM-verdict.R (OQ-STREAM-041)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-061
+    title: A check of some datasets reported all as valid beside a recorded failure
+    status: closed
+    severity: major
+    affects: [REQ-VAL-044]
+    observed: >
+      check(dta, datasets = "D") printed "All datasets are valid" and set
+      last_validation_ok to TRUE while another dataset of the object was on
+      record as failed.
+    expected: >
+      A failure on record keeps the object from passing.
+    impact: >
+      The outcome attached to the object contradicted results().
+    workaround: Check all datasets, or read results().
+    reference: inst/qualification/tests/test-OQ-VAL-verdict.R (OQ-VAL-066)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-062
+    title: A verdict was still shown as a pass after the data or the specification changed
+    status: closed
+    severity: major
+    affects: [REQ-VAL-043]
+    observed: >
+      results(), validation_status() and the HTML report gave the recorded
+      verdict, with no note, after the table, its file or the specification
+      had been changed.
+    expected: >
+      A verdict that is not about the present data and specification is
+      marked as outdated.
+    impact: >
+      A report could document a pass for data that were never checked.
+    workaround: Run check() immediately before reporting.
+    reference: inst/qualification/tests/test-OQ-VAL-verdict.R (OQ-VAL-065)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-063
+    title: An optional dataset with nothing delivered kept the run incomplete
+    status: closed
+    severity: minor
+    affects: [REQ-VAL-045]
+    observed: >
+      A dataset whose file entries all have a minimum of 0 files, with
+      nothing delivered, made every run INCOMPLETE.
+    expected: >
+      What is optional and not delivered is no gap.
+    impact: >
+      Such a transfer could never pass. No wrong pass.
+    workaround: Remove the optional dataset from the object.
+    reference: inst/qualification/tests/test-OQ-VAL-verdict.R (OQ-VAL-067)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-064
+    title: check() on a restored streamed table ended in an internal error
+    status: closed
+    severity: minor
+    affects: [REQ-STREAM-031]
+    observed: >
+      After saveRDS() and readRDS(), check() stopped with the error of the
+      arrow package about an external pointer to null.
+    expected: >
+      An error of the package that names the table and says to load the file
+      again.
+    impact: >
+      No wrong verdict; the message did not say what to do.
+    workaround: Load the file again after readRDS().
+    reference: inst/qualification/tests/test-OQ-STREAM-verdict.R (OQ-STREAM-042)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-065
+    title: A larger max_errors had no effect on an unchanged table
+    status: closed
+    severity: minor
+    affects: [REQ-VAL-018]
+    observed: >
+      check() with a larger max_errors skipped an unchanged table, so the
+      detail an earlier cap had cut stayed cut.
+    expected: >
+      The table is validated again when the recorded detail was cut by a
+      smaller cap.
+    impact: >
+      Missing error detail; the counts were right.
+    workaround: Use force = TRUE.
+    reference: inst/qualification/tests/test-OQ-VAL-verdict.R (OQ-VAL-068)
+    opened: 2026-12-24
+    closed: 2026-12-24
+
+  - id: DEV-066
+    title: A file dataset did not list what had not been checked
+    status: closed
+    severity: major
+    affects: [REQ-VAL-043]
+    observed: >
+      validation_status() and results() of a DTADataSetFile listed the
+      targets of the last check only. A file, a required entry or a higher
+      minimum added after a passed check was not mentioned, and the HTML
+      report showed no pending target.
+    expected: >
+      Each target that was not checked is listed as not validated.
+    impact: >
+      A report could show a complete pass for a delivery that was checked in
+      part.
+    workaround: Run check() immediately before reporting.
+    reference: inst/qualification/tests/test-OQ-VAL-verdict.R (OQ-VAL-065)
+    opened: 2026-12-25
+    closed: 2026-12-25
 
   - id: DEV-080
     title: The application wrote the numbers of a specification with 7 significant digits
@@ -1978,6 +2107,28 @@ limitations:
       that a Word table states as rounded text is refused on import:
       export_specs_table() writes 2^60 as 1152921504606847000. Declare an
       identifier of this size as text.
+
+  - id: LIM-080
+    title: A changed file is recognised by its size and modification time, and not everywhere
+    affects: [REQ-VAL-043, REQ-STREAM-030]
+    reference: R/streamingValidation.R (dta_files_signal); R/DTADataSetTabular-class.R (dta_verdict_is_current)
+    consequence: >
+      A streamed file or a file of a file dataset replaced by one of the same
+      size with the same modification time is taken for unchanged. A streamed
+      table on a file system other than the local one is not looked at for a
+      change. A dataset opened with the arrow package and assigned to a table,
+      instead of loaded with load_file(), keeps the column names it was opened
+      with when its file is replaced, alone, in a query and in a union; load
+      deliveries with load_file(). A union, or a query over a union or over a
+      dataset opened with the arrow package, is refused when one of its files
+      was opened by load_file() or check() in this R session under a header it
+      no longer has, even if the union was built from the present file: load the
+      file from another folder, or in a new R session, and build the union again.
+      (A file under another name in the same folder does as well, unless the
+      specification names the file exactly: load_file() then refuses it.)
+      A query or union whose file was replaced by one with the same column names
+      keeps the number of lines above the header that was right for the first
+      file.
 
   - id: LIM-090
     title: Zero bytes among the numeric values of a transport file read as zeros

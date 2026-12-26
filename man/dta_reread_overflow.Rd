@@ -22,8 +22,8 @@ repairs the two cases where that changes what a number is.
 
 A whole number written in plain digits whose magnitude is between 2^53 and
 2^64 is read again with a correctly rounded reader (arrow's). An 80-bit
-\verb{long double} holds every such number exactly, so on x86 this changes
-nothing; where the \verb{long double} is a \code{double}, \code{as.numeric()} can miss the
+\verb{long double} holds every such number exactly, so on x86 this changes no
+reading below 2^64; where the \verb{long double} is a \code{double}, \code{as.numeric()} can miss the
 nearest one. Other spellings (a fraction, an exponent) keep their first
 reading. On macOS arm64 \code{as.numeric()} also reads the largest finite double,
 \code{"1.7976931348623157e308"}, as \code{Inf}.
