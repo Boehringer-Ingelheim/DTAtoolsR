@@ -168,7 +168,8 @@ method(as.list, DTARuleColCondition) <- function(x, ...) {
     id = x@id,
     type = x@type,
     description = x@description,
-    condition = x@condition,
-    then = x@then
+    # In the canonical form: a clause assigned after construction is not yet.
+    condition = dta_normalize_conditions(x@condition, arg = "condition"),
+    then = dta_normalize_conditions(x@then, arg = "then")
   )
 }

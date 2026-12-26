@@ -877,6 +877,8 @@
   if (is.null(map) || length(map) == 0L) {
     return(list())
   }
+  # A clause assigned after construction is stored as written.
+  map <- tryCatch(dta_normalize_conditions(map), error = function(e) map)
   cols <- names(map)
   if (!is.list(map) || is.null(cols) || !all(nzchar(cols))) {
     return(list(list(

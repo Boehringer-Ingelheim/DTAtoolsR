@@ -637,14 +637,17 @@ requirements:
       a missing 64-bit integer exactly where it selects a missing number. Whether
       a number text of a specification is a double shall be judged alike on every
       platform, and a data cell that writes a whole number from 2^53 to 2^64 in
-      plain digits shall be read as the nearest double.
+      plain digits shall be read as the nearest double. A nested sequence in the
+      operand of a rule, such as a YAML alias inside a list, shall be read as
+      the flat list of its entries, for a column of any type, and an operand
+      shall be counted as that flat list, a missing entry included.
       write_columns_to_yaml() and write_columns_to_json() shall abort with
       class dta_spec_number_not_writable where a specification holds a 64-bit
       integer beyond 2^53, which neither file is read back from exactly.
     risk: high
     category: integrity
     covers: [rule_check_col_condition, rule_check_range, validate_table, check, as_json_schema, write_columns_to_yaml, write_columns_to_json, DTAColumnSpec, DTAColumnSpecCollection, import_specs_from_json]
-    source: R/00_helpers.R (dta_compare, dta_in, dta_without_int64, dta_exact_number, dta_inexact_whole, dta_refuse_rounded_cells); R/DTAColumnSpec-class.R (validator, as_json_schema); R/lintDTA.R (dta_specs_findings); R/evaluateRules.R (dta_equality_bound); R/DTAColumnSpecCollection-class.R (dta_refuse_unwritable, dta_refuse_rounded_json, dta_json_numbers)
+    source: R/00_helpers.R (dta_compare, dta_in, dta_without_int64, dta_exact_number, dta_inexact_whole, dta_refuse_rounded_cells); R/DTAColumnSpec-class.R (validator, as_json_schema); R/lintDTA.R (dta_specs_findings); R/evaluateRules.R (dta_equality_bound, dta_check_condition_arity); R/DTAColumnSpecCollection-class.R (dta_refuse_unwritable, dta_refuse_rounded_json, dta_json_numbers)
     notes: >
       No file read produces a 64-bit integer; data and rules built in R can
       hold one. bit64 converts the other side of a comparison to 64 bits first,

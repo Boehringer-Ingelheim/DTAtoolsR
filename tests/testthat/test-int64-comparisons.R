@@ -590,7 +590,7 @@ test_that("an NA beside text selects no missing 64-bit integer, as no missing nu
   expect_equal(rule_errors(listed(".na"), NA_real_), rule_errors(listed(".na"), bit64::NA_integer64_))
   # A nested sequence is its entries.
   for (cells in list(bit64::as.integer64(c(NA, 5, 9)), c(NA, 5, 9))) {
-    found <- function(members) dta_condition_mask("A", "in", members, cells)
+    found <- function(members) evaluate_conditions(list(A = list(`in` = members)), data.frame(A = cells))
     expect_identical(found(list(NA, list("5", list("6")))), c(TRUE, TRUE, FALSE), info = class(cells))
     expect_identical(found(list(c("5", "6"), 7)), c(FALSE, TRUE, FALSE), info = class(cells))
   }
@@ -649,7 +649,8 @@ test_that("a number text past 2^53 is judged the same where as.numeric() misread
   for (name in c(
     "dta_nearest_double", "dta_inexact_whole", "dta_cell_number", "dta_reread_overflow",
     "dta_exact_number", "dta_exact_numbers", "dta_refuse_rounded_json", "dta_json_bounds",
-    "dta_json_numbers", ".rule_numeric_bound"
+    "dta_json_numbers", ".rule_numeric_bound", "dta_numeric_operands", "dta_equality_bound",
+    "dta_lint_yaml_rewritten"
   )) {
     f <- get(name, asNamespace("DTAtools"))
     environment(f) <- env
@@ -673,6 +674,16 @@ test_that("a number text past 2^53 is judged the same where as.numeric() misread
     list(values = list(0.5, 2^60))
   )
   expect_identical(read$values, list(0.5, 2^60))
+
+  # The operand of a comparison, text beside a number in a list or a vector.
+  big <- "1152921504606846976"
+  expect_identical(env$dta_numeric_operands(2^60, big)$value, 2^60)
+  expect_identical(env$dta_equality_bound(2^60, list(0.5, big)), c(0.5, 2^60))
+  expect_identical(env$dta_equality_bound(2^60, c(big, "5")), c(2^60, 5))
+  # The lint asks whether a number is finite: the largest double is.
+  yaml <- withr::local_tempfile(fileext = ".yaml")
+  writeLines("max: [1.7976931348623157e+308, 1152921504606846976.0]", yaml)
+  expect_identical(nrow(env$dta_lint_yaml_rewritten(yaml)), 0L)
 })
 
 test_that("a data cell and a listed number past 2^53 are read as one double", {
