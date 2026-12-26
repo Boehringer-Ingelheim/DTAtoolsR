@@ -231,6 +231,54 @@ test_that("the lint compares a number with the values in all its digits", {
   expect_true("rule_condition_value_outside_values" %in% found("0.3"))
 })
 
+test_that("the lint judges a list that mixes numbers and text member by member", {
+  third <- 1 / 3
+  refused <- function(values, members) {
+    "rule_condition_value_outside_values" %in% lint_dta(list(
+      columns = list(list(id = "A", type = "SAS Num", values = values)),
+      rules = list(list(
+        id = "r", type = "col_condition",
+        condition = list(A = list(empty = FALSE)), then = list(A = list(`in` = members))
+      ))
+    ))$code
+  }
+  # A quoted entry beside the number.
+  expect_false(refused(c(third, 5), list(third, "5")))
+  expect_true(refused(c(third, 5), list(third, "7")))
+  # A quoted entry in `values`, which are then text of 15 digits.
+  expect_false(refused(list(third, "5"), third))
+  expect_false(refused(list(third, "5"), list(third, 5)))
+  expect_true(refused(list(third, "5"), list(third, 7)))
+})
+
+test_that("a date operand is written as the text it is compared as", {
+  specs <- yaml_rules("{in: [x]}")
+  rule <- specs@rules[[1]]
+  cells <- c("2025-01-01", "2025-01-02 10:00:00", "20089", "1735689600")
+  cases <- list(
+    list(as.Date("2025-01-01"), c(TRUE, FALSE, FALSE, FALSE)),
+    list(list(as.Date("2025-01-01")), c(TRUE, FALSE, FALSE, FALSE)),
+    list(
+      as.POSIXct(c("2025-01-01 00:00:00", "2025-01-02 10:00:00"), tz = "UTC"),
+      c(TRUE, TRUE, FALSE, FALSE)
+    )
+  )
+  writers <- list(
+    yaml = list(write_columns_to_yaml, import_specs_from_yaml),
+    json = list(write_columns_to_json, import_specs_from_json)
+  )
+  for (case in cases) {
+    rule@then <- list(A = list(`in` = case[[1]]))
+    specs@rules[[1]] <- rule
+    expect_identical(passes(specs, cells), case[[2]])
+    for (format in names(writers)) {
+      path <- withr::local_tempfile(fileext = paste0(".", format))
+      suppressMessages(writers[[format]][[1]](specs, path))
+      expect_identical(passes(writers[[format]][[2]](path), cells), case[[2]], info = format)
+    }
+  }
+})
+
 test_that("empty: [true], as JSON holds it, is empty: true", {
   json <- withr::local_tempfile(fileext = ".json")
   for (value in c("true", "[true]", "[[true]]")) {

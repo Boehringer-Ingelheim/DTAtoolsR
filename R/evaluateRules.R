@@ -525,7 +525,9 @@ dta_logical_bound <- function(value) {
 #' @return `value` as numeric when `x` is numeric and every element of
 #'   `value` parses as a number; `value` as logical (or canonical text, see
 #'   [dta_logical_bound()]) when `x` is logical; a number written as its plain
-#'   decimal text when `x` is text; `value` read as dates when `x` holds dates
+#'   decimal text when `x` is text, and a factor, date or date-time as
+#'   [as.character()] writes it (a date-time at midnight as its date, in its own
+#'   time zone); `value` read as dates when `x` holds dates
 #'   or date-times; `value` unchanged otherwise.
 #' @keywords internal
 dta_equality_bound <- function(x, value) {
@@ -923,8 +925,10 @@ dta_normalize_conditions <- function(conditions, arg = "condition") {
 #'
 #' A nested sequence, such as a YAML alias inside a list, is its entries: the
 #' operand is returned as the flat list, so that the evaluation, the linter, the
-#' rule text and an export all read it alike. A list of one entry, except one
-#' `NA`, is that entry. A `~` in a list counts as a value.
+#' rule text and an export all read it alike. A list of one entry is that
+#' entry, except one `NA`, and one factor, date or date-time: those stay lists,
+#' so `pattern` and a numeric column see the number stored behind the entry. A
+#' `~` in a list counts as a value.
 #'
 #' Unknown operators are left to [dta_condition_mask()], which already aborts
 #' on them with the list of supported ones.

@@ -16,7 +16,9 @@ dta_equality_bound(x, value)
 \code{value} as numeric when \code{x} is numeric and every element of
 \code{value} parses as a number; \code{value} as logical (or canonical text, see
 \code{\link[=dta_logical_bound]{dta_logical_bound()}}) when \code{x} is logical; a number written as its plain
-decimal text when \code{x} is text; \code{value} read as dates when \code{x} holds dates
+decimal text when \code{x} is text, and a factor, date or date-time as
+\code{\link[=as.character]{as.character()}} writes it (a date-time at midnight as its date, in its own
+time zone); \code{value} read as dates when \code{x} holds dates
 or date-times; \code{value} unchanged otherwise.
 }
 \description{

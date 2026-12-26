@@ -28,8 +28,10 @@ rule is built, before any data is read.
 
 A nested sequence, such as a YAML alias inside a list, is its entries: the
 operand is returned as the flat list, so that the evaluation, the linter, the
-rule text and an export all read it alike. A list of one entry, except one
-\code{NA}, is that entry. A \code{~} in a list counts as a value.
+rule text and an export all read it alike. A list of one entry is that
+entry, except one \code{NA}, and one factor, date or date-time: those stay lists,
+so \code{pattern} and a numeric column see the number stored behind the entry. A
+\code{~} in a list counts as a value.
 
 Unknown operators are left to \code{\link[=dta_condition_mask]{dta_condition_mask()}}, which already aborts
 on them with the list of supported ones.

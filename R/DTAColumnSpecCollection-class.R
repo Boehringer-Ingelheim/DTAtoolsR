@@ -1378,10 +1378,22 @@ method(as.list, DTAColumnSpecCollection) <- function(x, ...) {
   })
 
   rules <- lapply(x@rules, function(rule) {
-    as.list(rule)
+    dta_dates_as_text(as.list(rule))
   })
 
   return(list(columns = columns, rules = rules))
+}
+
+# A date or time operand of a rule built in R, as the text the evaluation
+# compares: a writer would put the number stored behind it, or add a midnight.
+dta_dates_as_text <- function(x) {
+  if (inherits(x, c("Date", "POSIXt"))) {
+    return(as.character(x))
+  }
+  if (is.list(x)) {
+    x[] <- lapply(x, dta_dates_as_text)
+  }
+  x
 }
 
 

@@ -172,11 +172,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   JSON specification, or a list built in R, kept the list (a list of one `NA`,
   which only R code builds, still does). `not_equals: ["UNK"]` on a numeric
   column reported every row, and `empty: [true]` was read as `empty: false`, so
-  filled cells passed and empty ones failed.
+  filled cells passed and empty ones failed. From JSON, `in: [true]` on a
+  numeric column now accepts 1, and `in: [1]` accepts TRUE, as YAML does.
 - A factor, date or date-time in a rule built in R was compared with a text
   column by the number stored behind it, when it stood in a list (a date-time
   vector too), so `in` accepted a day count and rejected the date itself. It is
-  compared as its text.
+  compared as its text, a date-time at midnight as its date, and
+  `write_columns_to_yaml()` and `write_columns_to_json()` write that text. A
+  single `equals = as.Date("2025-01-01")` changes too: it read the cells as
+  dates, so `"2025-01-01 10:00:00"` passed, and now fails.
 - An `in` list of more than 10,000 bytes, about 1,000 nine-character codes,
   stopped the loading of the specification with a plain R error.
 - The linter refused an operand that stands in the column's `values`, such as

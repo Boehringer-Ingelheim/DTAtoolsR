@@ -987,4 +987,16 @@ test_that("OQ-RULE-074 | a nested sequence in a rule is read as the flat list of
     1L,
     ro_selected("in", list(as.Date("2025-01-01")), c("2025-01-01", "20089"))
   )
+
+  dated <- specs@rules[[2]]
+  dated@then <- list(A = list(`in` = as.Date("2025-01-01")))
+  specs@rules[[2]] <- dated
+  out <- file.path(qa_tempdir(), "dated.yaml")
+  write_columns_to_yaml(specs, out)
+  cells <- data.frame(A = c("2025-01-01", "2025-01-01", "20089"))
+  qa_step(
+    "a date operand is written to YAML as its text: read back, one row fails",
+    1L,
+    ro_rows(rule_check_col_condition(import_specs_from_yaml(out)@rules[[2]], cells)$message)
+  )
 })

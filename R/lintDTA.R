@@ -520,9 +520,13 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
             } else if (!isTRUE(fam %in% numeric_families)) {
               outside <- !dta_operand_text(vals) %in% dta_operand_text(spec@values)
             } else {
-              # as.character() of a number keeps 15 digits only.
+              # Member by member: unlist() cuts the numbers of a list that also
+              # holds text to 15 digits, and so does as.character().
               number <- function(v) if (is.double(v) && !is.object(v)) v else dta_cell_number(as.character(v))
-              outside <- !number(vals) %in% number(spec@values)
+              members <- Filter(function(m) !is.null(m) && !is.na(m), as.list(ops[[op]]))
+              outside <- !vapply(members, number, numeric(1)) %in% number(spec@values)
+              # `values` of mixed types is stored as text of 15 digits.
+              if (is.character(spec@values)) outside <- outside & !as.character(vals) %in% spec@values
             }
             if (any(outside)) {
               fb$add(
