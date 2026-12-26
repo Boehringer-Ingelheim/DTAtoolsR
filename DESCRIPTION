@@ -111,6 +111,7 @@ Collate:
     'containerFindings.R'
     'createTemplateRepo.R'
     'datePatternTokens.R'
+    'delimScan.R'
     'documentBuilders.R'
     'documentData.R'
     'evaluateRules.R'

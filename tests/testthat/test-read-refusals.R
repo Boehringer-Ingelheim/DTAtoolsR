@@ -93,7 +93,12 @@ test_that("a file whose header cannot be read is refused with dta_header_unreada
   empty <- file.path(dir, "empty.csv")
   file.create(empty)
 
-  for (path in c(binary, ragged, ragged_bytes, empty)) {
+  # A binary file is named for what it holds before its header is asked for.
+  for (stream in c("never", "always")) {
+    expect_s3_class(rr_refusal(binary, stream), "dta_nul_byte")
+  }
+
+  for (path in c(ragged, ragged_bytes, empty)) {
     for (stream in c("never", "always")) {
       label <- paste(basename(path), stream)
       # Arrow's own error handling greps the message it quotes the bad bytes

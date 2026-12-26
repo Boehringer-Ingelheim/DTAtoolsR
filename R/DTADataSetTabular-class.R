@@ -599,7 +599,11 @@ write_table_to_file <- function(
   # check(), which reads only the columns it validates, and are met now.
   table_data <- dta_with_gone_file_refusal(
     dta_with_read_refusals(
-      as.data.frame(table_data, check.names = FALSE),
+      # A short read of a lazy table is refused: the export would lose rows.
+      as.data.frame(
+        if (inherits(table_data, "Dataset")) dta_collect_table(table_data) else table_data,
+        check.names = FALSE
+      ),
       path = source_file
     ),
     sources
@@ -783,6 +787,10 @@ dta_with_gone_file_refusal <- function(expr, sources) {
   withCallingHandlers(
     expr,
     error = function(e) {
+      # A changed delivery is named as that, though its copy is gone as well.
+      if (inherits(e, "dta_delivery_changed")) {
+        return()
+      }
       gone <- tryCatch(
         lapply(sources, function(source) {
           info <- source$filesystem$GetFileInfo(source$files)
@@ -1253,7 +1261,7 @@ method(print_short_info, DTADataSetTabular) <- function(x, ...) {
 #' ds <- load_file(ds, file = file, handler_index = 1)
 #' names(tables(ds))
 #'
-#' # The same file kept lazy: nothing is read until check() scans it.
+#' # The same file kept lazy: no rows are held in memory, check() scans them.
 #' ds_lazy <- load_file(
 #'   ds,
 #'   file = file, handler_index = 1, stream = "always"
@@ -1381,7 +1389,7 @@ dta_load_tabular <- function(x, file, handler, name, stream, column_names = NULL
     # there are no rows yet. It happens per batch inside check(), which is the
     # only thing that ever pulls rows through. So import_issues stays empty
     # until check() has run; the issues are the same ones, found later.
-    x@tables[[name]] <- dta_open_delivery(handler, file, specs = x@specs, column_names = column_names)
+    x@tables[[name]] <- open_file(handler, file, specs = x@specs, column_names = column_names)
     x@import_issues[[name]] <- NULL
 
     return(dta_set_provenance(x, name, rec))
@@ -1415,17 +1423,13 @@ dta_load_tabular <- function(x, file, handler, name, stream, column_names = NULL
   dta_set_provenance(x, name, rec)
 }
 
-# How a lazily held delivery was opened: the attribute on the `Dataset` that
-# lets check() open it again. Not the key of a transcoded one
-# (dta_dataset_transcode_key), which says that the scan reads a converted copy.
-#' @keywords internal
-dta_dataset_open_key <- "dta_dataset_open"
-
-# The same record by path, for a dataset that lost its attribute:
-# arrow::open_dataset(list(a, b)) builds the datasets of a union anew, and
-# nothing on them says which opening of its file each came from. So every way a
-# file was opened in this session is kept: the plan and the column names, once
-# for each handler and header.
+# How each delivery was opened in this session, by path, for a union or a query.
+# arrow::open_dataset(list(a, b)) builds its datasets anew, without the record of
+# the read (dta_dataset_read_key), and nothing on them says which opening of its
+# file each came from. So every way a file was opened is kept: the record and the
+# column names, once for each setting and header. check() gives no verdict on a
+# union or a query over text (dta_refuse_uncounted()); what is kept here lets it
+# name a file that changed, as that table's failure.
 # ponytail: grows by one small entry per such opening until the session ends.
 #' @keywords internal
 `__DTAtools_opened_files__` <- new.env(parent = emptyenv())
@@ -1436,49 +1440,33 @@ dta_dataset_open_key <- "dta_dataset_open"
 #' @keywords internal
 `__DTAtools_converted_copies__` <- new.env(parent = emptyenv())
 
+# Called for every lazy dataset dta_open_normalized_dataset() makes.
 #' @keywords internal
-dta_remember_copy <- function(dataset) {
-  plan <- attr(dataset, dta_dataset_transcode_key, exact = TRUE)
-  if (!is.null(plan)) {
+dta_record_opening <- function(dataset) {
+  read <- attr(dataset, dta_dataset_read_key, exact = TRUE)
+  if (!identical(read$source, read$path)) {
     for (copy in basename(dataset$files)) {
-      assign(copy, plan$path, envir = `__DTAtools_converted_copies__`)
+      assign(copy, read$source, envir = `__DTAtools_converted_copies__`)
     }
+    return(dataset)
   }
+  header <- names(dataset$schema)
+  settings <- read$args[c("delim", "quote", "has_header", "na", "column_names")]
+  openings <- `__DTAtools_opened_files__`[[read$source]]
+  openings[[dta_hash_object(list(dta_checked_parts(read$args$handler), settings, header))]] <-
+    list(read = read, header = header)
+  assign(read$source, openings, envir = `__DTAtools_opened_files__`)
   dataset
 }
 
-# Opens a delivery lazily and records how. The names and the lines to skip of a
-# `Dataset` are fixed when it is opened, from the header the file has then; a
-# file replaced by one with other columns would be read under the old names.
-# The fingerprint is taken before the header is read, so a file rewritten in
-# between counts as changed. A transcoded dataset carries its own plan.
-#' @keywords internal
-dta_open_delivery <- function(handler, file, specs, column_names = NULL) {
-  path <- normalizePath(file, winslash = "/", mustWork = FALSE)
-  fingerprint <- dta_source_fingerprint(path)
-  dataset <- open_file(handler, file, specs = specs, column_names = column_names)
-  if (is.null(attr(dataset, dta_dataset_transcode_key, exact = TRUE))) {
-    plan <- list(
-      path = path, fingerprint = fingerprint,
-      handler = handler, specs = specs, column_names = column_names
-    )
-    attr(dataset, dta_dataset_open_key) <- plan
-    header <- names(dataset$schema)
-    openings <- `__DTAtools_opened_files__`[[path]]
-    openings[[dta_hash_object(list(dta_checked_parts(handler), column_names, header))]] <-
-      list(plan = plan, header = header)
-    assign(path, openings, envir = `__DTAtools_opened_files__`)
-  }
-  dta_remember_copy(dataset)
-}
-
-# The ways `source` may have been opened, each a list(plan, header): the one it
-# is stamped with, or every one on record for its file.
+# The ways `source` may have been opened, each a list(read, header): its own
+# record, or every one on record for its file. A converted copy is judged by
+# dta_outdated_copy_files() instead.
 #' @keywords internal
 dta_openings_of <- function(source) {
-  plan <- attr(source, dta_dataset_open_key, exact = TRUE)
-  if (!is.null(plan)) {
-    return(list(list(plan = plan, header = names(source$schema))))
+  read <- attr(source, dta_dataset_read_key, exact = TRUE)
+  if (!is.null(read)) {
+    return(if (identical(read$source, read$path)) list(list(read = read, header = names(source$schema))))
   }
   files <- tryCatch(source$files, error = function(e) character(0))
   if (length(files) != 1) {
@@ -1492,37 +1480,24 @@ dta_openings_of <- function(source) {
 # dta_missing_table_files().
 #' @keywords internal
 dta_header_moved <- function(opening) {
-  plan <- opening$plan
-  if (!file.exists(plan$path) || identical(dta_source_fingerprint(plan$path), plan$fingerprint)) {
+  read <- opening$read
+  if (!file.exists(read$source) || identical(dta_source_fingerprint(read$source), read$fingerprint)) {
     return(FALSE)
   }
   now <- tryCatch(
-    names(open_file(plan$handler, plan$path, specs = plan$specs, column_names = plan$column_names)$schema),
+    names(do.call(dta_open_normalized_dataset, read$args)$schema),
     error = function(e) NULL
   )
-  !identical(now, opening$header)
-}
-
-# `table`, or the dataset opened anew when its delivery was changed since it was
-# opened. A file that is gone is left to dta_missing_table_files().
-#' @keywords internal
-dta_follow_delivery <- function(table) {
-  plan <- attr(table, dta_dataset_open_key, exact = TRUE)
-  if (is.null(plan)) {
-    return(dta_remember_copy(dta_refresh_transcoded_dataset(table)))
-  }
-  if (!file.exists(plan$path) || identical(dta_source_fingerprint(plan$path), plan$fingerprint)) {
-    return(table)
-  }
-  dta_open_delivery(plan$handler, plan$path, specs = plan$specs, column_names = plan$column_names)
+  # The names of a matrix are those supplied when it was loaded, so its header
+  # line is compared too.
+  !identical(now, opening$header) ||
+    (!is.null(read$header) && !dta_same_header(read$header, read$args))
 }
 
 # The delivered files a query or a union may read under a header they no longer
-# have, each named by what helps. Neither can follow its delivery: a query is
-# made of the column names it was built over, and which opening of a file is in
-# a union is not known, so any that is out of date refuses it. Such an opening
-# stays on record for the session; the file in another folder has none. A plain
-# dataset is dealt with by dta_follow_delivery().
+# have. Which opening of a file is in a union is not known, so any that is out of
+# date counts. A plain dataset is opened again instead
+# (dta_refresh_transcoded_dataset()).
 #' @keywords internal
 dta_header_changed_files <- function(table) {
   if (inherits(table, "Dataset") && !inherits(table, "UnionDataset")) {
@@ -1531,14 +1506,7 @@ dta_header_changed_files <- function(table) {
   changed <- Filter(function(source) {
     any(vapply(dta_openings_of(source), dta_header_moved, logical(1)))
   }, dta_lazy_sources(table))
-  remedy <- vapply(changed, function(source) {
-    if (is.null(attr(source, dta_dataset_open_key, exact = TRUE))) {
-      "load it from another folder, or in a new R session, and build the query or union again"
-    } else {
-      "load it again and build the query again"
-    }
-  }, character(1))
-  stats::setNames(vapply(changed, function(source) dta_delivered_files(source)[[1]], character(1)), remedy)
+  vapply(changed, function(source) dta_delivered_files(source)[[1]], character(1))
 }
 
 # Whether the Arrow object is only a shell: what it points to does not survive
@@ -1635,7 +1603,7 @@ dta_outdated_validation_row <- function(table_name, entry, target_type = "table"
 # never chose, and reported an absent COPY -- which is the session's own
 # housekeeping, not a delivery failure -- as though the data had gone. The
 # missing copy of a dataset is instead re-made by
-# `dta_follow_delivery()`, which runs immediately before this in
+# `dta_refresh_transcoded_dataset()`, which runs immediately before this in
 # `check()`; a query or a union keeps its copy, so that one counts. Another
 # file system is asked about its own paths, which `file.exists()` does not know.
 #
@@ -2163,7 +2131,7 @@ invalidate_by_spec_change <- function(x, tables = NULL) {
 #'       decidable from the column names alone. \code{"scan"} preserves existing
 #'       behaviour and reports the absence once per row -- which on a 60 GB table
 #'       means reading all of it to restate one fact hundreds of millions of
-#'       times. \code{"stop"} reports it structurally and reads nothing; the
+#'       times. \code{"stop"} reports it structurally and checks no row; the
 #'       result carries a \code{structural_only} attribute so no reader mistakes
 #'       it for a verdict on the rows. Falls back to scanning when the columns
 #'       cannot be determined without consuming the table.
@@ -2392,7 +2360,7 @@ S7::method(check, DTADataSetTabular) <- function(
     # A file that cannot be opened again is this table's failure, for the reason
     # given below for one that is gone.
     reopen_failure <- NULL
-    refreshed <- tryCatch(dta_follow_delivery(current_table), error = function(e) {
+    refreshed <- tryCatch(dta_refresh_transcoded_dataset(current_table), error = function(e) {
       reopen_failure <<- dta_condition_text(e)
       current_table
     })
@@ -2425,20 +2393,23 @@ S7::method(check, DTADataSetTabular) <- function(
     absent_files <- ifelse(is.na(from), absent_files, from)[is.na(from) | !file.exists(from)]
     # A query stays on the converted copy it was made over: judging that copy
     # would pass the new delivery without reading it.
-    outdated_copies <- dta_outdated_copy_files(current_table)
-    outdated_files <- c(
-      stats::setNames(
-        outdated_copies,
-        rep("load it again and build the query or union again", length(outdated_copies))
-      ),
-      dta_header_changed_files(current_table)
-    )
+    # A dataset that could not be opened again says why, below.
+    outdated_files <- if (is.null(reopen_failure)) {
+      c(dta_outdated_copy_files(current_table), dta_header_changed_files(current_table))
+    }
 
     # What a matrix adds to a table (its header findings, the row bounds) is
     # derived from state recorded at load time, so it can have gone stale. That
     # is this table's failure, reported exactly as an absent file is, and never
     # an abort: check(DTA) runs its datasets unguarded.
-    table_structure <- dta_table_structure(x, table_name, current_table)
+    # A reopen that failed may have removed the converted copy the old opening
+    # reads, so that table is not looked at again.
+    table_structure <- if (is.null(reopen_failure)) dta_table_structure(x, table_name, current_table)
+    # Only a matrix whose header changed stays on its old opening. Held as a
+    # plain table it has no header finding to fail with.
+    read <- attr(current_table, dta_dataset_read_key, exact = TRUE)
+    stale <- !is.null(read) && file.exists(read$path) &&
+      !identical(dta_source_fingerprint(read$path), read$fingerprint)
 
     failure_message <- if (length(absent_files) > 0) {
       sprintf(
@@ -2449,21 +2420,26 @@ S7::method(check, DTADataSetTabular) <- function(
       sprintf(
         paste0(
           "Table '%s' cannot be read: the converted copy of file '%s' it was built over is gone; ",
-          "load the file again and build the query or union again."
+          "load the file again."
         ),
         table_name, gone_copies[[1]]
       )
     } else if (length(outdated_files) > 0) {
       sprintf(
-        "Table '%s' cannot be read: file '%s' changed after it was loaded; %s.",
-        table_name, outdated_files[[1]], names(outdated_files)[[1]]
+        "Table '%s' cannot be read: file '%s' changed after it was loaded; load it again.",
+        table_name, outdated_files[[1]]
       )
-    } else if (!is.null(table_structure$failure) || is.null(reopen_failure)) {
+    } else if (!is.null(table_structure$failure)) {
       table_structure$failure
-    } else {
+    } else if (!is.null(reopen_failure)) {
       sprintf(
         "Table '%s' cannot be read: its file changed after it was loaded and cannot be opened again: %s",
         table_name, reopen_failure
+      )
+    } else if (stale) {
+      sprintf(
+        "Table '%s' cannot be read: file '%s' changed after it was loaded; load it again.",
+        table_name, read$source
       )
     }
 

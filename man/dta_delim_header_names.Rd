@@ -4,7 +4,13 @@
 \alias{dta_delim_header_names}
 \title{The Header Names of a Delimited File}
 \usage{
-dta_delim_header_names(path, parse_options, has_header, encoding = "UTF-8")
+dta_delim_header_names(
+  path,
+  parse_options,
+  has_header,
+  block_size = dta_stream_block_size(),
+  source = path
+)
 }
 \arguments{
 \item{path}{Character path to the delimited file.}
@@ -13,7 +19,10 @@ dta_delim_header_names(path, parse_options, has_header, encoding = "UTF-8")
 
 \item{has_header}{Logical; whether the first line names the columns.}
 
-\item{encoding}{The declared file encoding.}
+\item{block_size}{The read block size the file is opened with.}
+
+\item{source}{The delivered file, which messages name; \code{path} may be a
+converted copy of it.}
 }
 \value{
 A character vector of raw (uncleaned) column names.

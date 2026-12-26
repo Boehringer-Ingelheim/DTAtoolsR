@@ -17,7 +17,6 @@ DTAFileDelim(
   has_header = TRUE,
   quote = "\\"",
   missing_values = "",
-  newlines_in_values = FALSE,
   encoding = "UTF-8",
   container = NULL
 )
@@ -61,9 +60,6 @@ no quoting. Default is \code{'"'}.}
 the empty string and \code{"NA"}, which are always treated as missing.
 The default \code{""} declares nothing and keeps the
 reader's own missing set.}
-
-\item{newlines_in_values}{Logical; \code{TRUE} if a quoted field may contain
-a line break. Default \code{FALSE}. See \code{\link{DTAFileTabular}}.}
 
 \item{encoding}{Character; the file's character encoding. Default
 \code{"UTF-8"}. See \code{\link{DTAFileTabular}}.}

@@ -84,7 +84,7 @@ handler <- DTAFileCSV(filename = "clinical_data.csv")
 path <- system.file("extdata", "clinical_data.csv", package = "DTAtools")
 
 ds <- open_file_execution(handler, file = path)
-# Nothing has been read yet; the columns come from the header alone.
+# No rows are held in memory; the columns come from the header.
 names(ds)
 
 }

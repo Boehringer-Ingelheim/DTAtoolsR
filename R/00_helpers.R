@@ -991,6 +991,16 @@ dta_file_entry_keys <- function(type = NULL) {
 #' @keywords internal
 dta_check_file_keys <- function(given, type = NULL) {
   dta_abort_duplicate_keys(given, "A file entry")
+  # A key this package read until 0.30: say what to do with it.
+  if ("newlines_in_values" %in% given) {
+    cli::cli_abort(
+      c(
+        "{.val newlines_in_values} is no longer needed: a quoted value may always hold a line break.",
+        "i" = "Delete this line."
+      ),
+      class = "dta_file_unknown_key", keys = "newlines_in_values"
+    )
+  }
   accepted <- dta_file_entry_keys(type)
   unknown <- setdiff(given, accepted)
   if (length(unknown) == 0L) {

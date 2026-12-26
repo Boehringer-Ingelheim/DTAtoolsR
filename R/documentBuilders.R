@@ -711,8 +711,8 @@ NULL
 }
 
 #' How each tabular file is to be parsed: delimiter, header row, quoting,
-#' missing-value codes, encoding and embedded line breaks. These are part of
-#' the specification a supplier must meet, so they belong in the document.
+#' missing-value codes and encoding. These are part of the specification a
+#' supplier must meet, so they belong in the document.
 #' @keywords internal
 .build_file_format_table <- function(files) {
   df <- .file_format_df(files)
@@ -720,7 +720,7 @@ NULL
     return(NULL)
   }
   ft <- flextable::flextable(df)
-  ft <- flextable::width(ft, j = 1:7, width = c(1.5, 0.9, 0.6, 0.9, 1.1, 0.7, 0.7))
+  ft <- flextable::width(ft, j = 1:6, width = c(1.5, 0.9, 0.6, 0.9, 1.1, 0.7))
   .fit_table_width(.style_table(ft))
 }
 

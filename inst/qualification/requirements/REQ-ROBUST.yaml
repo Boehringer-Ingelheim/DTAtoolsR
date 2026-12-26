@@ -173,8 +173,9 @@ requirements:
       read_dta_from_yaml(), validate_file_stream() and cache_as_parquet(); a
       delimited file whose header cannot be read (a binary file among them) with
       dta_header_unreadable, and a compressed archive that ends before its data
-      does with dta_archive_truncated, by load_file() and by check(), whether
-      the table is read in memory or streamed.
+      does with dta_archive_truncated, by load_file(), whether the table is read
+      in memory or streamed. check() of a streamed table whose file was
+      delivered again cut short shall fail that table and say why.
     risk: medium
     category: interface
     covers: [check, load_file, read_dta_from_yaml, validate_file_stream, cache_as_parquet]

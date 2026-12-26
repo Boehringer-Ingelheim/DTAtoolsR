@@ -46,9 +46,10 @@ counts and the pass/fail verdict are exact either way, and a frame whose
 in-memory head is incomplete is flagged as such.}
 
 \item{fail_fast}{Logical. Stop at the first batch that shows any problem,
-instead of scanning to the end. Answers "is this file valid?" without
-costing a full pass, which on a large file that fails early is the
-difference between seconds and hours.
+instead of scanning to the end. On a large file that fails early this saves
+parsing and checking the rest. It does not save the one pass that counts the
+rows of a delimited file before the scan (see \code{\link[=load_file]{load_file()}}, "Delimited
+text that is refused").
 
 The report is then explicitly incomplete: it carries a \code{partial_scan}
 attribute, only rules that actually failed are listed, and axes that could
@@ -58,9 +59,9 @@ yet has not passed -- a duplicate later in the file was never read.}
 \item{on_missing_column}{One of \code{"scan"} or \code{"stop"}. A column the specs
 require but the file lacks is decidable from the header alone. \code{"scan"},
 the default, preserves existing behaviour: the file is read and the absence
-is reported once per row. \code{"stop"} reports it structurally and reads
-nothing, which on a large file is the difference between an immediate
-answer and hours spent restating it per row.}
+is reported once per row. \code{"stop"} reports it structurally and checks no
+row: the file is read once, to count its rows and check its quoting, not
+for hours to restate one fact per row.}
 
 \item{use_threads}{Logical. Whether Arrow's Scanner should use multiple
 threads for I/O and decompression. Arrow buffers batches ahead of R in its

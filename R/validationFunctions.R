@@ -5,7 +5,10 @@
 #' @importFrom jsonlite toJSON
 #' @importFrom dplyr select mutate group_by summarise across n distinct filter any_of everything where
 #' @importFrom cli cli_alert_danger cli_alert_success cli_h3 cli_abort cli_alert_info
-#' @param table A data.frame to validate.
+#' @param table A data.frame to validate. A lazy table (an [arrow::Dataset], a
+#'   query or a record batch reader) holds no rows to look at, and is refused
+#'   with a condition of class `dta_lazy_table_refused`; use [check()] on its
+#'   dataset, or [validate_file_stream()] on its file.
 #' @param specs A specs object.
 #' @param verbose Logical. If TRUE (default), prints validation progress.
 #' @details
@@ -145,6 +148,17 @@ validate_table_detailed <- function(specs, table, verbose = TRUE, max_errors = N
       x = "Got {.cls {class(specs)[[1]]}}.",
       i = "Nothing can be validated against a specification that is not one."
     ))
+  }
+
+  # A lazy table has no rows here: every check would pass over nothing.
+  if (dta_table_is_lazy(table)) {
+    cli::cli_abort(
+      c(
+        "{.arg table} is held lazily, so {.fn validate_table} would report it valid without reading a row.",
+        i = "Use {.fn check} on its dataset, or {.fn validate_file_stream} on its file."
+      ),
+      class = "dta_lazy_table_refused"
+    )
   }
 
   # Decidable from the names, so it is settled before the table is read rather

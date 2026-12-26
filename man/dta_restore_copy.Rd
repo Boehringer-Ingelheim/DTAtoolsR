@@ -11,7 +11,8 @@ dta_restore_copy(x)
 }
 \value{
 \code{x}, or for a dataset whose converted copy is gone the dataset opened
-on a new one, as \code{check()} would open it.
+on a new one, as \code{check()} would open it. A delivery that changed is left as
+it is: reading it is refused.
 }
 \description{
 Make a Dataset's Cleaned-Up Converted Copy Again

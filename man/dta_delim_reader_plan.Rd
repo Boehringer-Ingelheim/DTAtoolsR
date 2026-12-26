@@ -11,9 +11,9 @@ dta_delim_reader_plan(
   quote = "\\"",
   has_header = TRUE,
   na = NULL,
-  handler = NULL,
-  encoding = NULL,
-  column_names = NULL
+  column_names = NULL,
+  block_size = dta_stream_block_size(),
+  source = path
 )
 }
 \arguments{
@@ -26,23 +26,18 @@ dta_delim_reader_plan(
 \item{na}{Character vector of strings to read as missing, or \code{NULL}
 (the default) to keep Arrow's own default (\code{c("", "NA")}) unchanged.}
 
-\item{handler}{A \code{DTAFileTabular} (or subclass) whose \code{newlines_in_values}
-and \code{encoding} apply, or \code{NULL} for the defaults.}
-
-\item{encoding}{Character or \code{NULL} (the default). Overrides the encoding
-the handler declares. The one caller that supplies it is
-\code{\link[=dta_open_normalized_dataset]{dta_open_normalized_dataset()}}, which has already converted the file to a
-UTF-8 copy and is planning a read of \emph{that}: the handler still says
-\code{latin1}, and honouring it here would decode the copy's header a second
-time. \code{NULL} leaves the handler in charge, which is every other route.}
-
 \item{column_names}{Character vector or \code{NULL}. Names to use instead of the
 file's header, verbatim (neither cleaned nor de-duplicated); the header
 line is still skipped. Used by matrix datasets.}
+
+\item{block_size}{The read block size the file is opened with.}
+
+\item{source}{The delivered file, which messages name; \code{path} may be a
+converted copy of it.}
 }
 \value{
 A list with \code{path}, \code{column_names}, \code{skip}, \code{col_types},
-\code{parse_options}, \code{encoding} and \code{na}.
+\code{parse_options} and \code{na}.
 }
 \description{
 Everything the eager and the lazy reader need to read the same file the same

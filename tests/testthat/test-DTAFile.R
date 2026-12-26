@@ -686,31 +686,14 @@ test_that("names that collide only after cleaning are refused", {
 # Real-world parse settings on the handler
 # ---------------------------------------------------------------------------
 
-test_that("a tabular handler carries the two parse settings with harmless defaults", {
+test_that("a tabular handler defaults to UTF-8 and keeps a declared encoding", {
   for (ctor in list(DTAFileCSV, DTAFileTSV, DTAFileDelim, DTAFileTabular)) {
-    h <- ctor(filename = "a.csv")
-    expect_false(h@newlines_in_values)
-    expect_equal(h@encoding, "UTF-8")
+    expect_equal(ctor(filename = "a.csv")@encoding, "UTF-8")
   }
-
-  declared <- DTAFileCSV(
-    filename = "a.csv",
-    newlines_in_values = TRUE,
-    encoding = "latin1"
-  )
-  expect_true(declared@newlines_in_values)
-  expect_equal(declared@encoding, "latin1")
+  expect_equal(DTAFileCSV(filename = "a.csv", encoding = "latin1")@encoding, "latin1")
 })
 
-test_that("the two parse settings are validated", {
-  expect_error(
-    DTAFileCSV(filename = "a.csv", newlines_in_values = NA),
-    "newlines_in_values"
-  )
-  expect_error(
-    DTAFileCSV(filename = "a.csv", newlines_in_values = c(TRUE, TRUE)),
-    "newlines_in_values"
-  )
+test_that("the encoding is validated", {
   expect_error(DTAFileCSV(filename = "a.csv", encoding = ""), "encoding")
   expect_error(DTAFileCSV(filename = "a.csv", encoding = NA_character_), "encoding")
   expect_error(
@@ -719,12 +702,8 @@ test_that("the two parse settings are validated", {
   )
 })
 
-test_that("the two parse settings survive the factory and a YAML round trip", {
-  from_factory <- DTAFileFactory(
-    type = "csv", filename = "a.csv",
-    newlines_in_values = TRUE, encoding = "latin1"
-  )
-  expect_true(from_factory@newlines_in_values)
+test_that("the encoding survives the factory and a YAML round trip", {
+  from_factory <- DTAFileFactory(type = "csv", filename = "a.csv", encoding = "latin1")
   expect_equal(from_factory@encoding, "latin1")
 
   # The route a specification document actually takes: YAML text -> list ->
@@ -736,26 +715,21 @@ test_that("the two parse settings survive the factory and a YAML round trip", {
     "files:",
     "  type: tsv",
     "  filename: a.tsv",
-    "  newlines_in_values: true",
     "  encoding: latin1",
     "columns:",
     "  - id: STUDYID",
     "    type: SAS Char",
     sep = "\n"
   ))
-  ds <- dta_dataset_from_list(parsed)
-
-  expect_true(ds@files[[1]]@newlines_in_values)
-  expect_equal(ds@files[[1]]@encoding, "latin1")
+  expect_equal(dta_dataset_from_list(parsed)@files[[1]]@encoding, "latin1")
 })
 
-test_that("print_info reports the two parse settings", {
+test_that("print_info reports the encoding", {
   out <- paste(
     capture_messages(print_info(DTAFileCSV("a.csv", encoding = "latin1"))),
     collapse = ""
   )
 
-  expect_match(out, "Newlines in values")
   expect_match(out, "Encoding")
   expect_match(out, "latin1")
 })
@@ -790,7 +764,7 @@ latin1_body <- function(terminator = "\n") {
 test_that("only UTF-8 counts as UTF-8, and only the wide encodings are wide", {
   expect_true(dta_encoding_is_utf8("UTF-8"))
   expect_true(dta_encoding_is_utf8("utf-8"))
-  expect_false(dta_encoding_is_utf8("UTF8"))
+  expect_true(dta_encoding_is_utf8("UTF8"))
   expect_false(dta_encoding_is_utf8("latin1"))
 
   # A newline byte is part of an ordinary character in these, so the line-based
@@ -1153,27 +1127,6 @@ test_that("a dataset can be told which file it should be identified by", {
   expect_identical(dta_dataset_source_files(dta_stamp_dataset_source(fresh, "")), fresh$files)
 })
 
-test_that("the reader plan's encoding argument overrides the handler's", {
-  path <- system.file("extdata", "clinical_data.csv", package = "DTAtools")
-  handler <- DTAFileCSV("clinical_data.csv", encoding = "latin1")
-
-  expect_identical(dta_delim_reader_plan(path, handler = handler)$encoding, "latin1")
-  # What the lazy opener passes once it has converted the file: the handler
-  # still declares latin1, and honouring that would decode the copy twice.
-  expect_identical(
-    dta_delim_reader_plan(path, handler = handler, encoding = "UTF-8")$encoding,
-    "UTF-8"
-  )
-  # The override touches only the encoding: everything else the plan decides is
-  # still the handler's. `parse_options` is excluded because it is a fresh
-  # arrow object on every call and so is never `identical()` to another one --
-  # what it was built from is covered by the settings tests above.
-  comparable <- function(plan) plan[setdiff(names(plan), c("parse_options", "encoding"))]
-  expect_identical(
-    comparable(dta_delim_reader_plan(path, handler = handler, encoding = "UTF-8")),
-    comparable(dta_delim_reader_plan(path, handler = handler))
-  )
-})
 
 test_that("a declared missing value adds to Arrow's default NA markers rather than replacing them", {
   # Before the fix, dta_reader_na_values() returned unique(c("", declared)),
@@ -1659,7 +1612,7 @@ test_that("leading empty lines do not turn the header into a data row", {
 })
 
 test_that("a header with a quoted line break is refused on both paths", {
-  handler <- DTAFileCSV(filename = "x.csv", newlines_in_values = TRUE)
+  handler <- DTAFileCSV(filename = "x.csv")
   path <- header_fixture("\"I\nD\",B\n1,a\n2,b\n")
   expect_error(read_file(handler, path), "quoted line break")
   expect_error(dta_open_normalized_dataset(path, handler = handler), "quoted line break")
@@ -1693,13 +1646,12 @@ test_that("a CR-only file over one read window is not mistaken for a quoted line
     dta_header_layout(path),
     list(blank = 0L, multiline = FALSE)
   )
-  handler <- DTAFileCSV(filename = "x.csv")
-  expect_identical(dta_delim_reader_plan(path, handler = handler)$column_names, c("h1", "h2"))
+  expect_identical(dta_delim_reader_plan(path)$column_names, c("h1", "h2"))
 })
 
 
 test_that("an unquoted mid-field quote in a header is literal, a quoted break is not", {
-  handler <- DTAFileCSV(filename = "x.csv", newlines_in_values = TRUE)
+  handler <- DTAFileCSV(filename = "x.csv")
   path <- header_fixture("5\" pipe,b\n1,2\n")
   expect_false(dta_header_layout(path)$multiline)
   expect_identical(names(as.data.frame(read_file(handler, path))), c("5\" pipe", "b"))

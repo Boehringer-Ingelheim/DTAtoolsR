@@ -149,7 +149,7 @@ test_that("OQ-VAL-056 | the per-check report lists the checks that were not run 
     sort(as.character(alone$summarised_error$keyword), method = "radix")
   )
 
-  # Nor does a run that stops at the missing column without reading a row.
+  # Nor does a run that stops at the missing column without checking a row.
   stopped <- suppressWarnings(suppressMessages(check(
     nr_dataset(qa_tempdir(), nr_specs(), list(t.csv = c("BAD", "a", "b")), stream = "always"),
     persist = FALSE, quiet = TRUE, on_missing_column = "stop"

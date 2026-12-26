@@ -2470,13 +2470,14 @@ dta_changed_files <- function(x, validated) {
 #' @title Make a Dataset's Cleaned-Up Converted Copy Again
 #' @param x A table representation.
 #' @return `x`, or for a dataset whose converted copy is gone the dataset opened
-#'   on a new one, as `check()` would open it.
+#'   on a new one, as `check()` would open it. A delivery that changed is left as
+#'   it is: reading it is refused.
 #' @keywords internal
 dta_restore_copy <- function(x) {
   # Everything that reads a held table's rows again comes through here first.
   dta_assert_table_attached(x)
   if (inherits(x, "Dataset") && !is.null(attr(x, dta_dataset_transcode_key, exact = TRUE)) &&
-    !all(file.exists(x$files))) {
+    !all(file.exists(x$files)) && length(dta_outdated_copy_files(x)) == 0) {
     return(dta_refresh_transcoded_dataset(x))
   }
   x
@@ -2581,7 +2582,7 @@ dta_table_column_names <- function(table) {
 #' @param on_missing_column One of `"scan"` or `"stop"`. `"scan"`, the default,
 #'   preserves existing behaviour: a column the specs require but the table
 #'   lacks is reported once per row. `"stop"` decides it from the column names
-#'   alone and reads nothing.
+#'   alone and checks no row.
 #'
 #'   Note this gate runs ahead of the lazy/in-memory dispatch, so unlike
 #'   `fail_fast` it applies to a materialised table as well -- the column names
@@ -2681,6 +2682,10 @@ dta_validate_any_table <- function(specs,
   # 60 GB scan takes -- before an answer its header had already settled.
   dta_abort_on_duplicate_columns(column_names)
 
+  if (!inherits(table, "RecordBatchReader")) {
+    dta_refuse_uncounted(table)
+  }
+
   # Eligible uniqueness rules are answered by Arrow's grouped aggregation over
   # the whole source before the batch scan -- the distinct keys then live in
   # the C++ engine instead of an R hash that grows with key cardinality.
@@ -2703,16 +2708,9 @@ dta_validate_any_table <- function(specs,
       NULL
     }
     if (is.null(projection)) {
-      arrow::Scanner$create(
-        table,
-        batch_size = batch_rows, use_threads = use_threads
-      )$ToRecordBatchReader()
+      dta_counted_reader(table, batch_size = batch_rows, use_threads = use_threads)
     } else {
-      arrow::Scanner$create(
-        table,
-        projection = projection,
-        batch_size = batch_rows, use_threads = use_threads
-      )$ToRecordBatchReader()
+      dta_counted_reader(table, projection = projection, batch_size = batch_rows, use_threads = use_threads)
     }
   }
 
@@ -3083,12 +3081,36 @@ cache_as_parquet <- function(specs,
     has_header = has_header
   )
 
+  # Written beside the cache, counted, and only then moved into place: a short
+  # read must not leave a cache that validates as the whole file.
+  if (file.exists(cache_path) && !dir.exists(cache_path)) {
+    cli::cli_abort("{.path {cache_path}} is a file, so no cache directory can be written there.")
+  }
+  expected <- dta_expected_rows(dataset)
+  dir.create(dirname(cache_path), showWarnings = FALSE, recursive = TRUE)
+  staged <- tempfile(".dta_cache_", tmpdir = dirname(cache_path))
+  on.exit(unlink(staged, recursive = TRUE), add = TRUE)
+
   arrow::write_dataset(
     dataset,
-    cache_path,
+    staged,
     format = "parquet",
     compression = compression
   )
+
+  parts <- list.files(staged, recursive = TRUE)
+  written <- if (length(parts)) arrow::open_dataset(staged, format = "parquet")$num_rows else 0
+  dta_assert_complete_read(written, expected, path)
+
+  # Into an existing directory file by file, replacing those of the same name, as
+  # arrow::write_dataset() does; what else it holds stays.
+  for (part in parts) {
+    to <- file.path(cache_path, part)
+    dir.create(dirname(to), showWarnings = FALSE, recursive = TRUE)
+    if (!file.rename(file.path(staged, part), to)) {
+      cli::cli_abort("The cache file {.path {to}} could not be written.")
+    }
+  }
 
   invisible(cache_path)
 }
@@ -3134,9 +3156,10 @@ cache_as_parquet <- function(specs,
 #'   counts and the pass/fail verdict are exact either way, and a frame whose
 #'   in-memory head is incomplete is flagged as such.
 #' @param fail_fast Logical. Stop at the first batch that shows any problem,
-#'   instead of scanning to the end. Answers "is this file valid?" without
-#'   costing a full pass, which on a large file that fails early is the
-#'   difference between seconds and hours.
+#'   instead of scanning to the end. On a large file that fails early this saves
+#'   parsing and checking the rest. It does not save the one pass that counts the
+#'   rows of a delimited file before the scan (see [load_file()], "Delimited
+#'   text that is refused").
 #'
 #'   The report is then explicitly incomplete: it carries a `partial_scan`
 #'   attribute, only rules that actually failed are listed, and axes that could
@@ -3145,9 +3168,9 @@ cache_as_parquet <- function(specs,
 #' @param on_missing_column One of `"scan"` or `"stop"`. A column the specs
 #'   require but the file lacks is decidable from the header alone. `"scan"`,
 #'   the default, preserves existing behaviour: the file is read and the absence
-#'   is reported once per row. `"stop"` reports it structurally and reads
-#'   nothing, which on a large file is the difference between an immediate
-#'   answer and hours spent restating it per row.
+#'   is reported once per row. `"stop"` reports it structurally and checks no
+#'   row: the file is read once, to count its rows and check its quoting, not
+#'   for hours to restate one fact per row.
 #' @param use_threads Logical. Whether Arrow's Scanner should use multiple
 #'   threads for I/O and decompression. Arrow buffers batches ahead of R in its
 #'   own C++ pool, outside the R heap. It does not apply to the extra pass over
@@ -3252,8 +3275,7 @@ validate_file_stream <- function(specs,
     has_header = has_header
   )
 
-  # Opening a dataset reads the header, not the data, so this costs nothing
-  # even on a file of any size.
+  # Opening it counted the rows and checked the quoting; no row is parsed yet.
   findings <- dta_structure_findings(specs, names(dataset$schema))
 
   if (isTRUE(verbose) && length(findings$unexpected) > 0) {
@@ -3272,7 +3294,7 @@ validate_file_stream <- function(specs,
   if (length(findings$missing) > 0 && identical(on_missing_column, "stop")) {
     if (isTRUE(verbose)) {
       cli::cli_alert_danger(
-        "Missing required column{?s}: {.field {findings$missing}}. Stopping without reading the file."
+        "Missing required column{?s}: {.field {findings$missing}}. Stopping before any row is checked."
       )
     }
     structural_details <- dta_structural_failure_details(
@@ -3318,16 +3340,9 @@ validate_file_stream <- function(specs,
   # missing/unexpected column reporting changes.
   projection <- dta_scan_projection(specs, rules_list, names(dataset$schema))
   reader <- if (is.null(projection)) {
-    arrow::Scanner$create(
-      dataset,
-      batch_size = batch_rows, use_threads = use_threads
-    )$ToRecordBatchReader()
+    dta_counted_reader(dataset, batch_size = batch_rows, use_threads = use_threads)
   } else {
-    arrow::Scanner$create(
-      dataset,
-      projection = projection,
-      batch_size = batch_rows, use_threads = use_threads
-    )$ToRecordBatchReader()
+    dta_counted_reader(dataset, projection = projection, batch_size = batch_rows, use_threads = use_threads)
   }
 
   details <- dta_with_read_refusals(

@@ -26,8 +26,8 @@ column is read as text; see \code{\link[=dta_delim_reader_plan]{dta_delim_reader
 \item{na}{Character vector of strings to read as missing, or \code{NULL}
 (the default) to keep Arrow's own default (\code{c("", "NA")}) unchanged.}
 
-\item{handler}{A \code{DTAFileTabular} (or subclass) whose \code{newlines_in_values}
-and \code{encoding} apply, or \code{NULL} for the defaults.}
+\item{handler}{A \code{DTAFileTabular} (or subclass) whose \code{encoding} applies, or
+\code{NULL} for the defaults.}
 
 \item{column_names}{Character vector or \code{NULL}; see \code{\link[=dta_delim_reader_plan]{dta_delim_reader_plan()}}.}
 }
@@ -39,12 +39,8 @@ The eager half of \code{\link[=dta_delim_reader_plan]{dta_delim_reader_plan()}}:
 column types as \code{\link[=dta_open_normalized_dataset]{dta_open_normalized_dataset()}} gives the scanner, read into
 memory as an Arrow \code{Table} instead of left on disk.
 
-A non-UTF-8 \code{encoding} is honoured here by Arrow itself: this reader owns
-the input stream it reads through, and \code{csv_read_options(encoding = )}
-re-encodes that stream. That is the one thing the lazy opener cannot do --
-a dataset opens its own files -- which is why it converts the file to a
-UTF-8 copy first (see \code{\link[=dta_transcode_to_utf8]{dta_transcode_to_utf8()}}) and reads that instead. Two
-mechanisms, one result: the same bytes decode the same way whichever reader
-loaded them.
+Both readers parse the same bytes (see \code{\link[=dta_parse_input]{dta_parse_input()}}): the delivery, or
+the UTF-8 copy of it. The rows read are compared with the count of the
+pre-scan, and a read that is short is refused (\code{dta_read_incomplete}).
 }
 \keyword{internal}

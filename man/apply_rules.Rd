@@ -9,7 +9,8 @@ apply_rules(rules, df, verbose = TRUE)
 \arguments{
 \item{rules}{A list of DTARule objects, or NULL.}
 
-\item{df}{A data.frame to validate.}
+\item{df}{A data.frame to validate. A lazy table is refused
+(condition class \code{dta_lazy_table_refused}).}
 
 \item{verbose}{Logical. If TRUE (default), prints progress messages.}
 }
