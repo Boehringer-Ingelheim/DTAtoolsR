@@ -120,6 +120,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- The dialog that creates a document from a template hands a chosen or preset
+  value to the document in the type the template declares. Before, every choice
+  arrived as text: a whole number was refused for a field that holds a number,
+  and a `yes`/`no` choice was written as `TRUE`/`FALSE`. `validate_template()`
+  now builds the listed answers in the same types.
+- A number as the value of a metadata field that holds text (`default: 1`, say)
+  is taken as its text instead of failing with a type error. YAML reads `1.10`
+  as the number 1.1, so quote a value whose spelling matters.
+- `as_json_schema()` warns (class `dta_schema_data_columns_refused`) when it
+  renders the row labels of a matrix without `additional_columns = TRUE`: that
+  schema refuses the data columns.
+- `.github/scripts/bump_version.R` refuses a version with a leading zero and one
+  lower than the current version.
 - The application no longer shows a verdict that does not belong to the data and
   the specification on screen:
   - A change to a column's name or type, to how a file entry reads its file, or

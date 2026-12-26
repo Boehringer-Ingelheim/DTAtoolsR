@@ -52,3 +52,39 @@ test_that("OQ-APP-107 | an unanswered option of a dataset template writes every 
   qa_step("the effect of the first value is applied", "LA", dataset$label)
   qa_step("and that of the second", "DB", dataset$description)
 })
+
+test_that("OQ-APP-114 | a creation template's choices and numeric text defaults reach the document in the declared type | REQ-TMPL-089 | tags: white-box", {
+  app <- qapp_skip_unless_app_installed()
+  root <- qa_tempdir()
+  dir.create(file.path(root, "templates"))
+  path <- file.path(root, "templates", "typed.dta-template.yaml")
+  writeLines(c(
+    "kind: dta_creation_template", "id: typed", "version: \"1.0\"", "label: Typed",
+    "base:", "  metadata:", "    title: Typed",
+    "datasets:",
+    "  - id: d", "    name: d", "    type: tabular",
+    "    files: {filename: '^d[0-9]\\.csv$', pattern: true, type: csv}",
+    "    columns:", "      - {id: A, type: SAS Char, nullable: false}",
+    "options:",
+    "  - {id: count, type: select, choices: [1, 8], target: datasets.d.files.min_number_of_files}",
+    "  - {id: blind, type: select, choices: [yes, no], target: metadata.transmission.blinded_transfer}",
+    "  - {id: ver, type: text, default: 2, target: metadata.version}"
+  ), path)
+
+  found <- validate_template(root)
+  qa_step("the template has no error", 0L, sum(found$severity == "error"))
+
+  def <- yaml::read_yaml(path)
+  shiny::testServer(app, {
+    session$setInputs(tmpl_opt_count = "8", tmpl_opt_blind = "FALSE", tmpl_opt_ver = "2")
+    chosen <- collect_template_selections(def)
+    qa_step("a whole number is handed over as one", 8L, chosen$count)
+    qa_step("a yes/no choice as a boolean", FALSE, chosen$blind)
+
+    created <- qapp_fn("create_dta_from_template")(def, path, selections = chosen)
+    qa_check("the document is created", isTRUE(created$ok))
+    qa_step("the dataset asks for that many files", 8, as.numeric(created$value@datasets[["d"]]@files[[1]]@min_number_of_files))
+    qa_step("the transfer is not blinded", FALSE, created$value@metadata@transmission$blinded_transfer)
+    qa_step("the version is the number's text", "2", created$value@metadata@version)
+  })
+})

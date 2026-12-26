@@ -2107,3 +2107,21 @@ requirements:
     source: >
       inst/shiny/dta_app/R/dataset_template.R (dataset_template_selection_values);
       inst/shiny/dta_app/R/template_core.R (collect_option_effects)
+
+  - id: REQ-TMPL-089
+    text: >
+      The dialog that creates a document from a creation template shall hand
+      over a value the template declares, as a choice of an option or as its
+      default, with the type the template declares it in, and
+      validate_template() shall build each listed answer of an option that
+      writes a dataset's files in that type. A number written to a metadata
+      field that holds text (a top-level field other than date, study.id,
+      study.protocol_id) shall be written as that number's text.
+    risk: high
+    category: integrity
+    covers: [run_dta_app, validate_template]
+    source: >
+      inst/shiny/dta_app/R/template_core.R (dta_template_typed_value,
+      apply_template_metadata_path); inst/shiny/dta_app/app.R
+      (collect_template_selections); R/validateTemplate.R
+      (.dta_template_dataset_answers)
