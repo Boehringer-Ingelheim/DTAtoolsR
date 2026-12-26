@@ -524,6 +524,40 @@ test_that("a restored streamed dataset keeps its status and check() says to load
   expect_identical(results(restored)$status, "outdated")
 })
 
+# An installation that keeps the source references, as CI makes one, let every
+# environment built with the package be saved with a dataset: asking a restored
+# one for its status doubled the next file.
+test_that("nothing the session remembers is saved with a dataset", {
+  ns <- asNamespace("DTAtools")
+  plain <- Filter(function(name) {
+    env <- get(name, ns)
+    is.environment(env) && !isNamespace(env) && identical(parent.env(env), emptyenv())
+  }, ls(ns, all.names = TRUE))
+  expect_setequal(plain, dta_session_records)
+
+  ds <- vi_check(vi_streamed(vi_code(), c("A", "a"), withr::local_tempfile(fileext = ".csv")))
+  validation_status(vi_reload(ds))
+  saved <- character()
+  serialize(ds, NULL, refhook = function(env) {
+    saved <<- c(saved, Filter(function(name) identical(env, get(name, ns)), dta_session_records))
+    NULL
+  })
+  expect_identical(saved, character())
+})
+
+test_that("a dataset does not grow by being saved and restored", {
+  ds <- vi_check(vi_streamed(vi_code(), c("A", "a"), withr::local_tempfile(fileext = ".csv")))
+  size <- function(x) length(serialize(x, NULL))
+  validation_status(ds)
+  before <- size(ds)
+  for (i in 1:3) {
+    expect_identical(validation_status(vi_reload(ds))$status, "validated")
+  }
+  # `ds` is the same object throughout, so what it takes to save it is too; a
+  # tenth is left for what R itself loads on first use. It was eight times.
+  expect_lt(size(ds), 1.1 * before)
+})
+
 test_that("a restored table in memory is skipped while unchanged and refused when it must be read", {
   ds <- vi_reload(vi_check(vi_memory("a")))
   again <- vi_check(ds)

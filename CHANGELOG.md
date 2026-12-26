@@ -118,6 +118,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - A dataset whose file entries are all optional (`min_number_of_files: 0`) and
   for which nothing was delivered no longer makes the run "INCOMPLETE". The
   console says that nothing was delivered and that it is optional.
+- A dataset written with `saveRDS()` no longer carries what the package remembers
+  during a session, such as the paths of converted files. This happened when the
+  package was installed with source references (`R_KEEP_PKG_SOURCE=yes`).
 - `check()` on a streamed table restored with `readRDS()` stops with the class
   `dta_table_detached` and says to load the file again, where it ended in
   Arrow's "external pointer" error. `inspect()` and `write_table_to_file()` do
