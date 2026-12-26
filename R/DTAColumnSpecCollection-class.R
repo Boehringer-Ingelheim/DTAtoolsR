@@ -1331,6 +1331,15 @@ method(as_json_schema, DTAColumnSpecCollection) <- function(x, additional_column
   if (!isTRUE(additional_columns) && !isFALSE(additional_columns)) {
     cli::cli_abort("{.arg additional_columns} must be {.code TRUE} or {.code FALSE}.")
   }
+  if (!additional_columns && any(vapply(x@columns, S7::S7_inherits, logical(1), DTAColumnSpecRowLabel))) {
+    cli::cli_warn(
+      c(
+        "These are the row labels of a matrix, so the schema refuses its data columns.",
+        i = "Pass {.code additional_columns = TRUE} to leave them unchecked."
+      ),
+      class = "dta_schema_data_columns_refused"
+    )
+  }
   properties <- lapply(x@columns, as_json_schema)
 
   names(properties) <- names(x)

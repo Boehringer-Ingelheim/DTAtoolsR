@@ -278,7 +278,12 @@ test_that("the JSON Schema of a matrix's row labels admits its data columns when
   items <- function(...) jsonlite::fromJSON(as_json_schema(specs, ...), simplifyVector = FALSE)$items
   expect_identical(items(additional_columns = TRUE)$additionalProperties, TRUE)
   expect_identical(items(additional_columns = TRUE)$required, as.list(names(specs)))
-  expect_identical(items()$additionalProperties, FALSE)
+  # Without it the schema refuses the data columns, and says so.
+  expect_warning(refusing <- items(), class = "dta_schema_data_columns_refused")
+  expect_identical(refusing$additionalProperties, FALSE)
+  expect_no_warning(items(additional_columns = TRUE))
+  # A tabular collection declares all of its columns: nothing to say.
+  expect_no_warning(as_json_schema(create_example_DTAColumnSpecCollection()))
   for (bad in list(NA, "yes", c(TRUE, FALSE), NULL)) {
     expect_error(as_json_schema(specs, additional_columns = bad), "must be .*TRUE.* or .*FALSE")
   }

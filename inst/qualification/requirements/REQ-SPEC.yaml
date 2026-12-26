@@ -204,6 +204,9 @@ requirements:
       declared column and, where a column is declared, allow no other property
       unless additional_columns = TRUE is given, which the specifications of a
       matrix dataset need: they declare its row labels, not its data columns.
+      For the row labels of a matrix read from a specification it shall warn,
+      with class dta_schema_data_columns_refused, when additional_columns is
+      not TRUE.
     risk: medium
     category: interface
     covers: [as_json_schema, as_json_schema_type, as_json_schema_length]
