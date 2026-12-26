@@ -379,6 +379,11 @@ test_that("a bzip2 file is scanned as what it holds", {
   con <- bzfile(path, "wb")
   writeBin(charToRaw("ID,V\nA1,x\nA2,y\n"), con)
   close(con)
+  if (!arrow::codec_is_available("bz2")) {
+    # Arrow's macOS build has no bzip2: such a file is refused, not counted.
+    expect_error(dta_scan_delim(path), "codec 'bz2'")
+    skip("this Arrow build has no bzip2 codec")
+  }
   expect_identical(dta_scan_delim(path)$records, 3)
   specs <- DTAColumnSpecCollection(columns = list(
     ID = DTAColumnSpec(id = "ID", type = "SAS Char", length = 20, nullable = FALSE),
