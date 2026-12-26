@@ -1015,6 +1015,25 @@ dta_container_findings <- function(dta) {
   if (nrow(f) == 0) NULL else f
 }
 
+# check() leaves its file-count and packaging findings on the document, and the
+# reports read them from there. An edit builds a new document, or changes what
+# is bound to it, without renewing them, so every report is written from this
+# copy: counts judged now for the datasets that have a verdict (`status`, the
+# app's status map), packaging for the whole document, as check() does it.
+dta_report_document <- function(dta, status) {
+  judged <- Filter(
+    function(nm) isTRUE(dta_lookup(status, nm, "pending") %in% c("pass", "fail")),
+    dta_dataset_names(dta)
+  )
+  count_finding <- get("dta_tabular_file_count_finding", envir = asNamespace("DTAtools"))
+  counts <- lapply(judged, function(nm) count_finding(dta_get_dataset(dta, nm)))
+  attr(dta, "last_file_count_findings") <- do.call(rbind, lapply(
+    Filter(Negate(is.null), counts), as.data.frame
+  ))
+  attr(dta, "last_container_findings") <- dta_container_findings_or_not_checkable(dta)
+  dta
+}
+
 # The human-readable reasons behind those findings (character(0) when none).
 # `datasets` restricts them to the datasets of the current run.
 dta_container_messages <- function(dta, datasets = NULL) {
@@ -1337,11 +1356,12 @@ dta_dataset_readiness <- function(dta, dataset) {
 # A dataset with zero bound tables/files is ALWAYS "nodata" -- never "pass" --
 # regardless of any vacuous validation result the package may have produced.
 #
-# "pass" needs every bound table validated: one that was bound, replaced or
-# delivered after the last check (results() reports it as not validated) keeps
-# the dataset "pending", because "pass" over it would certify a table nobody
-# checked. A table that failed still makes the dataset "fail", whatever the rest
-# of its tables are doing.
+# "pass" needs a current verdict on every bound table: one that was bound,
+# replaced or delivered after the last check, or whose data or specification
+# changed since (results() counts both in n_not_validated) keeps the dataset
+# "pending", because "pass" over it would certify a table nobody checked. A table
+# that failed still makes the dataset "fail", whatever the rest of its tables are
+# doing.
 dta_status_map <- function(dta) {
   names_ds <- dta_dataset_names(dta)
   out <- stats::setNames(rep("pending", length(names_ds)), names_ds)
@@ -1474,8 +1494,10 @@ dta_bound_item_name <- function(type, filename) {
 # Per-table validation status: named vector
 # table -> "pass" | "fail" | "unknown" | "pending".
 #
-#   "pending" = not validated yet (no tick)
-#   "pass"    = validated, all THREE axes clean (column spec, rules, import)
+#   "pending" = no current verdict (no tick): not validated yet, or the data or
+#               specification changed after the check (status "outdated", whose
+#               ok and counts are all NA)
+#   "pass"= validated, all THREE axes clean (column spec, rules, import)
 #   "fail"    = validated with column spec, rule OR import errors
 #   "unknown" = validated, but the import axis was never checked
 #
@@ -1543,9 +1565,9 @@ dta_table_status_from_status_df <- function(vs) {
 # dta_table_status_from_status_df() both end in stats::setNames() over a
 # character vector -- while rv$status is *also* assigned a bare list() when a
 # document is closed. Neither shape may therefore be assumed at the point of
-# use, and an absent name is entirely normal: a file bound but not yet checked
-# has no row in validation_status() at all, which is exactly the state the app
-# renders as "pending".
+# use, and an absent name is entirely normal: a map is empty where
+# validation_status() or results() could not answer, and the app renders such a
+# name as "pending".
 dta_lookup <- function(x, name, default = NULL) {
   if (is.null(x) || is.null(name) || length(name) != 1L) {
     return(default)
@@ -2648,8 +2670,7 @@ dta_build_validation_report <- function(dta, status = NULL, document_name = NULL
   # A recorded file-count failure can never produce "pass", even if the status
   # map handed in does not reflect it.
   count_msgs <- dta_file_count_messages(dta)
-  count_failed <- isFALSE(attr(dta, "last_validation_ok", exact = TRUE)) &&
-    !is.null(dta_file_count_findings(dta))
+  count_failed <- !is.null(dta_file_count_findings(dta))
   if (is.null(findings)) {
     # A check that cannot run is "not_checkable" findings, never no findings.
     findings <- dta_container_findings_or_not_checkable(dta)
@@ -4199,6 +4220,11 @@ dta_set_column <- function(dta, dataset, id, label = NULL, backend = "SAS",
       patt <- existing@pattern
     }
     lbl <- if (!is.null(label) && nzchar(label)) label else NULL
+    # An empty text and none look the same in the form: the column keeps its own.
+    if (!is.null(existing)) {
+      if (is.null(lbl) && identical(existing@label, "")) lbl <- ""
+      if (is.null(patt) && identical(existing@pattern, "")) patt <- ""
+    }
     desc <- if (!is.null(description) && nzchar(description)) description else NULL
     if (!is.null(existing) && dta_box_unchanged(desc, existing@description)) {
       desc <- existing@description
@@ -4350,11 +4376,18 @@ dta_matrix_needs_reload <- function(before, after, dataset) {
   if (!dta_is_matrix_ds(ds) || length(ds@tables) == 0L) {
     return(FALSE)
   }
-  layout <- function(dta) {
-    cols <- dta_get_dataset(dta, dataset)@specs@columns
-    list(names(cols), length(cols) > 0L && identical(dta_row_label_header(cols[[1L]]), FALSE))
+  !identical(dta_matrix_layout(dta_get_dataset(before, dataset)), dta_matrix_layout(ds))
+}
+
+# What of a matrix dataset's specification decides how a file's header line is
+# split: the row-label IDs in order, and whether the first has no header field.
+# NULL for any other dataset.
+dta_matrix_layout <- function(ds) {
+  if (!dta_is_matrix_ds(ds)) {
+    return(NULL)
   }
-  !identical(layout(before), layout(after))
+  cols <- ds@specs@columns
+  list(names(cols), length(cols) > 0L && identical(dta_row_label_header(cols[[1L]]), FALSE))
 }
 
 # ---- Matrix layout form --------------------------------------------------
@@ -5105,6 +5138,18 @@ dta_set_handler <- function(dta, dataset, index = NULL, filename, type = "csv",
 # NA, or an entry the map has no row for, leaves the file unknown, which the
 # package resolves by name. A record out of step with the paths is dropped.
 dta_remap_file_handlers <- function(ds, map) {
+  # How a bound item arrived names the entry that took it; the per-entry file
+  # count and the packaging of the item are judged by that entry.
+  prov <- tryCatch(ds@provenance, error = function(e) NULL)
+  if (length(prov) > 0) {
+    ds@provenance <- lapply(prov, function(rec) {
+      idx <- suppressWarnings(as.integer(rec$handler))[1]
+      if (!is.na(idx) && idx >= 1L && idx <= length(map)) {
+        rec$handler <- as.integer(unname(map)[idx])
+      }
+      rec
+    })
+  }
   if (dta_is_matrix_ds(ds)) {
     # A matrix keeps the handler index of each bound table inside its raw head.
     heads <- ds@heads
@@ -5212,30 +5257,36 @@ dta_handler_index_map <- function(n, action = c("add", "remove", "move"),
 # is which. Keeping upload records at their old POSITION would then show a file
 # under a slot that expects something else entirely.
 #
-# Handlers are compared on their serialised form, and equal handlers are matched
-# in order, so a document containing two identical entries still maps 1->1, 2->2.
+# First the entries that say the same, on their serialised form; then, of what
+# is left, those that name the same files (filename, pattern): the same slot
+# with another reading option, count or container, as the Edit-files dialog
+# treats it. Equal ones are matched in order, so two identical entries still map
+# 1->1, 2->2. An entry left over shares one that names the same files: a file is
+# unloaded only when no entry names it.
 dta_match_handlers <- function(old_ds, new_ds) {
-  old_sigs <- vapply(
-    dta_handlers(old_ds),
-    function(h) yaml::as.yaml(dta_handler_to_list(h)),
-    character(1)
-  )
-  new_sigs <- vapply(
-    dta_handlers(new_ds),
-    function(h) yaml::as.yaml(dta_handler_to_list(h)),
-    character(1)
-  )
+  old <- lapply(dta_handlers(old_ds), dta_handler_to_list)
+  new <- lapply(dta_handlers(new_ds), dta_handler_to_list)
+  names_files <- function(h) h[c("filename", "pattern")]
 
-  map <- rep(NA_integer_, length(old_sigs))
-  taken <- rep(FALSE, length(new_sigs))
-  for (i in seq_along(old_sigs)) {
-    hit <- which(!taken & new_sigs == old_sigs[i])
-    if (length(hit) > 0) {
-      map[i] <- hit[1]
-      taken[hit[1]] <- TRUE
+  map <- rep(NA_integer_, length(old))
+  taken <- rep(FALSE, length(new))
+  for (part in list(identity, names_files)) {
+    sig <- function(h) yaml::as.yaml(part(h))
+    new_sigs <- vapply(new, sig, character(1))
+    for (i in which(is.na(map))) {
+      hit <- which(!taken & new_sigs == sig(old[[i]]))
+      if (length(hit) > 0) {
+        map[i] <- hit[1]
+        taken[hit[1]] <- TRUE
+      }
     }
   }
-  stats::setNames(map, as.character(seq_along(old_sigs)))
+  sig <- function(h) yaml::as.yaml(names_files(h))
+  new_sigs <- vapply(new, sig, character(1))
+  for (i in which(is.na(map))) {
+    map[i] <- which(new_sigs == sig(old[[i]]))[1]
+  }
+  stats::setNames(map, as.character(seq_along(old)))
 }
 
 # ---- Metadata: transmission + generic scalar fields ----------------------
@@ -5341,10 +5392,13 @@ dta_update_contact <- function(dta, side, index, fields) {
 # handler vanished are unloaded), drop deleted datasets, and clear only the
 # affected dataset's validation when its columns/rules changed.
 
+# In both signatures, what cannot be written out stands as tempfile(), which
+# equals nothing: a failure counts as a change and no verdict is kept over it.
+
 # A stable string signature of a dataset's file handlers (for equality tests).
 dta_handlers_signature <- function(ds) {
   hs <- lapply(dta_handlers(ds), dta_handler_to_list)
-  tryCatch(yaml::as.yaml(hs), error = function(e) paste(utils::capture.output(str(hs)), collapse = "\n"))
+  tryCatch(yaml::as.yaml(hs), error = function(e) tempfile())
 }
 
 # A stable string signature of a dataset's columns + rules (for equality tests).
@@ -5353,21 +5407,77 @@ dta_specs_signature <- function(ds) {
     tryCatch(ds@specs@columns, error = function(e) list()) %||% list(),
     dta_column_to_list
   )
-  rules <- Filter(
-    Negate(is.null),
-    lapply(
-      tryCatch(ds@specs@rules, error = function(e) list()) %||% list(),
-      dta_rule_to_list
-    )
+  rules <- lapply(
+    tryCatch(ds@specs@rules, error = function(e) list()) %||% list(),
+    function(rule) dta_rule_to_list(rule) %||% tempfile()
   )
-  mx <- if (identical(tryCatch(ds@type, error = function(e) NULL), "matrix")) {
-    tryCatch(as.list(ds@matrix), error = function(e) NULL)
+  tryCatch(
+    {
+      sig <- list(columns = unname(cols), rules = unname(rules))
+      if (dta_is_matrix_ds(ds)) sig$matrix <- as.list(ds@matrix)
+      # Every digit: as.yaml() writes 7 by default, under which a bound changed
+      # from 0.12345672 to 0.12345671 compares equal and keeps its verdict.
+      yaml::as.yaml(sig, precision = 17)
+    },
+    error = function(e) tempfile()
+  )
+}
+
+# What reading a file converts its values by: the reading options of the file
+# entry that takes it and, per column, its name and type (a matrix: also the
+# type of its cells). A table read under
+# another signature is not what its file holds under this specification.
+# NA when the dataset has no entry `hi`.
+dta_read_signature <- function(ds, hi) {
+  handlers <- dta_handlers(ds)
+  if (is.na(hi) || hi < 1 || hi > length(handlers)) {
+    return(NA_character_)
   }
-  sig <- list(columns = unname(cols), rules = unname(rules))
-  if (!is.null(mx)) sig$matrix <- mx
-  tryCatch(yaml::as.yaml(sig),
-    error = function(e) ""
+  pick <- function(x, keys) x[intersect(names(x), keys)]
+  tryCatch(
+    {
+      entry <- dta_handler_to_list(handlers[[hi]])
+      # These say which files an entry takes, not how they are read.
+      entry[c(
+        "filename", "pattern", "pattern_description", "number_of_files",
+        "min_number_of_files", "max_number_of_files", "info", "container"
+      )] <- NULL
+      columns <- lapply(ds@specs@columns, function(col) {
+        pick(dta_column_to_list(col), c("id", "header", "type", "format"))
+      })
+      # A table's columns are matched by name (a file without a header line has
+      # the reader's own), so their order changes nothing; in a matrix it is
+      # the layout.
+      if (!dta_is_matrix_ds(ds)) {
+        columns <- columns[order(vapply(columns, function(x) x$id, character(1)), method = "radix")]
+      }
+      # Of a matrix's own block only the cells' type converts anything. Ranges,
+      # permitted labels, counts, the row key and descriptions are judged by
+      # check(), and reading the file again for them would change nothing.
+      cells <- if (dta_is_matrix_ds(ds)) pick(as.list(ds@matrix)$cells, c("type", "format"))
+      yaml::as.yaml(list(entry = entry, columns = unname(columns), cells = cells))
+    },
+    error = function(e) tempfile()
   )
+}
+
+# Read a bound table again from the file its upload record names, keeping how
+# it arrived (dta_set_provenance()'s record). Returns a dta_try() result.
+dta_reread <- function(dta, dataset, record, hi) {
+  if (!file.exists(record$path %||% "")) {
+    return(list(ok = FALSE, value = NULL, error = "the uploaded file is no longer kept"))
+  }
+  arrived <- dta_get_dataset(dta, dataset)@provenance[[record$table]]
+  res <- dta_load_file(dta,
+    dataset = dataset, file = record$path, handler_index = hi,
+    name = record$table, display_name = record$file
+  )
+  if (res$ok && !is.null(arrived)) {
+    ds <- res$value@datasets[[dataset]]
+    ds@provenance[[record$table]] <- arrived
+    res$value@datasets[[dataset]] <- ds
+  }
+  res
 }
 
 # Copy bound data (tables / file paths) from an old dataset onto the freshly
@@ -5382,7 +5492,6 @@ dta_transfer_bound_data <- function(dta, dataset, old_ds, keep_validation = TRUE
       fh <- tryCatch(old_ds@file_handlers, error = function(e) NULL)
       # Each file keeps the entry that took it, wherever the YAML put that entry.
       new_ds@file_handlers <- if (length(fh) == length(new_ds@file_paths)) as.integer(fh) else integer(0)
-      new_ds <- dta_remap_file_handlers(new_ds, dta_match_handlers(old_ds, new_ds))
     } else {
       new_ds@tables <- tryCatch(old_ds@tables, error = function(e) list()) %||% list()
     }
@@ -5395,10 +5504,8 @@ dta_transfer_bound_data <- function(dta, dataset, old_ds, keep_validation = TRUE
     old_heads <- tryCatch(old_ds@heads, error = function(e) NULL)
     if (!is.null(old_heads) && "heads" %in% S7::prop_names(new_ds)) {
       new_ds@heads <- old_heads[intersect(names(old_heads), bound)]
-      if (dta_is_matrix_ds(new_ds)) {
-        new_ds <- dta_remap_file_handlers(new_ds, dta_match_handlers(old_ds, new_ds))
-      }
     }
+    new_ds <- dta_remap_file_handlers(new_ds, dta_match_handlers(old_ds, new_ds))
     if (isTRUE(keep_validation)) {
       new_ds@validation_index <- tryCatch(old_ds@validation_index, error = function(e) list()) %||% list()
       new_ds@validation_store <- tryCatch(old_ds@validation_store, error = function(e) list()) %||% list()
@@ -5434,14 +5541,23 @@ dta_dump_session <- function(dta, table_ref = NULL) {
   tables <- list()
   vindex <- list()
   vstore <- list()
+  streamed <- list() # which saved tables were streamed from their files
   ns <- tryCatch(dta_dataset_names(dta), error = function(e) character(0))
   for (nm in ns) {
     ds <- tryCatch(dta@datasets[[nm]], error = function(e) NULL)
     if (is.null(ds)) next
     tb <- tryCatch(ds@tables, error = function(e) NULL)
     if (length(tb) > 0) {
+      lazy <- names(tb)[!vapply(tb, inherits, logical(1), "Table")]
+      streamed[[nm]] <- lazy
       tables[[nm]] <- lapply(stats::setNames(names(tb), names(tb)), function(tn) {
         t <- tb[[tn]]
+        # check() reads a streamed matrix's header line from its file, which
+        # is gone after a restore: restore reports such a table as not
+        # restored.
+        if (tn %in% lazy && dta_is_matrix_ds(ds)) {
+          return(NULL)
+        }
         # A table_ref that cannot write fails the dump: an autosave that
         # quietly left a table out would replace one that still has it.
         if (is.function(table_ref)) {
@@ -5460,16 +5576,22 @@ dta_dump_session <- function(dta, table_ref = NULL) {
       dta@datasets[[nm]] <- ds
     }
   }
-  list(dta = dta, tables = tables, vindex = vindex, vstore = vstore)
+  list(dta = dta, tables = tables, vindex = vindex, vstore = vstore, streamed = streamed)
 }
 
 # Rebuild a live DTA from dta_dump_session() output: re-materialize each saved
-# data.frame as an arrow table and restore its validation index/store.
+# data.frame as an arrow table and restore its validation index/store. A table
+# that was streamed is streamed again, from its saved copy: that holds the
+# columns as text, which check() converts only for a streamed table.
 #
 # `table_dir` is the only directory a table path in the dump may point into:
 # the dump comes out of a file on disk, and a copied or planted one must not
 # be able to read an arbitrary Arrow file the server can reach.
-dta_restore_session <- function(dump, table_dir = NULL) {
+#
+# `copy_dir` takes a copy of each streamed table's file. A streamed table reads
+# its file at every check, and the autosave's own is deleted when the table is
+# replaced or the autosave discarded, here or in a second tab.
+dta_restore_session <- function(dump, table_dir = NULL, copy_dir = tempdir()) {
   if (is.null(dump)) {
     return(NULL)
   }
@@ -5480,26 +5602,36 @@ dta_restore_session <- function(dump, table_dir = NULL) {
   for (nm in names(tables)) {
     ds <- tryCatch(dta@datasets[[nm]], error = function(e) NULL)
     if (is.null(ds)) next
-    arrow_tbls <- lapply(tables[[nm]], function(df) {
+    lazy <- dump$streamed[[nm]]
+    arrow_tbls <- Map(function(tn, df) {
       if (is.null(df)) {
         return(NULL)
       }
       tryCatch(
-        # A path written by dta_table_store(); a data.frame from an older
-        # session file or a dump taken without a table_ref.
+        # A path written by dta_table_store(); a data.frame from a dump taken
+        # without a table_ref.
         if (is.character(df)) {
           if (is.null(table_dir) || !.dta_path_under(df, table_dir)) {
             return(NULL)
           }
-          # mmap = FALSE: the table must not pin the file, which the store
-          # deletes as soon as the table is replaced.
-          arrow::read_ipc_file(df, as_data_frame = FALSE, mmap = FALSE)
-        } else {
+          if (tn %in% lazy) {
+            dir.create(copy_dir, recursive = TRUE, showWarnings = FALSE)
+            own <- tempfile("restored-", tmpdir = copy_dir, fileext = ".arrow")
+            if (!file.copy(df, own)) {
+              return(NULL)
+            }
+            arrow::open_dataset(own, format = "arrow")
+          } else {
+            # mmap = FALSE: the table must not pin the file, which the store
+            # deletes as soon as the table is replaced.
+            arrow::read_ipc_file(df, as_data_frame = FALSE, mmap = FALSE)
+          }
+        } else if (!tn %in% lazy) {
           arrow::as_arrow_table(df)
         },
         error = function(e) NULL
       )
-    })
+    }, names(tables[[nm]]), tables[[nm]])
     arrow_tbls <- arrow_tbls[!vapply(arrow_tbls, is.null, logical(1))]
     ds@tables <- arrow_tbls
     vi <- vindex[[nm]] %||% list()
@@ -6103,6 +6235,15 @@ dta_app_reason <- function(text, budget_limited = FALSE) {
   # The routing's own reason for a member over the cap.
   text <- gsub("than DTAtools\\.container_[a-z_]+ \\(([^)]*)\\)", "than this application accepts (\\1 bytes)", text)
   trimws(text)
+}
+
+# `uploads` without the records whose table or file `dta` does not have bound.
+dta_bound_uploads <- function(dta, uploads) {
+  for (key in names(uploads)) {
+    bound <- dta_dataset_table_names(dta_get_dataset(dta, sub("\\|\\|.*$", "", key)))
+    uploads[[key]] <- Filter(function(r) isTRUE(r$table %in% bound), uploads[[key]])
+  }
+  uploads
 }
 
 # The elements of `uploads` whose key's dataset is a file dataset of `dta`. Only

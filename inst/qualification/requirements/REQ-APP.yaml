@@ -1333,6 +1333,75 @@ requirements:
       The engine reads such a bound as an ISO date and does not evaluate a rule
       whose bound is anything else, so the editor saved a rule that never ran.
 
+  - id: REQ-APP-079
+    text: >
+      A change to the name or type of a column, to how a file entry reads its
+      file, or to the cell type of a matrix, made in an editor or by applying
+      Raw YAML, shall read every loaded table it affects again from its uploaded
+      file before it is checked. A table that cannot be read again shall be
+      unloaded, and the application shall say so. Moving a column of a tabular
+      dataset, or changing what a matrix is only judged by (ranges, labels,
+      counts, the row key, descriptions), is not such a change. Renaming, adding,
+      removing or moving a row label of a matrix is not either: the loaded table
+      is not read again, and its file is asked for (REQ-APP-037, REQ-APP-049).
+      Saving the column form as it was shown shall change nothing: no file is
+      read again, and the result of the dataset stays.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (reread_stale, col_save); R/utils_dta.R (dta_read_signature, dta_reread)
+    notes: >
+      Values are converted as a file is read, so a check of a table read under
+      the previous specification judged neither the file nor the specification.
+
+  - id: REQ-APP-080
+    text: >
+      A check that fails as a whole shall leave no dataset it was to check with
+      a verdict: each shall be pending and hold no validation result.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (run_check)
+
+  - id: REQ-APP-081
+    text: >
+      A table streamed from its file shall be restored as a table streamed from
+      the saved copy of its rows, and its dataset checked again if it had a
+      result. The restored table shall keep its rows when the autosave is
+      discarded afterwards. A streamed matrix table shall not be restored: its
+      uploaded file shall not be listed as loaded and its dataset shall be
+      pending.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/utils_dta.R (dta_dump_session, dta_restore_session); app.R (restore_session)
+    notes: >
+      A streamed table came back as an in-memory one with every column as text,
+      under the verdict of the typed one. See LIM-070.
+
+  - id: REQ-APP-082
+    text: >
+      After a restore, a file of a file dataset that no longer exists shall be
+      unloaded, and a file dataset with a verdict shall be checked again against
+      its files as they are. A dataset left without a file shall be pending.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (restore_session)
+
+  - id: REQ-APP-083
+    text: >
+      Applying edited Raw YAML shall keep a dataset's verdict only when its
+      columns, rules, matrix block and file entries are unchanged. A change of a
+      rule bound in any of its digits is a change. Specifications the
+      application cannot compare count as changed.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/utils_dta.R (dta_specs_signature)
+    notes: >
+      The signature compared wrote numbers to seven significant digits.
+
   - id: REQ-APP-084
     text: >
       The YAML the application shows for a document or a dataset, applied
@@ -1368,3 +1437,74 @@ requirements:
     source: >
       inst/shiny/dta_app/R/utils_dta.R (dta_box_unchanged, dta_values_from_lines,
       dta_set_column); inst/shiny/dta_app/app.R (col_modal_body, col_save)
+
+  - id: REQ-APP-086
+    text: >
+      A change of the document's containers shall check a file dataset that has
+      a result again.
+    risk: medium
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (recheck_file_datasets)
+
+  - id: REQ-APP-087
+    text: >
+      Removing a loaded file, or loading a file into a file dataset, shall drop
+      the results of its dataset. A check of some datasets shall change the
+      status of those datasets only.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (do_remove_file, run_check)
+    notes: >
+      A check of one dataset recomputed every status, and turned one that was
+      missing a required file back to passed.
+
+  - id: REQ-APP-088
+    text: >
+      Confirming Replace shall not undo what was loaded or edited after the
+      dialog was opened: the delivery shall not be loaded, and the application
+      shall say so.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/app.R (confirm_overwrite)
+
+  - id: REQ-APP-089
+    text: >
+      Applying edited Raw YAML shall keep each loaded file with the file entry
+      that names the same file, whatever else of the entry changed. A file shall
+      stay loaded while a remaining entry names it, also where its own entry was
+      removed: it is then read as the remaining entry says, without the old
+      result. A file that no entry takes any more shall be unloaded, and the
+      application shall name it. A loaded table shall be counted against the
+      entry it was loaded for, wherever that entry has moved.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/utils_dta.R (dta_match_handlers, dta_remap_file_handlers); app.R (apply_yaml)
+
+  - id: REQ-APP-090
+    text: >
+      The validation report and the validation summary shall report the file
+      counts and the packaging of the files as they are when they are written.
+    risk: high
+    category: integrity
+    covers: [run_dta_app]
+    source: inst/shiny/dta_app/R/utils_dta.R (dta_report_document)
+    notes: >
+      check() leaves both findings on the document, and no later edit renewed
+      them.
+
+  - id: REQ-APP-091
+    text: >
+      A restored session shall show no saved result as it was saved: every
+      dataset that has a result and lost no table shall be checked again, so
+      that it reads pass only if the restored data pass. The validation summary
+      shall not report as passed a dataset whose file changed after the check.
+    risk: high
+    category: integrity
+    covers: [run_dta_app, validation_status]
+    source: inst/shiny/dta_app/app.R (restore_session, validation_report_html)
+    notes: >
+      A saved or recorded result is not proof about the data that are there now.

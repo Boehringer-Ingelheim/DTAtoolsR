@@ -3166,7 +3166,7 @@ server <- function(input, output, session) {
               pass = "Passed all checks",
               fail = "Validation failed",
               nodata = "No data loaded (missing data)",
-              "Not validated yet"
+              "No current result"
             )
           }
           row_cls <- paste0(
@@ -3659,7 +3659,11 @@ server <- function(input, output, session) {
         overwritten <- c(overwritten, tbl)
       }
       loaded <- c(loaded, nm)
-      loaded_recs[[length(loaded_recs) + 1L]] <- list(file = nm, table = tbl, path = staged)
+      loaded_recs[[length(loaded_recs) + 1L]] <- list(
+        file = nm, table = tbl, path = staged,
+        read = dta_read_signature(dta_get_dataset(rv$dta, dsname), hi),
+        layout = dta_matrix_layout(dta_get_dataset(rv$dta, dsname))
+      )
       existing <- unique(c(existing, tbl))
     }
 
@@ -3683,6 +3687,7 @@ server <- function(input, output, session) {
       st <- rv$status
       st[[dsname]] <- "pending"
       rv$status <- st
+      drop_file_results(dsname)
       autosave()
     }
 
@@ -3902,7 +3907,7 @@ server <- function(input, output, session) {
       return(invisible())
     }
     d <- list(
-      value = res$value, plan = attr(res$value, "last_delivery"), exdir = exdir,
+      base = rv$dta, value = res$value, plan = attr(res$value, "last_delivery"), exdir = exdir,
       missing = res$missing, copies = copies, budget_limited = isTRUE(res$budget_limited),
       origin = origin, datasets = datasets,
       loose_names = as.character(fileinfo$name[!dta_is_container_name(fileinfo$name)])
@@ -3988,13 +3993,16 @@ server <- function(input, output, session) {
       up[[key]] <- c(up[[key]] %||% list(), list(list(
         file = loaded$name[i], table = tbl,
         container = if (from) loaded$container[i],
-        path = loaded$path[i]
+        path = loaded$path[i],
+        read = dta_read_signature(dta_get_dataset(rv$dta, ds), loaded$handler[i]),
+        layout = dta_matrix_layout(dta_get_dataset(rv$dta, ds))
       )))
     }
     rv$uploads <- up
     st <- rv$status
     for (ds in unique(loaded$dataset)) st[[ds]] <- "pending"
     rv$status <- st
+    drop_file_results(unique(loaded$dataset))
     # Staged copies not bound as files (an opened archive), then every
     # extracted file no record names any more: the files this delivery
     # replaced, and whatever an earlier removal could not delete.
@@ -4134,7 +4142,19 @@ server <- function(input, output, session) {
     if (is.null(pu)) {
       return()
     }
-    if (!is.null(pu$delivery)) commit_delivery(pu$delivery) else handle_upload(pu$ds_idx, pu$hi, pu$fileinfo, overwrite = TRUE)
+    if (is.null(pu$delivery)) {
+      handle_upload(pu$ds_idx, pu$hi, pu$fileinfo, overwrite = TRUE)
+    } else if (identical(pu$delivery$base, rv$dta)) {
+      commit_delivery(pu$delivery)
+    } else {
+      # The delivery holds a copy of the document: committing it would drop
+      # what was loaded or edited since.
+      unlink(c(pu$delivery$exdir, dirname(pu$delivery$copies)), recursive = TRUE)
+      showNotification(
+        "Files or the specification changed while this dialog was open, so the delivery was not loaded. Drop it again.",
+        type = "warning", duration = NULL
+      )
+    }
   })
   observeEvent(input$cancel_overwrite, {
     pu <- rv$pending_upload
@@ -4293,6 +4313,7 @@ server <- function(input, output, session) {
     rv$dta <- r$value
     rv$structure <- build_structure(rv$dta)
     sync_yaml_text()
+    recheck_file_datasets()
     rv$ctr_msg <- NULL
     rv$ctr_confirm <- NULL
     rv$ctr_edit_key <- NULL
@@ -4739,10 +4760,7 @@ server <- function(input, output, session) {
     up[[key]] <- Filter(function(x) !identical(x$table, table), up[[key]] %||% list())
     rv$uploads <- up
     dta_delivery_cleanup(owned$upload, rv$uploads, session$token)
-    cnt <- dta_dataset_content_count(dta_get_dataset(rv$dta, dsname))
-    st <- rv$status
-    st[[dsname]] <- if (cnt == 0) "nodata" else "pending"
-    rv$status <- st
+    invalidate_dataset(dsname)
     autosave()
     showNotification(sprintf("Removed '%s' from '%s'.", table, dsname), type = "message")
   }
@@ -4871,7 +4889,8 @@ server <- function(input, output, session) {
       setProgress(0.8)
       if (res$ok) {
         rv$dta <- res$value
-        rv$status <- dta_status_map(rv$dta)
+        # Only what was checked: a dataset that is pending stays so.
+        rv$status[ready] <- dta_status_map(rv$dta)[ready]
         ok <- TRUE
       } else {
         err <- res$error
@@ -4880,6 +4899,9 @@ server <- function(input, output, session) {
     })
 
     if (!ok) {
+      # A check that failed confirms no earlier verdict.
+      for (nm in ready) invalidate_dataset(nm)
+      autosave()
       showNotification(paste("Validation error:", err), type = "error", duration = 10)
       return()
     }
@@ -4973,8 +4995,62 @@ server <- function(input, output, session) {
     }
     autosave()
   }
+  # Values are converted as a file is read, so a table whose read signature
+  # changed is read again. One that cannot be is unloaded: what is bound holds
+  # the old specification's reading, and a check of it would judge neither.
+  # A matrix whose row labels changed is left as it is: check() refuses such a
+  # table and asks for the file again (notify_matrix_reload()).
+  reread_stale <- function(dsname) {
+    ds <- dta_get_dataset(rv$dta, dsname)
+    if (identical(ds@type, "file")) {
+      return(invisible(NULL)) # nothing of such a file's content is converted
+    }
+    up <- rv$uploads
+    keys <- names(up) %||% character(0)
+    unloaded <- character(0)
+    for (key in keys[startsWith(keys, paste0(dsname, "||"))]) {
+      hi <- suppressWarnings(as.integer(sub(".*\\|\\|", "", key)))
+      signature <- dta_read_signature(ds, hi)
+      if (is.na(signature)) next
+      kept <- list()
+      for (rec in up[[key]]) {
+        if (!identical(rec$read, signature) && identical(rec$layout, dta_matrix_layout(ds))) {
+          res <- withProgress(
+            message = sprintf("Reading '%s' again\u2026", rec$file), value = 0.4,
+            dta_reread(rv$dta, dsname, rec, hi)
+          )
+          if (res$ok) {
+            rv$dta <- res$value
+            rec$read <- signature
+          } else {
+            out <- dta_unload_table(rv$dta, dsname, rec$table)
+            if (out$ok) rv$dta <- out$value
+            why <- sprintf(
+              "The specification changed and '%s' could not be read again under it (%s). %s",
+              rec$file, res$error,
+              if (out$ok) "It was unloaded; load it again." else "Remove it and load it again."
+            )
+            rv$load_errors <- dta_load_errors_add(
+              rv$load_errors, dsname, rec$table, rec$file, why,
+              slot = hi
+            )
+            unloaded <- c(unloaded, why)
+            if (out$ok) next
+          }
+        }
+        kept <- c(kept, list(rec))
+      }
+      up[[key]] <- kept
+    }
+    rv$uploads <- up
+    if (length(unloaded) > 0) {
+      dta_delivery_cleanup(owned$upload, up, session$token)
+      showNotification(paste(unloaded, collapse = " "), type = "warning", duration = NULL)
+    }
+  }
   # A spec change invalidates only THIS dataset's validation.
   invalidate_dataset <- function(ed) {
+    reread_stale(ed)
     cv <- dta_clear_validation(rv$dta, ed)
     if (isTRUE(cv$ok)) rv$dta <- cv$value
     st <- rv$status
@@ -4985,6 +5061,13 @@ server <- function(input, output, session) {
     }
     rv$status <- st
   }
+  # A file dataset's result judges its files as a set, the missing ones too: a
+  # file that arrives makes all of it stale, as one that is removed does.
+  drop_file_results <- function(datasets) {
+    for (nm in datasets) {
+      if (identical(dta_get_dataset(rv$dta, nm)@type, "file")) invalidate_dataset(nm)
+    }
+  }
   # A spec edit that can change a verdict (column or rule saved/removed) also
   # re-validates data that is already loaded, so the status never reads
   # "pending" for data whose result the new spec already determines. Call it
@@ -4993,6 +5076,16 @@ server <- function(input, output, session) {
     if (isTRUE(dta_dataset_readiness(isolate(rv$dta), ed)$has_data)) {
       run_check(ed, quiet = TRUE)
     }
+  }
+
+  # A file dataset's findings name the document's containers: one that has a
+  # verdict is checked again when those may have changed.
+  recheck_file_datasets <- function() {
+    files <- Filter(function(nm) {
+      identical(dta_get_dataset(isolate(rv$dta), nm)@type, "file") &&
+        isTRUE(dta_lookup(isolate(rv$status), nm, "pending") %in% c("pass", "fail"))
+    }, dta_dataset_names(isolate(rv$dta)))
+    if (length(files) > 0) run_check(files, quiet = TRUE)
   }
 
   # Re-key a dataset's upload records after its file handlers were added,
@@ -6548,14 +6641,20 @@ server <- function(input, output, session) {
       rv$col_msg <- list(ok = FALSE, error = r$error)
       return()
     }
-    rv$dta <- r$value
-    invalidate_dataset(ed)
     rv$col_msg <- NULL
     rv$col_view <- "list"
     rv$col_token <- rv$col_token + 1
+    saved <- if (mx) "Row label saved." else "Column saved."
+    # A form saved as it was shown leaves the document, and so its result, alone.
+    if (identical(r$value, before)) {
+      showNotification(saved, type = "message")
+      return()
+    }
+    rv$dta <- r$value
+    invalidate_dataset(ed)
     sync_yaml_text()
     if (!notify_matrix_reload(before, r$value, ed, "Row label saved.")) {
-      showNotification(if (mx) "Row label saved." else "Column saved.", type = "message")
+      showNotification(saved, type = "message")
     }
     recheck_dataset(ed)
   })
@@ -8398,7 +8497,7 @@ server <- function(input, output, session) {
       req(msgs_any_checked(), "html" %in% cfg$exports$validation_messages)
       tryCatch(
         do.call(DTAtools::write_validation_report, c(
-          list(rv$dta, file, overwrite = TRUE, quiet = TRUE),
+          list(dta_report_document(rv$dta, rv$status), file, overwrite = TRUE, quiet = TRUE),
           dta_app_export_args(cfg)[c("document_name", "organisation", "organisation_unit")]
         )),
         error = function(e) {
@@ -9949,6 +10048,7 @@ server <- function(input, output, session) {
 
     new_uploads <- list()
     recheck <- character(0) # datasets whose data survived a changed spec
+    dropped <- character(0) # files the new document no longer takes
     new_status <- stats::setNames(rep("pending", length(new_names)), new_names)
     for (nm in new_names) {
       if (!(nm %in% old_names)) next # brand-new dataset -> fresh, pending
@@ -10000,7 +10100,9 @@ server <- function(input, output, session) {
         hi <- suppressWarnings(as.integer(sub(".*\\|\\|", "", k)))
         target <- if (!is.na(hi) && hi >= 1 && hi <= length(hmap)) hmap[[hi]] else NA_integer_
         if (!is.na(target)) {
-          new_uploads[[paste0(nm, "||", target)]] <- old_uploads[[k]]
+          # Two entries' files may end up under one entry.
+          slot <- paste0(nm, "||", target)
+          new_uploads[[slot]] <- c(new_uploads[[slot]], old_uploads[[k]])
           next
         }
         for (rec in (old_uploads[[k]] %||% list())) {
@@ -10058,6 +10160,23 @@ server <- function(input, output, session) {
         new_dta@metadata <- new_md
       }
     }
+    # Whatever the applied document has no entry for any more was unloaded, and
+    # is named: the file is still on disk and nothing else says where it went.
+    kept <- unlist(lapply(unlist(new_uploads, recursive = FALSE), `[[`, "path"))
+    for (k in names(old_uploads)) {
+      nm <- sub("\\|\\|[^|]*$", "", k)
+      if (!nm %in% new_names) next # the dataset itself was taken out
+      for (rec in old_uploads[[k]]) {
+        if (isTRUE(rec$path %in% kept)) next
+        dropped <- c(dropped, sprintf("'%s' (%s)", rec$file, nm))
+      }
+    }
+    if (length(dropped) > 0) {
+      showNotification(
+        paste0("Unloaded, as no file entry takes them any more: ", paste(dropped, collapse = ", "), "."),
+        type = "warning", duration = NULL
+      )
+    }
     rv$dta <- new_dta
     rv$structure <- build_structure(new_dta)
     rv$uploads <- new_uploads
@@ -10068,8 +10187,10 @@ server <- function(input, output, session) {
     # whatever handler used to occupy that position.
     purge_file_ids()
     for (nm in new_names) reset_dataset_fileinputs(nm)
+    # Tables carried into a changed specification are read again under it.
+    for (nm in new_names) reread_stale(nm)
     for (nm in new_names) {
-      if (dta_dataset_content_count(dta_get_dataset(new_dta, nm)) == 0 &&
+      if (dta_dataset_content_count(dta_get_dataset(rv$dta, nm)) == 0 &&
         identical(dta_lookup(new_status, nm, "pending"), "pending")) {
         new_status[[nm]] <- "nodata"
       }
@@ -10106,6 +10227,7 @@ server <- function(input, output, session) {
     notify_spec_check(new_dta)
     # Data kept under a changed spec is re-validated against it, once.
     if (length(recheck) > 0) run_check(recheck)
+    recheck_file_datasets()
   })
 
   # --- export -------------------------------------------------------------
@@ -10656,8 +10778,13 @@ server <- function(input, output, session) {
   # outside finding fails the banner, an unverified one leaves it incomplete.
   validation_report_html <- function() {
     args <- dta_app_export_args(cfg)
+    status <- unlist(rv$status)
+    document <- dta_report_document(rv$dta, status)
+    # A pass was taken when check() ran; a file can have changed since.
+    passed <- names(status)[status %in% "pass"]
+    status[passed] <- dta_status_map(document)[passed]
     dta_build_validation_report(
-      rv$dta, rv$status,
+      document, status,
       document_name = args$document_name, organisation = args$organisation,
       organisation_unit = args$organisation_unit,
       findings = findings_now()
@@ -10828,7 +10955,7 @@ server <- function(input, output, session) {
             "Import status unknown \u2014 validated before import checking.",
             "Re-run validation (force) to complete the check."
           ),
-          "Not validated yet"
+          "No current result"
         )
         div(
           class = "loaded-file-row",
@@ -11405,7 +11532,9 @@ server <- function(input, output, session) {
     }
     # The saveRDS-safe dump: tables as Arrow files, or data.frames.
     restored <- tryCatch(
-      dta_restore_session(saved$dump, table_dir = attr(session_tables(), "dir")),
+      dta_restore_session(saved$dump,
+        table_dir = attr(session_tables(), "dir"), copy_dir = owned$scratch
+      ),
       error = function(e) NULL
     )
     if (is.null(restored)) {
@@ -11415,6 +11544,19 @@ server <- function(input, output, session) {
     store <- session_tables()
     store$adopt(restored, saved$dump)
     own("autosave", c(sf, attr(store, "dir")))
+    # A file dataset's verdict is about files on disk, which the autosave does
+    # not hold: one that is gone is unloaded here, and the others are checked
+    # again below (check() skips a file that did not change).
+    gone <- character(0)
+    for (nm in dta_dataset_names(restored)) {
+      ds <- dta_get_dataset(restored, nm)
+      if (!identical(ds@type, "file")) next
+      for (p in ds@file_paths[!file.exists(ds@file_paths)]) {
+        out <- dta_unload_table(restored, nm, basename(p))
+        if (out$ok) restored <- out$value
+        gone <- c(gone, nm)
+      }
+    }
     rv$dta <- restored
     rv$load_errors <- dta_load_errors_empty() # a log is not saved; its files are gone
     rv$yaml_text <- saved$yaml_text
@@ -11425,20 +11567,21 @@ server <- function(input, output, session) {
     rv$pending_delivery <- NULL
     rv$main_view <- "dataset"
     ups <- saved$uploads %||% list()
-    rv$uploads <- lapply(ups, function(recs) if (length(recs) == 0) list() else recs)
+    # A record whose table did not come back would list a file that is not loaded.
+    rv$uploads <- dta_bound_uploads(
+      restored, lapply(ups, function(recs) if (length(recs) == 0) list() else recs)
+    )
     # The extracted files a restored file dataset re-reads belong to this
     # session again: the retention sweep spares what a live session owns, and
     # cleanup and the budget only look at owned directories.
     roots <- c(dta_delivery_roots(rv$uploads), dta_staged_dirs(rv$uploads))
     if (length(roots) > 0) own("upload", roots)
     restored_names <- dta_dataset_names(restored)
-    rv$status <- saved$status %||% stats::setNames(
-      rep("pending", length(restored_names)),
-      restored_names
-    )
+    # No saved verdict is shown: check() judges what came back (below).
+    rv$status <- stats::setNames(rep("pending", length(restored_names)), restored_names)
     # A table that could not be read back takes its verdict with it.
-    lost <- dta_restore_lost(saved$dump, restored)
-    rv$status[lost] <- "pending"
+    broken <- dta_restore_lost(saved$dump, restored)
+    lost <- unique(c(broken, gone))
     # character(0)[1] is not zero-length -- it is a length-one
     # NA_character_ -- and this app's %||% only substitutes for NULL or a
     # genuinely zero-length value, so for a document with no datasets that
@@ -11512,6 +11655,15 @@ server <- function(input, output, session) {
     # A restored RDS object skips every constructor, so it is checked here
     # rather than trusted; the findings stay listed in the Spec check panel.
     notify_spec_check(restored, "Restored session")
+    # A saved result is not proof about what came back: a file dataset's files
+    # are not part of the autosave, and every table is read anew from its saved
+    # copy. check() keeps a result only where data and specification are what it
+    # was reached on. A dataset that lost a table stays pending.
+    judged <- Filter(
+      function(nm) length(dta_get_dataset(restored, nm)@validation_index) > 0,
+      setdiff(restored_names, broken)
+    )
+    if (length(judged) > 0) run_check(judged, quiet = TRUE)
   })
 }
 
