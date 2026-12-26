@@ -36,6 +36,9 @@ exponent in more than 15 significant digits (17 from 2^63 on) that differ
 from the double's, unless they are the double's own 17 digits (which
 \code{\link[=write_columns_to_json]{write_columns_to_json()}} writes beside a number near the largest double);
 one too large for a double, and one that is not zero but would be read as 0.
+The same class refuses a list of \code{values} or \code{examples}, on a column not
+declared as text, that writes an integer past 2^53 which no double holds
+beside a number of more than 15 digits.
 A text in which not every number can be checked, because a string or comment
 in it is millions of characters long, is refused with class
 \code{dta_spec_number_unchecked}.

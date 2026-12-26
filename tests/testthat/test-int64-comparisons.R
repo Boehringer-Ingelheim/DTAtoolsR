@@ -461,6 +461,26 @@ test_that("a JSON list keeps a fraction's digits beside an integer past 2^53", {
   expect_equal(errors(fraction), 0)
   expect_equal(errors(1234567 + 95e-8), 1)
 
+  # No double holds 2^53 + 1, so the list stays text, which cannot carry the
+  # fraction: refused, unless no number of it loses digits or all are quoted.
+  expect_error(load("", big = "9007199254740993"), class = "dta_spec_number_inexact")
+  writeLines('{"columns": [{"id": "V", "values": [0.5, 9007199254740993]}]}', json)
+  expect_identical(import_specs_from_json(json)@columns$V@values, c("0.5", "9007199254740993"))
+  expect_no_error(load("", big = '"9007199254740993"'))
+
+  # A nested list is read as its entries.
+  nested <- function(type, values) {
+    writeLines(paste0('{"columns": [{"id": "V", ', type, '"values": ', values, "}]}"), json)
+    suppressWarnings(import_specs_from_json(json))@columns$V@values
+  }
+  for (type in c('"type": "SAS Num", ', "")) {
+    read <- nested(type, "[[1234567.00000095367431640625, 9007199254740994]]")
+    expect_identical(read, c(fraction, 2^53 + 2), info = type)
+  }
+  expect_error(nested("", "[1234567.00000095367431640625, [2, 9007199254740993]]"), class = "dta_spec_number_inexact")
+  expect_identical(nested("", '[1, 9007199254740993, ["a"]]'), c("1", "9007199254740993", "a"))
+  expect_error(nested('"type": "SAS Num", ', '[1, 9007199254740993, ["a"]]'), class = "dta_spec_number_inexact")
+
   # A text column compares what was written, and quoted digits are text.
   expect_identical(load('"type": "SAS Char", ')@columns$V@values[[2]], "9007199254740994")
   expect_identical(load("", big = '"9007199254740994"')@columns$V@values[[2]], "9007199254740994")
@@ -528,11 +548,26 @@ test_that("an NA beside text selects no missing 64-bit integer, as no missing nu
       }
     }
   }
-  # An NA alone in a list is no number either. YAML reads `[.na]` as a vector,
-  # whose NA is a missing value.
-  alone <- function(members) dta_condition_mask("A", "in", members, bit64::NA_integer64_)
-  expect_identical(c(alone(list(NA)), alone(NA)), c(FALSE, TRUE))
+  # A missing 64-bit integer is selected exactly where a missing number is: an
+  # NA alone in a list is no number, a typed NA alone is one, and beside text
+  # neither is missing. YAML reads `[.na]` as a vector, whose NA is missing.
+  lists <- list(
+    list(NA), list(NA_real_), list(NA_integer_), NA, list("a", NA_real_), list("a", NA_integer_),
+    list(TRUE, NA), list(5, NA), list("a", NA_character_)
+  )
+  selected <- c(FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE)
+  for (i in seq_along(lists)) {
+    for (cell in list(bit64::NA_integer64_, NA_real_)) {
+      expect_identical(dta_condition_mask("A", "in", lists[[i]], cell), selected[[i]], info = paste(i, class(cell)))
+    }
+  }
   expect_equal(rule_errors(listed(".na"), NA_real_), rule_errors(listed(".na"), bit64::NA_integer64_))
+  # A nested sequence is its entries.
+  for (cells in list(bit64::as.integer64(c(NA, 5, 9)), c(NA, 5, 9))) {
+    found <- function(members) dta_condition_mask("A", "in", members, cells)
+    expect_identical(found(list(NA, list("5", list("6")))), c(TRUE, TRUE, FALSE), info = class(cells))
+    expect_identical(found(list(c("5", "6"), 7)), c(FALSE, TRUE, FALSE), info = class(cells))
+  }
   # Among numbers only, and written `~`, it is a missing value.
   for (members in c("5, .na", "'a', ~")) {
     expect_equal(rule_errors(listed(members), bit64::NA_integer64_), 0, info = members)

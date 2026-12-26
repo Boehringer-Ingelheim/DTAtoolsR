@@ -883,6 +883,12 @@ test_that("OQ-RULE-073 | a 64-bit integer is compared with a number exactly, in 
     "a fraction listed beside an integer past 2^53 keeps its digits",
     identical(mixed@columns$V@values, c(1234567 + 2^-20, 2^53 + 2))
   )
+  # No double holds 2^53 + 1: beside it the fraction would be cut, so refused.
+  writeLines('{"columns": [{"id": "V", "values": [1234567.00000095367431640625, 9007199254740993]}]}', json)
+  qa_check(
+    "a fraction beside an integer no double holds is refused",
+    inherits(tryCatch(import_specs_from_json(json), error = function(e) e), "dta_spec_number_inexact")
+  )
   # A missing cell of 64 bits is taken as a missing number is.
   missing <- function(members) dta_condition_mask("A", "in", members, bit64::NA_integer64_)
   qa_step(

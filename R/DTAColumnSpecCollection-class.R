@@ -642,6 +642,9 @@ dta_warn_numeric_values_on_text_column <- function(spec, written) {
 #' from the double's, unless they are the double's own 17 digits (which
 #' [write_columns_to_json()] writes beside a number near the largest double);
 #' one too large for a double, and one that is not zero but would be read as 0.
+#' The same class refuses a list of `values` or `examples`, on a column not
+#' declared as text, that writes an integer past 2^53 which no double holds
+#' beside a number of more than 15 digits.
 #' A text in which not every number can be checked, because a string or comment
 #' in it is millions of characters long, is refused with class
 #' `dta_spec_number_unchecked`.
@@ -681,7 +684,8 @@ import_specs_from_json <- function(file) {
 # bigint_as_char makes text of an integer past 2^53, and c() then writes every
 # other number of its list as text too, with 15 digits. So in a list that also
 # holds numbers, such integers are numbers again where a double holds all of
-# them. A text column keeps them: it compares what was written. `plain` is the
+# them, and otherwise the list is refused if a number of it would lose digits.
+# A text column keeps the text: it compares what was written. `plain` is the
 # same column read without bigint_as_char, where a quoted integer is still text
 # and a bare one is not.
 dta_json_numbers <- function(column, plain) {
@@ -693,15 +697,33 @@ dta_json_numbers <- function(column, plain) {
     return(column)
   }
   for (key in intersect(c("values", "examples"), names(column))) {
-    values <- column[[key]]
-    if (is.list(values) && any(vapply(values, is.numeric, logical(1)))) {
+    values <- dta_flat_members(column[[key]])
+    read <- dta_flat_members(plain[[key]])
+    if (any(vapply(values, is.numeric, logical(1)))) {
       text <- vapply(values, is.character, logical(1))
       held <- unlist(Map(
         function(v, n) is.character(v) && is.numeric(n) && identical(sprintf("%.0f", n), v),
-        values, plain[[key]]
+        values, read
       ))
       if (identical(unname(held), unname(text))) {
-        column[[key]][text] <- plain[[key]][text]
+        if (any(text)) {
+          values[text] <- read[text]
+          column[[key]] <- values
+        }
+      } else if (all(vapply(read[text], is.numeric, logical(1)))) {
+        # No double holds one of these integers, so the list stays text: then
+        # no other number of it may need more than the 15 digits that keeps.
+        numbers <- unlist(Filter(is.numeric, values))
+        kept <- paste0("[", paste(dta_numeric_text(numbers), collapse = ","), "]")
+        if (any(jsonlite::parse_json(kept, simplifyVector = TRUE) != numbers)) {
+          cli::cli_abort(
+            c(
+              "Column {.val {column[['id']]}}: {.field {key}} holds a whole number that a numeric value does not hold, beside a number that would be cut to 15 digits.",
+              i = "Where they are text, write them all in quotes."
+            ),
+            class = "dta_spec_number_inexact"
+          )
+        }
       }
     }
   }

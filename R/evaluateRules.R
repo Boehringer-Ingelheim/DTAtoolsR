@@ -531,11 +531,15 @@ dta_equality_bound <- function(x, value) {
   # The operand as written too: past 2^63 it is no 64-bit integer.
   dta_refuse_rounded_cells(x, c(as.list(value), exact))
   if (inherits(x, "integer64") || dta_holds_int64(exact)) {
-    # As against a double: an NA of a list is a missing value among numbers
-    # only, and otherwise the text "NA".
-    given <- Filter(function(v) !is.na(v), exact)
-    if (is.list(value) && !(length(given) > 0L && all(vapply(given, mode, "") == "numeric"))) {
-      exact <- lapply(exact, function(v) if (is.logical(v) && isTRUE(is.na(v))) "NA" else v)
+    # As against a double: a nested sequence is its entries, and beside text
+    # that is no number, or in a list with no number at all, an NA of a list is
+    # the text "NA" and no missing value. NA_character_ (YAML `~`) stays one.
+    if (is.list(value)) {
+      exact <- lapply(dta_flat_members(value), dta_exact_number)
+    }
+    words <- vapply(exact, function(v) is.character(v) && !is.na(v), logical(1))
+    if (is.list(value) && (any(words) || !any(vapply(exact, mode, "") == "numeric"))) {
+      exact <- lapply(exact, function(v) if (!is.character(v) && isTRUE(is.na(v))) "NA" else v)
     }
     return(if (length(exact) == 1L) exact[[1L]] else exact)
   }

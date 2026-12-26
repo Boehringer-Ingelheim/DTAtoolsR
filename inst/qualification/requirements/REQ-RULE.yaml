@@ -631,9 +631,10 @@ requirements:
       is not zero but would be read as 0. A column not declared as text shall
       keep the digits of the numbers of a JSON list of permitted values or
       examples that also holds integers beyond 2^53, where a double holds each
-      of those. An NA beside other members of an in or not_in list (YAML .na)
-      shall select a missing 64-bit integer only where those members are
-      numbers, as it selects a missing number.
+      of those; where it does not, and a number of the list has more than 15
+      digits, the list shall be refused with class dta_spec_number_inexact. A
+      list of an in or not_in operator that holds an NA (YAML .na) shall select
+      a missing 64-bit integer exactly where it selects a missing number.
       write_columns_to_yaml() and write_columns_to_json() shall abort with
       class dta_spec_number_not_writable where a specification holds a 64-bit
       integer beyond 2^53, which neither file is read back from exactly.
