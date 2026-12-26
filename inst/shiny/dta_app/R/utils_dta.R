@@ -1356,11 +1356,12 @@ dta_dataset_readiness <- function(dta, dataset) {
 # A dataset with zero bound tables/files is ALWAYS "nodata" -- never "pass" --
 # regardless of any vacuous validation result the package may have produced.
 #
-# "pass" needs every bound table validated: one that was bound, replaced or
-# delivered after the last check (results() reports it as not validated) keeps
-# the dataset "pending", because "pass" over it would certify a table nobody
-# checked. A table that failed still makes the dataset "fail", whatever the rest
-# of its tables are doing.
+# "pass" needs a current verdict on every bound table: one that was bound,
+# replaced or delivered after the last check, or whose data or specification
+# changed since (results() counts both in n_not_validated) keeps the dataset
+# "pending", because "pass" over it would certify a table nobody checked. A table
+# that failed still makes the dataset "fail", whatever the rest of its tables are
+# doing.
 dta_status_map <- function(dta) {
   names_ds <- dta_dataset_names(dta)
   out <- stats::setNames(rep("pending", length(names_ds)), names_ds)
@@ -1493,8 +1494,10 @@ dta_bound_item_name <- function(type, filename) {
 # Per-table validation status: named vector
 # table -> "pass" | "fail" | "unknown" | "pending".
 #
-#   "pending" = not validated yet (no tick)
-#   "pass"    = validated, all THREE axes clean (column spec, rules, import)
+#   "pending" = no current verdict (no tick): not validated yet, or the data or
+#               specification changed after the check (status "outdated", whose
+#               ok and counts are all NA)
+#   "pass"= validated, all THREE axes clean (column spec, rules, import)
 #   "fail"    = validated with column spec, rule OR import errors
 #   "unknown" = validated, but the import axis was never checked
 #
@@ -1562,9 +1565,9 @@ dta_table_status_from_status_df <- function(vs) {
 # dta_table_status_from_status_df() both end in stats::setNames() over a
 # character vector -- while rv$status is *also* assigned a bare list() when a
 # document is closed. Neither shape may therefore be assumed at the point of
-# use, and an absent name is entirely normal: a file bound but not yet checked
-# need not have a row in validation_status(), and the app renders such a name as
-# "pending".
+# use, and an absent name is entirely normal: a map is empty where
+# validation_status() or results() could not answer, and the app renders such a
+# name as "pending".
 dta_lookup <- function(x, name, default = NULL) {
   if (is.null(x) || is.null(name) || length(name) != 1L) {
     return(default)
@@ -4217,6 +4220,11 @@ dta_set_column <- function(dta, dataset, id, label = NULL, backend = "SAS",
       patt <- existing@pattern
     }
     lbl <- if (!is.null(label) && nzchar(label)) label else NULL
+    # An empty text and none look the same in the form: the column keeps its own.
+    if (!is.null(existing)) {
+      if (is.null(lbl) && identical(existing@label, "")) lbl <- ""
+      if (is.null(patt) && identical(existing@pattern, "")) patt <- ""
+    }
     desc <- if (!is.null(description) && nzchar(description)) description else NULL
     if (!is.null(existing) && dta_box_unchanged(desc, existing@description)) {
       desc <- existing@description
@@ -5252,36 +5260,31 @@ dta_handler_index_map <- function(n, action = c("add", "remove", "move"),
 # First the entries that say the same, on their serialised form; then, of what
 # is left, those that name the same files (filename, pattern): the same slot
 # with another reading option, count or container, as the Edit-files dialog
-# treats it. An entry that holds a file is matched before one that does not, so
-# the file stays where one of two entries is left; otherwise equal ones are
-# matched in order, and two identical entries still map 1->1, 2->2.
+# treats it. Equal ones are matched in order, so two identical entries still map
+# 1->1, 2->2. An entry left over shares one that names the same files: a file is
+# unloaded only when no entry names it.
 dta_match_handlers <- function(old_ds, new_ds) {
   old <- lapply(dta_handlers(old_ds), dta_handler_to_list)
   new <- lapply(dta_handlers(new_ds), dta_handler_to_list)
-  # Tables record their entry in the provenance or the raw head, the files of
-  # a file dataset in `file_handlers`.
-  records <- c(
-    tryCatch(old_ds@provenance, error = function(e) list()),
-    tryCatch(old_ds@heads, error = function(e) list())
-  )
-  held <- c(
-    unlist(lapply(records, function(r) r$handler)),
-    tryCatch(old_ds@file_handlers, error = function(e) NULL)
-  )
-  turn <- order(!seq_along(old) %in% held)
+  names_files <- function(h) h[c("filename", "pattern")]
 
   map <- rep(NA_integer_, length(old))
   taken <- rep(FALSE, length(new))
-  for (part in list(identity, function(h) h[c("filename", "pattern")])) {
+  for (part in list(identity, names_files)) {
     sig <- function(h) yaml::as.yaml(part(h))
     new_sigs <- vapply(new, sig, character(1))
-    for (i in turn[is.na(map[turn])]) {
+    for (i in which(is.na(map))) {
       hit <- which(!taken & new_sigs == sig(old[[i]]))
       if (length(hit) > 0) {
         map[i] <- hit[1]
         taken[hit[1]] <- TRUE
       }
     }
+  }
+  sig <- function(h) yaml::as.yaml(names_files(h))
+  new_sigs <- vapply(new, sig, character(1))
+  for (i in which(is.na(map))) {
+    map[i] <- which(new_sigs == sig(old[[i]]))[1]
   }
   stats::setNames(map, as.character(seq_along(old)))
 }

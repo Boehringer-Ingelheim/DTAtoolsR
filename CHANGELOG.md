@@ -106,8 +106,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     checked again.
   - Applying Raw YAML that changes how a file entry reads its file, or the
     number of files or the container it asks for, keeps the loaded files. They
-    were unloaded without a word. A file that no entry takes any more is still
-    unloaded, and is now named.
+    were unloaded without a word. A file also stays when its own entry is
+    removed and another entry names it, and is then read as that entry says. A
+    file that no entry takes any more is still unloaded, and is now named.
   - A loaded table stays counted against its file entry when entries change
     places or one is removed.
   - The validation report and summary count the files and their packaging as
@@ -120,8 +121,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
     ordinary one with every column as text, under the old verdict. It is now
     streamed from the saved copy and checked again. A streamed matrix table is
     not restored; its dataset is pending and the file is loaded again.
-  - "Restore previous session" checks a file dataset again, and unloads a file
-    that is no longer there.
+  - "Restore previous session" shows no saved result as it was saved: the
+    datasets that have one are checked again. It unloads a file of a file
+    dataset that is no longer there.
+  - The validation summary no longer reports as passed a dataset whose file
+    changed after the check.
   - Applying Raw YAML that changes a number only after its seventh digit no
     longer keeps the verdict reached under the old number.
   - A check of one dataset no longer changes the status of another: one that

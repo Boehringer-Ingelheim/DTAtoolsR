@@ -2092,6 +2092,18 @@ limitations:
       from that file. The uploaded file is deleted when the session ends, so a
       restored session has the dataset pending and names it in a warning; load
       the file again and check it.
+
+  - id: LIM-071
+    title: The screen shows the result of the last check when a file changes on disk
+    affects: [REQ-APP-091]
+    reference: inst/shiny/dta_app/app.R (run_check, validation_report_html)
+    consequence: >
+      The status chips, the sidebar counts and the summary button are not
+      redrawn when a file the application holds is changed on disk. The next
+      check, a restore and the downloaded validation summary notice it, so the
+      summary can read INCOMPLETE under a button offered as a pass. Check again
+      to renew what is shown.
+
   - id: LIM-080
     title: A changed file is recognised by its size and modification time, and not everywhere
     affects: [REQ-VAL-043, REQ-STREAM-030]

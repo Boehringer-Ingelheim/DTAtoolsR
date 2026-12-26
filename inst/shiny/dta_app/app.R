@@ -3166,7 +3166,7 @@ server <- function(input, output, session) {
               pass = "Passed all checks",
               fail = "Validation failed",
               nodata = "No data loaded (missing data)",
-              "Not validated yet"
+              "No current result"
             )
           }
           row_cls <- paste0(
@@ -10100,7 +10100,9 @@ server <- function(input, output, session) {
         hi <- suppressWarnings(as.integer(sub(".*\\|\\|", "", k)))
         target <- if (!is.na(hi) && hi >= 1 && hi <= length(hmap)) hmap[[hi]] else NA_integer_
         if (!is.na(target)) {
-          new_uploads[[paste0(nm, "||", target)]] <- old_uploads[[k]]
+          # Two entries' files may end up under one entry.
+          slot <- paste0(nm, "||", target)
+          new_uploads[[slot]] <- c(new_uploads[[slot]], old_uploads[[k]])
           next
         }
         for (rec in (old_uploads[[k]] %||% list())) {
@@ -10776,8 +10778,13 @@ server <- function(input, output, session) {
   # outside finding fails the banner, an unverified one leaves it incomplete.
   validation_report_html <- function() {
     args <- dta_app_export_args(cfg)
+    status <- unlist(rv$status)
+    document <- dta_report_document(rv$dta, status)
+    # A pass was taken when check() ran; a file can have changed since.
+    passed <- names(status)[status %in% "pass"]
+    status[passed] <- dta_status_map(document)[passed]
     dta_build_validation_report(
-      dta_report_document(rv$dta, rv$status), rv$status,
+      document, status,
       document_name = args$document_name, organisation = args$organisation,
       organisation_unit = args$organisation_unit,
       findings = findings_now()
@@ -10948,7 +10955,7 @@ server <- function(input, output, session) {
             "Import status unknown \u2014 validated before import checking.",
             "Re-run validation (force) to complete the check."
           ),
-          "Not validated yet"
+          "No current result"
         )
         div(
           class = "loaded-file-row",
@@ -11570,13 +11577,11 @@ server <- function(input, output, session) {
     roots <- c(dta_delivery_roots(rv$uploads), dta_staged_dirs(rv$uploads))
     if (length(roots) > 0) own("upload", roots)
     restored_names <- dta_dataset_names(restored)
-    rv$status <- saved$status %||% stats::setNames(
-      rep("pending", length(restored_names)),
-      restored_names
-    )
+    # No saved verdict is shown: check() judges what came back (below).
+    rv$status <- stats::setNames(rep("pending", length(restored_names)), restored_names)
     # A table that could not be read back takes its verdict with it.
-    lost <- unique(c(dta_restore_lost(saved$dump, restored), gone))
-    rv$status[lost] <- "pending"
+    broken <- dta_restore_lost(saved$dump, restored)
+    lost <- unique(c(broken, gone))
     # character(0)[1] is not zero-length -- it is a length-one
     # NA_character_ -- and this app's %||% only substitutes for NULL or a
     # genuinely zero-length value, so for a document with no datasets that
@@ -11650,15 +11655,14 @@ server <- function(input, output, session) {
     # A restored RDS object skips every constructor, so it is checked here
     # rather than trusted; the findings stay listed in the Spec check panel.
     notify_spec_check(restored, "Restored session")
-    # A saved verdict may have been reached on other data than what is here now:
-    # a file dataset's files are not part of the autosave, and a streamed table
-    # is a new one over the saved copy of its rows. Both are checked again
-    # (check() skips a file that did not change).
-    judged <- Filter(function(nm) {
-      ds <- dta_get_dataset(restored, nm)
-      length(ds@validation_index) > 0 &&
-        (identical(ds@type, "file") || length(saved$dump$streamed[[nm]]) > 0)
-    }, restored_names)
+    # A saved result is not proof about what came back: a file dataset's files
+    # are not part of the autosave, and every table is read anew from its saved
+    # copy. check() keeps a result only where data and specification are what it
+    # was reached on. A dataset that lost a table stays pending.
+    judged <- Filter(
+      function(nm) length(dta_get_dataset(restored, nm)@validation_index) > 0,
+      setdiff(restored_names, broken)
+    )
     if (length(judged) > 0) run_check(judged, quiet = TRUE)
   })
 }

@@ -317,6 +317,140 @@ test_that("restore checks a file dataset's file again if it changed", {
   })
 })
 
+test_that("a restored result is checked again, not shown as it was saved", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+
+  shiny::testServer(app_server_dir(), {
+    eval(stale_loaded)
+    session$setInputs(restore_session = 1)
+    expect_equal(unname(rv$status[["clinical_data"]]), "pass")
+
+    # The autosave's table file changes on disk: the saved "pass" was reached
+    # on other rows. AGE is required, so a missing one fails.
+    file <- list.files(attr(session_tables(), "dir"), full.names = TRUE)
+    rows <- as.data.frame(arrow::read_ipc_file(file, mmap = FALSE))
+    rows$AGE[[1]] <- NA
+    arrow::write_ipc_file(arrow::as_arrow_table(rows), file)
+    session$setInputs(restore_session = 2)
+
+    shown <- as.data.frame(rv$dta@datasets[["clinical_data"]]@tables[["clinical_data"]])
+    expect_true(is.na(shown$AGE[[1]]))
+    expect_equal(unname(rv$status[["clinical_data"]]), "fail")
+  })
+})
+
+test_that("a pass the autosave claims without a result is not shown", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+
+  shiny::testServer(app_server_dir(), {
+    eval(stale_file_loaded)
+    # clinical_data has nothing loaded, so it has no result to check again.
+    saved <- session_file()
+    snapshot <- readRDS(saved)
+    snapshot$status[["clinical_data"]] <- "pass"
+    saveRDS(snapshot, saved)
+
+    session$setInputs(restore_session = 1)
+
+    expect_equal(unname(rv$status[["clinical_data"]]), "pending")
+    expect_equal(unname(rv$status[["raw_export"]]), "pass")
+  })
+})
+
+test_that("a restored table keeps the import errors it was loaded with", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+  dir <- withr::local_tempdir()
+  spec <- file.path(dir, "spec.yaml")
+  writeLines(c(
+    "metadata:", "  title: Import", '  version: "1.0"', "datasets:",
+    "  - id: dm", "    type: tabular",
+    '    files: {filename: "dm.csv", type: csv}',
+    "    columns:", "      - {id: ID, type: SAS Char}",
+    "      - {id: V, type: SAS Num, nullable: true}"
+  ), spec)
+  # One V is no number. The column may be empty, so only the import says so.
+  data <- file.path(dir, "dm.csv")
+  writeLines(c("ID,V", "A,x", "B,2"), data)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_client_id = strrep("7", 32))
+    session$setInputs(dta_file = app_upload_value(spec, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(data, "dm.csv"))
+    session$setInputs(check_all = 1)
+    errors <- function() DTAtools::validation_status(rv$dta@datasets[["dm"]])$n_import_errors
+    expect_equal(errors(), 1L)
+
+    session$setInputs(restore_session = 1)
+
+    expect_equal(unname(rv$status[["dm"]]), "fail")
+    expect_equal(errors(), 1L)
+  })
+})
+
+test_that("a pass carried over to re-applied raw YAML is one validation_status() gives", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+
+  for (case in list(
+    list(spec = "clinical_dta.yaml", data = c(up_1_1 = "clinical_data.csv"), ds = "clinical_data"),
+    list(spec = "matrix_dta.yaml", data = c(up_1_1 = "matrix_gene_counts.tsv"), ds = "gene_counts"),
+    list(
+      spec = "clinical_dta_with_file_dataset.yaml",
+      data = c(up_2_1 = "clinical_data2.csv.gz"), ds = "raw_export"
+    )
+  )) {
+    shiny::testServer(app_server_dir(), {
+      session$setInputs(dta_file = app_file_input(case$spec))
+      do.call(session$setInputs, stats::setNames(list(app_file_input(case$data[[1]])), names(case$data)))
+      session$setInputs(check_all = 1)
+      unlock_editing(session)
+
+      # The result is carried onto the datasets parsed anew, not reached again.
+      text <- app_fn("dta_to_yaml_text")(rv$dta)$value
+      session$setInputs(raw_yaml_editor = sub("title:", "title: Again", text, fixed = TRUE))
+      session$setInputs(apply_yaml = 1)
+
+      expect_equal(unname(rv$status[[case$ds]]), "pass")
+      expect_equal(DTAtools::validation_status(rv$dta@datasets[[case$ds]])$status, "validated")
+    })
+  }
+})
+
+test_that("an unchanged matrix table keeps its result over a restore", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_client_id = strrep("7", 32))
+    session$setInputs(dta_file = app_file_input("matrix_dta.yaml"))
+    session$setInputs(up_1_1 = app_file_input("matrix_gene_counts.tsv"))
+    session$setInputs(check_all = 1)
+
+    session$setInputs(restore_session = 1)
+
+    expect_length(rv$dta@datasets[["gene_counts"]]@tables, 1)
+    expect_equal(unname(rv$status[["gene_counts"]]), "pass")
+  })
+})
+
+test_that("the summary does not report a pass for a file that changed since the check", {
+  stale_clean_session()
+  on.exit(stale_clean_session(), add = TRUE)
+
+  shiny::testServer(app_server_dir(), {
+    eval(stale_file_loaded)
+    expect_match(validation_report_html(), "1 passed, 0 failed", fixed = TRUE)
+
+    file.create(rv$uploads[["raw_export||1"]][[1]]$path)
+
+    expect_match(validation_report_html(), "0 passed, 0 failed", fixed = TRUE)
+    expect_match(validation_report_html(), "1 not validated", fixed = TRUE)
+  })
+})
+
 test_that("a bound changed in its eighth digit through raw YAML drops the verdict", {
   stale_clean_session()
   dir <- withr::local_tempdir()
@@ -687,6 +821,94 @@ test_that("raw YAML that drops an entry's file names the file it unloaded", {
 
     expect_length(rv$dta@datasets[["dm"]]@tables, 0)
     expect_match(shown, "Unloaded, as no file entry takes them any more: 'dm.csv' (dm).", fixed = TRUE, all = FALSE)
+  })
+})
+
+# Two literal entries for dm.csv, or two equal patterns, that read differently.
+stale_twice_spec <- function(entries) {
+  c(
+    "metadata:", "  title: Entry", '  version: "1.0"', "datasets:",
+    "  - id: dm", "    type: tabular", "    files:", paste0("      - ", entries),
+    "    columns:", "      - {id: V, type: SAS Char}"
+  )
+}
+
+test_that("a file stays when its entry goes and an empty entry names it", {
+  stale_clean_session()
+  files <- stale_entry_files()
+  stale_notes()
+  plain <- '{filename: "dm.csv", type: csv}'
+  latin <- '{filename: "dm.csv", type: csv, encoding: latin1}'
+  writeLines(stale_twice_spec(c(latin, plain)), files$spec)
+  value <- function(dta) as.data.frame(dta@datasets[["dm"]]@tables[[1]])$V
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(files$spec, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(files$data, "dm.csv"))
+    session$setInputs(check_all = 1)
+    unlock_editing(session)
+    expect_equal(value(rv$dta), "\u00c3\u00a4")
+
+    session$setInputs(raw_yaml_editor = paste(stale_twice_spec(plain), collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+
+    # Read again as the entry that is left reads it, without the old result.
+    expect_equal(value(rv$dta), "\u00e4")
+    expect_length(rv$uploads[["dm||1"]], 1)
+    expect_equal(unname(rv$status[["dm"]]), "pending")
+    expect_no_match(shown, "Unloaded", fixed = TRUE)
+  })
+})
+
+test_that("files of two equal entries both stay when one of the entries goes", {
+  stale_clean_session()
+  files <- stale_entry_files()
+  stale_notes()
+  first <- '{filename: "d.*[.]csv", type: csv, pattern: true}'
+  second <- '{filename: "d.*[.]csv", type: csv, pattern: true, encoding: latin1}'
+  writeLines(stale_twice_spec(c(first, second)), files$spec)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(files$spec, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(files$data, "d1.csv"))
+    session$setInputs(up_1_2 = app_upload_value(files$data, "d2.csv"))
+    unlock_editing(session)
+
+    session$setInputs(raw_yaml_editor = paste(stale_twice_spec(first), collapse = "\n"))
+    session$setInputs(apply_yaml = 1)
+
+    expect_setequal(names(rv$dta@datasets[["dm"]]@tables), c("d1", "d2"))
+    expect_setequal(vapply(rv$uploads[["dm||1"]], `[[`, "", "file"), c("d1.csv", "d2.csv"))
+    expect_no_match(shown, "Unloaded", fixed = TRUE)
+  })
+})
+
+test_that("the column form saved unchanged keeps the result over empty texts", {
+  stale_clean_session()
+  files <- stale_entry_files()
+  spec <- stale_entry_spec()
+  spec[length(spec)] <- '      - {id: V, type: SAS Char, label: "", pattern: ""}'
+  writeLines(spec, files$spec)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = app_upload_value(files$spec, "spec.yaml"))
+    session$setInputs(up_1_1 = app_upload_value(files$data, "dm.csv"))
+    session$setInputs(check_all = 1)
+    unlock_editing(session)
+    before <- rv$dta
+
+    session$setInputs(edit_cols = 1)
+    session$setInputs(col_edit_click = 1)
+    session$setInputs(
+      col_id = "V", col_label = "", col_backend = "SAS", col_type = "Char",
+      col_format = "", col_length = "", col_nullable = FALSE, col_values = "",
+      col_pattern = "", col_desc = ""
+    )
+    session$setInputs(col_save = 1)
+
+    expect_null(rv$col_msg)
+    expect_identical(rv$dta, before)
+    expect_equal(unname(rv$status[["dm"]]), "pass")
   })
 })
 
