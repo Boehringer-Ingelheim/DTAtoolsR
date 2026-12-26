@@ -639,7 +639,7 @@ test_that("a union or a query whose converted copy was cleaned up fails its own 
 
   ds <- check(ds, persist = FALSE, quiet = TRUE)
   found <- messages(ds, as_tibble = FALSE)
-  expect_identical(sum(grepl("dta_transcode_.*' not found", found$message)), 2L)
+  expect_identical(sum(grepl("the converted copy of file '.*/b[.]csv' it was built over is gone", found$message)), 2L)
   expect_identical(sum(found$rule_id == "age_range"), 1L)
   expect_error(export_of(ds), class = "dta_delivery_changed")
 })

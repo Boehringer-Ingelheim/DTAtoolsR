@@ -92,6 +92,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- `check()` opens a streamed delivery again when its file was replaced after
+  `load_file()`. The column names were those of the header the file had when it
+  was loaded, so a file delivered again with two columns swapped, or one
+  renamed, was read under the old names and could pass. A file that can no
+  longer be opened fails its table with the reason. A query over a streamed
+  table, and a union of streamed tables, cannot follow a changed header; the
+  table fails and the message says how to build it again. A union is refused
+  when any opening of one of its files in the R session had another header.
+- `check(dta, datasets = )` no longer reports "All datasets are valid" with
+  `last_validation_ok = TRUE` while another dataset of the object has a failure
+  on record. That failure counts, and the console names the dataset. A verdict
+  outdated since makes the run "INCOMPLETE". Datasets that were never checked
+  are counted in the closing line, which then speaks of the checked datasets
+  only.
+- `results()`, `validation_status()` and the HTML report no longer show a pass
+  for a table, a file or a specification that was changed after the check. The
+  status is `"outdated"`, without a verdict or counts; the report shows it as
+  pending with a note, and marks the changed input. Labels and descriptions
+  are not checked, so a change to them no longer has a table validated again.
+- `validation_status()` and `results()` of a file dataset list a file, a
+  required entry or a file count that was not checked yet as `not_validated`.
+  A file added after a passed check was not mentioned, and the report showed no
+  pending target.
+- A dataset whose file entries are all optional (`min_number_of_files: 0`) and
+  for which nothing was delivered no longer makes the run "INCOMPLETE". The
+  console says that nothing was delivered and that it is optional.
+- A dataset written with `saveRDS()` no longer carries what the package remembers
+  during a session, such as the paths of converted files. This happened when the
+  package was installed with source references (`R_KEEP_PKG_SOURCE=yes`).
+- `check()` on a streamed table restored with `readRDS()` stops with the class
+  `dta_table_detached` and says to load the file again, where it ended in
+  Arrow's "external pointer" error. `inspect()` and `write_table_to_file()` do
+  the same, for a table in memory as well. `results()` and the report keep
+  working.
+- A larger `max_errors` takes effect on an unchanged table whose detail the
+  previous check had cut. The table was skipped, so the detail stayed cut
+  unless `force = TRUE` was given.
 - A constraint of a specification is no longer dropped or altered on its way
   through another format or an editor:
   - The YAML the app shows for a document or a dataset, and a dataset written out
@@ -244,7 +281,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - `check()` of a query over a streamed file that had been removed, or whose
   converted copy had been cleaned up, aborted with an Arrow error; the table now
-  fails and names the file, as a streamed table does. A query over, or a union
+  fails and names the delivered file, also where only its converted copy is
+  gone. A query over, or a union
   of, deliveries in another encoding of which one had changed was judged on the
   converted copy of the old file; it now fails. Load that file again and build
   the query or union from the new table.
