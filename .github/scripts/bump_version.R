@@ -482,8 +482,13 @@ main <- function() {
   }
 
   v <- trimws(args[[1L]])
-  if (!grepl("^[0-9]+\\.[0-9]+\\.[0-9]+$", v)) {
-    fail("'%s' is not a valid version. Expected x.y.z (no leading 'v').", v)
+  # A leading zero would be written as typed, and R reads 01.2.3 as 1.2.3.
+  if (!grepl("^(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}$", v)) {
+    fail("'%s' is not a valid version. Expected x.y.z (no leading 'v', no leading zeros).", v)
+  }
+  current <- description_version()
+  if (numeric_version(v) < numeric_version(current)) {
+    fail("'%s' is lower than the current version %s; nothing was changed.", v, current)
   }
   bump(v)
 }
