@@ -11,16 +11,22 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    name: probe ${{ matrix.ref }}
-    timeout-minutes: 90
+    name: probe ${{ matrix.part }} ${{ matrix.ref }}
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
-        ref: [6b891f7c443eec135d6f7f941b682b01944b49d5, addd61bc4f1ddcf9a63754e87cac944b65167526]
+        include:
+          - {ref: addd61bc4f1ddcf9a63754e87cac944b65167526, part: all, filter: ""}
+          - {ref: 6b891f7c443eec135d6f7f941b682b01944b49d5, part: all, filter: ""}
+          - {ref: addd61bc4f1ddcf9a63754e87cac944b65167526, part: late, filter: "^(s[^h]|[t-w])"}
+          - {ref: addd61bc4f1ddcf9a63754e87cac944b65167526, part: shiny, filter: "^shiny"}
+          - {ref: addd61bc4f1ddcf9a63754e87cac944b65167526, part: early, filter: "^[A-Za-r]"}
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
       NOT_CRAN: true
+      PROBE_FILTER: ${{ matrix.filter }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -59,8 +65,31 @@ jobs:
             start_test = function(context, test) say("PROBE TEST ", figures(), " ", test),
             add_result = function(context, test, result) if (inherits(result, c("expectation_failure", "expectation_error"))) say("PROBE BAD ", substr(conditionMessage(result), 1, 500))
           ))
-          test_check("DTAtools", reporter = MultiReporter$new(reporters = list(CheckReporter$new(), Figures$new())))
+          withCallingHandlers(test_check("DTAtools", filter = if (nzchar(Sys.getenv("PROBE_FILTER"))) Sys.getenv("PROBE_FILTER"), reporter = MultiReporter$new(reporters = list(CheckReporter$new(), Figures$new()))),
+            interrupt = function(e) {
+              calls <- sys.calls()
+              say("PROBE STACK ", length(calls), " calls")
+              for (i in unique(c(head(seq_along(calls), 5), tail(seq_along(calls), 60)))) say("PROBE STACK ", i, ": ", substr(paste(deparse(calls[[i]], nlines = 2), collapse = " "), 1, 200))
+              quit(status = 9)
+            })
           say("PROBE END ", figures())
           R
           ( while sleep 15; do echo "PROBE TICK $(date +%T) $(free -m | awk 'NR==2{print "used="$3" avail="$7} NR==3{print "swap="$3}' | tr '\n' ' ') procs=$(ps -e | wc -l) top: $(ps -eo rss,comm --sort=-rss | awk 'NR>1&&NR<5{printf "%s %dMB; ",$2,$1/1024}')"; done ) &
-          stdbuf -oL -eL Rscript testthat.R 2>&1
+          sudo apt-get install -y gdb > /dev/null 2>&1 || true
+          set +e +o pipefail
+          stdbuf -oL -eL Rscript testthat.R > run.log 2>&1 &
+          tail -n +1 -F run.log &
+          since=$(date +%s); last=""
+          while sleep 3; do
+            pid=$(pgrep -f 'file=testthat.R' | head -1); [ -z "$pid" ] && break
+            now=$(grep -a 'PROBE TEST' run.log | tail -1); [ "$now" != "$last" ] && { last="$now"; since=$(date +%s); }
+            avail=$(free -m | awk 'NR==2{print $7}'); age=$(( $(date +%s) - since ))
+            if [ "$avail" -lt 5000 ] || [ "$age" -gt 300 ]; then
+              echo "PROBE STOP avail=$avail age=$age last=$last"
+              ps -eo pid,ppid,rss,etimes,stat,args --sort=-rss | cut -c1-200 | head -15
+              ls /proc/$pid/fd | wc -l; grep -a 'Threads\|VmRSS\|VmSwap' /proc/$pid/status
+              sudo timeout 60 gdb -p "$pid" -batch -ex 'bt 60' 2>/dev/null | grep '^#' | cut -c1-200
+              kill -INT "$pid"; sleep 25; kill -9 "$pid" 2>/dev/null; sleep 3; exit 9
+            fi
+          done
+          sleep 5; tail -n 40 run.log
