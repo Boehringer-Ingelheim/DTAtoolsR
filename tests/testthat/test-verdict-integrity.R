@@ -672,16 +672,28 @@ test_that("a delivery changed after load_file() never keeps its pass, and takes 
       )
       expect_true(identical(again, "detached") || isFALSE(again), label = case)
 
-      # A union over the same files: refused, or failed for the changed one.
-      said <- tryCatch(
-        {
-          judged <- vi_check(union)
-          expect_false(validation_status(judged)$ok, label = case)
-          messages(judged)$message
-        },
-        dta_dataset_not_counted = function(e) NULL
-      )
-      if (!is.null(said)) expect_match(said, "a.csv", fixed = TRUE, label = case)
+      # A union over the same files fails its table and names the delivery,
+      # except that a UTF-8 one under an unchanged header is only refused, as an
+      # unchanged one is. Opening `a` again above replaced the converted copy of
+      # a latin1 file wherever it could still be converted.
+      if (encoding == "UTF-8" && change == "shortened, DOSE now 60") {
+        vi_uncounted(union)
+      } else {
+        judged <- vi_check(union)
+        expect_false(validation_status(judged)$ok, label = case)
+        said <- messages(judged)$message
+        expect_match(said, a, fixed = TRUE, label = case)
+        expect_match(said,
+          if (change == "deleted") {
+            "not found"
+          } else if (encoding == "latin1" && !endsWith(a, ".gz")) {
+            "converted copy"
+          } else {
+            "changed after it was loaded"
+          },
+          fixed = TRUE, label = case
+        )
+      }
     }
   }
 })
@@ -708,4 +720,50 @@ test_that("a streamed matrix delivered again fails its table or is judged on wha
     ds <- vi_check(ds)
     expect_false(validation_status(ds)$ok)
   }
+})
+
+vi_matrix <- function(encoding = "UTF-8") {
+  spec <- dta_dataset_from_list(list(
+    id = "m", type = "matrix",
+    files = list(filename = "m.csv", type = "csv"),
+    row_labels = list(list(id = "ID", type = "SAS Char", header = "")),
+    matrix = list(cells = list(type = "SAS Int", nullable = FALSE))
+  ))
+  spec@files <- list(DTAFileCSV(filename = "m.csv", encoding = encoding))
+  spec
+}
+
+test_that("a matrix table held by a plain dataset, or queried, fails once its labels moved", {
+  held <- function(table) {
+    DTADataSetTabular(
+      id = "p",
+      specs = vi_specs(
+        DTAColumnSpec(id = "ID", type = "SAS Char"),
+        DTAColumnSpec(id = "S1", type = "SAS Int"),
+        DTAColumnSpec(id = "S2", type = "SAS Int")
+      ),
+      tables = list(t = table)
+    )
+  }
+  csv <- file.path(withr::local_tempdir(), "m.csv")
+  for (take in list(identity, function(table) dplyr::filter(table, ID != "zz"))) {
+    writeLines(c(",S1,S2", "r1,1,2"), csv)
+    ds <- held(take(load_file(vi_matrix(), csv, stream = "always", name = "tbl")@tables[[1]]))
+    writeLines(c(",S2,S1", "r1,1,2"), csv)
+    ds <- vi_check(ds)
+    expect_false(validation_status(ds)$ok)
+    expect_match(messages(ds)$message, "m[.]csv' changed after it was loaded; load it again")
+  }
+})
+
+test_that("a converted delivery that cannot be opened again is named, not its copy", {
+  csv <- file.path(withr::local_tempdir(), "m.csv")
+  writeLines(c(",S1,S2", "r1,1,2"), csv)
+  ds <- load_file(vi_matrix("latin1"), csv, stream = "always", name = "tbl")
+  writeLines(c(",S1,S2", "r1,1,2,3"), csv)
+  ds <- vi_check(ds)
+  expect_false(validation_status(ds)$ok)
+  expect_match(messages(ds)$message, "cannot be opened again")
+  expect_match(messages(ds)$message, "m.csv", fixed = TRUE)
+  expect_no_match(messages(ds)$message, "dta_transcode")
 })

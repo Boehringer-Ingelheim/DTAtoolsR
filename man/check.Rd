@@ -185,9 +185,10 @@ A lazily held table is checked when DTAtools opened it (\code{load_file()},
 Arrow IPC or data in memory. A scan of a delimited or JSON file opened with
 \pkg{arrow} directly is refused with \code{dta_dataset_not_counted}: a
 partial read of it cannot be told from a complete one. So is a query over a
-scan of such a file, or a union of such scans, over loaded files too; where a
-file in it is gone or has another header by then, that table fails instead,
-with a message that names the file. An \code{arrow::RecordBatchReader} cannot
+scan of such a file, or a union of such scans, over loaded files too. Where a
+file in it is gone, can no longer be opened or has another header by then, or
+is in another encoding and was changed, that table fails instead, with a
+message that names the file. An \code{arrow::RecordBatchReader} cannot
 be told apart, so what it delivers is checked as it comes.
 
 \describe{

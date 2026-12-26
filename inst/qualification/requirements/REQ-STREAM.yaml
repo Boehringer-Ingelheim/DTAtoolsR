@@ -483,9 +483,10 @@ requirements:
       shall judge the file under the header it has now. A file that cannot be
       opened again shall fail the table with a message that says so. A query
       over a streamed table, and a union (arrow::open_dataset() over streamed
-      tables), is not judged (REQ-STREAM-033); where a file in it has another
-      header now than when it was opened in the R session, the table shall fail
-      with a message that names the file.
+      tables), is not judged (REQ-STREAM-033). Where a file in it can no longer
+      be opened or has another header than when it was opened in the R session,
+      or is in another encoding and was changed, the table shall fail with a
+      message that names the file.
     risk: high
     category: integrity
     covers: [check, load_file]
@@ -525,8 +526,8 @@ requirements:
       lazy table that scans a text file DTAtools did not open, such as an
       arrow::open_dataset() of the caller's own or a query over a loaded file,
       and shall judge a lazy table over Parquet files. Where a file of such a
-      query or union is gone or has another header, the table fails instead
-      (REQ-STREAM-030).
+      query or union is gone or REQ-STREAM-030 applies to it, the table fails
+      instead.
     risk: high
     category: integrity
     covers: [check, load_file]

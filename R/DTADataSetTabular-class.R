@@ -1488,7 +1488,10 @@ dta_header_moved <- function(opening) {
     names(do.call(dta_open_normalized_dataset, read$args)$schema),
     error = function(e) NULL
   )
-  !identical(now, opening$header)
+  # The names of a matrix are those supplied when it was loaded, so its header
+  # line is compared too.
+  !identical(now, opening$header) ||
+    (!is.null(read$header) && !dta_same_header(read$header, read$args))
 }
 
 # The delivered files a query or a union may read under a header they no longer
@@ -2400,6 +2403,11 @@ S7::method(check, DTADataSetTabular) <- function(
     # is this table's failure, reported exactly as an absent file is, and never
     # an abort: check(DTA) runs its datasets unguarded.
     table_structure <- dta_table_structure(x, table_name, current_table)
+    # Only a matrix whose header changed stays on its old opening. Held as a
+    # plain table it has no header finding to fail with.
+    read <- attr(current_table, dta_dataset_read_key, exact = TRUE)
+    stale <- !is.null(read) && file.exists(read$path) &&
+      !identical(dta_source_fingerprint(read$path), read$fingerprint)
 
     failure_message <- if (length(absent_files) > 0) {
       sprintf(
@@ -2419,12 +2427,17 @@ S7::method(check, DTADataSetTabular) <- function(
         "Table '%s' cannot be read: file '%s' changed after it was loaded; load it again.",
         table_name, outdated_files[[1]]
       )
-    } else if (!is.null(table_structure$failure) || is.null(reopen_failure)) {
+    } else if (!is.null(table_structure$failure)) {
       table_structure$failure
-    } else {
+    } else if (!is.null(reopen_failure)) {
       sprintf(
         "Table '%s' cannot be read: its file changed after it was loaded and cannot be opened again: %s",
         table_name, reopen_failure
+      )
+    } else if (stale) {
+      sprintf(
+        "Table '%s' cannot be read: file '%s' changed after it was loaded; load it again.",
+        table_name, read$source
       )
     }
 

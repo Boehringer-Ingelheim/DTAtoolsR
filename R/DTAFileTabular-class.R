@@ -2046,9 +2046,19 @@ dta_open_normalized_dataset <- function(
 
   # Arrow reads the first block here to infer the schema, so bytes that are not
   # valid UTF-8 in it are met now and not by the scan.
-  dataset <- dta_with_read_refusals(
-    do.call(arrow::open_delim_dataset, open_args),
-    path = source_path
+  dataset <- withCallingHandlers(
+    dta_with_read_refusals(
+      do.call(arrow::open_delim_dataset, open_args),
+      path = source_path
+    ),
+    error = function(e) {
+      # Arrow names the file it opened, which may be the converted copy.
+      reason <- conditionMessage(e)
+      if (input$transcoded && grepl(basename(input$path), reason, fixed = TRUE, useBytes = TRUE)) {
+        reason <- gsub(paste0("[^'\"]*", basename(input$path)), source_path, reason, useBytes = TRUE)
+        cli::cli_abort("{reason}", call = NULL)
+      }
+    }
   )
 
   # What a complete read of it gives: see dta_expected_rows().

@@ -153,8 +153,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   renamed, was read under the old names and could pass. A file that can no
   longer be opened fails its table with the reason, and a matrix whose header
   changed fails and has to be loaded again. A query over a streamed table, and a
-  union of streamed tables, is not judged (see `dta_dataset_not_counted`); where
-  a file in it has another header by then, its table fails and names the file.
+  union of streamed tables, is not judged: `check()` stops with
+  `dta_dataset_not_counted`. Where a file in it is gone, can no longer be opened
+  or has another header, or is in another encoding and was changed, its table
+  fails instead and names the file.
   An export of a file changed and not yet checked again is refused
   (`dta_delivery_changed`); of a file in another encoding it wrote the old
   rows.
