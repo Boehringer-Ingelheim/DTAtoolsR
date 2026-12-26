@@ -875,6 +875,21 @@ test_that("OQ-RULE-073 | a 64-bit integer is compared with a number exactly, in 
     2^60,
     ranged("1.152921504606847e+18")@rules[[1]]@max
   )
+  # The smallest double above 0 is 2^-1074, about 4.94e-324.
+  qa_check("a JSON bound that would be read as 0 is refused", inherits(ranged("1e-400"), "dta_spec_number_inexact"))
+  # 1234567 + 2^-20 is a double, and its 15 digits are those of another.
+  mixed <- column("SAS Num", ', "values": [1234567.00000095367431640625, 9007199254740994]')
+  qa_check(
+    "a fraction listed beside an integer past 2^53 keeps its digits",
+    identical(mixed@columns$V@values, c(1234567 + 2^-20, 2^53 + 2))
+  )
+  # A missing cell of 64 bits is taken as a missing number is.
+  missing <- function(members) dta_condition_mask("A", "in", members, bit64::NA_integer64_)
+  qa_step(
+    "an NA among numbers selects a missing 64-bit integer, beside text it does not",
+    c(TRUE, FALSE),
+    c(missing(list(5, NA)), missing(list("a", NA)))
+  )
 
   # 64-bit data against a fractional bound and a codelist of doubles.
   specs <- DTAColumnSpecCollection(columns = list(

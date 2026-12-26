@@ -641,7 +641,10 @@ dta_warn_numeric_values_on_text_column <- function(spec, written) {
 #' exponent in more than 15 significant digits (17 from 2^63 on) that differ
 #' from the double's, unless they are the double's own 17 digits (which
 #' [write_columns_to_json()] writes beside a number near the largest double);
-#' and one too large for a double.
+#' one too large for a double, and one that is not zero but would be read as 0.
+#' A text in which not every number can be checked, because a string or comment
+#' in it is millions of characters long, is refused with class
+#' `dta_spec_number_unchecked`.
 #' @importFrom jsonlite parse_json
 #' @export
 #' @param file Character. Path to the JSON file containing specifications. An
@@ -664,11 +667,45 @@ import_specs_from_json <- function(file) {
   json <- jsonlite::parse_json(text, bigint_as_char = TRUE)
   dta_refuse_rounded_json(text)
   dta_check_specs_keys(json, "JSON")
+  columns <- json[["columns"]]
+  if (is.list(columns)) {
+    columns <- Map(dta_json_numbers, columns, jsonlite::parse_json(text)[["columns"]])
+  }
   rules <- json[["rules"]]
   if (is.list(rules)) {
     rules <- dta_json_open_sides(lapply(rules, dta_json_bounds))
   }
-  specs_from_list(json[["columns"]], rules)
+  specs_from_list(columns, rules)
+}
+
+# bigint_as_char makes text of an integer past 2^53, and c() then writes every
+# other number of its list as text too, with 15 digits. So in a list that also
+# holds numbers, such integers are numbers again where a double holds all of
+# them. A text column keeps them: it compares what was written. `plain` is the
+# same column read without bigint_as_char, where a quoted integer is still text
+# and a bare one is not.
+dta_json_numbers <- function(column, plain) {
+  family <- tryCatch(
+    dta_type_family(DTAColumnSpecStructureFactory(column[["type"]], column[["format"]])),
+    error = function(e) NA_character_
+  )
+  if (identical(family, "text")) {
+    return(column)
+  }
+  for (key in intersect(c("values", "examples"), names(column))) {
+    values <- column[[key]]
+    if (is.list(values) && any(vapply(values, is.numeric, logical(1)))) {
+      text <- vapply(values, is.character, logical(1))
+      held <- unlist(Map(
+        function(v, n) is.character(v) && is.numeric(n) && identical(sprintf("%.0f", n), v),
+        values, plain[[key]]
+      ))
+      if (identical(unname(held), unname(text))) {
+        column[[key]][text] <- plain[[key]][text]
+      }
+    }
+  }
+  column
 }
 
 # JSON has no infinity, so write_columns_to_json() writes the open side of a range
@@ -732,9 +769,14 @@ dta_member_probes <- function(members, spec) {
   text <- unlist(lapply(members, function(m) if (is.numeric(m)) dta_numeric_text(m) else as.character(m)))
   text <- unique(c(NA, "NA", "TRUE", "FALSE", text))
   time <- function(format) as.POSIXct(text, format = format, tz = "UTC")
+  number <- c(suppressWarnings(as.numeric(text)), 0, 1)
+  # A cell of 2^53 or more has the rule refused beside some operands: such cells
+  # are a probe of their own, or one refusal would hide what the others select.
+  big <- is.finite(number) & abs(number) >= 2^53
   probes <- list(
     text = text,
-    number = c(suppressWarnings(as.numeric(text)), 0, 1),
+    number = number[!big],
+    big = number[big],
     logical = c(NA, TRUE, FALSE),
     date = as.Date(text, format = "%Y-%m-%d"),
     datetime = c(time("%Y-%m-%d %H:%M:%S"), time("%Y-%m-%dT%H:%M:%S"), time("%Y-%m-%d")),
@@ -748,7 +790,7 @@ dta_member_probes <- function(members, spec) {
     Num = ,
     numeric = ,
     Int = ,
-    integer = "number",
+    integer = c("number", "big"),
     logical = "logical",
     Date = "date",
     DateTime = ,
@@ -790,11 +832,20 @@ dta_json_text <- function(file) {
 # integer. The numbers are taken from the text itself, past strings and comments,
 # and one a double does not hold is refused.
 dta_refuse_rounded_json <- function(text) {
-  tokens <- regmatches(text, gregexpr(
-    "\"(?:[^\"\\\\]++|\\\\.)*+\"|//[^\n]*+|/\\*[\\s\\S]*?\\*/|-?[0-9][0-9.eE+-]*+",
-    text,
-    perl = TRUE, useBytes = TRUE
-  ))[[1]]
+  # A scan that hits PCRE's match limit only warns, and has seen part of the text.
+  tokens <- tryCatch(
+    regmatches(text, gregexpr(
+      "\"(?:[^\"\\\\]++|\\\\.)*+\"|//[^\n]*+|/\\*[\\s\\S]*?\\*/|-?[0-9][0-9.eE+-]*+",
+      text,
+      perl = TRUE, useBytes = TRUE
+    ))[[1]],
+    warning = function(w) {
+      cli::cli_abort(
+        "The numbers of the JSON text could not all be checked: a string or comment in it is too long.",
+        class = "dta_spec_number_unchecked"
+      )
+    }
+  )
   numbers <- grep("^[-0-9]", tokens, value = TRUE, useBytes = TRUE)
   # Plain digits within the 64-bit range arrive as written (bigint_as_char).
   int64 <- grepl("^-?[0-9]+$", numbers) & !is.na(suppressWarnings(bit64::as.integer64(numbers)))
@@ -804,7 +855,8 @@ dta_refuse_rounded_json <- function(text) {
     grepl("^-?[0-9]+([.]0*)?$", numbers),
     sub("[.].*", "", numbers) != sprintf("%.0f", double),
     # beside a number near the largest double the writer uses all 17 digits
-    is.infinite(double) | (dta_inexact_whole(numbers) & numbers != sprintf("%.17g", double))
+    is.infinite(double) | (dta_inexact_whole(numbers) & numbers != sprintf("%.17g", double)) |
+      (double == 0 & grepl("^[^eE]*[1-9]", numbers))
   )
   if (any(rounded)) {
     cli::cli_abort(

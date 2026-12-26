@@ -438,3 +438,136 @@ test_that("a JSON rules entry that is no list is named as such", {
   text <- '{"columns": [{"id": "V", "type": "SAS Num"}], "rules": ["x"]}'
   expect_error(import_specs_from_json(text), "must be an object")
 })
+
+# 1234567 + 2^-20 is a double whose 15-digit text, 1234567.00000095, is another.
+fraction <- 1234567 + 2^-20
+
+test_that("a JSON list keeps a fraction's digits beside an integer past 2^53", {
+  json <- withr::local_tempfile(fileext = ".json")
+  load <- function(type, key = "values", big = "9007199254740994") {
+    writeLines(paste0(
+      '{"columns": [{"id": "V", ', type, '"', key, '": [1234567.00000095367431640625, ', big, "]}]}"
+    ), json)
+    suppressWarnings(import_specs_from_json(json))
+  }
+  for (type in c('"type": "SAS Num", ', "")) {
+    for (key in c("values", "examples")) {
+      read <- S7::prop(load(type, key)@columns$V, key)
+      expect_identical(read, c(fraction, 2^53 + 2), info = paste(type, key))
+    }
+  }
+  specs <- load('"type": "SAS Num", ')
+  errors <- function(cell) validate_table_detailed(specs, data.frame(V = cell), verbose = FALSE)$n_columnspec_errors
+  expect_equal(errors(fraction), 0)
+  expect_equal(errors(1234567 + 95e-8), 1)
+
+  # A text column compares what was written, and quoted digits are text.
+  expect_identical(load('"type": "SAS Char", ')@columns$V@values[[2]], "9007199254740994")
+  expect_identical(load("", big = '"9007199254740994"')@columns$V@values[[2]], "9007199254740994")
+})
+
+test_that("a list of numbers past 2^53 applies to the same rows after JSON", {
+  # The largest double makes the writer use 17 digits, and 2^53 + 2 plain ones.
+  specs <- DTAColumnSpecCollection(
+    columns = list(V = DTAColumnSpec(id = "V", type = "SAS Num", values = c(fraction, 2^53 + 2))),
+    rules = list(DTARuleColRange(id = "r", columns = "V", min = 0, max = .Machine$double.xmax))
+  )
+  json <- withr::local_tempfile(fileext = ".json")
+  suppressMessages(write_columns_to_json(specs, json))
+  back <- suppressWarnings(import_specs_from_json(json))
+  expect_identical(back@columns$V@values, c(fraction, 2^53 + 2))
+  for (read in list(specs, back)) {
+    found <- validate_table_detailed(read, data.frame(V = c(fraction, 2^53 + 2, 1234567)), verbose = FALSE)
+    expect_equal(found$n_columnspec_errors, 1)
+  }
+})
+
+# IF B is "y" THEN A is (not) in the list. `members` as YAML writes them.
+listed <- function(members, op = "in", type = "") {
+  yaml <- withr::local_tempfile(fileext = ".yaml")
+  writeLines(c(
+    "columns:", paste0("  - {id: A, nullable: true", type, "}"), "  - {id: B, type: SAS Char, nullable: true}",
+    "rules:", "  - id: r", "    type: col_condition", "    condition: {B: {equals: 'y'}}",
+    paste0("    then: {A: {", op, ": [", members, "]}}")
+  ), yaml)
+  suppressWarnings(import_specs_from_yaml(yaml))
+}
+rule_errors <- function(specs, cell) {
+  validate_table_detailed(specs, data.frame(A = cell, B = "y"), verbose = FALSE)$n_rule_errors
+}
+after_json <- function(specs) {
+  json <- withr::local_tempfile(fileext = ".json")
+  suppressMessages(write_columns_to_json(specs, json))
+  suppressWarnings(import_specs_from_json(json))
+}
+
+test_that("a JSON export does not lose an NA beside a number past 2^53", {
+  # The list holds a missing value: neither form of the file selects what
+  # this does on every column, so none is written.
+  for (big in c("'9007199254740993'", "'9.007199254740993e15'")) {
+    specs <- listed(paste0(big, ", .na"), "not_in")
+    expect_equal(rule_errors(specs, NA_real_), 1, info = big)
+    expect_equal(rule_errors(specs, 7), 0, info = big)
+    expect_error(after_json(specs), class = "dta_json_export_error", info = big)
+  }
+  # On a numeric column it is null.
+  specs <- listed("9007199254740994.0, .na", "not_in", ", type: SAS Num")
+  back <- after_json(specs)
+  for (read in list(specs, back)) {
+    expect_equal(rule_errors(read, NA_real_), 1)
+    expect_equal(rule_errors(read, 7), 0)
+  }
+})
+
+test_that("an NA beside text selects no missing 64-bit integer, as no missing number", {
+  for (type in c("", ", type: SAS Char")) {
+    specs <- listed("'a', .na", type = type)
+    for (read in list(specs, after_json(specs))) {
+      for (cell in list(bit64::NA_integer64_, NA_real_)) {
+        expect_equal(rule_errors(read, cell), 1, info = paste(type, class(cell)))
+      }
+    }
+  }
+  # An NA alone in a list is no number either. YAML reads `[.na]` as a vector,
+  # whose NA is a missing value.
+  alone <- function(members) dta_condition_mask("A", "in", members, bit64::NA_integer64_)
+  expect_identical(c(alone(list(NA)), alone(NA)), c(FALSE, TRUE))
+  expect_equal(rule_errors(listed(".na"), NA_real_), rule_errors(listed(".na"), bit64::NA_integer64_))
+  # Among numbers only, and written `~`, it is a missing value.
+  for (members in c("5, .na", "'a', ~")) {
+    expect_equal(rule_errors(listed(members), bit64::NA_integer64_), 0, info = members)
+  }
+})
+
+test_that("a non-zero JSON number that would be read as 0 is refused", {
+  load <- function(value) {
+    text <- paste0('{"columns": [{"id": "V", "type": "SAS Num", "values": [', value, "]}]}")
+    suppressWarnings(import_specs_from_json(text))@columns$V@values
+  }
+  # The smallest double above 0 is 2^-1074, about 4.94e-324.
+  for (value in c("1e-400", "2e-324", "-1e-400")) {
+    expect_error(load(value), class = "dta_spec_number_inexact", info = value)
+  }
+  for (value in c("0", "-0.0", "0e5", "0.000")) {
+    expect_true(load(value) == 0, info = value)
+  }
+  expect_identical(load("4.9e-324"), 2^-1074)
+  # 2^64, spelt with more zeros than a double keeps digits.
+  expect_identical(load("1.844674407370955161600e19"), 2^64)
+})
+
+test_that("a JSON text whose numbers cannot all be checked is not accepted", {
+  # PCRE gives up on a string with millions of escapes. Where it does not, the
+  # number behind it is found.
+  text <- paste0('["', strrep("\\n", 6e6), '", 9007199254740995.0]')
+  refused <- tryCatch(dta_refuse_rounded_json(text), error = identity)
+  expect_true(inherits(refused, c("dta_spec_number_unchecked", "dta_spec_number_inexact")))
+})
+
+test_that("a rule without an id is named as such", {
+  for (rules in c("[{}]", "[[]]", '[{"type": "col_range"}]')) {
+    text <- paste0('{"columns": [{"id": "V", "type": "SAS Num"}], "rules": ', rules, "}")
+    expect_error(import_specs_from_json(text), class = "dta_rule_no_id", info = rules)
+  }
+  expect_error(DTARuleFactory(type = "col_range"), class = "dta_rule_no_id")
+})

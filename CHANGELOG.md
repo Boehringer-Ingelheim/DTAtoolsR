@@ -141,9 +141,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   written, not as its neighbour, and a range bound that a double does not
   hold is refused. A JSON number that had to be rounded is refused too
   (`dta_spec_number_inexact`): one past the 64-bit range or written with `.0`
-  that a double does not hold, and one too large for a double. So a maximum of
-  `12345678901234569001` no longer passes `12345678901234569216`, and `1e400`
-  is no longer read as infinity. A specification holding such a 64-bit integer is not written
+  that a double does not hold, one too large for a double, and one that is not
+  zero but would be read as 0. So a maximum of `12345678901234569001` no longer
+  passes `12345678901234569216`, `1e400` is no longer read as infinity, nor
+  `1e-400` as 0. A rule without an `id` is refused by name
+  (`dta_rule_no_id`), not with R's missing-argument error. A specification
+  holding such a 64-bit integer is not written
   to YAML or JSON (`dta_spec_number_not_writable`), where it came out as
   another number. `bit64` is now imported.
 - A constraint of a specification is no longer dropped or altered on its way

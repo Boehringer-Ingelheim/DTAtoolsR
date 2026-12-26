@@ -531,6 +531,12 @@ dta_equality_bound <- function(x, value) {
   # The operand as written too: past 2^63 it is no 64-bit integer.
   dta_refuse_rounded_cells(x, c(as.list(value), exact))
   if (inherits(x, "integer64") || dta_holds_int64(exact)) {
+    # As against a double: an NA of a list is a missing value among numbers
+    # only, and otherwise the text "NA".
+    given <- Filter(function(v) !is.na(v), exact)
+    if (is.list(value) && !(length(given) > 0L && all(vapply(given, mode, "") == "numeric"))) {
+      exact <- lapply(exact, function(v) if (is.logical(v) && isTRUE(is.na(v))) "NA" else v)
+    }
     return(if (length(exact) == 1L) exact[[1L]] else exact)
   }
   # A list is judged member by member: unlist() would coerce the numbers in

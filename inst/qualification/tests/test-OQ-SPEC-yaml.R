@@ -1369,6 +1369,10 @@ test_that("OQ-SPEC-075 | an unknown or repeated top-level key of a specification
   )
   qa_step("a list of 5 and a logical NA selects a missing number", FALSE, valid_number(untyped, NA_real_))
   qa_check("on a column without a type JSON refuses it", inherits(sy_cond(through(untyped)), "dta_json_export_error"))
+  # A number past 2^53 in the list does not hide what the NA selects.
+  huge <- untyped
+  huge@rules[[1]]@condition <- list(A = list(not_in = list("9007199254740993", NA)))
+  qa_check("also beside 2^53 + 1", inherits(sy_cond(through(huge)), "dta_json_export_error"))
 
   twice <- list(A = list(less = 5), A = list(greater = 4))
   refusal <- sy_cond(DTARuleColCondition(id = "r", condition = list(A = list(greater = 0)), then = twice))

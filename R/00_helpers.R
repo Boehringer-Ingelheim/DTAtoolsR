@@ -1467,7 +1467,7 @@ dta_inexact_whole <- function(v) {
     }
     digits <- sub("0+$", "", sub("^0+", "", sub(".", "", sub("[eE].*", "", text), fixed = TRUE)))
     if (abs(number) >= 2^63) {
-      return(nchar(digits) > 17L)
+      return(nchar(digits) > 17L && digits != sub("0+$", "", held))
     }
     nchar(digits) > 15L && digits != sub("0+$", "", held)
   }, logical(1), USE.NAMES = FALSE)
