@@ -449,12 +449,26 @@ test_that("a changed file in another encoding is not exported from its converted
     if (copy_removed) unlink(ds@tables[[1L]]$files)
     writeBin(charToRaw("ID,V\nB1,x\nB2,y\n"), path)
     out <- file.path(dirname(path), "out.tsv")
-    expect_error(
+    err <- expect_error(
       write_table_to_file(ds, names(ds@tables)[[1L]], out, quiet = TRUE),
       class = "dta_delivery_changed"
     )
+    # Its own class, not one it only hangs below.
+    expect_s3_class(err, "dta_delivery_changed")
     expect_false(file.exists(out))
   }
+})
+
+test_that("a removed file in another encoding is not exported from its converted copy", {
+  path <- csp_file("l.csv", "ID,V\nA1,\xe4lt\n")
+  ds <- csp_load(path, c("ID", "V"), "always", "latin1")
+  unlink(path)
+  out <- file.path(dirname(path), "out.tsv")
+  expect_error(
+    write_table_to_file(ds, names(ds@tables)[[1L]], out, quiet = TRUE),
+    class = "dta_file_not_found"
+  )
+  expect_false(file.exists(out))
 })
 
 test_that("the UTF-8 code page number with a byte order mark is read as UTF-8", {
@@ -517,11 +531,29 @@ test_that("a fault in the first line is also a header that cannot be read", {
   refusal <- function(bytes, stream) {
     tryCatch(csp_load(csp_file("h.csv", bytes), c("ID", "V"), stream), error = function(e) e)
   }
-  header <- list(c(as.raw(0), charToRaw("ID,V\nA1,x\n")), charToRaw("ID,\"V\"y\nA1,x\n"), charToRaw("ID,\"V\nA1,x\n"))
+  png <- as.raw(c(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d))
+  header <- list(
+    c(as.raw(0), charToRaw("ID,V\nA1,x\n")), png,
+    charToRaw("ID,\"V\"y\nA1,x\n"), charToRaw("\nID,\"V\"y\nA1,x\n"), charToRaw("ID,\"V\nA1,x\n")
+  )
   body <- list(c(charToRaw("ID,V\nA1,x"), as.raw(0), charToRaw("\n")), charToRaw("ID,V\nA1,\"x\"y\n"), charToRaw("ID,V\nA1,\"x\n"))
   for (stream in csp_routes) {
     for (bytes in header) expect_s3_class(refusal(bytes, stream), "dta_header_unreadable")
     for (bytes in body) expect_false(inherits(refusal(bytes, stream), "dta_header_unreadable"))
     for (bytes in body) expect_s3_class(refusal(bytes, stream), "error")
+    # A converted file is refused by the converter, with the same classes.
+    latin1 <- function(bytes) {
+      tryCatch(csp_load(csp_file("h.csv", bytes), c("ID", "V"), stream, "latin1"), error = function(e) e)
+    }
+    expect_s3_class(latin1(header[[1L]]), "dta_header_unreadable")
+    expect_s3_class(latin1(png), "dta_header_unreadable")
+    # A NUL behind the last line end, after a header of three bytes.
+    short <- c(charToRaw("ID\nA1"), as.raw(0))
+    for (e in list(refusal(short, stream), latin1(short))) {
+      expect_s3_class(e, "dta_nul_byte")
+      expect_false(inherits(e, "dta_header_unreadable"))
+    }
+    expect_s3_class(latin1(body[[1L]]), "dta_nul_byte")
+    expect_false(inherits(latin1(body[[1L]]), "dta_header_unreadable"))
   }
 })

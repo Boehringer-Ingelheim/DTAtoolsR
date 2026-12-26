@@ -341,7 +341,9 @@ dta_clean_column_names <- function(x) {
 #' @keywords internal
 dta_reader_parse_settings <- function(handler = NULL) {
   value <- if (!is.null(handler)) S7::prop(handler, "encoding")
-  list(encoding = if (length(value) != 1 || is.na(value)) "UTF-8" else as.character(value))
+  value <- if (length(value) != 1 || is.na(value)) "UTF-8" else as.character(value)
+  # One name for UTF-8 from here on: not every iconv() knows CP65001.
+  list(encoding = if (dta_encoding_is_utf8(value)) "UTF-8" else value)
 }
 
 #' @title Is This Encoding Already UTF-8?
@@ -995,7 +997,11 @@ dta_transcode_write_block <- function(bytes, output, encoding, path, offset) {
         "x" = "The first one is at byte {at}.",
         "i" = "A delimited file has no use for a NUL byte: this is usually a binary file, or a wide encoding declared as a narrow one."
       ),
-      class = "dta_nul_byte", path = path
+      class = c(
+        "dta_nul_byte",
+        if (dta_nul_in_header(path, offset + zero)) "dta_header_unreadable"
+      ),
+      path = path
     )
   }
 

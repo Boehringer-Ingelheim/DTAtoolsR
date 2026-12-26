@@ -50,7 +50,7 @@ dta_byte_source <- function(path) {
             "x" = "{conditionMessage(e)}",
             "i" = "Deliver the file again."
           ),
-          class = "dta_archive_truncated", path = path
+          class = "dta_archive_truncated", path = path, parent = e
         )
       })
     },
@@ -98,7 +98,7 @@ dta_scan_delim <- function(path, delim = ",", quote = "\"", blocks = integer(0),
   open <- FALSE
   after_quote <- NA_real_
   nul <- NA_real_
-  head_end <- NA_real_ # where the first line ends
+  head_end <- NA_real_ # where the first line that holds something ends
   cut <- logical(length(blocks))
   base <- 0 # position of the piece's first byte in the stream
 
@@ -199,12 +199,13 @@ dta_scan_delim <- function(path, delim = ",", quote = "\"", blocks = integer(0),
       if (length(inner)) mark_cuts(base + inner - 1, base, base + n)
     }
     ends <- nl[!is_in]
-    if (is.na(head_end) && length(ends)) head_end <<- base + ends[[1L]]
     # A line end closes a record unless the byte before it is a line end too.
     before <- ends - 1L
     before <- before[before > 0L]
     prev <- piece[before]
-    records <<- records + sum(!(prev == lf | prev == cr))
+    closed <- before[!(prev == lf | prev == cr)]
+    if (is.na(head_end) && length(closed)) head_end <<- base + closed[[1L]] + 1
+    records <<- records + length(closed)
     open <<- !length(ends) || ends[[length(ends)]] < n
   }
 
@@ -280,7 +281,8 @@ dta_block_candidates <- function() {
 dta_scan_file <- function(path, delim = ",", quote = "\"", source = path, blocks = dta_block_candidates()) {
   scan <- dta_scan_delim(path, delim = delim, quote = quote, blocks = blocks, source = source)
 
-  # A fault in the first line is also a header that cannot be read.
+  # A malformed quote in the first line is also a header that cannot be read;
+  # for a 0x00 byte see dta_nul_in_header().
   in_header <- function(at) {
     if (is.na(scan$head_end) || isTRUE(at <= scan$head_end)) "dta_header_unreadable"
   }
@@ -292,7 +294,7 @@ dta_scan_file <- function(path, delim = ",", quote = "\"", source = path, blocks
         "x" = "The first one is at byte {at}.",
         "i" = "This is usually a damaged or binary file, or a wide encoding declared as a narrow one."
       ),
-      class = c("dta_nul_byte", in_header(scan$nul)), path = source
+      class = c("dta_nul_byte", if (dta_nul_in_header(path, scan$nul)) "dta_header_unreadable"), path = source
     )
   }
   if (!is.na(scan$after_quote) || scan$unterminated) {
@@ -364,6 +366,25 @@ dta_parse_input <- function(source, encoding, delim = ",", quote = "\"", has_hea
   )
 }
 
+# Whether the 0x00 byte at `at` of `path` also says that the header cannot be
+# read: it is in the first line that holds something, or a control byte ahead
+# of it, which no text has, says that the file is binary. The first 64 KiB
+# are asked.
+dta_nul_in_header <- function(path, at) {
+  input <- dta_byte_source(path)
+  on.exit(input$close())
+  wanted <- min(at - 1, 65536)
+  before <- raw(0)
+  while (length(before) < wanted) {
+    got <- input$read(wanted - length(before))
+    if (!length(got)) break
+    before <- c(before, got)
+  }
+  ends <- which(before == as.raw(10L) | before == as.raw(13L))
+  held <- which(!(before == as.raw(10L) | before == as.raw(13L)))
+  !length(held) || !any(ends > held[[1L]]) || any(before %in% as.raw(c(1:8, 14:31)))
+}
+
 # The one way a lazy table is scanned, so that a test can end a scan early.
 dta_batch_reader <- function(x, ...) {
   arrow::Scanner$create(x, ...)$ToRecordBatchReader()
@@ -380,6 +401,14 @@ dta_expected_rows <- function(x) {
   read <- attr(x, dta_dataset_read_key, exact = TRUE)
   if (is.null(read)) {
     return(NULL)
+  }
+  # A converted copy would still be read when its delivery is gone.
+  if (!identical(read$source, read$path) && !file.exists(read$source)) {
+    delivered <- basename(read$source)
+    cli::cli_abort(
+      "{.file {delivered}} is not there any more; load the delivery again.",
+      class = "dta_file_not_found"
+    )
   }
   # A converted copy does not change with its delivery, which is asked too.
   outdated <- length(dta_outdated_copy_files(x)) > 0

@@ -581,7 +581,7 @@ requirements:
       that the column specification checks passed. The in-memory engine and
       the streaming engine shall report the same finding, once, whatever the
       batch size, and a missing column shall not hide it, including in a run
-      that stops at the missing column without reading a row.
+      that stops at the missing column without checking a row.
     risk: high
     category: functional
     covers: [check, validate_table, validation_status, messages]

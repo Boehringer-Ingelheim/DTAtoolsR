@@ -125,7 +125,7 @@ requirements:
     text: >
       on_missing_column = "scan" shall read the file and restate a required,
       absent column once per row scanned. on_missing_column = "stop" shall
-      report the same absence once, structurally, without reading a row, and
+      report the same absence once, structurally, without checking a row, and
       the result shall carry a structural_only attribute; the "scan" result
       shall carry none.
     risk: medium

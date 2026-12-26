@@ -356,7 +356,7 @@ test_that("OQ-STREAM-010 | on_missing_column scans and restates the absence per 
       1L, as.integer(stopped$n_columnspec_errors)
     )
     qa_step(
-      sprintf("and reads nothing, at %d row(s)", n),
+      sprintf("and checks no row, at %d row(s)", n),
       0L, as.integer(attr(stopped, "n_rows_scanned"))
     )
     qa_check(

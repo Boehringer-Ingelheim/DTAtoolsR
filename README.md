@@ -566,7 +566,7 @@ dta <- load_file(dta, 1, file = "transfer.csv", stream = "always")
 # Default: "never" below 512 MB on disk, "always" above it.
 dta <- load_file(dta, 1, file = "transfer.csv")
 
-dta <- check(dta, quiet = TRUE)   # same verdict either way (one exception below)
+dta <- check(dta, quiet = TRUE)   # same verdict either way
 ```
 
 Set the threshold, or the default itself, once per session:

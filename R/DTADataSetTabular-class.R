@@ -787,6 +787,10 @@ dta_with_gone_file_refusal <- function(expr, sources) {
   withCallingHandlers(
     expr,
     error = function(e) {
+      # A changed delivery is named as that, though its copy is gone as well.
+      if (inherits(e, "dta_delivery_changed")) {
+        return()
+      }
       gone <- tryCatch(
         lapply(sources, function(source) {
           info <- source$filesystem$GetFileInfo(source$files)

@@ -2157,7 +2157,8 @@ limitations:
       Rows are counted only for files DTAtools opens itself. A table or record
       batch reader the caller read with Arrow is judged as given. A lazy text
       dataset of the caller's own, a query over a loaded file and a union of
-      loaded files, which check() refuses, are still exported uncounted.
+      loaded files, which check() refuses, are still exported uncounted, and
+      exporting one before a check does not notice that its file changed.
       Arrow can end such a read early without an error. A Parquet cache
       written by cache_as_parquet() before this check may be short: write it
       again.

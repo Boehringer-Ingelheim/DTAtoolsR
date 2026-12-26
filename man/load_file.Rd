@@ -79,7 +79,7 @@ The \code{stream} argument decides how the file is held once loaded.
 reports import errors at load time -- but it needs the file to fit in
 memory, several times over once strings are materialised.}
 \item{\code{"always"}}{Keep the file lazy as an Arrow \code{Dataset}.
-Loading reads it once, to count its rows and check its quoting, without
+Loading reads it once (a matrix file twice), to count its rows and check its quoting, without
 holding it, and \code{\link{check}()} scans it in batches, so a file far
 larger than memory can be validated.}
 \item{\code{"auto"} (default)}{\code{"never"} for a file at or below
@@ -207,8 +207,9 @@ rows, repeated names) with \code{dta_header_unreadable}, which a \code{0x00}
 byte or a malformed quote in the first line carries as well; and a compressed
 archive that ends before its data does with \code{dta_archive_truncated}, by
 \code{load_file()} on both routes, and by \code{\link{check}()} when the file
-of a lazy table was delivered again cut short. Where Arrow refused the file, its
-message is the condition's \code{parent}. Match on the class, not on the
+of a lazy table was delivered again cut short. A header Arrow refused is
+quoted in the message, and a cut archive carries the reader's condition as
+\code{parent}. Match on the class, not on the
 message. A row of the wrong width further down a file is refused without a
 class of its own.
 }
