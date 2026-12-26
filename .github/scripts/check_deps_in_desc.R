@@ -1,8 +1,8 @@
 #!/usr/bin/env Rscript
 # Replacement for precommit's `deps-in-desc` hook.
 #
-# What it checks: every `pkg::fun()` / `pkg:::fun()` call under R/ names a
-# package declared in DESCRIPTION (Depends, Imports, or Suggests). That is
+# What it checks: every `pkg::fun()` / `pkg:::fun()` call under R/ and
+# inst/ names a package declared in DESCRIPTION (Depends, Imports, or Suggests). That is
 # the direction that has actually bitten this project -- code calling a
 # namespaced function from a package DESCRIPTION doesn't know about, which
 # breaks a fresh install or R CMD check on a machine that doesn't already
@@ -26,7 +26,6 @@
 # never mistaken for a real namespaced call -- R's own tokenizer marks only
 # the actual `::`/`:::` operator's left-hand side as SYMBOL_PACKAGE.
 
-r_dir <- "R"
 desc_path <- "DESCRIPTION"
 
 read_dcf_field_packages <- function(path, fields) {
@@ -55,7 +54,7 @@ declared <- union(declared, self_pkg)
 base_pkgs <- rownames(installed.packages(priority = "base"))
 declared <- union(declared, base_pkgs)
 
-r_files <- sort(list.files(r_dir, pattern = "\\.R$", full.names = TRUE))
+r_files <- sort(list.files(c("R", "inst"), pattern = "\\.R$", full.names = TRUE, recursive = TRUE))
 
 undeclared <- data.frame(file = character(), line = integer(), package = character())
 
@@ -89,4 +88,4 @@ if (nrow(undeclared) > 0) {
   quit(status = 1)
 }
 
-cat("check_deps_in_desc.R: OK -- every R/ namespaced call is declared in DESCRIPTION.\n")
+cat("check_deps_in_desc.R: OK -- every namespaced call in R/ and inst/ is declared in DESCRIPTION.\n")

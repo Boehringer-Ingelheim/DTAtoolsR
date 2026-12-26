@@ -8,26 +8,6 @@
 #     metadata.template. A finished specification stays pinned to what it was
 #     actually built from.
 
-local_clean_template_env <- function(..., .local_envir = parent.frame()) {
-  withr::local_envvar(
-    c(
-      list(
-        DTATOOLS_TEMPLATE_SOURCES = NA,
-        DTATOOLS_TEMPLATE_GIT_TOKEN = NA,
-        DTATOOLS_TEMPLATE_GIT_USER = NA,
-        DTATOOLS_TEMPLATE_GIT_AUTH = NA,
-        DTATOOLS_TEMPLATE_CACHE_DIR = NA,
-        DTATOOLS_TEMPLATE_REFRESH_SECONDS = NA,
-        DTATOOLS_TEMPLATE_INCLUDE_BUILTIN = NA
-      ),
-      list(...)
-    ),
-    .local_envir = .local_envir
-  )
-  withr::local_options(list(DTAtools.template_dir = NULL), .local_envir = .local_envir)
-  app_fn("dta_template_index_invalidate")()
-}
-
 write_base_ct <- function(root, version, title) {
   writeLines(
     c(
@@ -67,18 +47,11 @@ write_deviation <- function(root, ref) {
   )
 }
 
-index_over <- function(root) {
-  app_fn("build_template_index")()
-}
-
 test_that("resolve_template_ref() treats @latest and a bare id identically", {
-  local_clean_template_env()
   root <- withr::local_tempdir()
   write_base_ct(root, "1.0", "v1.0")
   write_base_ct(root, "1.10", "v1.10")
-  withr::local_envvar(c(DTATOOLS_TEMPLATE_SOURCES = paste0("t=dir:", root)))
-  app_fn("dta_template_index_invalidate")()
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   fn <- app_fn("resolve_template_ref")
   # 1.10 is NEWER than 1.9/1.0 -- a string sort would pick 1.9, which is the
@@ -89,14 +62,11 @@ test_that("resolve_template_ref() treats @latest and a bare id identically", {
 })
 
 test_that("extends: <id>@latest inherits from the newest parent", {
-  local_clean_template_env()
   root <- withr::local_tempdir()
   write_base_ct(root, "1.0", "Title from 1.0")
   write_base_ct(root, "1.10", "Title from 1.10")
   write_deviation(root, "base_ct@latest")
-  withr::local_envvar(c(DTATOOLS_TEMPLATE_SOURCES = paste0("t=dir:", root)))
-  app_fn("dta_template_index_invalidate")()
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   loaded <- app_fn("load_template_definition")("acme_ct@1.0", index = idx)
 
@@ -109,14 +79,11 @@ test_that("extends: <id>@latest inherits from the newest parent", {
 })
 
 test_that("publishing a newer parent moves @latest without editing the deviation", {
-  local_clean_template_env()
   root <- withr::local_tempdir()
   write_base_ct(root, "1.0", "Title from 1.0")
   write_deviation(root, "base_ct@latest")
-  withr::local_envvar(c(DTATOOLS_TEMPLATE_SOURCES = paste0("t=dir:", root)))
 
-  app_fn("dta_template_index_invalidate")()
-  first <- app_fn("load_template_definition")("acme_ct@1.0", index = index_over(root))
+  first <- app_fn("load_template_definition")("acme_ct@1.0", index = local_template_index(root))
   expect_equal(first$value$lineage, "base_ct@1.0")
 
   # Publish a newer standard. The deviation file is NOT touched -- this is the
@@ -124,9 +91,8 @@ test_that("publishing a newer parent moves @latest without editing the deviation
   # template is updated.
   deviation_before <- readLines(lib_path(root, "acme.dta-template.yaml"))
   write_base_ct(root, "1.1", "Title from 1.1")
-  app_fn("dta_template_index_invalidate")()
 
-  second <- app_fn("load_template_definition")("acme_ct@1.0", index = index_over(root))
+  second <- app_fn("load_template_definition")("acme_ct@1.0", index = local_template_index(root))
 
   expect_equal(second$value$lineage, "base_ct@1.1")
   expect_equal(second$value$def$base$metadata$title, "Title from 1.1")
@@ -134,33 +100,27 @@ test_that("publishing a newer parent moves @latest without editing the deviation
 })
 
 test_that("a pinned extends does NOT move when a newer parent is published", {
-  local_clean_template_env()
   root <- withr::local_tempdir()
   write_base_ct(root, "1.0", "Title from 1.0")
   write_deviation(root, "base_ct@1.0")
-  withr::local_envvar(c(DTATOOLS_TEMPLATE_SOURCES = paste0("t=dir:", root)))
 
   # The counterpart to the test above: pinning must still mean pinned, so a
   # deviation agreed against one release of a standard stays there until it is
   # deliberately re-agreed.
   write_base_ct(root, "1.1", "Title from 1.1")
-  app_fn("dta_template_index_invalidate")()
 
-  loaded <- app_fn("load_template_definition")("acme_ct@1.0", index = index_over(root))
+  loaded <- app_fn("load_template_definition")("acme_ct@1.0", index = local_template_index(root))
 
   expect_equal(loaded$value$lineage, "base_ct@1.0")
   expect_equal(loaded$value$def$base$metadata$title, "Title from 1.0")
 })
 
 test_that("a document built from an @latest deviation records the concrete parent version", {
-  local_clean_template_env()
   root <- withr::local_tempdir()
   write_base_ct(root, "1.0", "Title from 1.0")
   write_base_ct(root, "1.1", "Title from 1.1")
   write_deviation(root, "base_ct@latest")
-  withr::local_envvar(c(DTATOOLS_TEMPLATE_SOURCES = paste0("t=dir:", root)))
-  app_fn("dta_template_index_invalidate")()
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   loaded <- app_fn("load_template_definition")("acme_ct@1.0", index = idx)
   prov <- app_fn("template_provenance")(loaded$value$def, loaded$value)
@@ -178,7 +138,6 @@ test_that("a document built from an @latest deviation records the concrete paren
 })
 
 test_that("a dataset import may also use @latest", {
-  local_clean_template_env()
   root <- withr::local_tempdir()
   ds <- function(version, label) {
     writeLines(
@@ -207,9 +166,7 @@ test_that("a dataset import may also use @latest", {
     ),
     lib_path(root, "uses.dta-template.yaml")
   )
-  withr::local_envvar(c(DTATOOLS_TEMPLATE_SOURCES = paste0("t=dir:", root)))
-  app_fn("dta_template_index_invalidate")()
-  idx <- index_over(root)
+  idx <- local_template_index(root)
 
   loaded <- app_fn("load_template_definition")("uses_latest_ds@1.0", index = idx)
   built <- app_fn("create_dta_from_template")(

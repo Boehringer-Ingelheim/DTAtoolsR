@@ -74,9 +74,11 @@
 # (DTAtools::, bslib::, yaml::, ...) and resolves through shiny's own parent
 # chain down to the search path.
 #
-# Returns the same environment on repeated calls. Tests must therefore treat it
-# as read-only: assign nothing into it, and mock via local_mocked_bindings()
-# rather than by overwriting a binding in place.
+# Returns the same environment on repeated calls, so whatever a test changes in
+# it reaches every later test. local_mocked_bindings() works on packages and
+# cannot reach it: a test that has to replace a helper assigns the replacement
+# here and registers the undo with withr::defer() first, outside
+# shiny::testServer(), whose block never runs its deferred calls.
 app_env <- function() {
   skip_if_not_installed("shiny")
   if (!is.null(.shiny_env_cache$env)) {
@@ -409,4 +411,17 @@ local_clean_template_env <- function(..., .local_envir = parent.frame()) {
     list(DTAtools.template_dir = NULL),
     .local_envir = .local_envir
   )
+}
+
+# The template index over library root `root` alone. The root stays the caller's
+# template source until the calling test ends, and the memoised index is dropped
+# first, so a file written since the last call is seen.
+local_template_index <- function(root, .local_envir = parent.frame()) {
+  local_clean_template_env(.local_envir = .local_envir)
+  withr::local_envvar(
+    DTATOOLS_TEMPLATE_SOURCES = paste0("t=dir:", root),
+    .local_envir = .local_envir
+  )
+  app_fn("dta_template_index_invalidate")()
+  app_fn("build_template_index")()
 }

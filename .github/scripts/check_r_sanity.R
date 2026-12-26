@@ -1,8 +1,9 @@
 #!/usr/bin/env Rscript
-# Replacement for three of precommit's trivial R hooks, run against R/:
+# Replacement for three of precommit's trivial R hooks, run against R/ and
+# inst/ (the app and the qualification suite):
 #
 #   - parsable-R: every file must parse. Kept even though roxygenise() (run
-#     right after this in CI) would hit the same syntax error, because a
+#     right after this in CI) would hit the same syntax error in R/, because a
 #     parse failure reported here names the file directly instead of
 #     surfacing as a confusing pkgload/roxygen2 stack trace.
 #   - no-browser-statement: forgotten `browser()` calls left in from
@@ -11,15 +12,14 @@
 #     function from now on" call, not `debugonce()`/`undebug()`, which are
 #     different functions and not flagged).
 #
-# All three are cheap (parsing R/ takes well under a second) and have a
+# All three are cheap (parsing both takes a few seconds) and have a
 # strictly good cost/benefit here, so all three are kept.
 #
 # Implemented via getParseData() rather than a text regex so that
 # `browser()`/`debug()` mentioned in a comment or a string literal is never
 # flagged -- only an actual call in code is.
 
-r_dir <- "R"
-r_files <- sort(list.files(r_dir, pattern = "\\.R$", full.names = TRUE))
+r_files <- sort(list.files(c("R", "inst"), pattern = "\\.R$", full.names = TRUE, recursive = TRUE))
 
 parse_failures <- character()
 flagged_calls <- data.frame(file = character(), line = integer(), call = character())
@@ -60,7 +60,7 @@ if (length(parse_failures) > 0) {
 
 if (nrow(flagged_calls) > 0) {
   ok <- FALSE
-  cat("browser()/debug() calls left in R/:\n\n")
+  cat("browser()/debug() calls left in:\n\n")
   for (i in seq_len(nrow(flagged_calls))) {
     cat(sprintf(
       "  %s:%d  %s()\n", flagged_calls$file[i], flagged_calls$line[i], flagged_calls$call[i]
@@ -73,4 +73,4 @@ if (!ok) {
   quit(status = 1)
 }
 
-cat("check_r_sanity.R: OK -- R/ parses cleanly with no browser()/debug() calls.\n")
+cat("check_r_sanity.R: OK -- R/ and inst/ parse cleanly with no browser()/debug() calls.\n")
