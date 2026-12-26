@@ -144,7 +144,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   that a double does not hold, one too large for a double, and one that is not
   zero but would be read as 0. So a maximum of `12345678901234569001` no longer
   passes `12345678901234569216`, `1e400` is no longer read as infinity, nor
-  `1e-400` as 0. A rule without an `id` is refused by name
+  `1e-400` as 0. A JSON list of permitted values or examples is also refused
+  when it holds an integer that no double holds beside a number of more than
+  15 digits, on a column not declared as text. An `in: [5, .na]` rule now
+  selects a missing 64-bit integer, as it selects a missing number. A rule
+  without an `id` is refused by name
   (`dta_rule_no_id`), not with R's missing-argument error. A specification
   holding such a 64-bit integer is not written
   to YAML or JSON (`dta_spec_number_not_writable`), where it came out as

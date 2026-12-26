@@ -486,6 +486,32 @@ test_that("a JSON list keeps a fraction's digits beside an integer past 2^53", {
   expect_identical(load("", big = '"9007199254740994"')@columns$V@values[[2]], "9007199254740994")
 })
 
+test_that("a nested list of a JSON rule compares each number as written", {
+  json <- withr::local_tempfile(fileext = ".json")
+  # IF B is "y" THEN A is (not) in the list.
+  errors <- function(op, members, cell) {
+    writeLines(paste0(
+      '{"columns": [{"id": "A", "type": "SAS Num"}, {"id": "B", "type": "SAS Char"}], ',
+      '"rules": [{"id": "r", "type": "col_condition", "condition": {"B": {"equals": "y"}}, ',
+      '"then": {"A": {"', op, '": ', members, "}}}]}"
+    ), json)
+    specs <- suppressWarnings(import_specs_from_json(json))
+    validate_table_detailed(specs, data.frame(A = cell, B = "y"), verbose = FALSE)$n_rule_errors
+  }
+  # The fraction and 2^53 + 2 are listed; 1234567 + 95e-8 is the fraction's
+  # 15-digit neighbour.
+  cells <- list(fraction, 1234567 + 95e-8, bit64::as.integer64("9007199254740994"))
+  for (members in c(
+    "[[1234567.00000095367431640625, 9007199254740994]]",
+    "[1234567.00000095367431640625, [9007199254740994]]"
+  )) {
+    for (i in seq_along(cells)) {
+      expect_equal(errors("in", members, cells[[i]]), c(0, 1, 0)[[i]], info = paste(members, i))
+      expect_equal(errors("not_in", members, cells[[i]]), c(1, 0, 1)[[i]], info = paste(members, i))
+    }
+  }
+})
+
 test_that("a list of numbers past 2^53 applies to the same rows after JSON", {
   # The largest double makes the writer use 17 digits, and 2^53 + 2 plain ones.
   specs <- DTAColumnSpecCollection(

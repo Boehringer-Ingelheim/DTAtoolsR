@@ -524,6 +524,12 @@ dta_equality_bound <- function(x, value) {
     return(value)
   }
 
+  # A nested sequence is its entries: unlist() below would turn a number beside
+  # text into 15-digit text.
+  if (is.list(value)) {
+    value <- dta_flat_members(value)
+  }
+
   # A 64-bit integer on either side, or a whole number past 2^53 written as
   # text, is read member by member: unlist() would read its bits, and
   # as.numeric() would round it. A set of one is its one value.
@@ -531,12 +537,9 @@ dta_equality_bound <- function(x, value) {
   # The operand as written too: past 2^63 it is no 64-bit integer.
   dta_refuse_rounded_cells(x, c(as.list(value), exact))
   if (inherits(x, "integer64") || dta_holds_int64(exact)) {
-    # As against a double: a nested sequence is its entries, and beside text
-    # that is no number, or in a list with no number at all, an NA of a list is
-    # the text "NA" and no missing value. NA_character_ (YAML `~`) stays one.
-    if (is.list(value)) {
-      exact <- lapply(dta_flat_members(value), dta_exact_number)
-    }
+    # As against a double: beside text that is no number, or in a list with no
+    # number at all, an NA of a list is the text "NA" and no missing value.
+    # NA_character_ (YAML `~`) stays one.
     words <- vapply(exact, function(v) is.character(v) && !is.na(v), logical(1))
     if (is.list(value) && (any(words) || !any(vapply(exact, mode, "") == "numeric"))) {
       exact <- lapply(exact, function(v) if (!is.character(v) && isTRUE(is.na(v))) "NA" else v)

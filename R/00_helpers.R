@@ -1355,13 +1355,13 @@ dta_without_int64 <- function(x) {
   if (all(x >= -limit & x <= limit, na.rm = TRUE)) as.double(x) else x
 }
 
-# The members of a list, however deeply nested: a column and a rule read a
-# nested sequence as its entries. A NULL stays a member.
+# The members of a list, however deeply nested, as a column's permitted values
+# and a rule on numbers read a nested sequence. A NULL stays a member.
 dta_flat_members <- function(x) {
   if (is.null(x)) {
     return(list(NULL))
   }
-  if (is.list(x)) unlist(lapply(x, dta_flat_members), recursive = FALSE) else as.list(x)
+  if (is.list(x)) as.list(unlist(lapply(x, dta_flat_members), recursive = FALSE)) else as.list(x)
 }
 
 # `x op y` for numbers, exact when one side is a 64-bit integer and the other is
