@@ -178,7 +178,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   column by the number stored behind it, when it stood in a list (a date-time
   vector too), so `in` accepted a day count and rejected the date itself. It is
   compared as its text, a date-time at midnight as its date, and
-  `write_columns_to_yaml()` and `write_columns_to_json()` write that text. A
+  `write_columns_to_yaml()` and `write_columns_to_json()` write that text, or
+  its number under a numeric or integer column. A
   single `equals = as.Date("2025-01-01")` changes too: it read the cells as
   dates, so `"2025-01-01 10:00:00"` passed, and now fails.
 - An `in` list of more than 10,000 bytes, about 1,000 nine-character codes,

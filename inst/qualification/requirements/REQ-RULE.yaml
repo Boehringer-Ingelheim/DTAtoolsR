@@ -646,7 +646,8 @@ requirements:
       code builds and which stays a list. A factor, date or date-time in a list
       shall be compared with text by its own text, a date-time at midnight as
       its date, and write_columns_to_yaml() and write_columns_to_json() shall
-      write a date or date-time operand as that text.
+      write a date or date-time operand as that text, or, under a column
+      declared numeric or integer, as the number stored behind it.
       write_columns_to_yaml() and write_columns_to_json() shall abort with
       class dta_spec_number_not_writable where a specification holds a 64-bit
       integer beyond 2^53, which neither file is read back from exactly.

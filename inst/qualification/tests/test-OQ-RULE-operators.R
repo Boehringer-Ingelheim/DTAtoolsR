@@ -999,4 +999,22 @@ test_that("OQ-RULE-074 | a nested sequence in a rule is read as the flat list of
     1L,
     ro_rows(rule_check_col_condition(import_specs_from_yaml(out)@rules[[2]], cells)$message)
   )
+
+  numbers <- file.path(qa_tempdir(), "numbers.yaml")
+  writeLines(c(
+    "columns:", "  - {id: A, type: SAS Num}", "rules:",
+    "  - id: counted", "    type: col_condition", "    condition: {A: {empty: false}}",
+    "    then: {A: {not_in: [1]}}"
+  ), numbers)
+  counted <- import_specs_from_yaml(numbers)
+  rule <- counted@rules[[1]]
+  rule@then <- list(A = list(not_in = list(as.Date("2025-01-01"))))
+  counted@rules[[1]] <- rule
+  write_columns_to_yaml(counted, numbers)
+  # 20089 is that date's day count.
+  qa_step(
+    "under a number column a date operand is written as its day count: that row fails",
+    1L,
+    ro_rows(rule_check_col_condition(import_specs_from_yaml(numbers)@rules[[1]], data.frame(A = c(20089, 20090)))$message)
+  )
 })

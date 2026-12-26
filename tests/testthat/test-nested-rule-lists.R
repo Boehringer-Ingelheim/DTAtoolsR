@@ -330,3 +330,30 @@ test_that("an operand is counted as its flat list", {
     )
   }
 })
+
+test_that("a date operand is written as its number under a numeric column", {
+  # Column A is numeric and B text; 20089 is the day count of 2025-01-01.
+  specs <- yaml_rules(c("{in: [1]}", "{in: [1]}"), "SAS Num")
+  day <- list(as.Date("2025-01-01"))
+  rule <- specs@rules[[1]]
+  rule@condition <- list(B = list(`in` = day))
+  rule@then <- list(A = list(not_in = day))
+  specs@rules[[1]] <- rule
+  specs@rules[[2]] <- DTARuleFactory("r2", "group_condition",
+    group_by = "B",
+    conditions = list(p = list(A = list(`in` = day)), q = list(B = list(`in` = day))),
+    constraints = list(list(type = "mutually_exclusive", left = "p", right = "q"))
+  )
+  data <- data.frame(A = c(20089, 20090), B = "2025-01-01")
+  check_rules <- function(specs, info) {
+    expect_identical(dta_condition_violated(specs@rules[[1]], data), c(TRUE, FALSE), info = info)
+    expect_false(rule_check_group_condition(specs@rules[[2]], data)$valid, info = info)
+  }
+  check_rules(specs, "R")
+  path <- withr::local_tempfile(fileext = ".yaml")
+  write_columns_to_yaml(specs, path)
+  check_rules(import_specs_from_yaml(path), "yaml")
+  path <- withr::local_tempfile(fileext = ".json")
+  suppressMessages(write_columns_to_json(specs, path))
+  check_rules(import_specs_from_json(path), "json")
+})
