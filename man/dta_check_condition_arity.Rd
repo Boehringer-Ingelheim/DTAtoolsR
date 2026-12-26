@@ -13,7 +13,7 @@ dta_check_condition_arity(conditions, arg = "condition")
 \item{arg}{Name of the clause, used in error messages.}
 }
 \value{
-\code{conditions}, unchanged.
+\code{conditions}, with every nested list operand flattened.
 }
 \description{
 The comparison operators are applied element-wise by R, so a value of the
@@ -25,6 +25,10 @@ against \code{NA} and flagged every row; a vector \code{pattern} used its first
 element only. Every construction and evaluation path goes through
 \code{\link[=dta_normalize_conditions]{dta_normalize_conditions()}}, so checking here rejects such a clause when the
 rule is built, before any data is read.
+
+A nested sequence, such as a YAML alias inside a list, is its entries: the
+operand is returned as the flat list, so that the evaluation, the linter, the
+rule text and an export all read it alike. A \code{~} in a list counts as a value.
 
 Unknown operators are left to \code{\link[=dta_condition_mask]{dta_condition_mask()}}, which already aborts
 on them with the list of supported ones.

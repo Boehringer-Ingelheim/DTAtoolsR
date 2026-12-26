@@ -1355,12 +1355,17 @@ dta_without_int64 <- function(x) {
   if (all(x >= -limit & x <= limit, na.rm = TRUE)) as.double(x) else x
 }
 
-# The members of a list, however deeply nested, as a column's permitted values
-# and a rule on numbers read a nested sequence. A NULL stays a member.
+# The members of a list, however deeply nested and without names, as a column's
+# permitted values and a rule read a nested sequence. A NULL stays a member.
 dta_flat_members <- function(x) {
   if (is.null(x)) {
     return(list(NULL))
   }
+  # A list to is.list(), but its components are no members.
+  if (inherits(x, "POSIXlt")) {
+    x <- as.POSIXct(x)
+  }
+  x <- unname(x)
   if (is.list(x)) as.list(unlist(lapply(x, dta_flat_members), recursive = FALSE)) else as.list(x)
 }
 
@@ -1459,31 +1464,26 @@ dta_exact_numbers <- function(values) {
 # double with up to 17 digits (2^70 as 1180591620717411300000): only more than
 # that is another number.
 dta_inexact_whole <- function(v) {
-  nearest <- dta_nearest_double(v)
-  vapply(seq_along(v), function(i) {
-    text <- v[[i]]
-    number <- nearest[[i]]
-    if (!is.finite(number) || abs(number) < 2^53) {
-      return(FALSE)
-    }
-    held <- sprintf("%.0f", abs(number))
-    text <- sub("^[+-]?0*(?=[0-9])", "", trimws(text), perl = TRUE)
-    if (abs(number) < 2^63 && grepl("^[0-9]+([.]0*)?$", text)) {
-      return(sub("[.].*", "", text) != held)
-    }
+  number <- dta_nearest_double(v)
+  out <- logical(length(v))
+  # Vectorised: a rule can list thousands of them.
+  big <- which(is.finite(number) & abs(number) >= 2^53)
+  if (length(big) == 0L) {
+    return(out)
+  }
+  size <- abs(number[big])
+  held <- sprintf("%.0f", size)
+  text <- sub("^[+-]?0*(?=[0-9])", "", trimws(as.character(v[big])), perl = TRUE)
+  digits <- sub("0+$", "", sub("^0+", "", sub(".", "", sub("[eE].*", "", text), fixed = TRUE)))
+  out[big] <- ifelse(
+    size < 2^63 & grepl("^[0-9]+([.]0*)?$", text),
+    sub("[.].*", "", text) != held,
     # only zeros may be dropped: 9007199254740992.5 is not the held number
-    if (sub("[.]0*$", "", text) == held) {
-      return(FALSE)
-    }
-    if (grepl("[xX]", text)) {
-      return(TRUE)
-    }
-    digits <- sub("0+$", "", sub("^0+", "", sub(".", "", sub("[eE].*", "", text), fixed = TRUE)))
-    if (abs(number) >= 2^63) {
-      return(nchar(digits) > 17L && digits != sub("0+$", "", held))
-    }
-    nchar(digits) > 15L && digits != sub("0+$", "", held)
-  }, logical(1))
+    sub("[.]0*$", "", text) != held &
+      (grepl("[xX]", text) |
+        (nchar(digits) > ifelse(size >= 2^63, 17L, 15L) & digits != sub("0+$", "", held)))
+  )
+  out
 }
 
 # Those among `values`. No value read from a file can be compared with one, so
@@ -1501,16 +1501,19 @@ dta_inexact_numbers <- function(values) {
 # rather than passed or failed on a guess. Asked of the cells.
 dta_refuse_rounded_cells <- function(x, value) {
   refuse <- function(text) cli::cli_abort(text, class = "dta_rule_not_applicable")
+  # The cells first: reading a long operand costs far more.
   if (inherits(x, "integer64")) {
+    if (!any(abs(x) >= bit64::as.integer64("9007199254740992"), na.rm = TRUE)) {
+      return(invisible())
+    }
     lost <- dta_inexact_numbers(value)
     int64 <- vapply(dta_exact_numbers(lost), inherits, logical(1), "integer64")
     lost <- lost[!int64 & abs(dta_nearest_double(lost)) < 2^63]
-    if (length(lost) > 0L && any(abs(x) >= bit64::as.integer64("9007199254740992"), na.rm = TRUE)) {
+    if (length(lost) > 0L) {
       refuse("The rule writes a whole number past 9007199254740992 with a fraction, an exponent or in hexadecimal, which is read as another number. Write it in plain digits.")
     }
-  } else if (is.numeric(x) &&
-    (dta_holds_int64(value) || length(dta_inexact_numbers(value)) > 0L) &&
-    any(is.finite(x) & abs(x) >= 2^53)) {
+  } else if (is.numeric(x) && any(is.finite(x) & abs(x) >= 2^53) &&
+    (dta_holds_int64(value) || length(dta_inexact_numbers(value)) > 0L)) {
     refuse("A value of the column is 9007199254740992 or more and was read rounded, so it cannot be compared with the rule's whole number. Declare the column as text to compare it as written.")
   }
 }

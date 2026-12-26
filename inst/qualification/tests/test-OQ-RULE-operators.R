@@ -925,3 +925,44 @@ test_that("OQ-RULE-073 | a 64-bit integer is compared with a number exactly, in 
     c(columnspec = found$n_columnspec_errors, rule = found$n_rule_errors)
   )
 })
+
+test_that("OQ-RULE-074 | a nested sequence in a rule is read as the flat list of its entries | REQ-RULE-045", {
+  # Each expectation is what the flat list selects: [1, "UNK", 2], [A, B, C].
+  nested <- list(list(1, "UNK"), 2)
+  qa_step(
+    "on numbers, not_in [[1, UNK], 2] excludes 1 and 2, and in selects them",
+    c(not_in = 1L, `in` = 2L),
+    c(not_in = ro_selected("not_in", nested, c(1, 2, 5)), `in` = ro_selected("in", nested, c(1, 2, 5)))
+  )
+  codes <- list(c("A", "B"), "C")
+  letters4 <- c("A", "B", "C", "D")
+  qa_step(
+    "on text, not_in [[A, B], C] excludes all three, and in selects them",
+    c(not_in = 1L, `in` = 3L),
+    c(not_in = ro_selected("not_in", codes, letters4), `in` = ro_selected("in", codes, letters4))
+  )
+  qa_step(
+    "a missing entry of a nested list matches a missing value, not the text NULL",
+    2L,
+    ro_selected("in", list(list("A", NULL), "C"), c("A", NA, "NULL"))
+  )
+
+  path <- file.path(qa_tempdir(), "alias.yaml")
+  writeLines(c(
+    "columns:", "  - {id: A, type: SAS Char}", "rules:",
+    "  - id: first", "    type: col_condition", "    condition: {A: {empty: false}}",
+    "    then: {A: {in: &codes [A, B]}}",
+    "  - id: second", "    type: col_condition", "    condition: {A: {empty: false}}",
+    "    then: {A: {not_in: [*codes, C]}}"
+  ), path)
+  specs <- import_specs_from_yaml(path)
+  qa_step(
+    "through a YAML alias, not_in [*codes, C] fails the rows holding A, B and C",
+    3L,
+    ro_rows(rule_check_col_condition(specs@rules[[2]], data.frame(A = letters4))$message)
+  )
+
+  # Counted as the flat list: two values, where one is taken.
+  two <- tryCatch(ro_rule("equals", list("A", NULL)), error = function(e) e)
+  qa_check("equals [A, ~] is refused", inherits(two, "dta_condition_arity_error"))
+})

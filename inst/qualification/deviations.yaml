@@ -1979,7 +1979,10 @@ limitations:
       again by a correctly rounded reader, as is the largest finite double. Any
       other long spelling (a fraction, an exponent, a number past 2^64) keeps
       as.numeric()'s reading there, so a specification listing the number can
-      reject such a cell. Not measured on that platform.
+      reject such a cell. A col_unique rule can then disagree between the checks
+      too: with that reader emulated, the cells 0.1234567890123456789 and
+      0.12345678901234568 were duplicates in a streamed check only. Not measured
+      on that platform.
 
   - id: LIM-040
     title: A declared column that is absent from the table is reported once for every row

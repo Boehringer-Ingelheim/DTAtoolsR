@@ -550,12 +550,6 @@ dta_equality_bound <- function(x, value) {
     return(value)
   }
 
-  # A nested sequence is its entries: unlist() below would turn a number beside
-  # text into 15-digit text.
-  if (is.list(value)) {
-    value <- dta_flat_members(value)
-  }
-
   # A 64-bit integer on either side, or a whole number past 2^53 written as
   # text, is read member by member: unlist() would read its bits, and
   # as.numeric() would round it. A set of one is its one value.
@@ -924,12 +918,16 @@ dta_normalize_conditions <- function(conditions, arg = "condition") {
 #' [dta_normalize_conditions()], so checking here rejects such a clause when the
 #' rule is built, before any data is read.
 #'
+#' A nested sequence, such as a YAML alias inside a list, is its entries: the
+#' operand is returned as the flat list, so that the evaluation, the linter, the
+#' rule text and an export all read it alike. A `~` in a list counts as a value.
+#'
 #' Unknown operators are left to [dta_condition_mask()], which already aborts
 #' on them with the list of supported ones.
 #' @param conditions A named list of column conditions, as returned by
 #'   [dta_normalize_conditions()].
 #' @param arg Name of the clause, used in error messages.
-#' @return `conditions`, unchanged.
+#' @return `conditions`, with every nested list operand flattened.
 #' @keywords internal
 dta_check_condition_arity <- function(conditions, arg = "condition") {
   single <- c(
@@ -958,7 +956,16 @@ dta_check_condition_arity <- function(conditions, arg = "condition") {
     dta_refuse_twice(names(clause), paste0("column ", column_name, " has operator"))
     for (operator in names(clause)) {
       value <- clause[[operator]]
-      flat <- if (is.list(value)) unlist(value, use.names = FALSE) else value
+      if (is.list(value) && any(vapply(value, function(m) is.list(m) || length(m) > 1L, logical(1)))) {
+        value <- dta_flat_members(value)
+        conditions[[column_name]][operator] <- list(value)
+      }
+      # unlist() alone would drop a `~` and count one value less.
+      flat <- if (is.list(value)) {
+        unlist(lapply(value, function(m) if (is.null(m)) NA else m), use.names = FALSE)
+      } else {
+        value
+      }
       n <- length(flat)
       missing <- n > 0L && anyNA(flat)
 

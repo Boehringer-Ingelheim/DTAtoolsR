@@ -146,9 +146,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   passes `12345678901234569216`, `1e400` is no longer read as infinity, nor
   `1e-400` as 0. A data cell written as a whole number from 2^53 to 2^64 is
   read as the nearest double on macOS arm64 too, where R's own reader misses
-  it. A nested list in an `in` or `not_in` rule on a numeric column is
-  compared as its entries. A JSON list of permitted values or examples is also
-  refused
+  it. A JSON list of permitted values or examples is also refused
   when it holds an integer that no double holds beside a number of more than
   15 digits, on a column not declared as text. An `in: [5, .na]` rule now
   selects a missing 64-bit integer, as it selects a missing number. A rule
@@ -157,6 +155,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   holding such a 64-bit integer is not written
   to YAML or JSON (`dta_spec_number_not_writable`), where it came out as
   another number. `bit64` is now imported.
+- A nested list in a rule, such as a YAML alias inside a list
+  (`not_in: [*codes, C]`), is read as the flat list of its entries, on a column
+  of any type. On a text column it was compared as one odd text, so `not_in`
+  passed a listed value and `in` rejected it, while the rule text listed the
+  entries. Verdicts change: `not_in: [[A, B], C]` on a text column now excludes
+  `A`, `not_in: [[1, "UNK"], 2]` on a numeric column excludes 1, and
+  `range: [{a: 1}, 2]` and `greater: [{a: 1}]` are evaluated with 1 where every
+  row was reported. A `~` in a nested list is a missing entry, as in a flat
+  one, and `in: [[]]`, which holds no value, is refused.
+- An operator that takes one value, or `range`, counts a `~` as a value.
+  `equals: [A, ~]` was taken for one value and then compared with both in turn,
+  so its verdict depended on the order of the rows; it is now refused
+  (`dta_condition_arity_error`).
+- A rule with a list of thousands of numbers is evaluated quickly again: the
+  exact check of each number took up to several seconds, for every batch of a
+  streamed table.
 - `check()` opens a streamed delivery again when its file was replaced after
   `load_file()`. The column names were those of the header the file had when it
   was loaded, so a file delivered again with two columns swapped, or one
