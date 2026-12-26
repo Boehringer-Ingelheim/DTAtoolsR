@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 790 1730" width="790" height="1730" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 790 2010" width="790" height="2010" font-family="Helvetica, Arial, sans-serif">
   <defs>
     <marker id="arrowGray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#999999"/>
@@ -8,7 +8,7 @@
     </marker>
   </defs>
 
-  <rect x="0" y="0" width="790" height="1730" fill="#ffffff"/>
+  <rect x="0" y="0" width="790" height="2010" fill="#ffffff"/>
 
   <!-- Title -->
   <text x="20" y="40" font-size="24" font-weight="bold" fill="#000000">DTAtools &#8212; Package Architecture</text>
@@ -18,30 +18,36 @@
   <g fill="none" stroke="#999999" stroke-width="2.5">
     <polyline points="35,165 35,207.5 80,207.5" marker-end="url(#arrowGray)"/>
     <polyline points="35,165 35,277.5 80,277.5" marker-end="url(#arrowGray)"/>
-    <polyline points="95,305 95,347.5 140,347.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
-    <polyline points="155,375 155,417.5 200,417.5" marker-end="url(#arrowGray)"/>
-    <polyline points="215,445 215,488 260,487.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
-    <polyline points="215,445 215,558 260,557.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
-    <polyline points="215,445 215,628 260,627.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
-    <polyline points="155,375 155,700.5 200,700.5" marker-end="url(#arrowGray)"/>
-    <polyline points="215,728 215,770.5 260,770.5" marker-end="url(#arrowGray)"/>
-    <polyline points="275,798 275,840.5 320,840.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
-    <polyline points="215,728 215,910.5 260,910.5" marker-end="url(#arrowGray)"/>
-    <polyline points="275,938 275,980.5 320,980.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
-    <polyline points="275,938 275,1050.5 320,1050.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
-    <polyline points="275,938 275,1120.5 320,1120.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
-    <polyline points="275,938 275,1190.5 320,1190.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
-    <polyline points="155,375 155,1260.5 200,1260.5" marker-end="url(#arrowGray)"/>
-    <polyline points="215,1288 215,1341.5 260,1341.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
-    <polyline points="95,305 95,1423.5 140,1423.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
-    <polyline points="155,1451 155,1493.5 200,1493.5" marker-end="url(#arrowGray)"/>
-    <polyline points="155,1451 155,1563.5 200,1563.5" marker-end="url(#arrowGray)"/>
+    <polyline points="35,165 35,347.5 80,347.5" marker-end="url(#arrowGray)"/>
+    <polyline points="95,375 95,417.5 140,417.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
+    <polyline points="155,445 155,487.5 200,487.5" marker-end="url(#arrowGray)"/>
+    <polyline points="215,515 215,558 260,557.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
+    <polyline points="215,515 215,628 260,627.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
+    <polyline points="215,515 215,698 260,697.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
+    <polyline points="215,515 215,768 260,767.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
+    <polyline points="215,515 215,838 260,837.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
+    <polyline points="155,445 155,910.5 200,910.5" marker-end="url(#arrowGray)"/>
+    <polyline points="215,938 215,980.5 260,980.5" marker-end="url(#arrowGray)"/>
+    <polyline points="275,1008 275,1050.5 320,1050.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
+    <polyline points="215,938 215,1120.5 260,1120.5" marker-end="url(#arrowGray)"/>
+    <polyline points="275,1148 275,1190.5 320,1190.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
+    <polyline points="275,1148 275,1260.5 320,1260.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
+    <polyline points="275,1148 275,1330.5 320,1330.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
+    <polyline points="275,1148 275,1400.5 320,1400.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
+    <polyline points="155,445 155,1470.5 200,1470.5" marker-end="url(#arrowGray)"/>
+    <polyline points="215,1498 215,1551.5 260,1551.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
+    <polyline points="95,375 95,1633.5 140,1633.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
+    <polyline points="95,375 95,1703.5 140,1703.5" stroke-dasharray="7,5" marker-end="url(#arrowGray)"/>
+    <polyline points="155,1731 155,1773.5 200,1773.5" marker-end="url(#arrowGray)"/>
+    <polyline points="155,1731 155,1843.5 200,1843.5" marker-end="url(#arrowGray)"/>
   </g>
   <g fill="none" stroke="#b85450" stroke-width="2.5" stroke-dasharray="7,5">
-    <polyline points="400,487.5 430,487.5 430,557.5 460,557.5" marker-end="url(#arrowRed)"/>
-    <polyline points="400,557.5 460,557.5" marker-end="url(#arrowRed)"/>
-    <polyline points="400,627.5 430,627.5 430,557.5 460,557.5" marker-end="url(#arrowRed)"/>
-    <polyline points="590,557.5 760,558 760,1342 720,1341.5" marker-end="url(#arrowRed)"/>
+    <polyline points="450,557.5 475,557.5 475,627.5 505,627.5" marker-end="url(#arrowRed)"/>
+    <polyline points="450,627.5 505,627.5" marker-end="url(#arrowRed)"/>
+    <polyline points="450,697.5 475,697.5 475,627.5 505,627.5" marker-end="url(#arrowRed)"/>
+    <polyline points="450,767.5 475,767.5 475,627.5 505,627.5" marker-end="url(#arrowRed)"/>
+    <polyline points="450,837.5 475,837.5 475,627.5 505,627.5" marker-end="url(#arrowRed)"/>
+    <polyline points="635,627.5 760,628 760,1552 720,1551.5" marker-end="url(#arrowRed)"/>
   </g>
 
   <!-- Nodes -->
@@ -56,119 +62,137 @@
   <text x="92" y="210.5" font-size="15" fill="#666666"><tspan font-style="italic">DTAMetaData </tspan>&#8212; title, version, contacts,</text>
   <text x="92" y="228.5" font-size="15" fill="#666666">transmission schedule</text>
 
-  <!-- n2 datasets -->
+  <!-- n24 containers -->
   <rect x="80" y="250" width="460" height="55" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
-  <text x="92" y="271.5" font-size="18" font-weight="bold">datasets</text>
-  <text x="92" y="291.5" font-size="15" fill="#666666">named list of <tspan font-style="italic">DTADataSet </tspan>&#8212; one or more per DTS</text>
+  <text x="92" y="271.5" font-size="18" font-weight="bold">containers</text>
+  <text x="92" y="291.5" font-size="15" fill="#666666">list of <tspan font-style="italic">DTAContainer </tspan>&#8212; delivery archives, referred to by id</text>
+
+  <!-- n2 datasets -->
+  <rect x="80" y="320" width="460" height="55" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
+  <text x="92" y="341.5" font-size="18" font-weight="bold">datasets</text>
+  <text x="92" y="361.5" font-size="15" fill="#666666">named list of <tspan font-style="italic">DTADataSet </tspan>&#8212; one or more per DTS</text>
 
   <!-- n3 DTADataSetTabular -->
-  <rect x="140" y="320" width="460" height="55" rx="6" fill="#dae8fc" stroke="#6c8ebf" stroke-width="2"/>
-  <text x="152" y="341.5" font-size="18" font-weight="bold">DTADataSetTabular</text>
-  <text x="152" y="361.5" font-size="15" fill="#666666">tabular data: full column-spec + rule validation</text>
+  <rect x="140" y="390" width="460" height="55" rx="6" fill="#dae8fc" stroke="#6c8ebf" stroke-width="2"/>
+  <text x="152" y="411.5" font-size="18" font-weight="bold">DTADataSetTabular</text>
+  <text x="152" y="431.5" font-size="15" fill="#666666">tabular data: full column-spec + rule validation</text>
 
   <!-- n5 files -->
-  <rect x="200" y="390" width="460" height="55" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
-  <text x="212" y="411.5" font-size="18" font-weight="bold">files</text>
-  <text x="212" y="431.5" font-size="15" fill="#666666">list &#8212; file handlers: patterns, count, naming</text>
+  <rect x="200" y="460" width="460" height="55" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
+  <text x="212" y="481.5" font-size="18" font-weight="bold">files</text>
+  <text x="212" y="501.5" font-size="15" fill="#666666">list &#8212; file handlers: patterns, count, naming</text>
 
   <!-- n8 DTAFileCSV -->
-  <rect x="260" y="460" width="140" height="55" rx="6" fill="#dae8fc" stroke="#6c8ebf" stroke-width="2"/>
-  <text x="272" y="493.5" font-size="18" font-weight="bold">DTAFileCSV</text>
+  <rect x="260" y="530" width="190" height="55" rx="6" fill="#dae8fc" stroke="#6c8ebf" stroke-width="2"/>
+  <text x="272" y="563.5" font-size="18" font-weight="bold">DTAFileCSV</text>
 
   <!-- n9 DTAFileTSV -->
-  <rect x="260" y="530" width="140" height="55" rx="6" fill="#dae8fc" stroke="#6c8ebf" stroke-width="2"/>
-  <text x="272" y="563.5" font-size="18" font-weight="bold">DTAFileTSV</text>
+  <rect x="260" y="600" width="190" height="55" rx="6" fill="#dae8fc" stroke="#6c8ebf" stroke-width="2"/>
+  <text x="272" y="633.5" font-size="18" font-weight="bold">DTAFileTSV</text>
 
   <!-- n10 DTAFileDelim -->
-  <rect x="260" y="600" width="140" height="55" rx="6" fill="#dae8fc" stroke="#6c8ebf" stroke-width="2"/>
-  <text x="272" y="633.5" font-size="18" font-weight="bold">DTAFileDelim</text>
+  <rect x="260" y="670" width="190" height="55" rx="6" fill="#dae8fc" stroke="#6c8ebf" stroke-width="2"/>
+  <text x="272" y="703.5" font-size="18" font-weight="bold">DTAFileDelim</text>
+
+  <!-- n25 DTAFileSAS7BDAT -->
+  <rect x="260" y="740" width="190" height="55" rx="6" fill="#dae8fc" stroke="#6c8ebf" stroke-width="2"/>
+  <text x="272" y="773.5" font-size="18" font-weight="bold">DTAFileSAS7BDAT</text>
+
+  <!-- n26 DTAFileXPT -->
+  <rect x="260" y="810" width="190" height="55" rx="6" fill="#dae8fc" stroke="#6c8ebf" stroke-width="2"/>
+  <text x="272" y="843.5" font-size="18" font-weight="bold">DTAFileXPT</text>
 
   <!-- n20 read_file() -->
-  <rect x="460" y="530" width="130" height="55" rx="6" fill="#f8cecc" stroke="#b85450" stroke-width="2"/>
-  <text x="472" y="551.5" font-size="18" font-weight="bold">read_file()</text>
-  <text x="472" y="571.5" font-size="15" fill="#666666">&#8594; Arrow Table</text>
+  <rect x="505" y="600" width="130" height="55" rx="6" fill="#f8cecc" stroke="#b85450" stroke-width="2"/>
+  <text x="517" y="621.5" font-size="18" font-weight="bold">read_file()</text>
+  <text x="517" y="641.5" font-size="15" fill="#666666">&#8594; Arrow Table</text>
 
   <!-- n6 specs -->
-  <rect x="200" y="673" width="470" height="55" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
-  <text x="212" y="685.5" font-size="18" font-weight="bold">specs</text>
-  <text x="212" y="703.5" font-size="15" fill="#666666"><tspan font-style="italic">DTAColumnSpecCollection </tspan>&#8212; column specs +</text>
-  <text x="212" y="721.5" font-size="15" fill="#666666">cross-column rules</text>
+  <rect x="200" y="883" width="470" height="55" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
+  <text x="212" y="895.5" font-size="18" font-weight="bold">specs</text>
+  <text x="212" y="913.5" font-size="15" fill="#666666"><tspan font-style="italic">DTAColumnSpecCollection </tspan>&#8212; column specs +</text>
+  <text x="212" y="931.5" font-size="15" fill="#666666">cross-column rules</text>
 
   <!-- n11 columns -->
-  <rect x="260" y="743" width="460" height="55" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
-  <text x="272" y="764.5" font-size="18" font-weight="bold">columns</text>
-  <text x="272" y="784.5" font-size="15" fill="#666666">named list of <tspan font-style="italic">DTAColumnSpec</tspan></text>
+  <rect x="260" y="953" width="460" height="55" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
+  <text x="272" y="974.5" font-size="18" font-weight="bold">columns</text>
+  <text x="272" y="994.5" font-size="15" fill="#666666">named list of <tspan font-style="italic">DTAColumnSpec</tspan></text>
 
   <!-- n13 DTAColumnSpec x N -->
-  <rect x="320" y="813" width="400" height="55" rx="6" fill="#fff2cc" stroke="#d6b656" stroke-width="2"/>
-  <text x="332" y="825.5" font-size="18" font-weight="bold">DTAColumnSpec &#215; N</text>
-  <text x="332" y="843.5" font-size="15" fill="#666666">type, nullable, values/pattern,</text>
-  <text x="332" y="861.5" font-size="15" fill="#666666">length, format</text>
+  <rect x="320" y="1023" width="400" height="55" rx="6" fill="#fff2cc" stroke="#d6b656" stroke-width="2"/>
+  <text x="332" y="1035.5" font-size="18" font-weight="bold">DTAColumnSpec &#215; N</text>
+  <text x="332" y="1053.5" font-size="15" fill="#666666">type, nullable, values/pattern,</text>
+  <text x="332" y="1071.5" font-size="15" fill="#666666">length, format</text>
 
   <!-- n12 rules -->
-  <rect x="260" y="883" width="460" height="55" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
-  <text x="272" y="904.5" font-size="18" font-weight="bold">rules</text>
-  <text x="272" y="924.5" font-size="15" fill="#666666">list of DTARule</text>
+  <rect x="260" y="1093" width="460" height="55" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
+  <text x="272" y="1114.5" font-size="18" font-weight="bold">rules</text>
+  <text x="272" y="1134.5" font-size="15" fill="#666666">list of DTARule</text>
 
   <!-- n14 DTARuleColCondition x N -->
-  <rect x="320" y="953" width="400" height="55" rx="6" fill="#fff2cc" stroke="#d6b656" stroke-width="2"/>
-  <text x="332" y="974.5" font-size="18" font-weight="bold">DTARuleColCondition &#215; N</text>
-  <text x="332" y="994.5" font-size="15" fill="#666666">if/then cross-column logic</text>
+  <rect x="320" y="1163" width="400" height="55" rx="6" fill="#fff2cc" stroke="#d6b656" stroke-width="2"/>
+  <text x="332" y="1184.5" font-size="18" font-weight="bold">DTARuleColCondition &#215; N</text>
+  <text x="332" y="1204.5" font-size="15" fill="#666666">if/then cross-column logic</text>
 
   <!-- n15 DTARuleColRange x N -->
-  <rect x="320" y="1023" width="400" height="55" rx="6" fill="#fff2cc" stroke="#d6b656" stroke-width="2"/>
-  <text x="332" y="1044.5" font-size="18" font-weight="bold">DTARuleColRange &#215; N</text>
-  <text x="332" y="1064.5" font-size="15" fill="#666666">numeric range constraint</text>
+  <rect x="320" y="1233" width="400" height="55" rx="6" fill="#fff2cc" stroke="#d6b656" stroke-width="2"/>
+  <text x="332" y="1254.5" font-size="18" font-weight="bold">DTARuleColRange &#215; N</text>
+  <text x="332" y="1274.5" font-size="15" fill="#666666">numeric range constraint</text>
 
   <!-- n16 DTARuleColUnique x N -->
-  <rect x="320" y="1093" width="400" height="55" rx="6" fill="#fff2cc" stroke="#d6b656" stroke-width="2"/>
-  <text x="332" y="1114.5" font-size="18" font-weight="bold">DTARuleColUnique &#215; N</text>
-  <text x="332" y="1134.5" font-size="15" fill="#666666">uniqueness (single or composite key)</text>
+  <rect x="320" y="1303" width="400" height="55" rx="6" fill="#fff2cc" stroke="#d6b656" stroke-width="2"/>
+  <text x="332" y="1324.5" font-size="18" font-weight="bold">DTARuleColUnique &#215; N</text>
+  <text x="332" y="1344.5" font-size="15" fill="#666666">uniqueness (single or composite key)</text>
 
   <!-- n21 DTARuleGroupCondition x N -->
-  <rect x="320" y="1163" width="400" height="55" rx="6" fill="#fff2cc" stroke="#d6b656" stroke-width="2"/>
-  <text x="332" y="1184.5" font-size="18" font-weight="bold">DTARuleGroupCondition &#215; N</text>
-  <text x="332" y="1204.5" font-size="15" fill="#666666">conditions across the rows of a group</text>
+  <rect x="320" y="1373" width="400" height="55" rx="6" fill="#fff2cc" stroke="#d6b656" stroke-width="2"/>
+  <text x="332" y="1394.5" font-size="18" font-weight="bold">DTARuleGroupCondition &#215; N</text>
+  <text x="332" y="1414.5" font-size="15" fill="#666666">conditions across the rows of a group</text>
 
   <!-- n7 tables -->
-  <rect x="200" y="1233" width="460" height="55" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
-  <text x="212" y="1254.5" font-size="18" font-weight="bold">tables</text>
-  <text x="212" y="1274.5" font-size="15" fill="#666666">named list &#8212; actual data as Arrow Tables</text>
+  <rect x="200" y="1443" width="460" height="55" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
+  <text x="212" y="1464.5" font-size="18" font-weight="bold">tables</text>
+  <text x="212" y="1484.5" font-size="15" fill="#666666">named list &#8212; actual data as Arrow Tables</text>
 
   <!-- n17 table_name -->
-  <rect x="260" y="1303" width="460" height="77" rx="6" fill="#fff2cc" stroke="#d6b656" stroke-width="2"/>
-  <text x="272" y="1317.5" font-size="18" font-weight="bold">&#171;table_name&#187;</text>
-  <text x="272" y="1337.5" font-size="15" fill="#666666">populated via load_file() via <tspan font-style="italic">DTA </tspan>or <tspan font-style="italic">DTADataSet</tspan>,</text>
-  <text x="272" y="1355.5" font-size="15" fill="#666666">read_file() from <tspan font-style="italic">DTAFile </tspan>or programmatically</text>
-  <text x="272" y="1373.5" font-size="15" fill="#666666">via constructor</text>
+  <rect x="260" y="1513" width="460" height="77" rx="6" fill="#fff2cc" stroke="#d6b656" stroke-width="2"/>
+  <text x="272" y="1527.5" font-size="18" font-weight="bold">&#171;table_name&#187;</text>
+  <text x="272" y="1547.5" font-size="15" fill="#666666">populated via load_file() via <tspan font-style="italic">DTA </tspan>or <tspan font-style="italic">DTADataSet</tspan>,</text>
+  <text x="272" y="1565.5" font-size="15" fill="#666666">read_file() from <tspan font-style="italic">DTAFile </tspan>or programmatically</text>
+  <text x="272" y="1583.5" font-size="15" fill="#666666">via constructor</text>
+
+  <!-- n27 DTADataSetMatrix -->
+  <rect x="140" y="1606" width="460" height="55" rx="6" fill="#dae8fc" stroke="#6c8ebf" stroke-width="2"/>
+  <text x="152" y="1627.5" font-size="18" font-weight="bold">DTADataSetMatrix</text>
+  <text x="152" y="1647.5" font-size="15" fill="#666666">omics matrix: row labels + columns, rows and cells</text>
 
   <!-- n4 DTADataSetFile -->
-  <rect x="140" y="1396" width="460" height="55" rx="6" fill="#dae8fc" stroke="#6c8ebf" stroke-width="2"/>
-  <text x="152" y="1417.5" font-size="18" font-weight="bold">DTADataSetFile</text>
-  <text x="152" y="1437.5" font-size="15" fill="#666666">non-tabular: file presence/readability check</text>
+  <rect x="140" y="1676" width="460" height="55" rx="6" fill="#dae8fc" stroke="#6c8ebf" stroke-width="2"/>
+  <text x="152" y="1697.5" font-size="18" font-weight="bold">DTADataSetFile</text>
+  <text x="152" y="1717.5" font-size="15" fill="#666666">non-tabular: file presence/readability check</text>
 
   <!-- n18 file_paths -->
-  <rect x="200" y="1466" width="460" height="55" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
-  <text x="212" y="1487.5" font-size="18" font-weight="bold">file_paths</text>
-  <text x="212" y="1507.5" font-size="15" fill="#666666">expected file paths (character vector)</text>
+  <rect x="200" y="1746" width="460" height="55" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
+  <text x="212" y="1767.5" font-size="18" font-weight="bold">file_paths</text>
+  <text x="212" y="1787.5" font-size="15" fill="#666666">expected file paths (character vector)</text>
 
   <!-- n19 files -->
-  <rect x="200" y="1536" width="460" height="55" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
-  <text x="212" y="1557.5" font-size="18" font-weight="bold">files</text>
-  <text x="212" y="1577.5" font-size="15" fill="#666666">list &#8212; DTAFile descriptors</text>
+  <rect x="200" y="1816" width="460" height="55" rx="6" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
+  <text x="212" y="1837.5" font-size="18" font-weight="bold">files</text>
+  <text x="212" y="1857.5" font-size="15" fill="#666666">list &#8212; DTAFileAny descriptors</text>
 
   <!-- Legend -->
-  <text x="20" y="1618" font-size="17" font-weight="bold">Legend</text>
+  <text x="20" y="1898" font-size="17" font-weight="bold">Legend</text>
 
-  <rect x="20" y="1637" width="28" height="28" rx="4" fill="#dae8fc" stroke="#6c8ebf" stroke-width="2"/>
-  <text x="58" y="1657" font-size="17">S7 class</text>
+  <rect x="20" y="1917" width="28" height="28" rx="4" fill="#dae8fc" stroke="#6c8ebf" stroke-width="2"/>
+  <text x="58" y="1937" font-size="17">S7 class</text>
 
-  <rect x="20" y="1677" width="28" height="28" rx="4" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
-  <text x="58" y="1697" font-size="17">Property / list container</text>
+  <rect x="20" y="1957" width="28" height="28" rx="4" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/>
+  <text x="58" y="1977" font-size="17">Property / list container</text>
 
-  <rect x="360" y="1677" width="28" height="28" rx="4" fill="#fff2cc" stroke="#d6b656" stroke-width="2"/>
-  <text x="398" y="1697" font-size="17">Instance(s) &#8212; cardinality &#215; N</text>
+  <rect x="360" y="1957" width="28" height="28" rx="4" fill="#fff2cc" stroke="#d6b656" stroke-width="2"/>
+  <text x="398" y="1977" font-size="17">Instance(s) &#8212; cardinality &#215; N</text>
 
-  <rect x="360" y="1637" width="28" height="28" rx="4" fill="#f8cecc" stroke="#b85450" stroke-width="2"/>
-  <text x="398" y="1657" font-size="17">Method / derived output</text>
+  <rect x="360" y="1917" width="28" height="28" rx="4" fill="#f8cecc" stroke="#b85450" stroke-width="2"/>
+  <text x="398" y="1937" font-size="17">Method / derived output</text>
 </svg>

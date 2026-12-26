@@ -31,6 +31,7 @@
 # Usage:
 #   Rscript benchmarks/bench_streaming.R
 #   Rscript benchmarks/bench_streaming.R --rows 100000,400000,1600000 --cols 20
+#   Rscript benchmarks/bench_streaming.R --rows 50000 --out benchmarks/streaming_test.csv
 
 args <- commandArgs(trailingOnly = TRUE)
 arg_value <- function(flag, default) {
@@ -45,6 +46,7 @@ row_counts <- as.numeric(strsplit(arg_value("--rows", "50000,200000,800000"), ",
 n_cols <- as.integer(arg_value("--cols", "20"))
 batch_rows <- as.integer(arg_value("--batch", "16384"))
 dirty_fraction <- as.numeric(arg_value("--dirty", "0.02"))
+out_path <- arg_value("--out", "benchmarks/streaming.csv")
 
 # ---- fixture -----------------------------------------------------------------
 
@@ -244,5 +246,5 @@ message("peak_rss is what the process had to find in memory, Arrow's pool includ
 message("peak_heap is R's own garbage-collected heap. load_* is the same process")
 message("doing nothing but loading the package and building the specs.")
 
-utils::write.csv(results, file.path("benchmarks", "streaming.csv"), row.names = FALSE)
-message("wrote benchmarks/streaming.csv")
+utils::write.csv(results, out_path, row.names = FALSE)
+message("wrote ", out_path)

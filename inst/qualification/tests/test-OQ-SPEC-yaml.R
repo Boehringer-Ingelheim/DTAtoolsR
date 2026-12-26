@@ -7,14 +7,6 @@
 # specification misread produces a check against rules nobody agreed to -- and
 # that check looks entirely successful while it does it.
 
-sy_example <- function(...) {
-  path <- system.file("extdata", ..., package = "DTAtools")
-  if (!nzchar(path)) {
-    testthat::skip(paste0("bundled example not installed: ", paste(..., collapse = "/")))
-  }
-  path
-}
-
 # What clinical_dta.yaml declares for its dataset, copied from the file by hand.
 sy_ids <- c(
   "STUDYID", "VISIT", "AGE", "GENDER", "INCLUDE", "HEIGHT", "WEIGHT", "BMI",
@@ -91,7 +83,7 @@ sy_rule_contents <- function(rules) {
 }
 
 test_that("OQ-SPEC-001 | the shipped specification reads into a complete transfer object | REQ-SPEC-001", {
-  dta <- read_dta_from_yaml(sy_example("clinical_dta.yaml"))
+  dta <- read_dta_from_yaml(qa_example_path("clinical_dta.yaml"))
 
   qa_check("a transfer object is built", inherits(dta, "DTAtools::DTA"))
   qa_step(
@@ -134,7 +126,7 @@ test_that("OQ-SPEC-001 | the shipped specification reads into a complete transfe
 })
 
 test_that("OQ-SPEC-002 | a single-dataset specification reads on its own | REQ-SPEC-002", {
-  ds <- read_dataset_from_yaml(sy_example("gf_dataset.yaml"))
+  ds <- read_dataset_from_yaml(qa_example_path("gf_dataset.yaml"))
 
   qa_check("a dataset is built", inherits(ds, "DTAtools::DTADataSet"))
   qa_step("with the id the specification gives", "gf_data_specs_pattern", ds@id)
@@ -211,7 +203,7 @@ test_that("OQ-SPEC-003 | a column specification file reads into a collection | R
 
   # A transfer specification is not a column dictionary, and the reader says so
   # rather than returning an empty collection that would check nothing.
-  transfer <- sy_example("clinical_dta.yaml")
+  transfer <- qa_example_path("clinical_dta.yaml")
   qa_check(
     "a transfer specification is rejected by this reader",
     inherits(tryCatch(import_specs_from_yaml(transfer), error = function(e) e), "condition")
@@ -219,7 +211,7 @@ test_that("OQ-SPEC-003 | a column specification file reads into a collection | R
 })
 
 test_that("OQ-SPEC-004 | the parsed form of a specification builds the same object | REQ-SPEC-004", {
-  path <- sy_example("clinical_dta.yaml")
+  path <- qa_example_path("clinical_dta.yaml")
   parsed <- yaml::read_yaml(path)
   entry <- parsed$datasets[[1]]
 
