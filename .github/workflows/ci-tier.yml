@@ -41,7 +41,7 @@ jobs:
   # nobody has classified runs the full matrix by default. Most entries are
   # ones `.Rbuildignore` already keeps out of the built tarball -- ^docs$,
   # ^thoughts$, ^\.claude$, ^CLAUDE\.md$, ^CLAUDE\.local\.md$, ^manifest\.json$
-  # and the unanchored CHANGELOG.md line -- so the check never sees them at
+  # and ^CHANGELOG\.md$ -- so the check never sees them at
   # all. (The root manifest.json is the Posit Connect deployment descriptor; it
   # is validated by check_manifest.R in r-style.yaml, which none of this gates.)
   # One entry does ship, and has to earn its place:

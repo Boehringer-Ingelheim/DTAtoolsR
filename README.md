@@ -1176,7 +1176,8 @@ Column specifications can contain:
   format such as `SAS 10.` or `SAS $10.` on a `SAS` column, or an R date/time
   format such as `R %d/%m/%Y` on `R Date`, `R POSIXct` and `R hms`. Values
   must fit the declared format; `BEST` formats are not enforced.
-- `length`: (optional) maximum character length
+- `length`: (optional) maximum character length; needs a `type` or a `format`,
+  whose prefix names the type system
 - `nullable`: (optional) whether the column may be empty (`true`/`false` or
   `Yes`/`No`). Set it explicitly: when it is left out, missing values fail
 - `pattern`: (optional) a regex the values must match; it may contain a date
@@ -1755,7 +1756,7 @@ Further exported helpers:
 | `dta_from_list(x)`, `dta_dataset_from_list(x)` | Build a DTA, or a dataset, from an already parsed list such as `yaml::read_yaml()` returns |
 | `specs_from_list(columns, rules)`, `dta_file_handlers_from_list(files)` | Build the column specs, or the file handlers of a dataset, from such a list |
 | `import_specs_from_json(file)` | Read the specs back from a file written by `write_columns_to_json()` |
-| `apply_rules(rules, df)`, `validate_rules(specs, table)` | Run rules on a data frame without a dataset: `apply_rules()` returns the results, `validate_rules()` aborts when a rule fails |
+| `apply_rules(rules, df)`, `validate_rules(DTAColumnSpecCollection, table)` | Run rules on a data frame without a dataset: `apply_rules()` returns the results, `validate_rules()` aborts when a rule fails |
 | `rule_check_col_condition(rule, df)`, `rule_check_range(rule, df)`, `rule_check_unique(rule, df)`, `rule_check_group_condition(rule, df)` | Check one rule of that type on a data frame |
 | `validate_table(specs, table)` | Check a data frame against column specs without a dataset |
 | `collect_full_errors(details, axis)` | All error rows of a validation result, including those a streamed check wrote to disk beyond `max_errors` |
@@ -1763,14 +1764,15 @@ Further exported helpers:
 | `write_dataset_metadata(x, file)`, alias `write_file_specification()` | Write the specification of one dataset as `docx`, `pdf` or `md` |
 | `validation_benchmark(x)` | Metrics of a `check()` on a DTA, or of a `validate_file_stream()` call, made with `benchmark = TRUE` |
 | `set_dta_compute_threads(n)` | Report or set the thread count of arrow's compute kernels |
-| `get_transmission_dates(x)`, `validate_transmission_dates(x)`, `get_version_history_df(x)`, `get_receiver_reviewers(x)`, `get_authorized_for_corrections(x)` | Read the transfer dates, the version history and the contacts from `metadata(dta)` |
+| `validate_transmission_dates(x)` | Check the transfer dates of `metadata(dta)`; returns `is_valid` and `messages` |
+| `get_transmission_dates(x)`, `get_version_history_df(x)`, `get_receiver_reviewers(x)`, `get_authorized_for_corrections(x)` | Read the transfer dates, the version history and the contacts from `metadata(dta)` |
 | `columns(x)`, `files(x)`, `labels(x)` | The column specs, the file entries and the table names of a dataset |
 | `matches_filename(x, …)`, `min_number_of_files(x)`, `max_number_of_files(x)` | Whether a file name fits a file entry, and how many files are expected |
-| `print(x)`, `print_info(x)`, `print_short_info(x)` | Print an object as a summary, in full, or on one line |
+| `print(x)`, `print_info(x)`, `print_short_info(x)` | Print an object as a summary, in full, or in short form |
 | `column_preview(x)`, `rule_preview(x)` | The first and last column or rule ids of a specification, as one string |
 | `get_arrow_type(x)`, `as_json_schema_type(x)`, `as_json_schema_length(x)` | The Arrow type, JSON Schema type and maximum length of a column |
 | `DTADataSetFactory()`, `DTAFileFactory()`, `DTARuleFactory()`, `DTAColumnSpecStructureFactory()` | Construct the class that a `type` names |
-| `read_file_execution(x, …)`, `open_file_execution(x, …)` | The part of `read_file()` and `open_file()` each file handler class implements |
+| `read_file_execution(x, …)`, `open_file_execution(x, …)` | The part of `read_file()` and `open_file()` that differs by file handler class; only the CSV, TSV and delimited handlers can open a file lazily |
 | `create_template_repo(path)`, `validate_template(path)`, `lint_template_repo(path)`, `write_template_guide(path, dir)` | Create, check and document a template library |
 | `run_qualification(output_dir)`, `qualification_requirements(area)` | Qualify the installed package, and list the requirements that are verified |
 | `create_example_DTA()` and the other `create_example_*()` functions | Build small example objects |

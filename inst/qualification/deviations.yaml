@@ -2137,26 +2137,29 @@ limitations:
   - id: LIM-120
     title: A Contents link to a Markdown heading with an emoji can miss its target
     affects: [REQ-EXPORT-040]
-    reference: R/exportMarkdown.R; tests/test-OQ-EXPORT-documents.R (OQ-EXPORT-064)
+    reference: R/exportMarkdown.R (the note on emoji above the anchor function); no test case shows it
     consequence: >
       The Contents list of a Markdown document links to each heading by the
-      anchor GitHub computes, which leaves an emoji out. pandoc 3.13 writes the
-      emoji's name into the anchor instead, so in a document rendered by that
-      version the Contents link to such a heading goes nowhere. The heading and
-      its section are complete. Leave emoji out of titles and labels, or read
+      anchor GitHub computes, which leaves an emoji out; pandoc 3.1.3 does the
+      same. pandoc 3.13 writes the emoji's name into the anchor instead, so in
+      a document rendered by pandoc 3.13 or later the Contents link to such a
+      heading goes nowhere. The heading and its section are complete. Leave emoji out of titles and labels, or read
       the document on GitHub.
 
   - id: LIM-121
     title: How SAS shows fractional seconds and negative times is assumed, not compared with SAS
     affects: [REQ-FILE-037]
-    reference: R/sasTemporalText.R; tests/test-OQ-FILE-sas7bdat.R (OQ-FILE-060)
+    reference: R/sasTemporalText.R; no test case has such a value under a SAS format (OQ-FILE-073 shows the cut under R formats)
     consequence: >
       The text of a SAS date, datetime or time read from a .sas7bdat or .xpt
       file is computed by the package. When the format shows fewer digits than
-      the value has, the fraction of a second is cut off, not rounded; a
-      negative time is shown as -h:MM:SS, which the format check then rejects.
-      Neither was compared with the output of SAS. Where a delivery holds such
-      values, compare a few of them with SAS before relying on the text.
+      the value has, the fraction of a second is cut off, not rounded. A
+      negative time gets a minus sign in front of the text the positive one
+      has: -1:01 under TIME5., -1:01:01 under TIME8., -01:01:01 without a
+      format. The check rejects it when the column declares a TIME format, and
+      accepts it when the column is SAS Time without a format. Neither text was
+      compared with the output of SAS. Where a delivery holds such values,
+      compare a few of them with SAS before relying on the text.
 
   - id: LIM-122
     title: The refusal of a file-input value written by the browser is not verified by this suite
