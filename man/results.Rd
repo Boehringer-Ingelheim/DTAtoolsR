@@ -23,7 +23,10 @@ A data.frame with one row per validation target (table), with columns:
 
 The \code{n_targets} ... \code{n_not_validated} columns are counts over all
 targets of the dataset and repeat on every row of that dataset; they are
-not aggregated across datasets. For a \code{DTA}, the per-dataset results are
+not aggregated across datasets. \code{status} is that of \code{\link[=validation_status]{validation_status()}}:
+a target whose data or specification changed after the check is
+\code{"outdated"}, has no error counts, and is counted in \code{n_not_validated}.
+For a \code{DTA}, the per-dataset results are
 row-bound. A dataset that is not a \code{DTADataSet} contributes a single row
 with status \code{"not_validated"} and \code{NA} in the other columns.
 }

@@ -316,8 +316,8 @@ test_that("saving the form's own default builds an unparsed handler", {
 test_that("the Loaded files panel renders a freshly uploaded file as pending", {
   # THE REPORTED BUG: the upload succeeded (so a retry offered to overwrite a
   # file the user never saw arrive) and the panel then aborted drawing the
-  # per-file tick, because a file dataset has no validation_status() rows at all
-  # until check() runs and the tick looked its name up with `[[`.
+  # per-file tick, because a file dataset had no validation_status() rows at all
+  # until check() ran and the tick looked its name up with `[[`.
   file_ds_clean_session()
   dir <- tempfile()
   dir.create(dir)
@@ -327,9 +327,8 @@ test_that("the Loaded files panel renders a freshly uploaded file as pending", {
     eval(file_ds_setup)
     file_ds_set(session, slot, file_ds_upload(file_ds_write(dir, "report_2024.pdf")))
 
-    # The precondition that made it abort: nothing validated, so the status map
-    # this panel indexes is empty.
-    expect_length(app_fn("dta_table_status_map")(rv$dta, "reports"), 0L)
+    # Nothing is validated, and the status map this panel indexes says so.
+    expect_identical(app_fn("dta_table_status_map")(rv$dta, "reports"), c("report_2024.pdf" = "pending"))
 
     html <- paste(as.character(output$loaded_files$html), collapse = "")
     expect_match(html, "report_2024.pdf", fixed = TRUE)

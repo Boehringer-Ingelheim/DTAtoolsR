@@ -12,7 +12,8 @@ dta_dataset_summary_message(
   n_unchecked,
   n_undelivered = 0,
   n_count_errors = 0L,
-  n_empty = 0L
+  n_empty = 0L,
+  n_optional = 0L
 )
 }
 \arguments{
@@ -39,6 +40,9 @@ outside the bounds its handlers declare. Named in the line (never a green
 \item{n_empty}{Integer. Tables that were valid while holding no rows. Named
 in the line of an otherwise clean dataset, because no value check was run on
 them.}
+
+\item{n_optional}{Integer. 1 when the dataset holds nothing and every one of
+its file entries is optional, 0 otherwise.}
 }
 \value{
 A list of \code{severity} (\code{"danger"}, \code{"warning"} or \code{"success"}) and

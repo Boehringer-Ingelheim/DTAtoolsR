@@ -123,7 +123,7 @@ test_that("dta_clear_validation() on a Files dataset succeeds", {
   expect_true(res2$ok, info = res2$error)
 
   ds2 <- DTAtools::datasets(res2$value, "reports")
-  expect_equal(nrow(DTAtools::validation_status(ds2)), 0)
+  expect_identical(DTAtools::validation_status(ds2)$status, "not_validated")
 })
 
 # ---- dta_table_status_map() yields "pass" after dta_check() -----------------
@@ -258,8 +258,9 @@ test_that("dta_lookup() defaults for an unusable container or name", {
 test_that("a file bound but not yet checked reports 'pending', not a subscript error", {
   # THE REPORTED BUG: uploading into a Files dataset bound the file (so a retry
   # offered to overwrite it) and then blew up rendering the Loaded files panel.
-  # A file dataset's validation_status() is EMPTY until check() runs, so the
+  # A file dataset's validation_status() was EMPTY until check() ran, so the
   # per-file tick looked its name up in a zero-length named character vector.
+  # It lists the file as not validated now, which the app maps to "pending".
   load_fn <- app_fn("dta_load_file")
   name_fn <- app_fn("dta_bound_item_name")
   status_fn <- app_fn("dta_table_status_map")
@@ -279,13 +280,10 @@ test_that("a file bound but not yet checked reports 'pending', not a subscript e
   )
   expect_true(res$ok, info = res$error)
 
-  # The precondition that made the panel throw: nothing is validated yet.
   tstatus <- status_fn(res$value, "reports")
-  expect_length(tstatus, 0)
-  expect_error(tstatus[[tbl]], class = "subscriptOutOfBoundsError")
-
-  # What the Loaded files panel now does instead.
-  expect_equal(lookup_fn(tstatus, tbl, "pending"), "pending")
+  expect_identical(tstatus, c("report.pdf" = "pending"))
+  # What the Loaded files panel asks; the default would hide a wrong status.
+  expect_equal(lookup_fn(tstatus, tbl, "none"), "pending")
 })
 
 test_that("the per-file tick still turns to 'pass' once the dataset is checked", {

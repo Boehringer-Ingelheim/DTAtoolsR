@@ -539,7 +539,8 @@ test_that("OQ-ROBUST-015 | an error raised for a user carries a package class a 
   #
   # One failure from each function the requirement covers: load_file() and
   # check() on a file that is not there, a file with no readable header and an
-  # archive cut short, whether the table is read in memory or streamed, and
+  # archive cut short, whether the table is read in memory or streamed, check()
+  # on an archive cut short after it was loaded, and
   # read_dta_from_yaml() on a file that is not there and on one that is not YAML.
   withr::local_options(DTAtools.stream_block_size = 1024L)
   classes_of <- function(run) if (is.null(run$refused_at)) character(0) else run$classes
@@ -578,14 +579,19 @@ test_that("OQ-ROBUST-015 | an error raised for a user carries a package class a 
     )
   }
   # A load scans the whole file, streamed too. check() meets a cut when the
-  # archive is delivered again cut short after it was loaded.
+  # archive is delivered again cut short after it was loaded: that is a failure
+  # of its table, which says why, and not an error of the call.
   later <- ri_archive(qa_tempdir(), 20000L)
   loaded <- ri_load(later$whole, "always")
   file.copy(later$truncated, later$whole, overwrite = TRUE)
-  cut_later <- tryCatch(check(loaded, persist = FALSE, quiet = TRUE), error = function(e) e)
+  cut_later <- check(loaded, persist = FALSE, quiet = TRUE)
+  qa_step(
+    "a streamed archive cut short after it was loaded fails its table in check()",
+    FALSE, validation_status(cut_later)$ok
+  )
   qa_check(
-    "a streamed archive cut short after it was loaded is refused by check()",
-    inherits(cut_later, "dta_archive_truncated")
+    "and the message says that the file cannot be opened again",
+    any(grepl("cannot be opened again", messages(cut_later)$message, fixed = TRUE))
   )
 
   qa_check(

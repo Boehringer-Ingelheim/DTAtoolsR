@@ -206,12 +206,12 @@ header (a binary file, an empty one, a row of the wrong width among the first
 rows, repeated names) with \code{dta_header_unreadable}, which a \code{0x00}
 byte or a malformed quote in the first line carries as well; and a compressed
 archive that ends before its data does with \code{dta_archive_truncated}, by
-\code{load_file()} on both routes, and by \code{\link{check}()} when the file
-of a lazy table was delivered again cut short. A header Arrow refused is
-quoted in the message, and a cut archive carries the reader's condition as
-\code{parent}. Match on the class, not on the
-message. A row of the wrong width further down a file is refused without a
-class of its own.
+\code{load_file()} on both routes. A header Arrow refused is quoted in the
+message, and a cut archive carries the reader's condition as \code{parent}.
+Match on the class, not on the message. A row of the wrong width further down
+a file is refused without a class of its own. A lazy table whose file was
+delivered again and cannot be opened any more, cut short for instance, fails
+that table in \code{\link{check}()}, with the reason in its message.
 }
 
 \section{Arguments for a DTA}{

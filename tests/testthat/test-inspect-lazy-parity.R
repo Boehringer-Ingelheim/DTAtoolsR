@@ -571,6 +571,77 @@ test_that("a converted copy that was cleaned up is made again", {
   expect_identical(export_of(ds), c("ID\tAGE", "a\t30", "b\t70"))
 })
 
+# A union or a query over text is not judged (dta_dataset_not_counted). One
+# whose file changed, or whose converted copy is gone, fails its table first.
+uncounted <- function(ds) expect_error(check(ds, persist = FALSE, quiet = TRUE), class = "dta_dataset_not_counted")
+
+test_that("a union of converted deliveries is not judged on the copy of an old file", {
+  dir <- withr::local_tempdir()
+  a <- converted_delivery(file.path(dir, "a.csv"))
+  b <- converted_delivery(file.path(dir, "b.csv"))
+  union <- arrow::open_dataset(list(tables(a)[[1]], tables(b)[[1]]))
+  ds <- DTADataSetTabular(id = "d", specs = a@specs, tables = list(t = union))
+  uncounted(ds)
+  inputs <- .report_inputs_df(DTA(datasets = list(d = ds), metadata = create_example_DTAMetaData()))
+  expect_identical(basename(inputs$`Source file`), c("a.csv", "b.csv"))
+
+  writeLines(c("ID,AGE", "z,99", "y,20", "w,41"), file.path(dir, "b.csv"))
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_match(said_by(ds), "b[.]csv' changed after it was loaded; load it again")
+  expect_error(export_of(ds), "b.csv", fixed = TRUE, class = "dta_delivery_changed")
+})
+
+test_that("a query over a converted delivery is not judged on the copy of an old file", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "latin.csv")
+  ds <- converted_delivery(path)
+  ds@tables[[1]] <- dplyr::select(ds@tables[[1]], ID, AGE)
+  uncounted(ds)
+
+  writeLines(c("ID,AGE", "z,99", "y,98", "w,97"), path)
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_match(said_by(ds), "latin[.]csv' changed after it was loaded; load it again")
+  expect_error(export_of(ds), class = "dta_delivery_changed")
+})
+
+test_that("a union is traced to a delivery loaded again, whether or not its old copy could be deleted", {
+  dir <- withr::local_tempdir()
+  a <- converted_delivery(file.path(dir, "a.csv"))
+  b <- converted_delivery(file.path(dir, "b.csv"))
+  union <- arrow::open_dataset(list(tables(a)[[1]], tables(b)[[1]]))
+  ds <- DTADataSetTabular(id = "d", specs = a@specs, tables = list(t = union))
+  uncounted(ds)
+  # An open reader: Windows then refuses to delete the copy.
+  held <- file(tables(b)[[1]]$files, "r")
+  withr::defer(close(held))
+
+  converted_delivery(file.path(dir, "b.csv"), c("ID,AGE", "z,99", "y,20"))
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  expect_match(said_by(ds), "cannot be read")
+  expect_error(export_of(ds), class = "dta_delivery_changed")
+})
+
+test_that("a union or a query whose converted copy was cleaned up fails its own table", {
+  dir <- withr::local_tempdir()
+  a <- converted_delivery(file.path(dir, "a.csv"))
+  b <- converted_delivery(file.path(dir, "b.csv"))
+  held <- list(
+    union = arrow::open_dataset(list(tables(a)[[1]], tables(b)[[1]])),
+    query = dplyr::select(tables(b)[[1]], ID, AGE),
+    there = tables(a)[[1]]
+  )
+  ds <- DTADataSetTabular(id = "d", specs = a@specs, tables = held)
+  uncounted(ds)
+  invisible(gc())
+  unlink(tables(b)[[1]]$files)
+
+  ds <- check(ds, persist = FALSE, quiet = TRUE)
+  found <- messages(ds, as_tibble = FALSE)
+  expect_identical(sum(grepl("the converted copy of file '.*/b[.]csv' it was built over is gone", found$message)), 2L)
+  expect_identical(sum(found$rule_id == "age_range"), 1L)
+  expect_error(export_of(ds), class = "dta_delivery_changed")
+})
+
 test_that("a file gone from another file system fails its own table only", {
   dir <- withr::local_tempdir()
   for (name in c("a", "b")) {

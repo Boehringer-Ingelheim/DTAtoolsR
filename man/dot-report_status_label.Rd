@@ -8,7 +8,7 @@
 }
 \arguments{
 \item{status}{A character string (possibly \code{NA}). Expected values:
-"validated", "failed", "skipped", "not_validated", or the simplified
+"validated", "failed", "skipped", "not_validated", "outdated", or the simplified
 "pass", "fail", "pending".}
 }
 \value{

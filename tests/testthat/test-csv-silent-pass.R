@@ -348,8 +348,9 @@ test_that("a file rewritten while it is opened is counted again", {
     writeBin(charToRaw("ID,V\nA1,\"x\" y\nA2,y\n"), path)
     result
   })
-  ds <- csp_required_id(path)
-  expect_error(csp_ok(ds), class = "dta_quote_malformed")
+  ds <- check(csp_required_id(path), quiet = TRUE, persist = FALSE)
+  expect_false(validation_status(ds)$ok)
+  expect_match(messages(ds)$message, "cannot be opened again: .*is not well-formed delimited text")
 })
 
 test_that("a fresh load reads what the file holds, not what it held at this size and time", {

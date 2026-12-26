@@ -2069,18 +2069,18 @@ dta_open_normalized_dataset <- function(
 
   if (!input$transcoded) {
     # The dataset's own `$files` already names the delivered file.
-    return(dataset)
+    return(dta_record_opening(dataset))
   }
 
   dataset <- dta_stamp_dataset_source(dataset, source_path)
 
   # A copy does not follow its delivery: the delivery's state says when to
   # make it again.
-  dta_stamp_dataset_transcode(dataset, list(
+  dta_record_opening(dta_stamp_dataset_transcode(dataset, list(
     path = source_path,
     fingerprint = fingerprint,
     args = attr(dataset, dta_dataset_read_key, exact = TRUE)$args
-  ))
+  )))
 }
 
 #' @title Read a Delimited File Eagerly, With Clean Column Names

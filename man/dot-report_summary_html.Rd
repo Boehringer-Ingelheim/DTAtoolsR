@@ -16,6 +16,8 @@ A length-1 character string containing the HTML section.
 }
 \description{
 Renders the top-level summary section with pass/fail/pending counts and
-a table of per-dataset/target results.
+a table of per-dataset/target results. A target whose verdict no longer
+applies (\code{status} "outdated") counts as pending, is shown as "Outdated", and
+a note says why.
 }
 \keyword{internal}

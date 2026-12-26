@@ -229,8 +229,8 @@ write_validation_report <- function(
   } else {
     ""
   }
-  # The specification version the verdict was reached against -- the report is
-  # a statement about this version of the agreement, not about the agreement.
+  # The version the specification states now. A target whose column specs or
+  # rules were changed after the check is shown as outdated in the overview.
   spec_version <- tryCatch(DTAtools::metadata(x)@version, error = function(e) NULL)
   spec_version <- if (is.character(spec_version) && length(spec_version) == 1 && !is.na(spec_version) && nzchar(spec_version)) {
     .report_html_escape(spec_version)
