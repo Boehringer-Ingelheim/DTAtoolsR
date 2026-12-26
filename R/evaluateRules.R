@@ -525,7 +525,9 @@ dta_logical_bound <- function(value) {
 #' @return `value` as numeric when `x` is numeric and every element of
 #'   `value` parses as a number; `value` as logical (or canonical text, see
 #'   [dta_logical_bound()]) when `x` is logical; a number written as its plain
-#'   decimal text when `x` is text; `value` read as dates when `x` holds dates
+#'   decimal text when `x` is text, and a factor, date or date-time as
+#'   [as.character()] writes it (a date-time at midnight as its date, in its own
+#'   time zone); `value` read as dates when `x` holds dates
 #'   or date-times; `value` unchanged otherwise.
 #' @keywords internal
 dta_equality_bound <- function(x, value) {
@@ -544,16 +546,13 @@ dta_equality_bound <- function(x, value) {
     # A number meets text as `pattern` matches it: R's own coercion writes the
     # double 100000 as "1e+05", which no cell holds.
     if (is.character(x) || is.factor(x)) {
-      as_written <- function(v) if (is.numeric(v)) dta_numeric_text(v) else v
+      # A factor or a date is its text, not the number stored behind it.
+      as_written <- function(v) {
+        if (is.numeric(v)) dta_numeric_text(v) else if (is.object(v)) as.character(v) else v
+      }
       return(if (is.list(value)) lapply(value, as_written) else as_written(value))
     }
     return(value)
-  }
-
-  # A nested sequence is its entries: unlist() below would turn a number beside
-  # text into 15-digit text.
-  if (is.list(value)) {
-    value <- dta_flat_members(value)
   }
 
   # A 64-bit integer on either side, or a whole number past 2^53 written as
@@ -928,12 +927,19 @@ dta_normalize_conditions <- function(conditions, arg = "condition") {
 #' [dta_normalize_conditions()], so checking here rejects such a clause when the
 #' rule is built, before any data is read.
 #'
+#' A nested sequence, such as a YAML alias inside a list, is its entries: the
+#' operand is returned as the flat list, so that the evaluation, the linter, the
+#' rule text and an export all read it alike. A list of one entry is that
+#' entry, except one `NA`, and one factor, date or date-time: those stay lists,
+#' so `pattern` and a numeric column see the number stored behind the entry. A
+#' `~` in a list counts as a value.
+#'
 #' Unknown operators are left to [dta_condition_mask()], which already aborts
 #' on them with the list of supported ones.
 #' @param conditions A named list of column conditions, as returned by
 #'   [dta_normalize_conditions()].
 #' @param arg Name of the clause, used in error messages.
-#' @return `conditions`, unchanged.
+#' @return `conditions`, with every nested list operand flattened.
 #' @keywords internal
 dta_check_condition_arity <- function(conditions, arg = "condition") {
   single <- c(
@@ -962,7 +968,25 @@ dta_check_condition_arity <- function(conditions, arg = "condition") {
     dta_refuse_twice(names(clause), paste0("column ", column_name, " has operator"))
     for (operator in names(clause)) {
       value <- clause[[operator]]
-      flat <- if (is.list(value)) unlist(value, use.names = FALSE) else value
+      # A member that is not one value or a `~`: a sequence, or an empty vector.
+      # A list of one entry is that entry: YAML reads [x] so, JSON does not. A
+      # list of one NA, which neither file gives, stays: on text it is "NA".
+      if (is.list(value) && ((length(value) == 1L && !isTRUE(is.na(value[[1]]))) ||
+        any(vapply(value, function(m) is.list(m) || (length(m) != 1L && !is.null(m)), logical(1))))) {
+        value <- dta_flat_members(value)
+        # YAML gives a flat list written of one type as a vector: so here.
+        if (all(lengths(value) == 1L) && !any(vapply(value, is.object, logical(1))) &&
+          length(unique(vapply(value, typeof, ""))) == 1L) {
+          value <- unlist(value)
+        }
+        conditions[[column_name]][operator] <- list(value)
+      }
+      # unlist() alone would drop a `~` and count one value less.
+      flat <- if (is.list(value)) {
+        unlist(lapply(value, function(m) if (is.null(m)) NA else m), use.names = FALSE)
+      } else {
+        value
+      }
       n <- length(flat)
       missing <- n > 0L && anyNA(flat)
 

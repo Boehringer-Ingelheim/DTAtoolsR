@@ -303,7 +303,9 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
   text_typed <- function(col_name) {
     family_of(col_name) %in% c("text", "temporal")
   }
-  probe_cache <- new.env(parent = emptyenv())
+  # Not an environment: its names stop at 10,000 bytes, which a long `in` list
+  # passes.
+  probe_cache <- fastmap::fastmap()
 
   for (rule in rules) {
     rid <- rule@id[1]
@@ -518,8 +520,18 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
             } else if (!isTRUE(fam %in% numeric_families)) {
               outside <- !dta_operand_text(vals) %in% dta_operand_text(spec@values)
             } else {
-              outside <- !suppressWarnings(as.numeric(as.character(vals))) %in%
-                suppressWarnings(as.numeric(as.character(spec@values)))
+              number <- function(v) if (is.double(v) && !is.object(v)) v else dta_cell_number(as.character(v))
+              # A list member by member: unlist() cuts the numbers of one that
+              # also holds text to 15 digits, and so does as.character(). Only a
+              # list, since that is many times slower.
+              read <- if (is.list(ops[[op]])) {
+                vapply(Filter(function(m) !is.null(m) && !is.na(m), ops[[op]]), number, numeric(1))
+              } else {
+                number(vals)
+              }
+              outside <- !read %in% number(spec@values)
+              # `values` of mixed types is stored as text of 15 digits.
+              if (is.character(spec@values)) outside <- outside & !as.character(vals) %in% spec@values
             }
             if (any(outside)) {
               fb$add(
@@ -535,11 +547,11 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
             # Many rules repeat the same operand on the same column; the probe
             # is the expensive part, so each distinct one runs once.
             key <- paste(c(col_name, class(vals)[1], vals), collapse = "\r")
-            if (is.null(probe_cache[[key]])) {
-              probe_cache[[key]] <- list(dta_operand_problems(spec, vals))
+            if (!probe_cache$has(key)) {
+              probe_cache$set(key, dta_operand_problems(spec, vals))
             }
-            problems <- probe_cache[[key]][[1]]$problems
-            not_checked <- probe_cache[[key]][[1]]$not_checked
+            problems <- probe_cache$get(key)$problems
+            not_checked <- probe_cache$get(key)$not_checked
             if (length(not_checked) > 0L) {
               fb$add(
                 "rule", rid, "error", "rule_condition_value_unfit",

@@ -291,6 +291,11 @@ test_that("OQ-RULE-012 | empty selects absent values, and blanks in text columns
     "in a factor column a blank level and a missing value are both empty",
     2L, ro_selected("empty", TRUE, factor(c("a", "", NA)))
   )
+  qa_step(
+    "written as a list of one value, as a JSON [true] is read, empty: true selects the same row",
+    1L,
+    ro_selected("empty", list(TRUE), c("x", ""))
+  )
 })
 
 test_that("OQ-RULE-013 | a numeric bound is compared as a number, not as text | REQ-RULE-009", {
@@ -923,5 +928,93 @@ test_that("OQ-RULE-073 | a 64-bit integer is compared with a number exactly, in 
     "0 is below a minimum of 0.5, and 100000 is in the list",
     c(columnspec = 0L, rule = 1L),
     c(columnspec = found$n_columnspec_errors, rule = found$n_rule_errors)
+  )
+})
+
+test_that("OQ-RULE-074 | a nested sequence in a rule is read as the flat list of its entries | REQ-RULE-045", {
+  # Each expectation is what the flat list selects: [1, "UNK", 2], [A, B, C].
+  nested <- list(list(1, "UNK"), 2)
+  qa_step(
+    "on numbers, not_in [[1, UNK], 2] excludes 1 and 2, and in selects them",
+    c(not_in = 1L, `in` = 2L),
+    c(not_in = ro_selected("not_in", nested, c(1, 2, 5)), `in` = ro_selected("in", nested, c(1, 2, 5)))
+  )
+  codes <- list(c("A", "B"), "C")
+  letters4 <- c("A", "B", "C", "D")
+  qa_step(
+    "on text, not_in [[A, B], C] excludes all three, and in selects them",
+    c(not_in = 1L, `in` = 3L),
+    c(not_in = ro_selected("not_in", codes, letters4), `in` = ro_selected("in", codes, letters4))
+  )
+  qa_step(
+    "a missing entry of a nested list matches a missing value, not the text NULL",
+    2L,
+    ro_selected("in", list(list("A", NULL), "C"), c("A", NA, "NULL"))
+  )
+
+  path <- file.path(qa_tempdir(), "alias.yaml")
+  writeLines(c(
+    "columns:", "  - {id: A, type: SAS Char}", "rules:",
+    "  - id: first", "    type: col_condition", "    condition: {A: {empty: false}}",
+    "    then: {A: {in: &codes [A, B]}}",
+    "  - id: second", "    type: col_condition", "    condition: {A: {empty: false}}",
+    "    then: {A: {not_in: [*codes, C]}}"
+  ), path)
+  specs <- import_specs_from_yaml(path)
+  qa_step(
+    "through a YAML alias, not_in [*codes, C] fails the rows holding A, B and C",
+    3L,
+    ro_rows(rule_check_col_condition(specs@rules[[2]], data.frame(A = letters4))$message)
+  )
+
+  # Counted as the flat list: two values, where one is taken.
+  two <- tryCatch(ro_rule("equals", list("A", NULL)), error = function(e) e)
+  qa_check("equals [A, ~] is refused", inherits(two, "dta_condition_arity_error"))
+
+  qa_step(
+    "a list of one, as JSON holds [UNK]: not_equals excludes no number",
+    3L,
+    ro_selected("not_equals", list("UNK"), c(1, 2, 5))
+  )
+  qa_step(
+    "factors in a list are compared by their labels, not their level codes",
+    2L,
+    ro_selected("in", list(factor(c("A", "B"))), c("A", "B", "1", "2"))
+  )
+  # 20089 is the day count stored behind 2025-01-01.
+  qa_step(
+    "a date in a list is compared as its text, not its day count",
+    1L,
+    ro_selected("in", list(as.Date("2025-01-01")), c("2025-01-01", "20089"))
+  )
+
+  dated <- specs@rules[[2]]
+  dated@then <- list(A = list(`in` = as.Date("2025-01-01")))
+  specs@rules[[2]] <- dated
+  out <- file.path(qa_tempdir(), "dated.yaml")
+  write_columns_to_yaml(specs, out)
+  cells <- data.frame(A = c("2025-01-01", "2025-01-01", "20089"))
+  qa_step(
+    "a date operand is written to YAML as its text: read back, one row fails",
+    1L,
+    ro_rows(rule_check_col_condition(import_specs_from_yaml(out)@rules[[2]], cells)$message)
+  )
+
+  numbers <- file.path(qa_tempdir(), "numbers.yaml")
+  writeLines(c(
+    "columns:", "  - {id: A, type: SAS Num}", "rules:",
+    "  - id: counted", "    type: col_condition", "    condition: {A: {empty: false}}",
+    "    then: {A: {not_in: [1]}}"
+  ), numbers)
+  counted <- import_specs_from_yaml(numbers)
+  rule <- counted@rules[[1]]
+  rule@then <- list(A = list(not_in = list(as.Date("2025-01-01"))))
+  counted@rules[[1]] <- rule
+  write_columns_to_yaml(counted, numbers)
+  # 20089 is that date's day count.
+  qa_step(
+    "under a number column a date operand is written as its day count: that row fails",
+    1L,
+    ro_rows(rule_check_col_condition(import_specs_from_yaml(numbers)@rules[[1]], data.frame(A = c(20089, 20090)))$message)
   )
 })

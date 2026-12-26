@@ -222,9 +222,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   passes `12345678901234569216`, `1e400` is no longer read as infinity, nor
   `1e-400` as 0. A data cell written as a whole number from 2^53 to 2^64 is
   read as the nearest double on macOS arm64 too, where R's own reader misses
-  it. A nested list in an `in` or `not_in` rule on a numeric column is
-  compared as its entries. A JSON list of permitted values or examples is also
-  refused
+  it. A JSON list of permitted values or examples is also refused
   when it holds an integer that no double holds beside a number of more than
   15 digits, on a column not declared as text. An `in: [5, .na]` rule now
   selects a missing 64-bit integer, as it selects a missing number. A rule
@@ -233,6 +231,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   holding such a 64-bit integer is not written
   to YAML or JSON (`dta_spec_number_not_writable`), where it came out as
   another number. `bit64` is now imported.
+- A nested list in a rule, such as a YAML alias inside a list
+  (`not_in: [*codes, C]`), is read as the flat list of its entries, on a column
+  of any type. On a text column it was compared as one odd text, so `not_in`
+  passed a listed value and `in` rejected it, while the rule text listed the
+  entries. Verdicts change: `not_in: [[A, B], C]` on a text column now excludes
+  `A`, `not_in: [[1, "UNK"], 2]` on a numeric column excludes 1, and
+  `range: [{a: 1}, 2]` and `greater: [{a: 1}]` are evaluated with 1 where every
+  row was reported. A `~` in a nested list is a missing entry, as in a flat
+  one. An empty sequence inside a list holds no entry: `in: [A, []]` no longer
+  accepts a missing value and `not_in: [A, []]` now passes one (write `~` for a
+  missing value), and `in: [[]]` is refused.
+- A list of one entry in a rule is read as that entry, as YAML reads `[x]`; a
+  JSON specification, or a list built in R, kept the list (a list of one `NA`,
+  which only R code builds, still does). `not_equals: ["UNK"]` on a numeric
+  column reported every row, and `empty: [true]` was read as `empty: false`, so
+  filled cells passed and empty ones failed. From JSON, `in: [true]` on a
+  numeric column now accepts 1, and `in: [1]` accepts TRUE, as YAML does.
+- A factor, date or date-time in a rule built in R was compared with a text
+  column by the number stored behind it, when it stood in a list (a date-time
+  vector too), so `in` accepted a day count and rejected the date itself. It is
+  compared as its text, a date-time at midnight as its date, and
+  `write_columns_to_yaml()` and `write_columns_to_json()` write that text, or
+  its number under a numeric or integer column. A
+  single `equals = as.Date("2025-01-01")` changes too: it read the cells as
+  dates, so `"2025-01-01 10:00:00"` passed, and now fails.
+- An `in` list of more than 10,000 bytes, about 1,000 nine-character codes,
+  stopped the loading of the specification with a plain R error.
+- The linter refused an operand that stands in the column's `values`, such as
+  `equals: "0.30000000000000004"`, because it compared 15 digits.
+- An operator that takes one value, or `range`, counts a `~` as a value.
+  `equals: [A, ~]` was taken for one value and then compared with both in turn,
+  so its verdict depended on the order of the rows; it is now refused
+  (`dta_condition_arity_error`).
+- A rule with a list of thousands of numbers is evaluated quickly again: the
+  exact check of each number took up to several seconds, for every batch of a
+  streamed table.
 - **A check could pass on part of a file.** Arrow sometimes ends a scan of a
   delimited file early without any error, so that a streamed check of a
   malformed file passed on the rows before the loss. Every complete read is now

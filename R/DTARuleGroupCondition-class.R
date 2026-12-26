@@ -416,7 +416,7 @@ method(as.list, DTARuleGroupCondition) <- function(x, ...) {
     type = x@type,
     description = x@description,
     group_by = x@group_by,
-    conditions = x@conditions,
+    conditions = dta_normalize_group_conditions(x@conditions),
     constraints = x@constraints
   )
 }

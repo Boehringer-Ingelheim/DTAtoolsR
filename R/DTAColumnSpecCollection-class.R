@@ -1377,11 +1377,39 @@ method(as.list, DTAColumnSpecCollection) <- function(x, ...) {
     as.list(column)
   })
 
+  numeric_columns <- names(Filter(function(s) dta_column_family(s) %in% c("number", "integer"), x@columns))
   rules <- lapply(x@rules, function(rule) {
-    as.list(rule)
+    dta_rule_dates_written(as.list(rule), numeric_columns)
   })
 
   return(list(columns = columns, rules = rules))
+}
+
+# A date or time operand of a rule built in R, as a file can hold what the
+# evaluation compares: the number stored behind it under a numeric column, its
+# text under any other. A writer would put one of the two everywhere, or add a
+# midnight. The column is the one the operand stands under, in each clause.
+dta_rule_dates_written <- function(rule, numeric_columns) {
+  clause <- function(map) {
+    Map(function(tests, column) dta_dates_written(tests, column %in% numeric_columns), map, names(map))
+  }
+  for (key in intersect(c("condition", "then"), names(rule))) {
+    rule[[key]] <- clause(rule[[key]])
+  }
+  if (!is.null(rule[["conditions"]])) {
+    rule[["conditions"]] <- lapply(rule[["conditions"]], clause)
+  }
+  rule
+}
+
+dta_dates_written <- function(x, as_number) {
+  if (inherits(x, c("Date", "POSIXt"))) {
+    return(if (as_number) as.numeric(x) else as.character(x))
+  }
+  if (is.list(x)) {
+    x[] <- lapply(x, dta_dates_written, as_number)
+  }
+  x
 }
 
 
