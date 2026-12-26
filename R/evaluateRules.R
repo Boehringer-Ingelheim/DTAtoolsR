@@ -69,7 +69,7 @@ dta_as_numeric_strict <- function(x) {
   # a handful of rows, so the trimws() pass -- two regex substitutions and a
   # full character-vector reallocation per numeric column per batch on the
   # streaming path -- runs on that subset instead of the whole column.
-  values <- dta_reread_overflow(raw_chr, suppressWarnings(as.numeric(raw_chr)))
+  values <- dta_cell_number(raw_chr)
   missing <- is.na(raw_chr)
   # as.numeric() also reads hex ("0x1A" is 26) and "Inf" spellings. That is
   # deliberate: the oracle matrix (vc_numeric_edges) and the qualification
@@ -91,12 +91,33 @@ dta_as_numeric_strict <- function(x) {
   )
 }
 
-#' @title Re-read Overflowed Numbers With the C Library's Parser
+# A number written as text, read as a data cell is: what a cell is compared with
+# goes through here too. A list member by member.
+dta_cell_number <- function(x) {
+  if (is.list(x)) {
+    return(vapply(x, dta_cell_number, numeric(1), USE.NAMES = FALSE))
+  }
+  if (is.factor(x)) {
+    x <- as.character(x)
+  }
+  values <- suppressWarnings(as.numeric(x))
+  if (is.character(x)) dta_reread_overflow(x, values) else values
+}
+
+#' @title Re-read Numbers R's Parser Gets Wrong
 #' @description
 #' R's own text-to-number conversion is not correctly rounded (what was
-#' measured is in [columns_specs_from_word()]). On macOS arm64 `as.numeric()`
-#' reads the largest finite double, `"1.7976931348623157e308"`, as `Inf`, which
-#' is the case this function repairs.
+#' measured is in [columns_specs_from_word()]). It accumulates the digits in a
+#' `long double`, which on macOS arm64 is a plain `double`. This function
+#' repairs the two cases where that changes what a number is.
+#'
+#' A whole number written in plain digits whose magnitude is between 2^53 and
+#' 2^64 is read again with a correctly rounded reader (arrow's). An 80-bit
+#' `long double` holds every such number exactly, so on x86 this changes no
+#' reading below 2^64; where the `long double` is a `double`, `as.numeric()` can miss the
+#' nearest one. Other spellings (a fraction, an exponent) keep their first
+#' reading. On macOS arm64 `as.numeric()` also reads the largest finite double,
+#' `"1.7976931348623157e308"`, as `Inf`.
 #'
 #' The rows that came back infinite and whose text holds a digit are read again
 #' with `jsonlite::parse_json()`, which uses the C library's `strtod`. It is not
@@ -110,9 +131,14 @@ dta_as_numeric_strict <- function(x) {
 #' platform whose parser was already correct.
 #' @param raw_chr The character vector that was parsed.
 #' @param values `as.numeric(raw_chr)`.
-#' @return `values`, with misread infinities replaced by the finite value.
+#' @return `values`, with the misread numbers replaced.
 #' @keywords internal
 dta_reread_overflow <- function(raw_chr, values) {
+  big <- which(abs(values) >= 2^53 & abs(values) <= 2^64)
+  big <- big[grepl("^[+-]?[0-9]+$", trimws(raw_chr[big]))]
+  if (length(big) > 0L) {
+    values[big] <- dta_read_doubles(trimws(raw_chr[big]))
+  }
   idx <- which(is.infinite(values))
   idx <- idx[grepl("[0-9]", raw_chr[idx])]
   for (i in idx) {
@@ -268,7 +294,7 @@ dta_numeric_operands <- function(x, value, converted = NULL) {
   bound <- value
   if (text || is.list(value)) {
     # A list is read member by member, so a number in it keeps all its digits.
-    bound <- suppressWarnings(as.numeric(if (is.factor(value)) as.character(value) else value))
+    bound <- dta_cell_number(value)
     unread <- is.na(bound) & !is.na(value)
     if (any(unread)) {
       given <- as.character(value)[unread]
@@ -293,7 +319,7 @@ dta_numeric_operands <- function(x, value, converted = NULL) {
       }
       return(list(x = rep(NA_real_, length(x)), value = bound))
     }
-    exact <- lapply(as.list(value), dta_exact_number)
+    exact <- dta_exact_numbers(value)
     if (dta_holds_int64(exact)) {
       bound <- if (length(exact) == 1L) exact[[1L]] else exact
     }
@@ -528,12 +554,14 @@ dta_equality_bound <- function(x, value) {
   # text into 15-digit text.
   if (is.list(value)) {
     value <- dta_flat_members(value)
+    # A nested YAML `~`, as dta_condition_mask() takes one of the list itself.
+    value[lengths(value) == 0L] <- list(NA_character_)
   }
 
   # A 64-bit integer on either side, or a whole number past 2^53 written as
   # text, is read member by member: unlist() would read its bits, and
   # as.numeric() would round it. A set of one is its one value.
-  exact <- lapply(as.list(value), dta_exact_number)
+  exact <- dta_exact_numbers(value)
   # The operand as written too: past 2^63 it is no 64-bit integer.
   dta_refuse_rounded_cells(x, c(as.list(value), exact))
   if (inherits(x, "integer64") || dta_holds_int64(exact)) {
@@ -568,7 +596,7 @@ dta_equality_bound <- function(x, value) {
         switch(kind[[i]],
           na = NA_real_,
           num = as.numeric(value[[i]]),
-          chr = suppressWarnings(as.numeric(as.character(value[[i]])))
+          chr = if (is.numeric(exact[[i]])) exact[[i]] else NA_real_
         )
       }, numeric(1))
       return(if (any(is.na(parsed) & kind != "na")) value else parsed)
@@ -581,7 +609,7 @@ dta_equality_bound <- function(x, value) {
   if (!is.character(values) && !is.factor(values)) {
     return(value)
   }
-  parsed <- suppressWarnings(as.numeric(as.character(values)))
+  parsed <- dta_cell_number(as.character(values))
   # All-or-nothing: only when EVERY non-missing element parses does the
   # comparison go numeric. A mixed set like c("1", "UNK") keeps today's
   # string behaviour, which is predictable and backward compatible.

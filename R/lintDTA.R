@@ -740,7 +740,8 @@ dta_lint_yaml_rewritten <- function(path) {
     x
   }
   decimal <- function(x) {
-    number <- suppressWarnings(as.numeric(x))
+    # yaml rounds correctly, as.numeric() does not.
+    number <- dta_nearest_double(x)
     # A number too small for a double reads as 0 here and as missing in yaml.
     if (!is.finite(number) || (number == 0 && grepl("^[^eE]*[1-9]", x)) || dta_inexact_whole(x)) note(x)
     x

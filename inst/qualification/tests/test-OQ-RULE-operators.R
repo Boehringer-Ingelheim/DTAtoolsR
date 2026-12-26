@@ -897,6 +897,21 @@ test_that("OQ-RULE-073 | a 64-bit integer is compared with a number exactly, in 
     c(missing(list(5, NA)), missing(list("a", NA)))
   )
 
+  # 2^60 and the next double up, 256 above it, written as a data file holds them.
+  listed <- column("SAS Num", ', "values": [1152921504606846976]')
+  path <- file.path(qa_tempdir(), "big.csv")
+  found <- function(cell) {
+    writeLines(c("V", cell), path)
+    ds <- DTADataSetTabular(id = "big", specs = listed, files = list(DTAFileCSV(filename = "big.csv")))
+    ds <- check(load_file(ds, file = path, handler_index = 1), persist = FALSE, quiet = TRUE)
+    as.integer(validation_status(ds)$n_columnspec_errors)
+  }
+  qa_step(
+    "a cell past 2^53 passes where it is listed, and the next double does not",
+    c(0L, 1L),
+    c(found("1152921504606846976"), found("1152921504606847232"))
+  )
+
   # 64-bit data against a fractional bound and a codelist of doubles.
   specs <- DTAColumnSpecCollection(columns = list(
     LOW = DTAColumnSpec(id = "LOW", type = "SAS Num", nullable = FALSE),

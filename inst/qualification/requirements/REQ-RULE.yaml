@@ -634,7 +634,10 @@ requirements:
       of those; where it does not, and a number of the list has more than 15
       digits, the list shall be refused with class dta_spec_number_inexact. A
       list of an in or not_in operator that holds an NA (YAML .na) shall select
-      a missing 64-bit integer exactly where it selects a missing number.
+      a missing 64-bit integer exactly where it selects a missing number. Whether
+      a number text of a specification is a double shall be judged alike on every
+      platform, and a data cell that writes a whole number from 2^53 to 2^64 in
+      plain digits shall be read as the nearest double.
       write_columns_to_yaml() and write_columns_to_json() shall abort with
       class dta_spec_number_not_writable where a specification holds a 64-bit
       integer beyond 2^53, which neither file is read back from exactly.

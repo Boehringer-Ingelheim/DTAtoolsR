@@ -632,14 +632,32 @@ dta_display_exponent <- function(sci) {
 }
 
 # Decimal texts read by arrow's parser (a cast of the strings to float64), which
-# rounds correctly. Only the writer, dta_display_number(), and the rule phrasing
-# use it, to check that a text this package wrote from a finite double reads
-# back as that double. It is not the reader of anything the package is given:
-# a data file and a table in a Word document go through as.numeric(), a YAML
-# specification through yaml::read_yaml(), a JSON one through jsonlite. A text
-# that is not a number is an error here, not an NA.
+# rounds correctly. The writer, dta_display_number() and the rule phrasing use
+# it to check that a text this package wrote reads back as that double, and
+# dta_nearest_double() to judge a number it is given. A data cell is read by
+# dta_cell_number(), a YAML specification by yaml::read_yaml(), a JSON one by
+# jsonlite. A text that is not a number is an error here, not an NA.
 dta_read_doubles <- function(text) {
   as.vector(arrow::Array$create(text)$cast(arrow::float64()))
+}
+
+# Each number written as text as the double it denotes, for deciding whether a
+# text is a double: the same on every platform where that can matter. as.numeric()
+# is not correctly rounded, and where a long double is a plain double (macOS
+# arm64) it misreads long texts and reads the largest double as Inf. A number it
+# reads as 2^52 or more, as Inf or as 0 is read again; the rest, which no check
+# depends on to the last bit, and text that is no decimal number are left to it.
+# A value compared with data cells is read as they are (dta_cell_number()).
+dta_nearest_double <- function(text) {
+  number <- suppressWarnings(as.numeric(text))
+  # Only a number is read again: other text may not even be valid UTF-8.
+  known <- which(abs(number) >= 2^52 | number == 0)
+  written <- trimws(text[known])
+  decimal <- which(grepl("^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$", written))
+  if (length(decimal) > 0L) {
+    number[known[decimal]] <- dta_read_doubles(written[decimal])
+  }
+  number
 }
 
 #' @title Width and Decimals of a SAS Format

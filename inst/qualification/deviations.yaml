@@ -1844,6 +1844,13 @@ limitations:
       and is not pinned. The package has no switch for the reader. When a
       correctly rounded reader of data files lands, LIM-039 is closed by hand,
       and the steps stay as writer steps.
+      On macOS arm64, where R's long double is a plain double, as.numeric()
+      misses by more on long texts. A data cell, or an operand compared with
+      one, that writes a whole number from 2^53 to 2^64 in plain digits is read
+      again by a correctly rounded reader, as is the largest finite double. Any
+      other long spelling (a fraction, an exponent, a number past 2^64) keeps
+      as.numeric()'s reading there, so a specification listing the number can
+      reject such a cell. Not measured on that platform.
 
   - id: LIM-040
     title: A declared column that is absent from the table is reported once for every row

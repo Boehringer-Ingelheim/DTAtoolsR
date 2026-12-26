@@ -1433,20 +1433,22 @@ dta_int64_key <- function(v) {
 # One number written as text, exactly: a whole number past 2^53 that a double
 # does not hold becomes a 64-bit integer. Text that is no number stays text, and
 # anything that is not text is returned as it is.
-dta_exact_number <- function(v) {
-  if (!is.character(v) && !is.factor(v)) {
-    return(v)
-  }
-  v <- as.character(v)
-  number <- suppressWarnings(as.numeric(v))
-  if (length(v) != 1L || is.na(number)) {
-    return(v)
-  }
-  whole <- sub("^[+]", "", sub("[.]0*$", "", trimws(v)))
-  if (dta_inexact_whole(v) && abs(number) < 2^63 && grepl("^-?[0-9]+$", whole)) {
-    return(bit64::as.integer64(whole))
-  }
-  number
+dta_exact_number <- function(v) dta_exact_numbers(list(v))[[1L]]
+
+# dta_exact_number() of each member of a list, the texts read in one pass: the
+# exact reader costs too much to be asked once for every member.
+dta_exact_numbers <- function(values) {
+  out <- lapply(as.list(values), function(v) if (is.factor(v)) as.character(v) else v)
+  at <- which(vapply(out, function(v) is.character(v) && length(v) == 1L, logical(1)))
+  number <- dta_cell_number(as.character(unlist(out[at], use.names = FALSE)))
+  at <- at[!is.na(number)]
+  number <- number[!is.na(number)]
+  text <- as.character(unlist(out[at], use.names = FALSE))
+  out[at] <- as.list(number)
+  whole <- sub("^[+]", "", sub("[.]0*$", "", trimws(text)))
+  int64 <- which(dta_inexact_whole(text) & abs(number) < 2^63 & grepl("^-?[0-9]+$", whole))
+  out[at[int64]] <- lapply(whole[int64], bit64::as.integer64)
+  out
 }
 
 # TRUE for a number of 2^53 or more, written as text, that a double does not
@@ -1457,8 +1459,10 @@ dta_exact_number <- function(v) {
 # double with up to 17 digits (2^70 as 1180591620717411300000): only more than
 # that is another number.
 dta_inexact_whole <- function(v) {
-  vapply(v, function(text) {
-    number <- suppressWarnings(as.numeric(text))
+  nearest <- dta_nearest_double(v)
+  vapply(seq_along(v), function(i) {
+    text <- v[[i]]
+    number <- nearest[[i]]
     if (!is.finite(number) || abs(number) < 2^53) {
       return(FALSE)
     }
@@ -1479,7 +1483,7 @@ dta_inexact_whole <- function(v) {
       return(nchar(digits) > 17L && digits != sub("0+$", "", held))
     }
     nchar(digits) > 15L && digits != sub("0+$", "", held)
-  }, logical(1), USE.NAMES = FALSE)
+  }, logical(1))
 }
 
 # Those among `values`. No value read from a file can be compared with one, so
@@ -1498,10 +1502,9 @@ dta_inexact_numbers <- function(values) {
 dta_refuse_rounded_cells <- function(x, value) {
   refuse <- function(text) cli::cli_abort(text, class = "dta_rule_not_applicable")
   if (inherits(x, "integer64")) {
-    lost <- Filter(
-      function(v) !inherits(dta_exact_number(v), "integer64") && abs(as.numeric(v)) < 2^63,
-      dta_inexact_numbers(value)
-    )
+    lost <- dta_inexact_numbers(value)
+    int64 <- vapply(dta_exact_numbers(lost), inherits, logical(1), "integer64")
+    lost <- lost[!int64 & abs(dta_nearest_double(lost)) < 2^63]
     if (length(lost) > 0L && any(abs(x) >= bit64::as.integer64("9007199254740992"), na.rm = TRUE)) {
       refuse("The rule writes a whole number past 9007199254740992 with a fraction, an exponent or in hexadecimal, which is read as another number. Write it in plain digits.")
     }

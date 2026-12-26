@@ -513,7 +513,7 @@
     x <- as.character(x)
   }
   if (is.character(x) && length(x) == 1L && !is.na(x)) {
-    parsed <- suppressWarnings(as.numeric(x))
+    parsed <- dta_cell_number(x)
     if (!is.na(parsed)) {
       return(list(value = parsed, bad = FALSE))
     }

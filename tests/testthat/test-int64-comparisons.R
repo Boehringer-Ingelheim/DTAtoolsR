@@ -632,3 +632,73 @@ test_that("a rule without an id is named as such", {
   }
   expect_error(DTARuleFactory(type = "col_range"), class = "dta_rule_no_id")
 })
+
+# R's reader of a number text is not correctly rounded, and where a long double
+# is a plain double (macOS arm64) it misses by more and reads the largest double
+# as Inf. Such a reader in its place must not change how a text is judged.
+test_that("a number text past 2^53 is judged the same where as.numeric() misreads it", {
+  env <- new.env(parent = asNamespace("DTAtools"))
+  env$as.numeric <- function(x, ...) {
+    number <- base::as.numeric(x, ...)
+    if (is.character(x)) {
+      big <- which(abs(number) >= 2^53)
+      number[big] <- ifelse(abs(number[big]) > 1e300, sign(number[big]) * Inf, number[big] * (1 + 2^-50))
+    }
+    number
+  }
+  for (name in c(
+    "dta_nearest_double", "dta_inexact_whole", "dta_cell_number", "dta_reread_overflow",
+    "dta_exact_number", "dta_exact_numbers", "dta_refuse_rounded_json", "dta_json_bounds",
+    "dta_json_numbers", ".rule_numeric_bound"
+  )) {
+    f <- get(name, asNamespace("DTAtools"))
+    environment(f) <- env
+    assign(name, f, env)
+  }
+  expect_false(env$as.numeric("1152921504606846976") == 2^60)
+
+  expect_identical(env$dta_cell_number("1152921504606846976"), 2^60)
+  expect_identical(env$dta_exact_number("1152921504606846976"), 2^60)
+  expect_identical(env$.rule_numeric_bound("1152921504606846976")$value, 2^60)
+  expect_identical(
+    env$dta_inexact_whole(c("1152921504606846976", "9007199254740993", "1.7976931348623157e+308")),
+    c(FALSE, TRUE, FALSE)
+  )
+  expect_no_error(env$dta_refuse_rounded_json(
+    "[-1.7976931348623157e+308, 1.7976931348623157e+308, 1152921504606846976.0]"
+  ))
+  expect_identical(env$dta_json_bounds(list(id = "r", max = "1152921504606846976"))$max, 2^60)
+  read <- env$dta_json_numbers(
+    list(id = "V", type = "SAS Num", values = list(0.5, "1152921504606846976")),
+    list(values = list(0.5, 2^60))
+  )
+  expect_identical(read$values, list(0.5, 2^60))
+})
+
+test_that("a null inside a nested list is a missing entry, as in the list itself", {
+  # 0.1 + 0.2 and 0.3 share their 15 digits.
+  cells <- c(0.1 + 0.2, 0.3, NA, 5)
+  for (members in list(list(0.1 + 0.2, NULL, "5"), list(list(0.1 + 0.2, NULL), "5"))) {
+    expect_identical(dta_condition_mask("A", "in", members, cells), c(TRUE, FALSE, TRUE, TRUE))
+  }
+})
+
+test_that("a data cell and a listed number past 2^53 are read as one double", {
+  # 2^60 and the next double up, as a CSV file holds them.
+  cells <- c("1152921504606846976", "1152921504606847232")
+  for (members in c("1152921504606846976.0", "'1152921504606846976'")) {
+    specs <- listed(members, type = ", type: SAS Num")
+    expect_identical(vapply(cells, function(cell) rule_errors(specs, cell), 0, USE.NAMES = FALSE), c(0, 1))
+  }
+  path <- file.path(withr::local_tempdir(), "d.csv")
+  for (value in list(2^60, "1152921504606846976")) {
+    specs <- DTAColumnSpecCollection(columns = list(V = DTAColumnSpec(id = "V", type = "SAS Num", values = value)))
+    errors <- vapply(cells, function(cell) {
+      writeLines(c("V", cell), path)
+      ds <- DTADataSetTabular(id = "d", specs = specs, files = list(DTAFileCSV(filename = "d.csv")))
+      ds <- check(load_file(ds, file = path, handler_index = 1), persist = FALSE, quiet = TRUE)
+      as.numeric(validation_status(ds)$n_columnspec_errors)
+    }, 0, USE.NAMES = FALSE)
+    expect_equal(errors, c(0, 1))
+  }
+})

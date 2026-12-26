@@ -811,7 +811,7 @@ method(as_json_schema, DTAColumnSpec) <- function(x) {
       }
       switch(base_type,
         "integer" = as.integer(values_flat),
-        "number" = as.numeric(values_flat),
+        "number" = dta_cell_number(values_flat),
         "boolean" = as.logical(values_flat),
         # A declared number is spelt in plain notation, as data spells it:
         # as.character() writes 100000 as "1e+05".

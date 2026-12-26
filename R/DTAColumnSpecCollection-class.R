@@ -701,16 +701,17 @@ dta_json_numbers <- function(column, plain) {
     read <- dta_flat_members(plain[[key]])
     if (any(vapply(values, is.numeric, logical(1)))) {
       text <- vapply(values, is.character, logical(1))
-      held <- unlist(Map(
-        function(v, n) is.character(v) && is.numeric(n) && identical(sprintf("%.0f", n), v),
-        values, read
-      ))
-      if (identical(unname(held), unname(text))) {
+      # The plain parse only tells a bare number from quoted digits: jsonlite's
+      # reader is not the one that says which double a text is.
+      given <- as.character(unlist(values[text]))
+      bare <- vapply(read[text], is.numeric, logical(1))
+      number <- dta_nearest_double(given)
+      if (all(bare & sprintf("%.0f", number) == given)) {
         if (any(text)) {
-          values[text] <- read[text]
+          values[text] <- as.list(number)
           column[[key]] <- values
         }
-      } else if (all(vapply(read[text], is.numeric, logical(1)))) {
+      } else if (all(bare)) {
         # No double holds one of these integers, so the list stays text: then
         # no other number of it may need more than the 15 digits that keeps.
         numbers <- unlist(Filter(is.numeric, values))
@@ -791,7 +792,7 @@ dta_member_probes <- function(members, spec) {
   text <- unlist(lapply(members, function(m) if (is.numeric(m)) dta_numeric_text(m) else as.character(m)))
   text <- unique(c(NA, "NA", "TRUE", "FALSE", text))
   time <- function(format) as.POSIXct(text, format = format, tz = "UTC")
-  number <- c(suppressWarnings(as.numeric(text)), 0, 1)
+  number <- c(dta_cell_number(text), 0, 1)
   # A cell of 2^53 or more has the rule refused beside some operands: such cells
   # are a probe of their own, or one refusal would hide what the others select.
   big <- is.finite(number) & abs(number) >= 2^53
@@ -872,7 +873,7 @@ dta_refuse_rounded_json <- function(text) {
   # Plain digits within the 64-bit range arrive as written (bigint_as_char).
   int64 <- grepl("^-?[0-9]+$", numbers) & !is.na(suppressWarnings(bit64::as.integer64(numbers)))
   numbers <- numbers[!int64]
-  double <- as.numeric(numbers)
+  double <- dta_nearest_double(numbers)
   rounded <- ifelse(
     grepl("^-?[0-9]+([.]0*)?$", numbers),
     sub("[.].*", "", numbers) != sprintf("%.0f", double),
@@ -901,7 +902,7 @@ dta_json_bounds <- function(rule) {
     cli::cli_abort("Each entry of {.field rules} in a JSON file must be an object.")
   }
   bound <- function(b) {
-    number <- if (is.character(b) && length(b) == 1L) suppressWarnings(as.numeric(b)) else NA
+    number <- if (is.character(b) && length(b) == 1L) dta_nearest_double(b) else NA
     if (!isTRUE(is.finite(number) && abs(number) >= 2^53)) {
       return(b)
     }

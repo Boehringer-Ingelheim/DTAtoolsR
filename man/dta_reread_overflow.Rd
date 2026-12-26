@@ -2,7 +2,7 @@
 % Please edit documentation in R/evaluateRules.R
 \name{dta_reread_overflow}
 \alias{dta_reread_overflow}
-\title{Re-read Overflowed Numbers With the C Library's Parser}
+\title{Re-read Numbers R's Parser Gets Wrong}
 \usage{
 dta_reread_overflow(raw_chr, values)
 }
@@ -12,13 +12,21 @@ dta_reread_overflow(raw_chr, values)
 \item{values}{\code{as.numeric(raw_chr)}.}
 }
 \value{
-\code{values}, with misread infinities replaced by the finite value.
+\code{values}, with the misread numbers replaced.
 }
 \description{
 R's own text-to-number conversion is not correctly rounded (what was
-measured is in \code{\link[=columns_specs_from_word]{columns_specs_from_word()}}). On macOS arm64 \code{as.numeric()}
-reads the largest finite double, \code{"1.7976931348623157e308"}, as \code{Inf}, which
-is the case this function repairs.
+measured is in \code{\link[=columns_specs_from_word]{columns_specs_from_word()}}). It accumulates the digits in a
+\verb{long double}, which on macOS arm64 is a plain \code{double}. This function
+repairs the two cases where that changes what a number is.
+
+A whole number written in plain digits whose magnitude is between 2^53 and
+2^64 is read again with a correctly rounded reader (arrow's). An 80-bit
+\verb{long double} holds every such number exactly, so on x86 this changes
+nothing; where the \verb{long double} is a \code{double}, \code{as.numeric()} can miss the
+nearest one. Other spellings (a fraction, an exponent) keep their first
+reading. On macOS arm64 \code{as.numeric()} also reads the largest finite double,
+\code{"1.7976931348623157e308"}, as \code{Inf}.
 
 The rows that came back infinite and whose text holds a digit are read again
 with \code{jsonlite::parse_json()}, which uses the C library's \code{strtod}. It is not

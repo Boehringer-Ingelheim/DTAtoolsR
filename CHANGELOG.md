@@ -144,7 +144,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   that a double does not hold, one too large for a double, and one that is not
   zero but would be read as 0. So a maximum of `12345678901234569001` no longer
   passes `12345678901234569216`, `1e400` is no longer read as infinity, nor
-  `1e-400` as 0. A JSON list of permitted values or examples is also refused
+  `1e-400` as 0. A data cell written as a whole number from 2^53 to 2^64 is
+  read as the nearest double on macOS arm64 too, where R's own reader misses
+  it. A nested list in an `in` or `not_in` rule on a numeric column is
+  compared as its entries. A JSON list of permitted values or examples is also refused
   when it holds an integer that no double holds beside a number of more than
   15 digits, on a column not declared as text. An `in: [5, .na]` rule now
   selects a missing 64-bit integer, as it selects a missing number. A rule
