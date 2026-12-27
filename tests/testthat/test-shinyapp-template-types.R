@@ -156,6 +156,31 @@ test_that("validate_template() refuses a number that reaches the version or the 
   expect_identical(errors(option("type: select, choices: [a], effects: {a: {path: metadata.version, value: 2}}")), "version_unquoted")
   quoted <- option("type: select, default: '1.10', choices: ['1.10', '2'], target: metadata.version")
   expect_identical(errors(quoted), character(0))
+  history <- "    version_history: [{version: 1.10, date: '2025-01-01', changes: first}]"
+  expect_identical(errors(base = history), "version_unquoted")
+})
+
+test_that("validate_template() refuses a yes/no or a decimal in any other text field", {
+  errors <- function(options = character(0), base = character(0)) {
+    found <- DTAtools::validate_template(typed_library(options, base)$root)
+    found$code[found$severity == "error"]
+  }
+  option <- function(rest) sprintf("  - {id: o, %s}", rest)
+  expect_identical(errors(option("type: text, default: No, target: metadata.header")), "text_unquoted")
+  expect_identical(errors(base = "    sections: {s: {title: No, text: a}}"), "text_unquoted")
+  expect_identical(errors(base = "    header: 1.10"), "text_unquoted")
+  expect_identical(
+    errors(option("type: select, choices: [a], effects: {a: {path: metadata.header, value: 2.0}}")),
+    "text_unquoted"
+  )
+  expect_identical(errors(option("type: text, default: No, target: datasets.d.files.filename")), "text_unquoted")
+
+  # A whole number, a boolean option, a listed choice and a key that is no text.
+  expect_identical(errors(option("type: text, default: 7, target: metadata.header")), character(0))
+  expect_identical(errors(option("type: boolean, default: yes, target: metadata.transmission.checksum")), character(0))
+  listed <- option("type: select, default: no, choices: [yes, no], target: metadata.transmission.checksum")
+  expect_identical(errors(listed), character(0))
+  expect_identical(errors(option("type: text, default: No, target: metadata.transmission.blinded_transfer")), character(0))
 })
 
 test_that("a default with several values for a field that holds one is refused", {

@@ -776,15 +776,17 @@ dta_template_check_required <- function(dta, template_def) {
 # file entry. A number or a boolean for any other key is its text, as the dialog
 # shows it (`default: 1` is "1"), so a new field is text until it is named here.
 # A map or a list is converted element by element.
-dta_template_non_text_keys <- c(
-  "date", "test_upload", "blinded_transfer", "signature", "reviewer", "backup",
-  "pattern", "min_number_of_files", "max_number_of_files", "has_header"
-)
+dta_template_non_text_keys <- function() {
+  c(
+    "date", "test_upload", "blinded_transfer", "signature", "reviewer", "backup",
+    "pattern", "min_number_of_files", "max_number_of_files", "has_header"
+  )
+}
 
 dta_template_as_text <- function(value, key) {
   if (is.list(value)) {
     value[] <- Map(dta_template_as_text, value, names(value) %||% rep(key, length(value)))
-  } else if (!key %in% dta_template_non_text_keys && (is.numeric(value) || is.logical(value))) {
+  } else if (!key %in% dta_template_non_text_keys() &&(is.numeric(value) || is.logical(value))) {
     value <- dta_values_as_text(value)
   }
   value

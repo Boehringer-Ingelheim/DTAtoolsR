@@ -2276,9 +2276,25 @@ test_that("OQ-TMPL-194 | an unquoted number for the version or the study identit
     option = "type: text, default: \"0123\", target: metadata.study.id"
   ))
 
+  tmpl_put(root, "templates/history.dta-template.yaml", creation(
+    "history",
+    base = "    version_history: [{version: 1.10, date: \"2025-01-01\", changes: first}]"
+  ))
+  tmpl_put(root, "templates/header.dta-template.yaml", creation(
+    "header",
+    option = "type: text, default: No, target: metadata.header"
+  ))
+  tmpl_put(root, "templates/whole.dta-template.yaml", creation(
+    "whole",
+    option = "type: text, default: 7, target: metadata.header"
+  ))
+
   result <- validate_template(root)
   errors <- result[result$severity == "error", ]
   code_of <- function(file) errors$code[basename(errors$file) == file]
+  qa_step("an unquoted version of a history record", "version_unquoted", code_of("history.dta-template.yaml"))
+  qa_step("an unquoted yes/no in another text field", "text_unquoted", code_of("header.dta-template.yaml"))
+  qa_step("a whole number there is taken as its text", 0L, length(code_of("whole.dta-template.yaml")))
   qa_step("an unquoted version", "version_unquoted", code_of("ver.dta-template.yaml"))
   qa_step("an unquoted study id", "study_unquoted", code_of("study.dta-template.yaml"))
   qa_step("several values for one header", "instantiate_failed", code_of("several.dta-template.yaml"))

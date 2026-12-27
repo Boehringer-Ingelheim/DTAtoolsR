@@ -693,6 +693,20 @@ test_that("the skill's linting reference covers every validator code the README 
   codes <- unique(vapply(Filter(length, rows), `[[`, character(1), 2))
   expect_gt(length(codes), 40)
 
+  # And the README's list is complete: every code written beside a severity in
+  # the validator, and the *_unquoted codes it chooses at run time.
+  ns <- asNamespace("DTAtools")
+  validator <- vapply(
+    grep("dta_template|^validate_template$", ls(ns, all.names = TRUE), value = TRUE),
+    function(name) paste(deparse(get(name, ns)), collapse = " "), character(1)
+  )
+  emitted <- unlist(regmatches(validator, gregexpr(
+    "\"(error|warning)\",\\s+\"[a-z]+(_[a-z]+)+\"|\"[a-z]+_unquoted\"", validator
+  )))
+  emitted <- unique(sub(".*\"([a-z_]+)\"$", "\\1", emitted))
+  expect_gt(length(emitted), 40)
+  expect_identical(setdiff(emitted, codes), character(0))
+
   linting <- paste(readLines(skill_reference("linting.md"), encoding = "UTF-8"), collapse = "\n")
   missing <- codes[!vapply(codes, function(code) grepl(paste0("`", code, "`"), linting, fixed = TRUE), logical(1))]
   expect_identical(missing, character(0))

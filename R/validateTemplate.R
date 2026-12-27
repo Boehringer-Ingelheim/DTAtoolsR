@@ -1183,10 +1183,11 @@
   )
 }
 
-# A number or yes/no that reaches the version or the study identity of a
-# document is written changed (1.10 reads as 1.1, 0123 as 83): each path where a
-# creation template has one, as c(severity, code, message).
-.dta_template_unquoted_identity <- function(def) {
+# An unquoted value a creation template writes into a text key can be changed
+# (1.10 reads as 1.1, 0123 as 83, No as FALSE): each path where the template has
+# one, as c(severity, code, message). For a version and the study identity that
+# is any number or yes/no, for another text key a yes/no or a decimal.
+.dta_template_unquoted_values <- function(def) {
   # Every list(path, value) an `effects:` block writes, however it is keyed.
   pairs <- function(x) {
     if (!is.list(x)) {
@@ -1199,36 +1200,54 @@
       do.call(c, unname(lapply(x, pairs)))
     }
   }
+  non_text <- .dta_template_engine_get("dta_template_non_text_keys")()
+  found <- list()
+  # `listed`: the value is one the option offers or a boolean option's own, so
+  # only the version and the study identity judge it.
+  judge <- function(value, path, key, listed) {
+    if (is.list(value)) {
+      keys <- names(value) %||% rep(key, length(value))
+      at <- names(value) %||% seq_along(value)
+      for (i in seq_along(value)) judge(value[[i]], paste0(path, ".", at[[i]]), keys[[i]], listed)
+      return(invisible())
+    }
+    code <- if (grepl("^metadata\\.study($|\\.)", path)) {
+      "study_unquoted"
+    } else if (grepl("^metadata\\.(version$|version_history\\..*version$)", path)) {
+      "version_unquoted"
+    } else {
+      "text_unquoted"
+    }
+    changed <- if (code != "text_unquoted") {
+      is.numeric(value) || is.logical(value)
+    } else {
+      !listed && !key %in% non_text && (is.logical(value) || is.double(value))
+    }
+    if (changed) {
+      found[[path]] <<- c("error", code, sprintf(
+        "%s is given a number or yes/no that is not quoted in the YAML, so what is written can differ from what was typed (1.10 reads as 1.1, 0123 as 83, No as FALSE). Quote it.",
+        path
+      ))
+    }
+  }
   base <- def[["base"]][["metadata"]]
-  writes <- list(
-    list("metadata.version", base[["version"]]),
-    list("metadata.study", base[["study"]])
-  )
+  for (field in names(base)) judge(base[[field]], paste0("metadata.", field), field, FALSE)
   for (opt in def[["options"]] %||% list()) {
     own <- if (.dta_template_engine_get("dta_template_target_applies")(opt)) {
       list(list(opt[["target"]], "__selection__"))
     }
     for (write in c(own, pairs(opt[["effects"]]), pairs(opt[["effects_all"]]))) {
-      # The default only: a number among the choices is sound.
-      if (identical(write[[2]], "__selection__")) write[2] <- list(opt[["default"]])
-      writes[[length(writes) + 1L]] <- write
-    }
-  }
-  found <- list()
-  changed <- function(x) is.numeric(x) || is.logical(x)
-  for (write in writes) {
-    path <- as.character(write[[1]])
-    if (length(path) != 1L) next
-    code <- if (identical(path, "metadata.version")) {
-      "version_unquoted"
-    } else if (grepl("^metadata\\.study($|\\.)", path)) {
-      "study_unquoted"
-    }
-    if (!is.null(code) && any(unlist(rapply(list(write[[2]]), changed, how = "unlist")))) {
-      found[[path]] <- c("error", code, sprintf(
-        "%s is given a number or yes/no that is not quoted in the YAML, so it is written changed (1.10 reads as 1.1, 0123 as 83). Quote it.",
-        path
-      ))
+      path <- as.character(write[[1]])
+      if (length(path) != 1L || !grepl("^(metadata\\.|datasets\\..*\\.files($|\\.))", path)) next
+      value <- write[[2]]
+      listed <- FALSE
+      if (identical(value, "__selection__")) {
+        value <- opt[["default"]]
+        offered <- lapply(unname(as.list(opt[["choices"]])), function(x) if (is.list(x)) x[["value"]] else x)
+        listed <- identical(tolower(as.character(opt[["type"]] %||% "")), "boolean") ||
+          any(vapply(offered, identical, logical(1), value))
+      }
+      judge(value, path, sub(".*\\.", "", path), listed)
     }
   }
   unname(found)
@@ -1257,7 +1276,7 @@
     dta_party_contact_dropped = function(w) invokeRestart("muffleWarning")
   )
   study_used <- .dta_template_study_tokens_used(def, index_df)
-  found <- .dta_template_unquoted_identity(def)
+  found <- .dta_template_unquoted_values(def)
   if (!isTRUE(build_res$ok)) {
     return(c(found, list(c(
       "error", "instantiate_failed",
@@ -2355,7 +2374,11 @@
 #' dataset template does not have),
 #' `study_unquoted` (a number or yes/no that is not quoted reaches the study
 #' identity of a creation template's document; `version_unquoted` is reported the
-#' same way for the version of the document),
+#' same way for the version of the document and of its `version_history`),
+#' `text_unquoted` (a yes/no or a decimal that is not quoted, from
+#' `base.metadata`, a `default:` or an `effects:` value, reaches another text
+#' field or a file entry; a listed choice and a `type: boolean` option are left
+#' out; a whole number is taken as its text, so quote one such as `0123`),
 #' `variant_invalid`, `prior_versions_invalid` (a malformed entry in a
 #' creation template's hand-written `prior_versions:`), `mixin_invalid` (a
 #' malformed `mixins:` value, or a named template that is not a valid mixin),

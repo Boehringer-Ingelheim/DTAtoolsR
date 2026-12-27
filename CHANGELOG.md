@@ -132,10 +132,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   error or keeping a number. Only `metadata.date`, `test_upload`,
   `blinded_transfer`, a contact's `signature`, `reviewer` and `backup`, and a
   file entry's `pattern`, file counts and `has_header` keep their type.
-- `validate_template()` reports a number or `yes`/`no` that reaches the version
-  or the study identity of the document, from `base.metadata`, a `default:` or
-  an `effects:` value, as `version_unquoted` or `study_unquoted`: YAML reads
-  `1.10` as 1.1 and `0123` as 83. A listed choice is not reported.
+- `validate_template()` reports unquoted values from `base.metadata`, a
+  `default:` or an `effects:` value that YAML can have changed (`1.10` reads as
+  1.1, `0123` as 83, `No` as `FALSE`): any number or `yes`/`no` for the version
+  of the document and of its `version_history` (`version_unquoted`) and for the
+  study identity (`study_unquoted`), and a `yes`/`no` or a decimal for any other
+  text field or file entry (`text_unquoted`). A listed choice is not reported,
+  nor is the default of a `type: boolean` option outside the version and the
+  study identity. A whole number in another text field is taken as its text, so
+  quote one such as `0123`. An unquoted `yes`/`no` that is not reported is
+  written as `TRUE`/`FALSE`.
+- The finding table of a scaffolded template library's README and the linting
+  reference of the authoring skill list `file_container_invalid`, which they
+  left out.
 - An option of a creation template whose `default:` lists several values for a
   metadata field that holds one is refused. Before, all but the first were
   dropped.

@@ -2121,9 +2121,13 @@ requirements:
       pattern, min_number_of_files, max_number_of_files and has_header. An
       effects key that is a number shall be matched by the value it names.
       validate_template() shall report a number or boolean that reaches the
-      version of a document from base.metadata, a default or an effects value
-      as version_unquoted, and one that reaches its study identity as
-      study_unquoted, both at severity "error". A default that lists several
+      version of a document or of its version_history from base.metadata, a
+      default or an effects value as version_unquoted, and one that reaches its
+      study identity as study_unquoted. It shall report a boolean or a decimal
+      that reaches another text key of the metadata or of a file entry that way
+      as text_unquoted, except a listed choice and the default of an option of
+      type boolean; a whole number is accepted there. All three are of severity
+      "error". A default that lists several
       values for a metadata field that holds one shall be refused.
     risk: high
     category: integrity
