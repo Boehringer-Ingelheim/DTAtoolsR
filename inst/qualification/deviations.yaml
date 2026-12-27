@@ -1708,8 +1708,9 @@ limitations:
       SAS publishes counts observations marked for deletion, which it does not
       write, so a sound file whose rows fill whole 80-byte records can state too
       many. Where rows are shorter than 80 bytes, a count above the rows stored
-      that still fits the blanks filling the last record is taken as the number
-      of rows, without a warning. Every other cut is refused, and no
+      can still fit the blanks filling the last record. In a file of character
+      variables only it is then taken as the number of rows, without a warning;
+      a file with a numeric variable is refused. Every other cut is refused, and no
       cut gives a member more rows than it has. Compare the number of rows read
       with the number the sender states.
 

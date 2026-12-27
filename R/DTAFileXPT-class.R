@@ -41,9 +41,10 @@
 #' The file may have been cut short. It may also be complete: the
 #' \code{\%LOC2XPT} macro of SAS counts observations marked for deletion, which
 #' it does not write. Check the number of rows with the sender. Where rows are
-#' shorter than 80 bytes, a count that exceeds the rows stored but still fits
-#' the blanks filling the last record is taken as the number of rows, without a
-#' warning.
+#' shorter than 80 bytes, a count that exceeds the rows stored can still fit the
+#' blanks filling the last record. In a file of character variables only it is
+#' then taken as the number of rows, without a warning; a file with a numeric
+#' variable is refused with class \code{dta_xpt_read_error}.
 #'
 #' @param filename Character vector of file names or regular expression patterns
 #'   to match files.
