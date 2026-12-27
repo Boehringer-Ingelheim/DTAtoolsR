@@ -666,6 +666,14 @@ test_that("OQ-SPEC-022 | a column renders as a JSON Schema fragment, and a colle
   open <- jsonlite::fromJSON(as_json_schema(matrix_specs, additional_columns = TRUE), simplifyVector = FALSE)
   qa_step("additional_columns = TRUE leaves room for the data columns of a matrix", TRUE, open$items$additionalProperties)
   qa_step("and still requires its row labels", list("GENE_ID", "GENE_NAME"), open$items$required)
+  said <- tryCatch(
+    {
+      as_json_schema(matrix_specs)
+      "no warning"
+    },
+    dta_schema_data_columns_refused = function(w) "warned"
+  )
+  qa_step("without it the caller is told that the data columns are refused", "warned", said)
 })
 
 test_that("OQ-SPEC-046 | a dataset entry without an id is refused | REQ-SPEC-025", {

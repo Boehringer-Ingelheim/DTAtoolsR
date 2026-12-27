@@ -755,7 +755,9 @@ method(as_json_schema_length, DTAColumnSpec) <- function(x) {
 #'   \code{\link{DTADataSetMatrix}} hold its row labels only; its data columns
 #'   are declared by the dataset, which the collection does not know. Pass
 #'   \code{additional_columns = TRUE} for it: the schema then describes the row
-#'   labels and leaves the data columns unchecked.
+#'   labels and leaves the data columns unchecked. Without it the schema of
+#'   row labels read from a specification refuses every data column, and a
+#'   warning of class \code{dta_schema_data_columns_refused} says so.
 #' @examples
 #' as_json_schema(DTAColumnSpec(id = "AGE", type = "SAS Num"))
 #'

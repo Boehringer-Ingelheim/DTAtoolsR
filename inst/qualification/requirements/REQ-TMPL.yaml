@@ -2107,3 +2107,33 @@ requirements:
     source: >
       inst/shiny/dta_app/R/dataset_template.R (dataset_template_selection_values);
       inst/shiny/dta_app/R/template_core.R (collect_option_effects)
+
+  - id: REQ-TMPL-089
+    text: >
+      The dialog that creates a document from a creation template shall hand
+      over a value the template declares, as a choice of an option or as its
+      default, with the type the template declares it in, and
+      validate_template() shall build each listed answer of an option that
+      writes a dataset's files in that type. A number or a boolean that a
+      creation template writes into the metadata or into a dataset's files shall
+      be written as its text, except for the metadata keys date, test_upload,
+      blinded_transfer, signature, reviewer and backup and the file keys
+      pattern, min_number_of_files, max_number_of_files and has_header. An
+      effects key that is a number shall be matched by the value it names.
+      validate_template() shall report a number or boolean that reaches the
+      version of a document or of its version_history from base.metadata, a
+      default or an effects value as version_unquoted, and one that reaches its
+      study identity as study_unquoted. It shall report a boolean or a decimal
+      that reaches another text key of the metadata or of a file entry that way
+      as text_unquoted, except a listed choice and the default of an option of
+      type boolean; a whole number is accepted there. All three are of severity
+      "error". A default that lists several
+      values for a metadata field that holds one shall be refused.
+    risk: high
+    category: integrity
+    covers: [run_dta_app, validate_template]
+    source: >
+      inst/shiny/dta_app/R/template_core.R (dta_template_typed_value,
+      apply_template_metadata_path); inst/shiny/dta_app/app.R
+      (collect_template_selections); R/validateTemplate.R
+      (.dta_template_dataset_answers)

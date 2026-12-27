@@ -477,6 +477,23 @@ dta_template_choices <- function(opt) {
   stats::setNames(vals[ok], labs[ok])
 }
 
+# A control and a picker row hold text. The value the template declares under
+# that text -- a choice's, or the option's default -- with its own type, or
+# `value` itself for a text the template does not declare.
+dta_template_typed_value <- function(opt, value, base_metadata = NULL) {
+  if (!is.character(value) || length(value) != 1L || is.na(value) || !nzchar(value)) {
+    return(value)
+  }
+  declared <- lapply(unname(as.list(opt$choices)), function(x) if (is.list(x)) x[["value"]] else x)
+  declared <- c(declared, list(dta_template_default(opt, base_metadata)))
+  for (x in declared) {
+    if (is.atomic(x) && length(x) == 1L && !is.na(x) && identical(dta_values_as_text(x), value)) {
+      return(x)
+    }
+  }
+  value
+}
+
 # Is `target:` written? `effects:` takes its place unless every path it writes
 # is a dataset's files (`datasets.…`), which add to it. An `effects:` block that
 # names no path at all replaces it too. The dot matters: a dataset template's
@@ -755,6 +772,26 @@ dta_template_check_required <- function(dta, template_def) {
   invisible(NULL)
 }
 
+# What a template writes is text, but for these keys of the metadata and of a
+# file entry. A number or a boolean for any other key is its text, as the dialog
+# shows it (`default: 1` is "1"), so a new field is text until it is named here.
+# A map or a list is converted element by element.
+dta_template_non_text_keys <- function() {
+  c(
+    "date", "test_upload", "blinded_transfer", "signature", "reviewer", "backup",
+    "pattern", "min_number_of_files", "max_number_of_files", "has_header"
+  )
+}
+
+dta_template_as_text <- function(value, key) {
+  if (is.list(value)) {
+    value[] <- Map(dta_template_as_text, value, names(value) %||% rep(key, length(value)))
+  } else if (!key %in% dta_template_non_text_keys() && (is.numeric(value) || is.logical(value))) {
+    value <- dta_values_as_text(value)
+  }
+  value
+}
+
 # Apply one metadata path update to DTA object.
 # Supported path root is "metadata".
 apply_template_metadata_path <- function(dta, path, value) {
@@ -770,6 +807,8 @@ apply_template_metadata_path <- function(dta, path, value) {
   if (!(top %in% dta_template_metadata_fields())) {
     stop(sprintf("Unsupported metadata top-level field '%s' in effect path '%s'.", top, path))
   }
+
+  value <- dta_template_as_text(value, parts[[length(parts)]])
 
   # The branch turns on the PATH, not on the property's declared type: a nested
   # path is a merge into a container, a bare one is an assignment. That is the
@@ -830,7 +869,8 @@ effect_key_candidates <- function(selected_value) {
   } else if (identical(v, FALSE)) {
     c("FALSE", "no", "false", "0")
   } else {
-    as.character(v)
+    # A key `100000:` is read as "100000", a key `100000.0:` as "1e+05".
+    unique(c(dta_values_as_text(v), as.character(v)))
   }
   keys[!is.na(keys) & nzchar(keys)]
 }
@@ -1349,6 +1389,10 @@ create_dta_from_template <- function(template_def, template_path, selections = l
             if (to_dataset && blank) {
               dataset_effects[[length(dataset_effects) + 1L]] <- list(path = p, unanswered = TRUE)
               next
+            }
+            # Only the first value of a `default:` is selected.
+            if (!to_dataset && length(opt$default) > 1L && p != "metadata.authorized_for_corrections") {
+              cli::cli_abort("Option {.val {oid}} has several values in {.field default}, but {.field {p}} holds one.")
             }
             val <- chosen
           }

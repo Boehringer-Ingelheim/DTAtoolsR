@@ -1148,7 +1148,9 @@
       } else {
         setdiff(names(eff), c("", "__selection__"))
       }
-      as.list(unique(c(listed, keys)))
+      # A listed choice in its declared type, as the dialog hands it over.
+      typed <- .dta_template_engine_get("dta_template_typed_value")
+      lapply(unique(c(listed, keys)), function(text) typed(opt, text))
     }
     for (value in values) out[[length(out) + 1L]] <- stats::setNames(list(value), id)
   }
@@ -1181,6 +1183,76 @@
   )
 }
 
+# An unquoted value a creation template writes into a text key can be changed
+# (1.10 reads as 1.1, 0123 as 83, No as FALSE): each path where the template has
+# one, as c(severity, code, message). For a version and the study identity that
+# is any number or yes/no, for another text key a yes/no or a decimal.
+.dta_template_unquoted_values <- function(def) {
+  # Every list(path, value) an `effects:` block writes, however it is keyed.
+  pairs <- function(x) {
+    if (!is.list(x)) {
+      list()
+    } else if (is.character(x[["path"]])) {
+      list(list(x[["path"]], x[["value"]]))
+    } else if (is.list(x[["set"]])) {
+      unname(Map(list, names(x[["set"]]), x[["set"]]))
+    } else {
+      do.call(c, unname(lapply(x, pairs)))
+    }
+  }
+  non_text <- .dta_template_engine_get("dta_template_non_text_keys")()
+  found <- list()
+  # `listed`: the value is one the option offers or a boolean option's own, so
+  # only the version and the study identity judge it.
+  judge <- function(value, path, key, listed) {
+    if (is.list(value)) {
+      keys <- names(value) %||% rep(key, length(value))
+      at <- names(value) %||% seq_along(value)
+      for (i in seq_along(value)) judge(value[[i]], paste0(path, ".", at[[i]]), keys[[i]], listed)
+      return(invisible())
+    }
+    code <- if (grepl("^metadata\\.study($|\\.)", path)) {
+      "study_unquoted"
+    } else if (grepl("^metadata\\.(version$|version_history\\..*version$)", path)) {
+      "version_unquoted"
+    } else {
+      "text_unquoted"
+    }
+    changed <- if (code != "text_unquoted") {
+      is.numeric(value) || is.logical(value)
+    } else {
+      !listed && !key %in% non_text && (is.logical(value) || is.double(value))
+    }
+    if (changed) {
+      found[[path]] <<- c("error", code, sprintf(
+        "%s is given a number or yes/no that is not quoted in the YAML, so what is written can differ from what was typed (1.10 reads as 1.1, 0123 as 83, No as FALSE). Quote it.",
+        path
+      ))
+    }
+  }
+  base <- def[["base"]][["metadata"]]
+  for (field in names(base)) judge(base[[field]], paste0("metadata.", field), field, FALSE)
+  for (opt in def[["options"]] %||% list()) {
+    own <- if (.dta_template_engine_get("dta_template_target_applies")(opt)) {
+      list(list(opt[["target"]], "__selection__"))
+    }
+    for (write in c(own, pairs(opt[["effects"]]), pairs(opt[["effects_all"]]))) {
+      path <- as.character(write[[1]])
+      if (length(path) != 1L || !grepl("^(metadata\\.|datasets\\..*\\.files($|\\.))", path)) next
+      value <- write[[2]]
+      listed <- FALSE
+      if (identical(value, "__selection__")) {
+        value <- opt[["default"]]
+        offered <- lapply(unname(as.list(opt[["choices"]])), function(x) if (is.list(x)) x[["value"]] else x)
+        listed <- identical(tolower(as.character(opt[["type"]] %||% "")), "boolean") ||
+          any(vapply(offered, identical, logical(1), value))
+      }
+      judge(value, path, sub(".*\\.", "", path), listed)
+    }
+  }
+  unname(found)
+}
+
 # One dry-run build of a resolved creation definition with `selections`, and
 # what it finds, each as c(severity, code, message).
 .dta_template_dry_build <- function(def, path, selections, index_df) {
@@ -1204,13 +1276,13 @@
     dta_party_contact_dropped = function(w) invokeRestart("muffleWarning")
   )
   study_used <- .dta_template_study_tokens_used(def, index_df)
+  found <- .dta_template_unquoted_values(def)
   if (!isTRUE(build_res$ok)) {
-    return(list(c(
+    return(c(found, list(c(
       "error", "instantiate_failed",
       paste0(build_res$error, .dta_template_dry_study_hint(build_res$error, dry_study, study_used))
-    )))
+    ))))
   }
-  found <- list()
   unanswered <- .dta_template_unanswered_study_tokens(def, study_used)
   for (key in names(unanswered)) {
     found[[length(found) + 1L]] <- c(
@@ -2300,6 +2372,13 @@
 #' `remove_columns`, `add_columns`, `modify_columns` and `set`),
 #' `dataset_option_unknown` (an entry's `options:` answers an option its
 #' dataset template does not have),
+#' `study_unquoted` (a number or yes/no that is not quoted reaches the study
+#' identity of a creation template's document; `version_unquoted` is reported the
+#' same way for the version of the document and of its `version_history`),
+#' `text_unquoted` (a yes/no or a decimal that is not quoted, from
+#' `base.metadata`, a `default:` or an `effects:` value, reaches another text
+#' field or a file entry; a listed choice and a `type: boolean` option are left
+#' out; a whole number is taken as its text, so quote one such as `0123`),
 #' `variant_invalid`, `prior_versions_invalid` (a malformed entry in a
 #' creation template's hand-written `prior_versions:`), `mixin_invalid` (a
 #' malformed `mixins:` value, or a named template that is not a valid mixin),

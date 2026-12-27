@@ -120,6 +120,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- The dialog that creates a document from a template hands a chosen or preset
+  value to the document in the type the template declares. Before, every choice
+  arrived as text: a whole number was refused for a field that holds a number,
+  and a `yes`/`no` choice was written as `TRUE`/`FALSE`. For an option that
+  writes a dataset's files, `validate_template()` now builds the listed answers
+  in the same types.
+- A creation template that writes a number or `yes`/`no` into the metadata or a
+  dataset's files now writes its text wherever the field holds text (`default: 1`
+  on `title`, a phone number, `files.filename`) instead of failing with a type
+  error or keeping a number. Only `metadata.date`, `test_upload`,
+  `blinded_transfer`, a contact's `signature`, `reviewer` and `backup`, and a
+  file entry's `pattern`, file counts and `has_header` keep their type.
+- `validate_template()` reports unquoted values from `base.metadata`, a
+  `default:` or an `effects:` value that YAML can have changed (`1.10` reads as
+  1.1, `0123` as 83, `No` as `FALSE`): any number or `yes`/`no` for the version
+  of the document and of its `version_history` (`version_unquoted`) and for the
+  study identity (`study_unquoted`), and a `yes`/`no` or a decimal for any other
+  text field or file entry (`text_unquoted`). A listed choice is not reported,
+  nor is the default of a `type: boolean` option outside the version and the
+  study identity. A whole number in another text field is taken as its text, so
+  quote one such as `0123`. An unquoted `yes`/`no` that is not reported is
+  written as `TRUE`/`FALSE`.
+- The finding table of a scaffolded template library's README and the linting
+  reference of the authoring skill list `file_container_invalid`, which they
+  left out.
+- An option of a creation template whose `default:` lists several values for a
+  metadata field that holds one is refused. Before, all but the first were
+  dropped.
+- An `effects:` key written as a number (`100000.0:`, `1.0e+5:`) is matched
+  by a value the dialog shows in plain digits.
+- `as_json_schema()` warns (class `dta_schema_data_columns_refused`) when it
+  renders the row labels of a matrix without `additional_columns = TRUE`: that
+  schema refuses the data columns.
+- `.github/scripts/bump_version.R` refuses a version with a leading zero and one
+  lower than the current version.
 - The application no longer shows a verdict that does not belong to the data and
   the specification on screen:
   - A change to a column's name or type, to how a file entry reads its file, or

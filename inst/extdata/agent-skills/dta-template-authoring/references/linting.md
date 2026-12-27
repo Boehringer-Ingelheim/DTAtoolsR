@@ -91,9 +91,11 @@ Fix in this order and re-lint after each group; later findings often
 disappear with earlier ones.
 
 1. **Unreadable files**: `parse_failed`, `kind_unknown`,
-   `kind_suffix_mismatch`, `version_unquoted`, `version_unparseable`,
+   `kind_suffix_mismatch`, `version_unquoted`, `study_unquoted`,
+   `text_unquoted`, `version_unparseable`,
    `id_missing`, `version_missing`, `dataset_missing`, `dataset_id_missing`,
    `dataset_field_invalid`, `dataset_no_files`, `column_spec_invalid`,
+   `file_container_invalid`,
    `vocabulary_invalid`, `party_profile_invalid`, `party_contact_dropped`,
    `app_config_invalid`.
 2. **Files the app does not see**: `no_templates`, `library_subfolder_given`,
@@ -131,7 +133,8 @@ can be legitimate in a finished change; say why in your report when one does.
 | `kind_unknown` | error | `kind:` must be `dta_creation_template`, `dta_dataset_template`, `dta_party_profile` or `dta_vocabulary`. A warning only for a file named on its own without a template suffix. |
 | `kind_suffix_mismatch` | error | The file name's suffix and `kind:` disagree; the app reads the kind from the name. Rename the file or correct `kind:`. |
 | `id_missing`, `version_missing` | error | Add a non-empty `id` / a quoted `version`; the app does not offer such a file, and only names it among the files it skipped. A warning only for a file named on its own without a template suffix. |
-| `version_unquoted` | error | Quote it: `version: "1.10"`. Check the intended text; YAML may already have turned `1.10` into `1.1`. |
+| `version_unquoted` | error | Quote it: `version: "1.10"`. Check the intended text; YAML may already have turned `1.10` into `1.1`. The same holds for the version of the document and of its `version_history`. |
+| `study_unquoted`, `text_unquoted` | error | Quote the value: YAML reads `No` as FALSE, `1.10` as 1.1 and `0123` as 83. A whole number in another text field is not reported, so quote `0123` there unprompted. |
 | `version_unparseable` | warning | Use digits and dots: `"1.0"`. Such a version is never chosen as latest. |
 | `duplicate_id_version` | warning | Two files with one kind, id and version. Usually a frozen copy whose head was not bumped: bump the head. |
 | `party_profile_invalid` | error | The app's reader rejects the profile (for example an unknown `role:`). Fix the field the message names. |
@@ -142,6 +145,7 @@ can be legitimate in a finished change; say why in your report when one does.
 | `dataset_field_invalid` | error | A dataset's `id`, `name` or `description` must be a single text value. |
 | `dataset_no_files` | warning | A dataset template's body, or a dataset a concrete template builds, declares no files (no `files:`, or an empty one), so nothing can be loaded into it. A dataset template's own body is judged before any patch, which may still supply the files; a concrete template is judged on the dataset it builds, after patching, so a patch there clears the finding. |
 | `column_spec_invalid` | error | A column is rejected by the column specification (for example an example value longer than its declared length). Correct the column as the message says. |
+| `file_container_invalid` | error | A file entry's `container:` is not a valid container reference. Correct it as the message says. |
 
 ### Layout and naming
 

@@ -438,7 +438,7 @@ apply_dataset_files_effects <- function(ds, effects) {
   for (effect in effects) {
     if (!isTRUE(effect$unanswered) && dta_template_files_effect_hits(effect$path, id)) {
       path <- sub(paste0("datasets.", id, "."), "dataset.", effect$path, fixed = TRUE)
-      ds <- apply_dataset_template_path(ds, path, effect$value)
+      ds <- apply_dataset_template_path(ds, path, dta_template_as_text(effect$value, sub(".*\\.", "", path)))
     }
   }
   ds
