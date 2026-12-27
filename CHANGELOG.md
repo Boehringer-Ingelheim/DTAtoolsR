@@ -486,9 +486,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - The row count of a version 8 transport file is read from its own 15
   characters. A count followed by zeros, as some SAS macros write it, was
   ignored, and trailing blank rows were lost.
-- The documentation says that a version 8 transport file cut where a row and an
-  80-byte record both end is read without a message although its header
-  announces more rows; it claimed that such cuts are refused.
+- A version 8 transport file whose header states more rows than the file holds
+  is read with a warning (`dta_xpt_rows_missing`) that names the file and both
+  numbers. It was read without a message. The file may have been cut where a row
+  and an 80-byte record both end, or be complete: the `%LOC2XPT` macro of SAS
+  counts observations marked for deletion, which it does not write. The app
+  shows the warning until it is dismissed. The documentation claimed that such
+  cuts are refused.
 - A specification that lists an unquoted number beside text for a text column,
   such as `values: [007, "A"]`, warns like one that lists only numbers. The
   number was turned into text (`"7"`) without a word.

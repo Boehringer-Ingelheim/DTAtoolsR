@@ -87,11 +87,18 @@ row, is therefore damaged and is refused with class
 \code{dta_xpt_read_error}. Damage the reader cannot see: zero bytes that
 fall on numeric variables only (they are the number 0; appended ones read as
 further rows in a V5 file, and in a V8 file that announces 0 rows or has
-further data after them), and a file cut where a row and an
-80-byte record both end. The latter goes unreported also when a V8 header
-announces more rows than the file holds: the count is then ignored, because
-the \code{\%LOC2XPT} macro of SAS counts observations marked for deletion,
-which it does not write.
+further data after them), and a V5 file cut where a row and an
+80-byte record both end.
+
+A V8 header states the number of rows. When that many rows do not fit the
+file, the file is read and a warning of class \code{dta_xpt_rows_missing}
+names the file and both numbers (fields \code{stated} and \code{read}).
+The file may have been cut short. It may also be complete: the
+\code{\%LOC2XPT} macro of SAS counts observations marked for deletion, which
+it does not write. Check the number of rows with the sender. Where rows are
+shorter than 80 bytes, a count that exceeds the rows stored but still fits
+the blanks filling the last record is taken as the number of rows, without a
+warning.
 }
 \examples{
 handler <- DTAFileXPT(filename = "ae.xpt")

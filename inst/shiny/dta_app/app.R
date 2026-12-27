@@ -3602,6 +3602,7 @@ server <- function(input, output, session) {
     rej_recs <- list() # parallel to `rejected`: the load-error log's rows
     overwritten <- character(0)
     loaded_recs <- list()
+    rows_missing <- character(0)
     for (r in seq_len(nrow(fileinfo))) {
       nm <- fileinfo$name[r]
       dp <- fileinfo$datapath[r]
@@ -3655,6 +3656,7 @@ server <- function(input, output, session) {
         next
       }
       rv$dta <- res$value
+      rows_missing <- c(rows_missing, res$rows_missing)
       # Overwrite -> clear the stale validation status of the replaced table.
       if (was_existing) {
         cv <- dta_clear_validation(rv$dta, dsname, tables = tbl)
@@ -3713,6 +3715,7 @@ server <- function(input, output, session) {
     fail_id <- paste0("load_fail_", gsub("[^A-Za-z0-9_-]", "_", dsname))
     if (length(rej_recs) > 0) register_load_notice(fail_id, dsname)
 
+    show_rows_missing(rows_missing)
     # ONE reconciled outcome with honest counts: never a
     # success message when nothing was actually bound.
     ow <- if (length(overwritten) > 0) {
@@ -3911,7 +3914,7 @@ server <- function(input, output, session) {
     }
     d <- list(
       base = rv$dta, value = res$value, plan = attr(res$value, "last_delivery"), exdir = exdir,
-      missing = res$missing, copies = copies, budget_limited = isTRUE(res$budget_limited),
+      missing = res$missing, rows_missing = res$rows_missing, copies = copies, budget_limited = isTRUE(res$budget_limited),
       origin = origin, datasets = datasets,
       loose_names = as.character(fileinfo$name[!dta_is_container_name(fileinfo$name)])
     )
@@ -3935,6 +3938,12 @@ server <- function(input, output, session) {
       return(invisible())
     }
     commit_delivery(d)
+  }
+
+  # The package's warnings that a loaded file holds fewer rows than its header
+  # states. They stay until dismissed.
+  show_rows_missing <- function(messages) {
+    for (m in messages) showNotification(m, type = "warning", duration = NULL)
   }
 
   # The one notification a delivery dropped on a dataset's own slot shows.
@@ -3980,6 +3989,7 @@ server <- function(input, output, session) {
   # touched, and tell the user once.
   commit_delivery <- function(d) {
     rv$dta <- d$value
+    show_rows_missing(d$rows_missing)
     d$plan <- dv_plan_names(d$value, d$plan)
     record_delivery_outcomes(d$plan)
     loaded <- d$plan[d$plan$status == "loaded", , drop = FALSE]

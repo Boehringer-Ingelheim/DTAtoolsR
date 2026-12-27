@@ -390,7 +390,10 @@ requirements:
       blank rows as missing values; the version 8 count is what the first 15
       characters after the OBSV8 header text hold, whatever follows them; a
       version 8 count the bytes cannot hold shall be ignored rather than create
-      rows; a file whose stated number of
+      rows, and when the stated rows do not fit the observation bytes the file
+      shall still be read, with one warning of class dta_xpt_rows_missing per
+      member read that names the file, the stated number and the number of rows
+      read; a file whose stated number of
       rows differs in any other way from the rows read shall be refused with
       the same class.
     risk: high
@@ -401,8 +404,8 @@ requirements:
       A version 5 file whose rows are shorter than 80 bytes does not state how
       many rows it holds, and a transport file records no encoding (LIM-017,
       LIM-018). Expected values are the data frames the test files are written
-      from. A count above the rows held is ignored and not refused, although it
-      may mean that the file was cut (LIM-013): the LOC2XPT macro SAS publishes
+      from. A count above the rows held is warned about and not refused, although
+      it may mean that the file was cut (LIM-013): the LOC2XPT macro SAS publishes
       (Usage Note 46944) takes the count from the NOBS= option of the SET
       statement, which includes observations marked for deletion, and does not
       write those observations. The macro then does not pad the last record

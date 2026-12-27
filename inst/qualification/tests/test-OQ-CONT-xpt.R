@@ -424,7 +424,11 @@ test_that("OQ-CONT-031 | trailing all-blank text rows are counted from the file'
     qa_step(
       sprintf("a V8 header that states %s rows for three written is ignored: the three rows are read", cnt),
       c("x", "y", "z"),
-      as.data.frame(DTAtools::read_file(DTAtools::DTAFileXPT("ae.xpt"), p))$A
+      # The warning about 100 000 000 rows is the subject of OQ-CONT-073.
+      suppressWarnings(
+        as.data.frame(DTAtools::read_file(DTAtools::DTAFileXPT("ae.xpt"), p))$A,
+        classes = "dta_xpt_rows_missing"
+      )
     )
   }
 
@@ -716,4 +720,39 @@ test_that("OQ-CONT-072 | numeric zeros and blank padding are read, and zero byte
     xp_read(xp_built(list(XP_NUMBER), c(ones, raw(80))))$N,
     tolerance = 0
   )
+})
+
+test_that("OQ-CONT-073 | a version 8 file that states more rows than it holds is read with a warning naming both numbers and the file | REQ-CONT-018", {
+  # The warnings of a read, and the number of rows read.
+  read <- function(p) {
+    seen <- list()
+    rows <- withCallingHandlers(nrow(xp_read(p)), warning = function(w) {
+      seen[[length(seen) + 1L]] <<- w
+      invokeRestart("muffleWarning")
+    })
+    list(rows = rows, warnings = seen)
+  }
+  # Ten numbers fill one record of 80 bytes, so no eleventh row fits. A row of
+  # 100 characters is longer than a record: three of them, 320 bytes with padding.
+  long <- list(list(name = "T", type = 2, length = 100, format = "", width = 0))
+  cases <- list(
+    list("ten rows of 8 bytes under a count of 20", list(XP_NUMBER), rep(xp_ibm("1"), 10), "20", 10L),
+    list("three rows of 100 bytes under a count of 5", long, xp_text(strrep("x", 300), 300), "5", 3L)
+  )
+  for (case in cases) {
+    r <- read(xp_built(case[[2]], case[[3]], 8, xp_count(case[[4]])))
+    qa_step(sprintf("%s: the rows held are read", case[[1]]), case[[5]], r$rows)
+    qa_step(sprintf("%s: one warning", case[[1]]), 1L, length(r$warnings))
+    w <- r$warnings[[1]]
+    qa_check(sprintf("%s: of class dta_xpt_rows_missing", case[[1]]), inherits(w, "dta_xpt_rows_missing"), class(w))
+    qa_step(sprintf("%s: the stated and the read number", case[[1]]), c(as.numeric(case[[4]]), case[[5]]), c(w$stated, w$read), tolerance = 0)
+    text <- gsub("\\s+", " ", conditionMessage(w))
+    want <- sprintf("states %s as its number of rows, but %d rows could be read", case[[4]], case[[5]])
+    qa_check(sprintf("%s: the message says '%s'", case[[1]], want), grepl(want, text, fixed = TRUE), text)
+    qa_check(sprintf("%s: the message names the file", case[[1]]), grepl("ae.xpt", text, fixed = TRUE), text)
+  }
+
+  ten <- rep(xp_ibm("1"), 10)
+  qa_step("a count equal to the rows: no warning", 0L, length(read(xp_built(list(XP_NUMBER), ten, 8, xp_count("10")))$warnings))
+  qa_step("a version 5 file states no count: no warning", 0L, length(read(xp_built(list(XP_NUMBER), ten))$warnings))
 })

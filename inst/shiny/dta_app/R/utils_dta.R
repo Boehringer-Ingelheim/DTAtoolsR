@@ -919,13 +919,22 @@ dta_load_file <- function(dta, dataset, file, handler_index, name = NULL, displa
     error = function(e) NA_character_
   )
   nm <- name %||% dta_bound_item_name(ds_type, file)
-  r <- dta_try(DTAtools::load_file(
-    dta,
-    dataset = dataset,
-    file = file,
-    handler_index = handler_index,
-    name = nm
+  rows_missing <- character(0)
+  r <- dta_try(withCallingHandlers(
+    DTAtools::load_file(
+      dta,
+      dataset = dataset,
+      file = file,
+      handler_index = handler_index,
+      name = nm
+    ),
+    # For the caller to show once the file is bound: the console is not the user.
+    dta_xpt_rows_missing = function(w) {
+      rows_missing <<- c(rows_missing, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
   ))
+  r$rows_missing <- rows_missing
   # A refusal for size names an R option; the user gets the app's wording.
   if (!isTRUE(r$ok) && is.character(r$error) && length(r$error) == 1L) {
     r$error <- dta_app_reason(r$error)
@@ -6009,12 +6018,16 @@ dta_load_delivery <- function(dta, paths, exdir, bytes_left, held = 0, route = N
   # A delivery that binds nothing aborts with its routing table attached; a
   # table with `ambiguous` rows is a question for the user, not a failure.
   failed_plan <- NULL
+  rows_missing <- character(0)
   res <- dta_try(withCallingHandlers(
     DTAtools::load_delivery(dta,
       files = paths, exdir = exdir, on_error = "skip",
       route = route, datasets = datasets
     ),
-    warning = function(w) if (inherits(w, "dta_delivery_refused")) invokeRestart("muffleWarning"),
+    warning = function(w) {
+      if (inherits(w, "dta_xpt_rows_missing")) rows_missing <<- c(rows_missing, conditionMessage(w))
+      if (inherits(w, c("dta_delivery_refused", "dta_xpt_rows_missing"))) invokeRestart("muffleWarning")
+    },
     message = function(m) {
       if (inherits(m, "dta_delivery_summary")) missing <<- m$missing %||% character(0)
       if (inherits(m, c("dta_delivery_summary", "dta_sas7bdat_in_memory"))) invokeRestart("muffleMessage")
@@ -6023,6 +6036,7 @@ dta_load_delivery <- function(dta, paths, exdir, bytes_left, held = 0, route = N
   ))
   res$plan <- failed_plan
   res$missing <- missing
+  res$rows_missing <- rows_missing
   res$budget_limited <- budget_limited
   res
 }

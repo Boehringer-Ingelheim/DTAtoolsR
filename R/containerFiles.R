@@ -707,7 +707,9 @@ dta_xpt_split <- function(path, members, dest, chunk = `__DTAtools_container_chu
 
 # How many observations the member at `start` (a position in the inflated
 # stream; `end` is where the next member or the stream ends) holds, read from
-# its own layout, or NA when the file does not say. haven cannot tell: ReadStat
+# its own layout, or NA when the file does not say. A V8 count whose rows do not
+# fit the member is returned as the attribute `stated`, for the caller to warn
+# with the number of rows it read. haven cannot tell: ReadStat
 # takes trailing all-blank observations for the padding of the last 80-byte
 # record (SAS XPORT, V5 and V8: member header, descriptor header, two descriptor
 # records, NAMESTR header whose bytes 55-58 count the variables, 140-byte NAMESTR
@@ -793,16 +795,17 @@ dta_xpt_expected_rows <- function(path, start, end, version) {
   # they take at most all of them, and what is left is less than one 80-byte
   # record of padding. A header cannot invent rows (or ask for a vector of
   # three billion) that the file does not hold, and a writer's placeholder
-  # count falls back to the layout. A count above the rows held is not refused:
-  # SAS's own %LOC2XPT macro counts observations marked for deletion, which it
-  # does not write (LIM-013).
+  # count falls back to the layout. A count above the rows held is not refused,
+  # only warned about (dta_read_xpt()): SAS's own %LOC2XPT macro counts
+  # observations marked for deletion, which it does not write (LIM-013).
   spare <- obs_bytes - stated * row_length
   believed <- !is.na(stated) && spare >= 0 && spare < 80
   dta_xpt_check_observations(con, path, obs_bytes, widths, is_text, stated, believed)
   if (believed) {
     return(stated)
   }
-  if (row_length >= 80) floor(obs_bytes / row_length) else NA_real_
+  rows <- if (row_length >= 80) floor(obs_bytes / row_length) else NA_real_
+  structure(rows, stated = if (isTRUE(spare < 0)) stated)
 }
 
 # Reads the `obs_bytes` observation bytes from `con`, a chunk of whole rows at a

@@ -1583,3 +1583,38 @@ test_that("without a second tab, Start over still deletes the delivery", {
     expect_false(dir.exists(root))
   })
 })
+
+test_that("the app shows the rows-missing warning once for a slot upload and for a delivery", {
+  clean_session_file()
+  spec <- dv_yaml(c(
+    dv_header,
+    "  - id: ae", "    type: tabular", "    files: {filename: ae.xpt, type: xpt}",
+    "    columns:", "      - {id: AESEQ, type: SAS Num}"
+  ))
+  # Ten numbers fill the last record; the header's count (bytes 49-63 of the
+  # OBSV8 record) is replaced by 12.
+  xpt <- cont_write("ae.xpt", raw(0))
+  haven::write_xpt(data.frame(AESEQ = as.numeric(1:10)), xpt, version = 8, name = "AE")
+  b <- readBin(xpt, "raw", file.size(xpt))
+  at <- grepRaw("OBSV8   HEADER RECORD!!!!!!!", b, fixed = TRUE)
+  b[at + 28:42] <- charToRaw(formatC("12", width = 15))
+  writeBin(b, xpt)
+  zipped <- cont_zip(list("ae.xpt" = readBin(xpt, "raw", file.size(xpt))), "sdtm.zip")
+  mock_notifications()
+  mock_modals()
+  warned <- function() grep("states 12 as its number of rows, but 10 rows", flat_message(shown), value = TRUE)
+
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(dta_file = fi(spec, "spec.yaml"))
+    session$setInputs(up_1_1 = fi(xpt, "ae.xpt"))
+    expect_length(warned(), 1)
+    expect_match(warned(), "ae.xpt", fixed = TRUE)
+
+    # A delivery that replaces the table: said when it is loaded, not when asked.
+    shown <<- character(0)
+    session$setInputs(delivery_files = fi(zipped, "sdtm.zip"))
+    expect_length(warned(), 0)
+    session$setInputs(confirm_overwrite = 1)
+    expect_length(warned(), 1)
+  })
+})
