@@ -786,7 +786,7 @@ dta_template_non_text_keys <- function() {
 dta_template_as_text <- function(value, key) {
   if (is.list(value)) {
     value[] <- Map(dta_template_as_text, value, names(value) %||% rep(key, length(value)))
-  } else if (!key %in% dta_template_non_text_keys() &&(is.numeric(value) || is.logical(value))) {
+  } else if (!key %in% dta_template_non_text_keys() && (is.numeric(value) || is.logical(value))) {
     value <- dta_values_as_text(value)
   }
   value
