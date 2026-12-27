@@ -1712,8 +1712,8 @@ limitations:
       variables only it is then taken as the number of rows, without a warning;
       in a file with a numeric variable, blanks of less than one 80-byte record
       are padding, so the rows before them are read, with the warning, and
-      longer runs of blanks in place of stated rows are refused. Every other cut
-      is refused, and no
+      longer runs of blanks in place of rows the header or the layout gives are
+      refused. Every other cut is refused, and no
       cut gives a member more rows than it has. Compare the number of rows read
       with the number the sender states.
 

@@ -715,12 +715,18 @@ test_that("an overcount that fits the padding of a numeric file is read with the
   r <- xb_rows_warnings(xb_read(xb_file(xb_vars(), obs, 8, xb_count("6"))))
   expect_identical(r$value$ID, sprintf("S%d", 1:5))
   expect_identical(c(r$warnings[[1]]$stated, r$warnings[[1]]$read), c(6, 5))
+  # A reader that returns the padding as rows as well: they are dropped.
+  testthat::with_mocked_bindings(
+    expect_identical(xb_rows_warnings(xb_read(p))$value$N, rep(1, 8)),
+    read_xpt = function(...) tibble::tibble(N = rep(1, 10)),
+    .package = "haven"
+  )
   # A row that is not blank may not go missing.
   testthat::local_mocked_bindings(
     read_xpt = function(...) tibble::tibble(N = rep(1, 7)),
     .package = "haven"
   )
-  expect_match(xb_refusal(p), "announces 10 rows, but 7 could be read", fixed = TRUE)
+  expect_match(xb_refusal(p), "holds 8 rows, but 7 could be read", fixed = TRUE)
 })
 
 test_that("blanks of 80 bytes or more in place of stated rows are not padding", {
@@ -728,10 +734,15 @@ test_that("blanks of 80 bytes or more in place of stated rows are not padding", 
   vars <- list(xb_number[[1]], list(name = "T", type = 2, length = 92, format = "", width = 0))
   row <- c(xb_ibm("1"), xb_text("a", 92))
   obs <- c(rep(row, 7), rep(as.raw(0x20), 300))
-  expect_match(xb_refusal(xb_file(vars, obs, 8, xb_count("10"))), "announces 10 rows, but 7 could be read", fixed = TRUE)
+  expect_match(xb_refusal(xb_file(vars, obs, 8, xb_count("10"))), "announces 10 rows, but only 7 hold data", fixed = TRUE)
+  # The same in a V5 file, where the layout gives the rows.
+  expect_match(xb_refusal(xb_file(vars, obs)), "layout gives 10 rows, but only 7 hold data", fixed = TRUE)
   # Ten numbers, the whole record blanked.
   p <- xb_file(xb_number, rep(as.raw(0x20), 80), 8, xb_count("10"))
-  expect_match(xb_refusal(p), "announces 10 rows, but 0 could be read", fixed = TRUE)
+  expect_match(xb_refusal(p), "announces 10 rows, but only 0 hold data", fixed = TRUE)
+  # A count that does not fit changes nothing about that.
+  p <- xb_file(xb_number, rep(as.raw(0x20), 80), 8, xb_count("12"))
+  expect_match(xb_refusal(p), "announces 12 rows, but only 0 hold data", fixed = TRUE)
 })
 
 test_that("an overcount in a file of character variables stays the number of rows", {

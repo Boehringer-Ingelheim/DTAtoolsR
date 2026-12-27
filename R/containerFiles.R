@@ -707,14 +707,19 @@ dta_xpt_split <- function(path, members, dest, chunk = `__DTAtools_container_chu
 
 # How many observations the member at `start` (a position in the inflated
 # stream; `end` is where the next member or the stream ends) holds, read from
-# its own layout, or NA when the file does not say. A V8 count whose rows do not
-# fit the member is returned as the attribute `stated`, for the caller to warn
-# with the number of rows it read. A V8 count that does fit may carry the
-# attribute `filled`, the rows up to the last byte that is not a blank, if that
-# is fewer than stated and less than one 80-byte record of blanks follows them:
-# more blanks than that are no padding.
-# haven cannot tell: ReadStat
-# takes trailing all-blank observations for the padding of the last 80-byte
+# its own layout, or NA when the file does not say. A V8 count the caller is to
+# warn about, with the number of rows it read, is returned as the attribute
+# `stated`.
+#
+# Beside a numeric variable a blank row is no observation (SAS writes a missing
+# number as a period and zero bytes), so there the rows are those up to the last
+# byte that is not a blank. Blanks of less than one 80-byte record after them are
+# padding; more in place of rows the header or layout gives are refused. The
+# attribute `most`, when set, is the number of rows a reader may return, the
+# blank ones included: the caller drops those. All of it comes from the bytes,
+# because what haven does with blank rows differs between its versions.
+#
+# haven cannot tell the number of rows: ReadStat takes trailing all-blank observations for the padding of the last 80-byte
 # record (SAS XPORT, V5 and V8: member header, descriptor header, two descriptor
 # records, NAMESTR header whose bytes 55-58 count the variables, 140-byte NAMESTR
 # records padded to 80, optional label records, OBS header, observations).
@@ -805,12 +810,28 @@ dta_xpt_expected_rows <- function(path, start, end, version) {
   spare <- obs_bytes - stated * row_length
   believed <- !is.na(stated) && spare >= 0 && spare < 80
   filled <- dta_xpt_check_observations(con, path, obs_bytes, widths, is_text, stated, believed)
-  if (believed) {
-    padding <- filled < stated && obs_bytes - filled * row_length < 80
-    return(structure(stated, filled = if (padding) filled))
+  rows <- if (believed) stated else if (row_length >= 80) floor(obs_bytes / row_length) else NA_real_
+  unfit <- if (isTRUE(spare < 0)) stated
+  if (all(is_text) || isTRUE(filled >= rows)) {
+    return(structure(rows, stated = unfit))
   }
-  rows <- if (row_length >= 80) floor(obs_bytes / row_length) else NA_real_
-  structure(rows, stated = if (isTRUE(spare < 0)) stated)
+  # Where the layout gives no number, the V8 count does.
+  claimed <- if (is.na(rows)) stated else rows
+  if (isTRUE(filled < claimed) && obs_bytes - filled * row_length >= 80) {
+    shown <- basename(path)
+    given <- if (believed || is.na(rows)) "The file header announces" else "The file layout gives"
+    rows_shown <- sprintf("%.0f", claimed)
+    cli::cli_abort(
+      c(
+        "Cannot read {.file {shown}} as a SAS transport file.",
+        "x" = "{given} {rows_shown} {cli::qty(claimed)}row{?s}, but only {filled} {cli::qty(filled)}hold{?s/} data."
+      ),
+      class = "dta_xpt_read_error", path = path
+    )
+  }
+  if (believed) unfit <- stated
+  most <- if (is.na(rows)) obs_bytes %/% row_length else rows
+  structure(filled, stated = unfit, most = if (most > filled) most)
 }
 
 # Reads the `obs_bytes` observation bytes from `con`, a chunk of whole rows at a

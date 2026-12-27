@@ -47,8 +47,9 @@
 #' variable an all-blank row is no observation (SAS does not write a missing
 #' number as blanks), so blanks of less than one 80-byte record after the last
 #' row are padding: the rows before them are read, with the same warning. Longer
-#' runs of blanks in place of stated rows are refused with class
-#' \code{dta_xpt_read_error}.
+#' runs of blanks in place of rows the header or the layout gives are refused
+#' with class \code{dta_xpt_read_error}. Both are decided from the file's bytes,
+#' so every version of \pkg{haven} reads the same.
 #'
 #' @param filename Character vector of file names or regular expression patterns
 #'   to match files.
@@ -211,24 +212,24 @@ dta_read_xpt <- function(path, specs = NULL) {
   # blank text rows are restored so they take the same road as blank values
   # read from the file. Anything else that disagrees is not guessed at.
   expected <- dta_xpt_expected_rows(path, members$start, members$end, members$version)
-  stated <- attr(expected, "stated") # a count the file cannot hold, to warn about
+  # Rows haven made of the blanks after the last one (dta_xpt_expected_rows()).
+  most <- attr(expected, "most")
+  if (!is.null(most) && nrow(df) > expected && nrow(df) <= most) {
+    df <- df[seq_len(expected), , drop = FALSE]
+  }
   if (!is.na(expected) && nrow(df) != expected) {
     missing <- expected - nrow(df)
-    filled <- attr(expected, "filled")
     if (missing > 0 && length(df) > 0 && all(vapply(df, is.character, logical(1)))) {
       cols <- lapply(df, function(x) {
         x[nrow(df) + seq_len(missing)] <- ""
         x
       })
       df <- structure(cols, class = class(df), row.names = .set_row_names(expected))
-    } else if (missing > 0 && !is.null(filled) && nrow(df) >= filled) {
-      # SAS writes a missing number as a period and zero bytes, so beside a
-      # numeric variable a blank row is no observation but the padding.
-      stated <- as.numeric(expected)
     } else {
       got <- nrow(df)
+      said <- if (is.null(most)) "The file header announces" else "The file holds"
       unreadable(
-        "x" = "The file header announces {expected} row{?s}, but {got} could be read."
+        "x" = "{said} {expected} row{?s}, but {got} could be read."
       )
     }
   }
@@ -244,6 +245,7 @@ dta_read_xpt <- function(path, specs = NULL) {
   out <- arrow::as_arrow_table(as.data.frame(dta_sas7bdat_normalise(df, specs)))
 
   # Last, so that a refused file does not warn as well.
+  stated <- attr(expected, "stated")
   if (!is.null(stated)) {
     held <- nrow(df)
     stated_shown <- sprintf("%.0f", stated)

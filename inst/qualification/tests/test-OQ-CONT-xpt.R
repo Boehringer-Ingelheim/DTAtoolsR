@@ -761,12 +761,17 @@ test_that("OQ-CONT-073 | a version 8 file that states more rows than it holds is
   xp_expect_refused(
     "three of ten rows of 100 bytes blanked",
     xp_built(mixed, c(rep(c(xp_ibm("1"), xp_text("a", 92)), 7), rep(as.raw(0x20), 300)), 8, xp_count("10")),
-    "announces 10 rows, but 7 could be read"
+    "announces 10 rows, but only 7 hold data"
+  )
+  xp_expect_refused(
+    "the same rows in a version 5 file",
+    xp_built(mixed, c(rep(c(xp_ibm("1"), xp_text("a", 92)), 7), rep(as.raw(0x20), 300))),
+    "layout gives 10 rows, but only 7 hold data"
   )
   xp_expect_refused(
     "ten rows of 8 bytes blanked",
     xp_built(list(XP_NUMBER), rep(as.raw(0x20), 80), 8, xp_count("10")),
-    "announces 10 rows, but 0 could be read"
+    "announces 10 rows, but only 0 hold data"
   )
 
   ten <- rep(xp_ibm("1"), 10)
