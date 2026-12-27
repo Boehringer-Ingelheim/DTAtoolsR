@@ -772,6 +772,24 @@ dta_template_check_required <- function(dta, template_def) {
   invisible(NULL)
 }
 
+# What a template writes is text, but for these keys of the metadata and of a
+# file entry. A number or a boolean for any other key is its text, as the dialog
+# shows it (`default: 1` is "1"), so a new field is text until it is named here.
+# A map or a list is converted element by element.
+dta_template_non_text_keys <- c(
+  "date", "test_upload", "blinded_transfer", "signature", "reviewer", "backup",
+  "pattern", "min_number_of_files", "max_number_of_files", "has_header"
+)
+
+dta_template_as_text <- function(value, key) {
+  if (is.list(value)) {
+    value[] <- Map(dta_template_as_text, value, names(value) %||% rep(key, length(value)))
+  } else if (!key %in% dta_template_non_text_keys && (is.numeric(value) || is.logical(value))) {
+    value <- dta_values_as_text(value)
+  }
+  value
+}
+
 # Apply one metadata path update to DTA object.
 # Supported path root is "metadata".
 apply_template_metadata_path <- function(dta, path, value) {
@@ -788,16 +806,7 @@ apply_template_metadata_path <- function(dta, path, value) {
     stop(sprintf("Unsupported metadata top-level field '%s' in effect path '%s'.", top, path))
   }
 
-  # A number or a boolean for a field that holds text is its text, as the
-  # dialog shows it (`default: 1` is "1").
-  text_field <- if (length(tail_keys) == 0) {
-    !identical(top, "date")
-  } else {
-    identical(top, "study") && length(tail_keys) == 1L && tail_keys %in% c("id", "protocol_id")
-  }
-  if (text_field && (is.numeric(value) || is.logical(value))) {
-    value <- dta_values_as_text(value)
-  }
+  value <- dta_template_as_text(value, parts[[length(parts)]])
 
   # The branch turns on the PATH, not on the property's declared type: a nested
   # path is a merge into a container, a bare one is an assignment. That is the
@@ -858,8 +867,8 @@ effect_key_candidates <- function(selected_value) {
   } else if (identical(v, FALSE)) {
     c("FALSE", "no", "false", "0")
   } else {
-    # 100000 is the key "100000", not "1e+05".
-    dta_values_as_text(v)
+    # A key `100000:` is read as "100000", a key `100000.0:` as "1e+05".
+    unique(c(dta_values_as_text(v), as.character(v)))
   }
   keys[!is.na(keys) & nzchar(keys)]
 }
@@ -1379,12 +1388,11 @@ create_dta_from_template <- function(template_def, template_path, selections = l
               dataset_effects[[length(dataset_effects) + 1L]] <- list(path = p, unanswered = TRUE)
               next
             }
-            val <- chosen
-            # What a text option puts into the metadata is text.
-            type <- tolower(as.character(opt$type %||% "text"))
-            if (!to_dataset && type %in% c("text", "textarea") && is.numeric(val)) {
-              val <- dta_values_as_text(val)
+            # Only the first value of a `default:` is selected.
+            if (!to_dataset && length(opt$default) > 1L && p != "metadata.authorized_for_corrections") {
+              cli::cli_abort("Option {.val {oid}} has several values in {.field default}, but {.field {p}} holds one.")
             }
+            val <- chosen
           }
           if (to_dataset) {
             # Built with list(), so that a NULL value ("remove this field")

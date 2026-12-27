@@ -1355,8 +1355,8 @@ method(as_json_schema, DTAColumnSpecCollection) <- function(x, additional_column
     items = list(type = "object", properties = properties, required = required)
   )
   if (length(properties) > 0) {
-    # A collection cannot tell that it holds the row labels of a matrix: the data
-    # columns are declared by the dataset, so the caller has to say it.
+    # The data columns of a matrix are declared by the dataset, not by its row
+    # labels, so only the caller can have them admitted.
     schema$items$additionalProperties <- additional_columns
   }
 

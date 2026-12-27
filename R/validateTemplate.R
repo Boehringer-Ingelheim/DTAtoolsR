@@ -1183,6 +1183,57 @@
   )
 }
 
+# A number or yes/no that reaches the version or the study identity of a
+# document is written changed (1.10 reads as 1.1, 0123 as 83): each path where a
+# creation template has one, as c(severity, code, message).
+.dta_template_unquoted_identity <- function(def) {
+  # Every list(path, value) an `effects:` block writes, however it is keyed.
+  pairs <- function(x) {
+    if (!is.list(x)) {
+      list()
+    } else if (is.character(x[["path"]])) {
+      list(list(x[["path"]], x[["value"]]))
+    } else if (is.list(x[["set"]])) {
+      unname(Map(list, names(x[["set"]]), x[["set"]]))
+    } else {
+      do.call(c, unname(lapply(x, pairs)))
+    }
+  }
+  base <- def[["base"]][["metadata"]]
+  writes <- list(
+    list("metadata.version", base[["version"]]),
+    list("metadata.study", base[["study"]])
+  )
+  for (opt in def[["options"]] %||% list()) {
+    own <- if (.dta_template_engine_get("dta_template_target_applies")(opt)) {
+      list(list(opt[["target"]], "__selection__"))
+    }
+    for (write in c(own, pairs(opt[["effects"]]), pairs(opt[["effects_all"]]))) {
+      # The default only: a number among the choices is sound.
+      if (identical(write[[2]], "__selection__")) write[2] <- list(opt[["default"]])
+      writes[[length(writes) + 1L]] <- write
+    }
+  }
+  found <- list()
+  changed <- function(x) is.numeric(x) || is.logical(x)
+  for (write in writes) {
+    path <- as.character(write[[1]])
+    if (length(path) != 1L) next
+    code <- if (identical(path, "metadata.version")) {
+      "version_unquoted"
+    } else if (grepl("^metadata\\.study($|\\.)", path)) {
+      "study_unquoted"
+    }
+    if (!is.null(code) && any(unlist(rapply(list(write[[2]]), changed, how = "unlist")))) {
+      found[[path]] <- c("error", code, sprintf(
+        "%s is given a number or yes/no that is not quoted in the YAML, so it is written changed (1.10 reads as 1.1, 0123 as 83). Quote it.",
+        path
+      ))
+    }
+  }
+  unname(found)
+}
+
 # One dry-run build of a resolved creation definition with `selections`, and
 # what it finds, each as c(severity, code, message).
 .dta_template_dry_build <- function(def, path, selections, index_df) {
@@ -1206,13 +1257,13 @@
     dta_party_contact_dropped = function(w) invokeRestart("muffleWarning")
   )
   study_used <- .dta_template_study_tokens_used(def, index_df)
+  found <- .dta_template_unquoted_identity(def)
   if (!isTRUE(build_res$ok)) {
-    return(list(c(
+    return(c(found, list(c(
       "error", "instantiate_failed",
       paste0(build_res$error, .dta_template_dry_study_hint(build_res$error, dry_study, study_used))
-    )))
+    ))))
   }
-  found <- list()
   unanswered <- .dta_template_unanswered_study_tokens(def, study_used)
   for (key in names(unanswered)) {
     found[[length(found) + 1L]] <- c(
@@ -2302,6 +2353,9 @@
 #' `remove_columns`, `add_columns`, `modify_columns` and `set`),
 #' `dataset_option_unknown` (an entry's `options:` answers an option its
 #' dataset template does not have),
+#' `study_unquoted` (a number or yes/no that is not quoted reaches the study
+#' identity of a creation template's document; `version_unquoted` is reported the
+#' same way for the version of the document),
 #' `variant_invalid`, `prior_versions_invalid` (a malformed entry in a
 #' creation template's hand-written `prior_versions:`), `mixin_invalid` (a
 #' malformed `mixins:` value, or a named template that is not a valid mixin),

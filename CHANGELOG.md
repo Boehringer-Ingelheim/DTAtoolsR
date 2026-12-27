@@ -123,14 +123,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - The dialog that creates a document from a template hands a chosen or preset
   value to the document in the type the template declares. Before, every choice
   arrived as text: a whole number was refused for a field that holds a number,
-  and a `yes`/`no` choice was written as `TRUE`/`FALSE`. `validate_template()`
-  now builds the listed answers in the same types.
-- A number or boolean as the value of a metadata field that holds text
-  (`default: 1`, say) is taken as its text instead of failing with a type error,
-  and so is a number that a text option writes into the metadata. YAML reads
-  `1.10` as the number 1.1, so quote a value whose spelling matters.
-- A large number in a template option (100000) is shown in the dialog and matched
-  against its `effects:` key in plain digits, not as `1e+05`.
+  and a `yes`/`no` choice was written as `TRUE`/`FALSE`. For an option that
+  writes a dataset's files, `validate_template()` now builds the listed answers
+  in the same types.
+- A creation template that writes a number or `yes`/`no` into the metadata or a
+  dataset's files now writes its text wherever the field holds text (`default: 1`
+  on `title`, a phone number, `files.filename`) instead of failing with a type
+  error or keeping a number. Only `metadata.date`, `test_upload`,
+  `blinded_transfer`, a contact's `signature`, `reviewer` and `backup`, and a
+  file entry's `pattern`, file counts and `has_header` keep their type.
+- `validate_template()` reports a number or `yes`/`no` that reaches the version
+  or the study identity of the document, from `base.metadata`, a `default:` or
+  an `effects:` value, as `version_unquoted` or `study_unquoted`: YAML reads
+  `1.10` as 1.1 and `0123` as 83. A listed choice is not reported.
+- An option of a creation template whose `default:` lists several values for a
+  metadata field that holds one is refused. Before, all but the first were
+  dropped.
+- An `effects:` key written as a number (`100000.0:`, `1.0e+5:`) is matched
+  by a value the dialog shows in plain digits.
 - `as_json_schema()` warns (class `dta_schema_data_columns_refused`) when it
   renders the row labels of a matrix without `additional_columns = TRUE`: that
   schema refuses the data columns.

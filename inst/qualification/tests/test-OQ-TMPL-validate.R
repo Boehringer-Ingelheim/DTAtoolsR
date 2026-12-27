@@ -2250,3 +2250,37 @@ test_that("OQ-TMPL-193 | a misspelt key, a code to remove that is not there, an 
   qa_step("a label and a slot to remove give no row", 0L, sum(basename(result$file) == "label.dta-template.yaml"))
   qa_step("nor do numbers and booleans as choices", 0L, sum(basename(result$file) == "numbers.dta-template.yaml"))
 })
+
+test_that("OQ-TMPL-194 | an unquoted number for the version or the study identity and a default with several values are refused | REQ-TMPL-089", {
+  root <- qa_tempdir()
+  creation <- function(id, base = character(0), option = character(0)) {
+    c(
+      "kind: dta_creation_template", paste0("id: ", id), "version: \"1.0\"",
+      "base:", "  metadata:", "    title: T", base,
+      "datasets:", "  - id: ds1", "    type: tabular", "    files: {filename: x.csv, type: csv}",
+      "    columns:", "      - {id: A, type: SAS Char}",
+      if (length(option)) c("options:", paste0("  - {id: o, ", option, "}"))
+    )
+  }
+  tmpl_put(root, "templates/ver.dta-template.yaml", creation("ver", base = "    version: 1.10"))
+  tmpl_put(root, "templates/study.dta-template.yaml", creation(
+    "study",
+    option = "type: text, default: 0123, target: metadata.study.id"
+  ))
+  tmpl_put(root, "templates/several.dta-template.yaml", creation(
+    "several",
+    option = "type: text, default: [a, b], target: metadata.header"
+  ))
+  tmpl_put(root, "templates/quoted.dta-template.yaml", creation(
+    "quoted",
+    option = "type: text, default: \"0123\", target: metadata.study.id"
+  ))
+
+  result <- validate_template(root)
+  errors <- result[result$severity == "error", ]
+  code_of <- function(file) errors$code[basename(errors$file) == file]
+  qa_step("an unquoted version", "version_unquoted", code_of("ver.dta-template.yaml"))
+  qa_step("an unquoted study id", "study_unquoted", code_of("study.dta-template.yaml"))
+  qa_step("several values for one header", "instantiate_failed", code_of("several.dta-template.yaml"))
+  qa_step("a quoted study id is sound", 0L, length(code_of("quoted.dta-template.yaml")))
+})

@@ -68,8 +68,10 @@ test_that("OQ-APP-114 | a creation template's choices and numeric text defaults 
     "options:",
     "  - {id: count, type: select, choices: [1, 8], target: datasets.d.files.min_number_of_files}",
     "  - {id: blind, type: select, choices: [yes, no], target: metadata.transmission.blinded_transfer}",
-    "  - {id: ver, type: text, default: 2, target: metadata.version}",
-    "  - {id: kind, type: text, default: 100000, target: metadata.transmission.type}"
+    "  - {id: ver, type: text, default: 2, target: metadata.title}",
+    "  - {id: kind, type: text, default: 100000, target: metadata.transmission.type}",
+    "  - {id: extent, type: select, default: 0.0001, choices: [0.001, 0.0001], effects: {0.001: {path: metadata.header, value: ONE}, 0.0001: {path: metadata.header, value: TWO}, __selection__: {path: metadata.transmission.extent, value: __selection__}}}",
+    "  - {id: check, type: select, choices: [yes, no], target: metadata.transmission.checksum}"
   ), path)
 
   found <- validate_template(root)
@@ -77,7 +79,7 @@ test_that("OQ-APP-114 | a creation template's choices and numeric text defaults 
 
   def <- yaml::read_yaml(path)
   shiny::testServer(app, {
-    session$setInputs(tmpl_opt_count = "8", tmpl_opt_blind = "FALSE", tmpl_opt_ver = "2", tmpl_opt_kind = "100000")
+    session$setInputs(tmpl_opt_count = "8", tmpl_opt_blind = "FALSE", tmpl_opt_ver = "2", tmpl_opt_kind = "100000", tmpl_opt_extent = "1e-04", tmpl_opt_check = "TRUE")
     chosen <- collect_template_selections(def)
     qa_step("a whole number is handed over as one", 8L, chosen$count)
     qa_step("a yes/no choice as a boolean", FALSE, chosen$blind)
@@ -86,7 +88,9 @@ test_that("OQ-APP-114 | a creation template's choices and numeric text defaults 
     qa_check("the document is created", isTRUE(created$ok))
     qa_step("the dataset asks for that many files", 8, as.numeric(created$value@datasets[["d"]]@files[[1]]@min_number_of_files))
     qa_step("the transfer is not blinded", FALSE, created$value@metadata@transmission$blinded_transfer)
-    qa_step("the version is the number's text", "2", created$value@metadata@version)
+    qa_step("the title is the number's text", "2", created$value@metadata@title)
     qa_step("and what a text option puts into the metadata is text", "100000", created$value@metadata@transmission$type)
+    qa_step("a yes/no choice for a text field is its text", "TRUE", created$value@metadata@transmission$checksum)
+    qa_step("the effect of a decimal choice is applied", "TWO", created$value@metadata@header)
   })
 })

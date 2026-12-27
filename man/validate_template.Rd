@@ -106,6 +106,9 @@ a key it does not have: a \verb{template:} entry takes \code{template}, \code{as
 \code{remove_columns}, \code{add_columns}, \code{modify_columns} and \code{set}),
 \code{dataset_option_unknown} (an entry's \verb{options:} answers an option its
 dataset template does not have),
+\code{study_unquoted} (a number or yes/no that is not quoted reaches the study
+identity of a creation template's document; \code{version_unquoted} is reported the
+same way for the version of the document),
 \code{variant_invalid}, \code{prior_versions_invalid} (a malformed entry in a
 creation template's hand-written \verb{prior_versions:}), \code{mixin_invalid} (a
 malformed \verb{mixins:} value, or a named template that is not a valid mixin),
