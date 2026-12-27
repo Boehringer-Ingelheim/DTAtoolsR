@@ -711,7 +711,8 @@ dta_xpt_split <- function(path, members, dest, chunk = `__DTAtools_container_chu
 # fit the member is returned as the attribute `stated`, for the caller to warn
 # with the number of rows it read. A V8 count that does fit may carry the
 # attribute `filled`, the rows up to the last byte that is not a blank, if that
-# is fewer than stated: the rows after those are blank.
+# is fewer than stated and less than one 80-byte record of blanks follows them:
+# more blanks than that are no padding.
 # haven cannot tell: ReadStat
 # takes trailing all-blank observations for the padding of the last 80-byte
 # record (SAS XPORT, V5 and V8: member header, descriptor header, two descriptor
@@ -805,7 +806,8 @@ dta_xpt_expected_rows <- function(path, start, end, version) {
   believed <- !is.na(stated) && spare >= 0 && spare < 80
   filled <- dta_xpt_check_observations(con, path, obs_bytes, widths, is_text, stated, believed)
   if (believed) {
-    return(structure(stated, filled = if (filled < stated) filled))
+    padding <- filled < stated && obs_bytes - filled * row_length < 80
+    return(structure(stated, filled = if (padding) filled))
   }
   rows <- if (row_length >= 80) floor(obs_bytes / row_length) else NA_real_
   structure(rows, stated = if (isTRUE(spare < 0)) stated)

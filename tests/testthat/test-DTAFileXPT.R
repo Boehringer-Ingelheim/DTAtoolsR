@@ -723,6 +723,17 @@ test_that("an overcount that fits the padding of a numeric file is read with the
   expect_match(xb_refusal(p), "announces 10 rows, but 7 could be read", fixed = TRUE)
 })
 
+test_that("blanks of 80 bytes or more in place of stated rows are not padding", {
+  # Rows of 100 bytes (a number and 92 characters): the last 3 of 10 are blank.
+  vars <- list(xb_number[[1]], list(name = "T", type = 2, length = 92, format = "", width = 0))
+  row <- c(xb_ibm("1"), xb_text("a", 92))
+  obs <- c(rep(row, 7), rep(as.raw(0x20), 300))
+  expect_match(xb_refusal(xb_file(vars, obs, 8, xb_count("10"))), "announces 10 rows, but 7 could be read", fixed = TRUE)
+  # Ten numbers, the whole record blanked.
+  p <- xb_file(xb_number, rep(as.raw(0x20), 80), 8, xb_count("10"))
+  expect_match(xb_refusal(p), "announces 10 rows, but 0 could be read", fixed = TRUE)
+})
+
 test_that("an overcount in a file of character variables stays the number of rows", {
   text <- list(list(name = "ID", type = 2, length = 8, format = "", width = 0))
   p <- xb_file(text, rep(xb_text("abc", 8), 8), 8, xb_count("10"))

@@ -755,6 +755,20 @@ test_that("OQ-CONT-073 | a version 8 file that states more rows than it holds is
     qa_check(sprintf("%s: the message names the file", case[[1]]), grepl("ae.xpt", text, fixed = TRUE), text)
   }
 
+  # Blanks of 80 bytes or more are no padding: seven rows of 100 bytes and three
+  # blanked ones, and ten numbers whose record was blanked.
+  mixed <- list(XP_NUMBER, list(name = "T", type = 2, length = 92, format = "", width = 0))
+  xp_expect_refused(
+    "three of ten rows of 100 bytes blanked",
+    xp_built(mixed, c(rep(c(xp_ibm("1"), xp_text("a", 92)), 7), rep(as.raw(0x20), 300)), 8, xp_count("10")),
+    "announces 10 rows, but 7 could be read"
+  )
+  xp_expect_refused(
+    "ten rows of 8 bytes blanked",
+    xp_built(list(XP_NUMBER), rep(as.raw(0x20), 80), 8, xp_count("10")),
+    "announces 10 rows, but 0 could be read"
+  )
+
   ten <- rep(xp_ibm("1"), 10)
   qa_step("a count equal to the rows: no warning", 0L, length(read(xp_built(list(XP_NUMBER), ten, 8, xp_count("10")))$warnings))
   qa_step("a version 5 file states no count: no warning", 0L, length(read(xp_built(list(XP_NUMBER), ten))$warnings))

@@ -45,8 +45,10 @@
 #' blanks filling the last record. In a file of character variables only it is
 #' then taken as the number of rows, without a warning. In a file with a numeric
 #' variable an all-blank row is no observation (SAS does not write a missing
-#' number as blanks), so those blanks are padding: the rows before them are
-#' read, with the same warning.
+#' number as blanks), so blanks of less than one 80-byte record after the last
+#' row are padding: the rows before them are read, with the same warning. Longer
+#' runs of blanks in place of stated rows are refused with class
+#' \code{dta_xpt_read_error}.
 #'
 #' @param filename Character vector of file names or regular expression patterns
 #'   to match files.

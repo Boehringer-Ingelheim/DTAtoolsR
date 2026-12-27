@@ -492,7 +492,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   and an 80-byte record both end, or be complete: the `%LOC2XPT` macro of SAS
   counts observations marked for deletion, which it does not write. The same
   holds for a file with a numeric variable whose stated rows would end in the
-  blanks of the last record: it was refused, and is now read with the warning.
+  blanks, less than 80 bytes, of the last record: it was refused, and is now read with the warning.
   The app shows the warning until it is dismissed. The documentation claimed that such
   cuts are refused.
 - A specification that lists an unquoted number beside text for a text column,

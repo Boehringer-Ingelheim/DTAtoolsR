@@ -392,8 +392,9 @@ requirements:
       version 8 count the bytes cannot hold shall be ignored rather than create
       rows, and when the header states more rows than the file holds, either
       because they do not fit the observation bytes or because, in a file with
-      a numeric variable, the rows after those read are blank throughout, the
-      file shall still be read, with one warning of class dta_xpt_rows_missing per
+      a numeric variable, the rows after those read are blank throughout and
+      those blanks, up to the end of the member, are less than one 80-byte
+      record, the file shall still be read, with one warning of class dta_xpt_rows_missing per
       member read that names the file, the stated number and the number of rows
       read; a file whose stated number of
       rows differs in any other way from the rows read shall be refused with

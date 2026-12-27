@@ -1710,8 +1710,10 @@ limitations:
       many. Where rows are shorter than 80 bytes, a count above the rows stored
       can still fit the blanks filling the last record. In a file of character
       variables only it is then taken as the number of rows, without a warning;
-      in a file with a numeric variable the blanks are padding, so the rows
-      before them are read, with the warning. Every other cut is refused, and no
+      in a file with a numeric variable, blanks of less than one 80-byte record
+      are padding, so the rows before them are read, with the warning, and
+      longer runs of blanks in place of stated rows are refused. Every other cut
+      is refused, and no
       cut gives a member more rows than it has. Compare the number of rows read
       with the number the sender states.
 

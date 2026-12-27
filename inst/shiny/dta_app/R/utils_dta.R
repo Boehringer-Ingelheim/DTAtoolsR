@@ -6049,14 +6049,15 @@ dta_load_delivery <- function(dta, paths, exdir, bytes_left, held = 0, route = N
 # of load_delivery() names it: with what it arrived in ("sdtm.zip > ae.xpt").
 dta_delivery_warnings <- function(warnings, plan) {
   norm <- function(p) normalizePath(as.character(p), winslash = "/", mustWork = FALSE)
-  vapply(warnings, function(w) {
+  # unique(): a file bound to two datasets is read, and warns, once for each.
+  unique(vapply(warnings, function(w) {
     msg <- conditionMessage(w)
     row <- which(plan$status == "loaded" & norm(plan$path) == norm(w$path))
     if (!length(row) || is.na(plan$container[row[1]])) {
       return(msg)
     }
     sub(basename(w$path), paste(plan$container[row[1]], plan$name[row[1]], sep = " > "), msg, fixed = TRUE)
-  }, character(1))
+  }, character(1)))
 }
 
 # The most bytes of extracted deliveries one session may hold, from the
