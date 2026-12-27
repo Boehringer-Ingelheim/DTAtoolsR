@@ -703,6 +703,33 @@ test_that("a V8 count above the rows held is read with one warning naming both (
   expect_match(xpt_flat(r$warnings[[1]]), "states 100000 as", fixed = TRUE)
 })
 
+test_that("an overcount that fits the padding of a numeric file is read with the warning", {
+  # Eight numbers are 64 bytes, two more rows are the 16 blanks of the record.
+  p <- xb_file(xb_number, rep(xb_ibm("1"), 8), 8, xb_count("10"))
+  r <- xb_rows_warnings(xb_read(p))
+  expect_identical(r$value$N, rep(1, 8))
+  expect_length(r$warnings, 1)
+  expect_identical(c(r$warnings[[1]]$stated, r$warnings[[1]]$read), c(10, 8))
+  # Text beside a number: 5 rows of 12 bytes are 60 bytes, 20 blanks follow.
+  obs <- unlist(lapply(sprintf("S%d", 1:5), xb_row, hex = "1"))
+  r <- xb_rows_warnings(xb_read(xb_file(xb_vars(), obs, 8, xb_count("6"))))
+  expect_identical(r$value$ID, sprintf("S%d", 1:5))
+  expect_identical(c(r$warnings[[1]]$stated, r$warnings[[1]]$read), c(6, 5))
+  # A row that is not blank may not go missing.
+  testthat::local_mocked_bindings(
+    read_xpt = function(...) tibble::tibble(N = rep(1, 7)),
+    .package = "haven"
+  )
+  expect_match(xb_refusal(p), "announces 10 rows, but 7 could be read", fixed = TRUE)
+})
+
+test_that("an overcount in a file of character variables stays the number of rows", {
+  text <- list(list(name = "ID", type = 2, length = 8, format = "", width = 0))
+  p <- xb_file(text, rep(xb_text("abc", 8), 8), 8, xb_count("10"))
+  expect_no_warning(t <- xb_read(p))
+  expect_identical(t$ID, c(rep("abc", 8), NA, NA))
+})
+
 test_that("no warning for a count equal to the rows, or for a V5 file", {
   obs <- rep(xb_ibm("1"), 10)
   expect_no_warning(xb_read(xb_file(xb_number, obs, 8, xb_count("10"))))

@@ -390,8 +390,10 @@ requirements:
       blank rows as missing values; the version 8 count is what the first 15
       characters after the OBSV8 header text hold, whatever follows them; a
       version 8 count the bytes cannot hold shall be ignored rather than create
-      rows, and when the stated rows do not fit the observation bytes the file
-      shall still be read, with one warning of class dta_xpt_rows_missing per
+      rows, and when the header states more rows than the file holds, either
+      because they do not fit the observation bytes or because, in a file with
+      a numeric variable, the rows after those read are blank throughout, the
+      file shall still be read, with one warning of class dta_xpt_rows_missing per
       member read that names the file, the stated number and the number of rows
       read; a file whose stated number of
       rows differs in any other way from the rows read shall be refused with

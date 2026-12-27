@@ -43,8 +43,10 @@
 #' it does not write. Check the number of rows with the sender. Where rows are
 #' shorter than 80 bytes, a count that exceeds the rows stored can still fit the
 #' blanks filling the last record. In a file of character variables only it is
-#' then taken as the number of rows, without a warning; a file with a numeric
-#' variable is refused with class \code{dta_xpt_read_error}.
+#' then taken as the number of rows, without a warning. In a file with a numeric
+#' variable an all-blank row is no observation (SAS does not write a missing
+#' number as blanks), so those blanks are padding: the rows before them are
+#' read, with the same warning.
 #'
 #' @param filename Character vector of file names or regular expression patterns
 #'   to match files.
@@ -207,14 +209,20 @@ dta_read_xpt <- function(path, specs = NULL) {
   # blank text rows are restored so they take the same road as blank values
   # read from the file. Anything else that disagrees is not guessed at.
   expected <- dta_xpt_expected_rows(path, members$start, members$end, members$version)
+  stated <- attr(expected, "stated") # a count the file cannot hold, to warn about
   if (!is.na(expected) && nrow(df) != expected) {
     missing <- expected - nrow(df)
+    filled <- attr(expected, "filled")
     if (missing > 0 && length(df) > 0 && all(vapply(df, is.character, logical(1)))) {
       cols <- lapply(df, function(x) {
         x[nrow(df) + seq_len(missing)] <- ""
         x
       })
       df <- structure(cols, class = class(df), row.names = .set_row_names(expected))
+    } else if (missing > 0 && !is.null(filled) && nrow(df) >= filled) {
+      # SAS writes a missing number as a period and zero bytes, so beside a
+      # numeric variable a blank row is no observation but the padding.
+      stated <- as.numeric(expected)
     } else {
       got <- nrow(df)
       unreadable(
@@ -234,7 +242,6 @@ dta_read_xpt <- function(path, specs = NULL) {
   out <- arrow::as_arrow_table(as.data.frame(dta_sas7bdat_normalise(df, specs)))
 
   # Last, so that a refused file does not warn as well.
-  stated <- attr(expected, "stated")
   if (!is.null(stated)) {
     held <- nrow(df)
     stated_shown <- sprintf("%.0f", stated)

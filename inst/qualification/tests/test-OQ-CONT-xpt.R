@@ -737,7 +737,10 @@ test_that("OQ-CONT-073 | a version 8 file that states more rows than it holds is
   long <- list(list(name = "T", type = 2, length = 100, format = "", width = 0))
   cases <- list(
     list("ten rows of 8 bytes under a count of 20", list(XP_NUMBER), rep(xp_ibm("1"), 10), "20", 10L),
-    list("three rows of 100 bytes under a count of 5", long, xp_text(strrep("x", 300), 300), "5", 3L)
+    list("three rows of 100 bytes under a count of 5", long, xp_text(strrep("x", 300), 300), "5", 3L),
+    # Eight numbers are 64 bytes; two more rows would be the 16 blanks of padding,
+    # and blanks are no number.
+    list("eight rows of 8 bytes under a count of 10", list(XP_NUMBER), rep(xp_ibm("1"), 8), "10", 8L)
   )
   for (case in cases) {
     r <- read(xp_built(case[[2]], case[[3]], 8, xp_count(case[[4]])))

@@ -6018,14 +6018,14 @@ dta_load_delivery <- function(dta, paths, exdir, bytes_left, held = 0, route = N
   # A delivery that binds nothing aborts with its routing table attached; a
   # table with `ambiguous` rows is a question for the user, not a failure.
   failed_plan <- NULL
-  rows_missing <- character(0)
+  rows_missing <- list()
   res <- dta_try(withCallingHandlers(
     DTAtools::load_delivery(dta,
       files = paths, exdir = exdir, on_error = "skip",
       route = route, datasets = datasets
     ),
     warning = function(w) {
-      if (inherits(w, "dta_xpt_rows_missing")) rows_missing <<- c(rows_missing, conditionMessage(w))
+      if (inherits(w, "dta_xpt_rows_missing")) rows_missing <<- c(rows_missing, list(w))
       if (inherits(w, c("dta_delivery_refused", "dta_xpt_rows_missing"))) invokeRestart("muffleWarning")
     },
     message = function(m) {
@@ -6036,9 +6036,27 @@ dta_load_delivery <- function(dta, paths, exdir, bytes_left, held = 0, route = N
   ))
   res$plan <- failed_plan
   res$missing <- missing
-  res$rows_missing <- rows_missing
+  res$rows_missing <- if (isTRUE(res$ok)) {
+    dta_delivery_warnings(rows_missing, attr(res$value, "last_delivery"))
+  } else {
+    character(0)
+  }
   res$budget_limited <- budget_limited
   res
+}
+
+# The messages of warnings about delivered files, each file named as a refusal
+# of load_delivery() names it: with what it arrived in ("sdtm.zip > ae.xpt").
+dta_delivery_warnings <- function(warnings, plan) {
+  norm <- function(p) normalizePath(as.character(p), winslash = "/", mustWork = FALSE)
+  vapply(warnings, function(w) {
+    msg <- conditionMessage(w)
+    row <- which(plan$status == "loaded" & norm(plan$path) == norm(w$path))
+    if (!length(row) || is.na(plan$container[row[1]])) {
+      return(msg)
+    }
+    sub(basename(w$path), paste(plan$container[row[1]], plan$name[row[1]], sep = " > "), msg, fixed = TRUE)
+  }, character(1))
 }
 
 # The most bytes of extracted deliveries one session may hold, from the

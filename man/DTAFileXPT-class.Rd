@@ -98,8 +98,10 @@ The file may have been cut short. It may also be complete: the
 it does not write. Check the number of rows with the sender. Where rows are
 shorter than 80 bytes, a count that exceeds the rows stored can still fit the
 blanks filling the last record. In a file of character variables only it is
-then taken as the number of rows, without a warning; a file with a numeric
-variable is refused with class \code{dta_xpt_read_error}.
+then taken as the number of rows, without a warning. In a file with a numeric
+variable an all-blank row is no observation (SAS does not write a missing
+number as blanks), so those blanks are padding: the rows before them are
+read, with the same warning.
 }
 \examples{
 handler <- DTAFileXPT(filename = "ae.xpt")

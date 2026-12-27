@@ -1607,8 +1607,9 @@ test_that("the app shows the rows-missing warning once for a slot upload and for
   shiny::testServer(app_server_dir(), {
     session$setInputs(dta_file = fi(spec, "spec.yaml"))
     session$setInputs(up_1_1 = fi(xpt, "ae.xpt"))
+    # The file as the user uploaded it, not Shiny's "0.xpt".
     expect_length(warned(), 1)
-    expect_match(warned(), "ae.xpt", fixed = TRUE)
+    expect_match(warned(), "header of 'ae.xpt' states", fixed = TRUE)
 
     # A delivery that replaces the table: said when it is loaded, not when asked.
     shown <<- character(0)
@@ -1616,5 +1617,6 @@ test_that("the app shows the rows-missing warning once for a slot upload and for
     expect_length(warned(), 0)
     session$setInputs(confirm_overwrite = 1)
     expect_length(warned(), 1)
+    expect_match(flat_message(warned()), "header of 'sdtm.zip > ae.xpt' states", fixed = TRUE)
   })
 })
