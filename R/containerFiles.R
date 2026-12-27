@@ -821,10 +821,11 @@ dta_xpt_expected_rows <- function(path, start, end, version) {
     shown <- basename(path)
     given <- if (believed || is.na(rows)) "The file header announces" else "The file layout gives"
     rows_shown <- sprintf("%.0f", claimed)
+    held_shown <- sprintf("%.0f", filled)
     cli::cli_abort(
       c(
         "Cannot read {.file {shown}} as a SAS transport file.",
-        "x" = "{given} {rows_shown} {cli::qty(claimed)}row{?s}, but only {filled} {cli::qty(filled)}hold{?s/} data."
+        "x" = "{given} {rows_shown} {cli::qty(claimed)}row{?s}, but only {held_shown} {cli::qty(filled)}hold{?s/} data."
       ),
       class = "dta_xpt_read_error", path = path
     )
