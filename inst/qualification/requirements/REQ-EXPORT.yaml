@@ -816,7 +816,9 @@ requirements:
       wording, by design: equals/equal, not_equals/not_equal,
       greater_equal/min, less_equal/max, range/min with max; integer and
       double storage of the same number read the same (18L and 18 are both
-      "18"). A group condition used only as the IF of a requires constraint
+      "18"). A date or date-time bound built in R shall be described as the
+      text a specification file holds for it, a date-time with its offset from
+      UTC. A group condition used only as the IF of a requires constraint
       keeps a row with a value that is not a number in scope, so it is worded
       with the outcomes of an IF: "A row in which C is missing does not meet
       condition N." (or, when another column of the condition can hold a

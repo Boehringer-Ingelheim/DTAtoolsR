@@ -357,10 +357,10 @@ form_read_list <- function(txt, numeric, where) {
 
 # A comparison bound (greater, less, ...): a number; on a date or date-time
 # column (family "temporal") an ISO date such as 2025-01-31, optionally with a
-# time, which is what the engine reads. Anything else would save a rule that is
-# never evaluated, so it is refused here. A time on a plain date column is the
-# engine's to refuse: the editor does not tell the two apart. On a time column
-# the bound is taken as typed.
+# time and its offset from UTC, which is what the engine reads. Anything else
+# would save a rule that is never evaluated, so it is refused here. A time on a
+# plain date column is the engine's to refuse: the editor does not tell the two
+# apart. On a time column the bound is taken as typed.
 form_read_bound <- function(txt, family, where) {
   form_need_value(txt, where)
   if (identical(family, "time")) {
@@ -370,7 +370,8 @@ form_read_bound <- function(txt, family, where) {
     return(form_read_number(txt, where))
   }
   txt <- trimws(txt)
-  time <- "([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9]([.][0-9]+)?)?"
+  hour <- "([01][0-9]|2[0-3]):[0-5][0-9]"
+  time <- paste0(hour, "(:[0-5][0-9]([.][0-9]+)?)?(Z|[+-]", hour, ")?")
   shaped <- grepl(paste0("^\\d{4}-\\d{2}-\\d{2}([ T]", time, ")?$"), txt)
   if (!shaped || is.na(as.Date(substr(txt, 1, 10), format = "%Y-%m-%d"))) {
     form_value_error(where, "{.val {txt}} is not an ISO date such as {.val 2025-01-31}.")

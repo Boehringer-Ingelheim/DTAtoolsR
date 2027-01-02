@@ -1753,8 +1753,9 @@ test_that("OQ-APP-097 | a date bound of a rule must be an ISO date, with an opti
 
   qa_step("an ISO date is kept", "2025-01-31", read("2025-01-31"))
   qa_step("with a time", "2025-01-31 08:30", read("2025-01-31 08:30"))
+  qa_step("with a time and its offset from UTC", "2025-01-31 08:30+01:00", read("2025-01-31 08:30+01:00"))
   qa_step("a leap day is a date", "2024-02-29", read("2024-02-29"))
-  for (bad in c("2025-02-30", "yesterday", "01/02/2025", "2025-01-31 24:00")) {
+  for (bad in c("2025-02-30", "yesterday", "01/02/2025", "2025-01-31 24:00", "2025-01-31 08:30+0100")) {
     qa_check(paste("refused:", bad), inherits(read(bad), "dta_form_value_error"))
   }
   qa_check("and the message names the bound", grepl("yesterday", conditionMessage(read("yesterday")), fixed = TRUE))

@@ -486,6 +486,87 @@ test_that("a date bound is read in the time zone of the column", {
   expect_true(rule_check_col_condition(if_a(list(greater = "2024-12-31T23:45")), df)$valid)
 })
 
+test_that("a date-time bound with an offset from UTC is that instant in every time zone", {
+  selected <- function(clause, x) evaluate_conditions(list(A = clause), data.frame(A = x))
+  # 10:00 in Berlin is 09:00 UTC: the cells are an hour before it, at it, an hour after it.
+  cells <- as.numeric(as.POSIXct("2025-01-01 09:00:00", tz = "UTC")) + c(-3600, 0, 3600)
+  for (session in c("UTC", "Europe/Berlin", "America/New_York")) {
+    withr::local_timezone(session)
+    for (zone in c("UTC", "Europe/Berlin", "America/New_York", "Asia/Kolkata")) {
+      x <- .POSIXct(cells, tz = zone)
+      for (bound in c(
+        "2025-01-01 10:00:00+01:00", "2025-01-01T09:00:00Z", "2025-01-01 04:00-05:00",
+        "2025-01-01 14:30:00+05:30", "2025-01-01 05:30:00.0-03:30", "2025-01-02 00:00:00+15:00"
+      )) {
+        expect_identical(selected(list(greater_equal = bound), x), c(FALSE, TRUE, TRUE), info = paste(session, zone, bound))
+        expect_identical(selected(list(less = bound), x), c(TRUE, FALSE, FALSE), info = paste(session, zone, bound))
+      }
+    }
+  }
+  x <- .POSIXct(cells, tz = "America/New_York")
+  # 10:00 without an offset is the clock time of the column, 15:00 UTC.
+  expect_identical(selected(list(range = list("2025-01-01 10:00+01:00", "2025-01-01 04:30")), x), c(FALSE, TRUE, FALSE))
+  expect_identical(
+    selected(list(range = list(.POSIXct(cells[[2]], tz = "UTC"), "2025-01-01 11:00+01:00")), x),
+    c(FALSE, TRUE, TRUE)
+  )
+  # German clocks jump from two to three: 02:30 names no time there, 02:30+01:00 does.
+  spring <- .POSIXct(as.numeric(as.POSIXct("2025-03-30 01:30:00", tz = "UTC")) + c(-1, 0), tz = "Europe/Berlin")
+  expect_error(selected(list(min = "2025-03-30 02:30"), spring), class = "dta_rule_not_applicable")
+  expect_identical(selected(list(min = "2025-03-30 02:30+01:00"), spring), c(FALSE, TRUE))
+  for (bad in c(
+    "2025-01-01+01:00", "2025-01-01 10:00+0100", "2025-01-01 10:00+25:00", "2025-02-30 10:00Z", "2025-01-01 10:00z"
+  )) {
+    expect_error(selected(list(greater = bad), x), class = "dta_rule_not_applicable", info = bad)
+  }
+  # A Date column has days: a midnight is its date, another time is none.
+  days <- as.Date(c("2024-12-31", "2025-01-01"))
+  expect_identical(selected(list(min = "2025-01-01 00:00:00+01:00"), days), c(FALSE, TRUE))
+  expect_error(selected(list(min = "2025-01-01 10:00:00+01:00"), days), class = "dta_rule_not_applicable")
+  # The equality operators compare text columns with the text as written, so
+  # they take no offset.
+  for (op in c("equals", "not_equals", "in", "not_in")) {
+    clause <- stats::setNames(list("2025-01-01 10:00:00+01:00"), op)
+    expect_error(selected(clause, x), class = "dta_rule_not_applicable", info = op)
+  }
+})
+
+test_that("a date bound built in R is not evaluated on a column that holds text", {
+  # Each cell is a number greater than the days or seconds of any of the
+  # bounds, and a day a year before them.
+  cells <- c("20240101", "20240101100000")
+  day <- as.Date("2025-01-01")
+  time <- as.POSIXct("2025-01-01 10:00:00", tz = "UTC")
+  clauses <- list(
+    list(greater = day), list(less = time), list(greater_equal = time), list(less_equal = day), list(min = day),
+    list(max = time), list(range = c(day, day + 1)), list(range = list(time, time + 1)), list(range = list(day, time))
+  )
+  for (i in seq_along(clauses)) {
+    for (held in list(cells, factor(cells))) {
+      expect_error(
+        evaluate_conditions(list(A = clauses[[i]]), data.frame(A = held)),
+        class = "dta_rule_not_applicable", info = paste(i, class(held))
+      )
+    }
+  }
+  # Nothing to compare in a table without rows.
+  expect_identical(evaluate_conditions(list(A = list(greater = day)), data.frame(A = character(0))), logical(0))
+
+  # The whole check, in memory, as an Arrow table and streamed.
+  specs <- suppressWarnings(DTAColumnSpecCollection(
+    columns = list(DTAColumnSpec(id = "A", type = "SAS DateTime"), DTAColumnSpec(id = "B", type = "SAS Char")),
+    rules = list(DTARuleColCondition(
+      id = "r", condition = list(B = list(equals = "y")), then = list(A = list(greater_equal = time))
+    ))
+  ))
+  frame <- data.frame(A = "20240101100000", B = "y")
+  path <- withr::local_tempfile(fileext = ".parquet")
+  arrow::write_parquet(frame, path)
+  for (table in list(frame, arrow::arrow_table(frame), arrow::open_dataset(path))) {
+    expect_false(suppressWarnings(dta_validate_any_table(specs, table, verbose = FALSE))$rules_valid, info = class(table)[[1]])
+  }
+})
+
 test_that("asking for the failing rows of an unknown rule is refused, not answered with none", {
   expect_error(
     dta_rule_failure_row_indices(list(id = "x"), data.frame(A = 1)),
@@ -649,6 +730,28 @@ test_that("the description of a date-time bound asks for a column with a time", 
   )
   text <- paste(unlist(.rule_describe(rule)), collapse = " ")
   expect_true(grepl("unless B holds dates with a time (a column read from a text file such as CSV holds its dates as text).", text, fixed = TRUE))
+})
+
+test_that("a document shows a date bound built in R as the text a file holds", {
+  statement <- function(clause) {
+    rule <- DTARuleColCondition(id = "r", condition = list(B = list(equals = "x")), then = list(A = clause))
+    paste(unlist(.rule_describe(rule)), collapse = " ")
+  }
+  noon <- as.POSIXct("2025-01-31 12:00:00", tz = "Europe/Berlin")
+  q <- function(x) paste0("\u201c", x, "\u201d")
+  text <- statement(list(greater = noon))
+  expect_match(text, paste0("A must be greater than ", q("2025-01-31 12:00:00+01:00"), "."), fixed = TRUE)
+  expect_match(text, "unless A holds dates with a time (a column", fixed = TRUE)
+  expect_identical(text, statement(list(greater = "2025-01-31 12:00:00+01:00")))
+  # In a list too, which once showed the seconds.
+  text <- statement(list(range = list(noon, noon + 1800)))
+  expect_match(text, paste("from", q("2025-01-31 12:00:00+01:00"), "to", q("2025-01-31 12:30:00+01:00")), fixed = TRUE)
+  expect_match(text, "unless A holds dates with a time (a column", fixed = TRUE)
+  # A midnight is a date, which a column of dates can take.
+  midnight <- as.POSIXct("2025-01-31", tz = "Europe/Berlin")
+  for (bound in list(midnight, as.Date("2025-01-31"))) {
+    expect_match(statement(list(min = bound)), "unless A holds dates (a column", fixed = TRUE)
+  }
 })
 
 test_that("a column counted for no length check reports no length error", {

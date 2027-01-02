@@ -419,6 +419,9 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
           }
 
           if (op %in% dta_numeric_condition_operators()) {
+            # A date is no number, in a list neither, where unlist() makes one.
+            judged <- unlist(dta_dates_written(ops[[op]], FALSE), use.names = FALSE)
+            judged <- judged[!is.na(judged)]
             if (text_typed(col_name)) {
               is_char <- identical(family_of(col_name), "text")
               # A date column is text only in file reads; an in-memory Date-class
@@ -432,8 +435,8 @@ dta_specs_findings <- function(columns, rules, declared = NULL) {
                   if (is_char) "" else ": file reads hold dates as text and a date is not a number, so compare with a quoted ISO value, and only on Date-class data"
                 )
               )
-            } else if (length(vals) > 0L &&
-              any(is.na(suppressWarnings(as.numeric(as.character(vals)))))) {
+            } else if (length(judged) > 0L &&
+              any(is.na(suppressWarnings(as.numeric(as.character(judged)))))) {
               fb$add(
                 "rule", rid, "error", "rule_condition_numeric_on_text",
                 sprintf("%s needs a numeric bound.", where)

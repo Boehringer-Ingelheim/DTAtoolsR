@@ -1017,6 +1017,14 @@ test_that("a section of the deviation register under another name stops the read
     expect_error(read_with(sprintf("deviations: [{id: %s, status: open}]", bad)), "id must be one text", info = bad)
     expect_error(read_with(sprintf("limitations: [{id: %s}]", bad)), "id must be one text", info = bad)
   }
+  # A list or a map is named as what it is, not quoted as if it were one text.
+  for (fault in list(
+    c("[DEV-901, DEV-902]", "a list"), c("[DEV-901, ~]", "a list"), c("[]", "a list"), c("{a: DEV-901}", "a map"), c("{}", "a map")
+  )) {
+    said <- tryCatch(read_with(sprintf("deviations: [{id: %s, status: open}]", fault[[1]])), error = conditionMessage)
+    said <- gsub("[[:space:]]+", " ", cli::ansi_strip(said))
+    expect_match(said, paste0("that is not blank, not ", fault[[2]]), fixed = TRUE, info = fault[[1]])
+  }
   # Both sections written and empty is a register that says it is empty.
   expect_identical(nrow(read_with(c("deviations:", "limitations:"))$limitations), 0L)
 

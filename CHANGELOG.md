@@ -292,10 +292,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   vector too), so `in` accepted a day count and rejected the date itself. It is
   compared as its text, a date-time at midnight as its date, and
   `write_columns_to_yaml()` and `write_columns_to_json()` write that text, or
-  its number under a numeric or integer column. The text holds no time zone:
-  data that holds date-times reads it as a clock time in its own time zone, so
-  give a date-time operand in that time zone. A single `equals = as.Date("2025-01-01")` changes too: it read the cells as
-  dates, so `"2025-01-01 10:00:00"` passed, and now fails.
+  its number under a numeric or integer column. For `equals`, `not_equals`,
+  `in` and `not_in` the text holds no time zone: data that holds date-times
+  reads it as a clock time in its own time zone (the session's where the data
+  states none), so give such a date-time in that time zone. A single
+  `equals = as.Date("2025-01-01")` changes too: it read the cells as dates, so
+  `"2025-01-01 10:00:00"` passed, and now fails.
+- A date-time bound of `greater`, `less`, `greater_equal`, `less_equal`, `min`,
+  `max` or `range` can carry its offset from UTC
+  (`"2025-01-01 10:00:00+01:00"`, or `Z` for UTC) and is then the same instant
+  for data in any time zone; such a bound left the rule not evaluated before.
+  `write_columns_to_yaml()` and `write_columns_to_json()` write a date-time
+  bound of a rule built in R that way, so the file selects the rows the rule
+  selects; the clock time alone moved the bound where the data was in another
+  time zone. The app's rule editor accepts the offset, and a document shows it.
+- A rule built in R with a `Date` or date-time bound is not evaluated on a
+  column that holds text, as the same rule read from a file is not. It compared
+  the days or seconds since 1970 with the cell read as a number, so the text
+  `20240101100000` passed `greater_equal` 2025-01-01 10:00. A list of dates as
+  the `range` of a numeric column is refused when the specification is built
+  (`rule_condition_numeric_on_text`), as a single date is.
 - An `in` list of more than 10,000 bytes, about 1,000 nine-character codes,
   stopped the loading of the specification with a plain R error.
 - The linter refused an operand that stands in the column's `values`, such as

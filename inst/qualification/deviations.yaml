@@ -1212,6 +1212,37 @@ deviations:
     opened: 2026-12-25
     closed: 2026-12-25
 
+  - id: DEV-092
+    title: A date bound built in R was compared as a number with a column that holds text
+    status: closed
+    severity: major
+    affects: [REQ-RULE-041]
+    observed: >
+      A rule built in R with a Date or date-time as the bound of greater, less,
+      greater_equal, less_equal, min, max or range compared the days or seconds
+      since 1970 behind it with text cells read as numbers. The cell
+      20240101100000 passed greater_equal 2025-01-01 10:00, and 20240101 passed
+      min 2025-01-01, in memory and streamed. The same rule read from a file
+      was not evaluated.
+    expected: >
+      REQ-RULE-041: the rule is not evaluated.
+    impact: >
+      Dates written without separators in a CSV or other text column passed a
+      lower bound they break, and failed an upper bound they meet.
+    workaround: >
+      Write the specification to a file and read it back, or give the bound as
+      text.
+    resolution: >
+      Closed by comparing the bound as the text a file holds. A list of dates
+      as a range on a numeric column is now refused when the specification is
+      built, as a single date was. OQ-RULE-076 asserts the corrected behaviour.
+    reference: >
+      R/evaluateRules.R (dta_numeric_operands); R/lintDTA.R
+      (dta_specs_findings); inst/qualification/tests/test-OQ-RULE-operators.R
+      (OQ-RULE-076)
+    opened: 2027-01-02
+    closed: 2027-01-02
+
   - id: DEV-030
     title: A line break inside a value was written with an extra carriage return on Windows
     status: closed
@@ -2455,21 +2486,23 @@ limitations:
       on the deployed application with a browser.
 
   - id: LIM-127
-    title: A date-time operand of a rule built in R is written to a file without its time zone
+    title: A date-time value of equals, not_equals, in or not_in is written to a file without its time zone
     affects: [REQ-RULE-045]
     reference: >
-      R/DTAColumnSpecCollection-class.R (dta_dates_written);
+      R/DTAColumnSpecCollection-class.R (dta_rule_dates_written);
       tests/test-OQ-RULE-operators.R (OQ-RULE-075)
     consequence: >
       On a column that holds date-times (a typed table: Parquet, Arrow or a
-      data frame) a rule built in R compares a date-time operand as an instant.
-      write_columns_to_yaml() and write_columns_to_json() write its clock time
-      in its own time zone, as text. Read back, that text means the clock time
-      in the time zone of the data. Where the two time zones differ, the bound
-      or the value has moved by the difference: the file can fail a row the
-      rule in R passes, and pass one it fails, an instant that not_in excludes
-      included. Give the operand in the time zone of the data. Even then the
-      hour that is repeated when the clocks go back is not told apart. Data
-      that holds the column as text (CSV, TSV, sas7bdat, xpt) is not affected
-      by the time zone: equals, not_equals, in and not_in compare its text with
-      that clock time, as the rule in R does.
+      data frame) a rule built in R compares a date-time value of these
+      operators as an instant; on a column that holds text (CSV, TSV, sas7bdat,
+      xpt) it compares the clock time as text. One text in a file cannot be
+      both, and write_columns_to_yaml() and write_columns_to_json() write the
+      clock time in the value's own time zone. Read back, it is a clock time in
+      the time zone of the data or, where the data states none, of the session
+      that runs the check. Where that is another time zone, the value has moved
+      by the difference: the file can fail a row the rule in R passes, and pass
+      one it fails, an instant that not_in excludes included. Give the value in
+      the time zone of the data. Even then the hour that is repeated when the
+      clocks go back is not told apart. Text data is not affected. Nor are the
+      bounds of greater, less, greater_equal, less_equal, min, max and range,
+      which are written with their offset from UTC.

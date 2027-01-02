@@ -602,8 +602,10 @@ qual_register_problems <- function(entry, known, deviation) {
   bad <- character(0)
   if (is.null(id)) {
     bad <- "id is absent"
-  } else if (!is.character(id) || length(id) != 1L || is.na(id) || !nzchar(trimws(id))) {
-    bad <- sprintf("id must be one text that is not blank, not '%s'", paste(unlist(id), collapse = ", "))
+  } else if (is.list(id) || length(id) != 1L) {
+    bad <- sprintf("id must be one text that is not blank, not a %s", if (is.null(names(id))) "list" else "map")
+  } else if (!is.character(id) || is.na(id) || !nzchar(trimws(id))) {
+    bad <- sprintf("id must be one text that is not blank, not '%s'", id)
   }
   if (length(bad)) id <- "(no id)"
   unknown <- setdiff(names(entry), known)

@@ -1121,7 +1121,8 @@ test_that("OQ-CORE-037 | a deviation register with an unknown status, a closing 
     list("deviations: [{id: '', status: open}]", "(no id): id must be one text that is not blank, not ''"),
     list("deviations: [{id: ' ', status: open}]", "(no id): id must be one text that is not blank, not ' '"),
     list("deviations: [{id: .na, status: open}]", "(no id): id must be one text that is not blank, not 'NA'"),
-    list("deviations: [{id: [DEV-901, DEV-902], status: open}]", "(no id): id must be one text that is not blank, not 'DEV-901, DEV-902'"),
+    list("deviations: [{id: [DEV-901, DEV-902], status: open}]", "(no id): id must be one text that is not blank, not a list"),
+    list("deviations: [{id: {a: DEV-901}, status: open}]", "(no id): id must be one text that is not blank, not a map"),
     list("limitations: [{id: ' '}]", "(no id): id must be one text that is not blank, not ' '"),
     list("limitations: [{id: LIM-901, status: open}]", "LIM-901: unknown key status"),
     # The top level: a section under another name would be read as an empty one.
