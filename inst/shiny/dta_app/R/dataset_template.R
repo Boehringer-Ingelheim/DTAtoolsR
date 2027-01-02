@@ -361,8 +361,8 @@ dta_template_count_problems <- function(ds) {
     found[[path]] <- list_get_path(ds, strsplit(path, ".", fixed = TRUE)[[1]])
   }
   large <- vapply(found, function(x) {
-    x <- unlist(x)
-    is.double(x) && any(x > .Machine$integer.max, na.rm = TRUE)
+    # One that no double holds exactly is the text that was written.
+    any(suppressWarnings(as.numeric(unlist(x))) > .Machine$integer.max, na.rm = TRUE)
   }, logical(1))
   sprintf(
     "%s is %s, but a length or a count is a whole number of at most 2147483647.",

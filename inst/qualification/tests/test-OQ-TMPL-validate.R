@@ -2318,6 +2318,7 @@ test_that("OQ-TMPL-195 | a large unquoted number, a party profile and a listed v
   put("largest", base = phone("2147483647"))
   put("quoted", base = phone("\"4915112345678\""))
   put("length", length = "4915112345678")
+  put("longer", length = "9007199254740993")
   put("choice", "options:", "  - {id: o, type: select, choices: [1.10, 2.0], target: metadata.version}")
   profile <- c("kind: dta_party_profile", "version: \"1.0\"", "role: supplier")
   tmpl_put(root, "parties/changed.dta-party.yaml", c(
@@ -2337,8 +2338,10 @@ test_that("OQ-TMPL-195 | a large unquoted number, a party profile and a listed v
   }
   qa_step("the largest whole number R holds is accepted", 0L, nrow(of("largest.dta-template.yaml")))
   qa_step("a quoted number is sound", 0L, nrow(of("quoted.dta-template.yaml")))
-  too_long <- of("length.dta-template.yaml")
-  qa_check("a length of that size is an error naming it", any(grepl("4915112345678", too_long$message, fixed = TRUE)))
+  for (case in list(c("length", "4915112345678"), c("longer", "9007199254740993"))) {
+    found <- of(paste0(case[[1]], ".dta-template.yaml"))
+    qa_check(paste("a length of", case[[2]], "is an error naming it"), any(grepl(case[[2]], found$message, fixed = TRUE)))
+  }
   qa_step("a listed choice for the version", "version_unquoted", of("choice.dta-template.yaml")$code)
   party <- of("changed.dta-party.yaml")
   qa_step("the party profile's findings", rep("text_unquoted", 3L), party$code)

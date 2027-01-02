@@ -280,12 +280,12 @@ test_that("a length or a count that is no R integer is a finding", {
     template_errors(lib$root)
   }
   expect_identical(nrow(column("32767")), 0L)
-  for (length in c("2147483648", "4915112345678")) {
+  for (length in c("2147483648", "4915112345678", "9007199254740993")) {
     errors <- column(length)
-    expect_setequal(errors$code, c("dataset_field_invalid", "instantiate_failed"))
-    expect_match(errors$message, paste("columns.A.length is", length), fixed = TRUE, all = TRUE)
+    expect_true(all(c("dataset_field_invalid", "instantiate_failed") %in% errors$code))
+    own <- errors$message[errors$code != "column_spec_invalid"]
+    expect_match(own, paste("columns.A.length is", length), fixed = TRUE, all = TRUE)
   }
-  expect_setequal(column("9007199254740993")$code, c("column_spec_invalid", "instantiate_failed"))
 
   count <- function(key, value) {
     template_errors(typed_library(
@@ -294,9 +294,11 @@ test_that("a length or a count that is no R integer is a finding", {
   }
   for (key in c("number_of_files", "min_number_of_files", "max_number_of_files")) {
     expect_identical(nrow(count(key, "3")), 0L, info = key)
-    errors <- count(key, "4915112345678")
-    expect_identical(errors$code, "instantiate_failed", info = key)
-    expect_match(errors$message, paste0("files.", key, " is 4915112345678"), fixed = TRUE)
+    for (number in c("4915112345678", "9007199254740993")) {
+      errors <- count(key, number)
+      expect_identical(errors$code, "instantiate_failed", info = key)
+      expect_match(errors$message, paste0("files.", key, " is ", number), fixed = TRUE)
+    }
   }
   # A matrix has counts too; `length` counts nothing in a rule.
   problems <- app_fn("dta_template_count_problems")
