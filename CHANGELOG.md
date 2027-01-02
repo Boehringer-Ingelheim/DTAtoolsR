@@ -305,10 +305,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `write_columns_to_yaml()` and `write_columns_to_json()` write a date-time
   bound of a rule built in R that way, so the file selects the rows the rule
   selects; the clock time alone moved the bound where the data was in another
-  time zone. The app's rule editor accepts the offset, and a document shows it.
+  time zone. In a list of two bounds, a date-time built in R beside a text is
+  read bound by bound, where the text was read in the session's time zone. The
+  app's rule editor accepts the offset, and a document shows it.
 - A rule built in R with a `Date` or date-time bound is not evaluated on a
-  column that holds text, as the same rule read from a file is not. It compared
-  the days or seconds since 1970 with the cell read as a number, so the text
+  column that holds text or numbers, as the same rule read from a file is not.
+  It compared the days or seconds since 1970 with the cell as a number, so
   `20240101100000` passed `greater_equal` 2025-01-01 10:00. A list of dates as
   the `range` of a numeric column is refused when the specification is built
   (`rule_condition_numeric_on_text`), as a single date is.

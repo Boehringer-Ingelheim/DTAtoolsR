@@ -1106,7 +1106,7 @@ test_that("OQ-RULE-075 | a date-time bound written to a file is one instant in e
   )
 })
 
-test_that("OQ-RULE-076 | a date bound built in R is not evaluated on a column that holds text, and is refused on a numeric column | REQ-RULE-041 REQ-SPEC-030", {
+test_that("OQ-RULE-076 | a date bound built in R is not evaluated on a column that holds text or numbers, and is refused on a numeric column | REQ-RULE-041 REQ-SPEC-030", {
   # DEV-092. 20240101 and 20240101100000 are days a year before the bounds and,
   # read as numbers, greater than their days and seconds since 1970.
   day <- as.Date("2025-01-01")
@@ -1130,10 +1130,14 @@ test_that("OQ-RULE-076 | a date bound built in R is not evaluated on a column th
     qa_step(paste(said, "in memory"), "not evaluated", ro_class_of(rule_check_col_condition(specs@rules[[1]], frame)))
     csv <- file.path(qa_tempdir(), "text.csv")
     writeLines(c("A,B", paste0(case[[2]], ",y")), csv)
+    errors <- validate_file_stream(specs, csv, verbose = FALSE)$rule_errors
     qa_check(
-      paste(said, "in a streamed file does not pass"),
-      isFALSE(validate_file_stream(specs, csv, verbose = FALSE)$rules_valid)
+      paste(said, "in a streamed file: reported as not comparable"),
+      length(errors) == 1L &&
+        grepl("holds text, not dates", gsub("[[:space:]]+", " ", cli::ansi_strip(errors[[1]]$message)), fixed = TRUE)
     )
+    frame$A <- as.numeric(frame$A)
+    qa_step(paste(said, "as a number"), "not evaluated", ro_class_of(rule_check_col_condition(specs@rules[[1]], frame)))
   }
   for (clause in list(list(min = day), list(range = list(day, day + 1)), list(range = list(time, time + 1)))) {
     refused <- tryCatch(build("SAS Num", clause), error = identity)

@@ -404,8 +404,25 @@ test_that("a date-time bound written to a file selects the same rows in every ti
     }
   }
 
-  # The operators that read the same text, and a midnight on a column of days.
+  # In the condition of a rule, and in a condition of a grouped rule.
+  path <- withr::local_tempfile()
   at <- as.POSIXct("2025-01-01 10:00:00", tz = "Europe/Berlin")
+  write_columns_to_yaml(suppressWarnings(DTAColumnSpecCollection(
+    columns = list(DTAColumnSpec(id = "A", type = "SAS DateTime")),
+    rules = list(
+      DTARuleColCondition(id = "r", condition = list(A = list(less = at)), then = list(A = list(empty = FALSE))),
+      DTARuleGroupCondition(
+        id = "g", group_by = "A", conditions = list(c1 = list(A = list(max = at))),
+        constraints = list(list(type = "mutually_exclusive", left = "c1", right = "c1"))
+      )
+    )
+  )), path)
+  rules <- suppressWarnings(import_specs_from_yaml(path))@rules
+  frame <- data.frame(A = .POSIXct(utc("2025-01-01 09:00:00") + c(-1, 0, 1), tz = "America/New_York"))
+  expect_identical(evaluate_conditions(rules[[1]]@condition, frame), c(TRUE, FALSE, FALSE))
+  expect_identical(evaluate_conditions(rules[[2]]@conditions$c1, frame), c(TRUE, TRUE, FALSE))
+
+  # The operators that read the same text, and a midnight on a column of days.
   x <- .POSIXct(utc("2025-01-01 09:00:00") + c(-1, 0, 1), tz = "UTC")
   expected <- list(
     greater = c(FALSE, FALSE, TRUE), less = c(TRUE, FALSE, FALSE), less_equal = c(TRUE, TRUE, FALSE),

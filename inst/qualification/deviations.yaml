@@ -1213,21 +1213,21 @@ deviations:
     closed: 2026-12-25
 
   - id: DEV-092
-    title: A date bound built in R was compared as a number with a column that holds text
+    title: A date bound built in R was compared as a number with a column that holds text or numbers
     status: closed
     severity: major
     affects: [REQ-RULE-041]
     observed: >
       A rule built in R with a Date or date-time as the bound of greater, less,
       greater_equal, less_equal, min, max or range compared the days or seconds
-      since 1970 behind it with text cells read as numbers. The cell
+      since 1970 behind it with numbers and with text read as numbers. The cell
       20240101100000 passed greater_equal 2025-01-01 10:00, and 20240101 passed
       min 2025-01-01, in memory and streamed. The same rule read from a file
       was not evaluated.
     expected: >
       REQ-RULE-041: the rule is not evaluated.
     impact: >
-      Dates written without separators in a CSV or other text column passed a
+      Dates written without separators, in a text or a number column, passed a
       lower bound they break, and failed an upper bound they meet.
     workaround: >
       Write the specification to a file and read it back, or give the bound as

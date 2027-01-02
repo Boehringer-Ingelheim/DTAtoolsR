@@ -507,10 +507,8 @@
 }
 
 # A bound of a numeric test. Text that reads as a number is that number, as
-# dta_numeric_operands() reads it; other text stays text and is flagged. A date
-# built in R is its text, as in a file.
+# dta_numeric_operands() reads it; other text stays text and is flagged.
 .rule_numeric_bound <- function(x) {
-  x <- dta_dates_written(x, FALSE, zoned = TRUE)
   if (is.factor(x)) {
     x <- as.character(x)
   }
@@ -647,6 +645,11 @@
   }
   be_not <- function(phrase, missing) {
     pred(paste0("is not ", phrase), paste0("must not be ", phrase), missing)
+  }
+  if (operator %in% dta_numeric_condition_operators()) {
+    # A date built in R is its text, as in a file; unlist() would make a number
+    # of one in a list.
+    value <- dta_dates_written(value, FALSE, zoned = TRUE)
   }
   flat <- .rule_flat(value)
   n <- length(flat)

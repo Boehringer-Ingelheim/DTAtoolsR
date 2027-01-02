@@ -274,12 +274,13 @@ dta_numeric_cache_get <- function(df, column, numeric_cache = NULL) {
 #'   number (on a date or date-time column: no ISO date) raises
 #'   `dta_rule_not_applicable`: compared as it is, it would pass or fail every
 #'   row without a word. So does a `Date` or date-time bound on a column that
-#'   holds text, which would compare its days or seconds with the cells.
+#'   holds text or numbers, which would compare its days or seconds with the
+#'   cells.
 #' @keywords internal
 dta_numeric_operands <- function(x, value, converted = NULL) {
   value <- dta_without_int64(value)
   dated <- inherits(x, "Date") || inherits(x, "POSIXt")
-  if (is.character(x) || is.factor(x)) {
+  if (is.character(x) || is.factor(x) || is.numeric(x)) {
     # The text a file holds, not the days or seconds stored behind a date: a
     # cell such as 20240101100000 is a greater number than those.
     value <- dta_dates_written(value, FALSE, zoned = TRUE)

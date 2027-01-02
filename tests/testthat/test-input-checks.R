@@ -531,7 +531,7 @@ test_that("a date-time bound with an offset from UTC is that instant in every ti
   }
 })
 
-test_that("a date bound built in R is not evaluated on a column that holds text", {
+test_that("a date bound built in R is not evaluated on a column that holds text or numbers", {
   # Each cell is a number greater than the days or seconds of any of the
   # bounds, and a day a year before them.
   cells <- c("20240101", "20240101100000")
@@ -542,13 +542,15 @@ test_that("a date bound built in R is not evaluated on a column that holds text"
     list(max = time), list(range = c(day, day + 1)), list(range = list(time, time + 1)), list(range = list(day, time))
   )
   for (i in seq_along(clauses)) {
-    for (held in list(cells, factor(cells))) {
+    for (held in list(cells, factor(cells), as.numeric(cells), 20240101L)) {
       expect_error(
         evaluate_conditions(list(A = clauses[[i]]), data.frame(A = held)),
         class = "dta_rule_not_applicable", info = paste(i, class(held))
       )
     }
   }
+  # A column of missing values holds neither: nothing is decided, nothing refused.
+  expect_identical(evaluate_conditions(list(A = list(greater = day)), data.frame(A = c(NA, NA))), c(NA, NA))
   # Nothing to compare in a table without rows.
   expect_identical(evaluate_conditions(list(A = list(greater = day)), data.frame(A = character(0))), logical(0))
 
@@ -744,6 +746,8 @@ test_that("a document shows a date bound built in R as the text a file holds", {
   expect_match(text, "unless A holds dates with a time (a column", fixed = TRUE)
   expect_identical(text, statement(list(greater = "2025-01-31 12:00:00+01:00")))
   # In a list too, which once showed the seconds.
+  expect_identical(statement(list(greater = list(noon))), statement(list(greater = noon)))
+  expect_identical(statement(list(range = list(c(noon, noon + 1800)))), statement(list(range = c(noon, noon + 1800))))
   text <- statement(list(range = list(noon, noon + 1800)))
   expect_match(text, paste("from", q("2025-01-31 12:00:00+01:00"), "to", q("2025-01-31 12:30:00+01:00")), fixed = TRUE)
   expect_match(text, "unless A holds dates with a time (a column", fixed = TRUE)

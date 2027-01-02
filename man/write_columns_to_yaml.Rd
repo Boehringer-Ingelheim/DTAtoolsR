@@ -23,9 +23,15 @@ read back unchanged. A number above \code{1.797693134862315e308} (the largest
 finite double included) is written with 17 digits.
 
 A date or date-time in a rule built in R is written as text, and under a
-numeric column as its number. The text holds no time zone: in data that holds
-date-times it is read back as a clock time in the time zone of the data, so
-give a date-time in that time zone, or the file means another instant.
+numeric column as its number. For \code{greater}, \code{less},
+\code{greater_equal}, \code{less_equal}, \code{min}, \code{max} and
+\code{range} a date-time is written with its offset from UTC
+(\code{2025-01-01 10:00:00+01:00}), so it is the same instant wherever the
+file is read. For \code{equals}, \code{not_equals}, \code{in} and
+\code{not_in} the text holds no time zone: in data that holds date-times it
+is read back as a clock time in the time zone of the data, and where the data
+states none, in that of the session. Give such a date-time in that time zone,
+or the file means another instant.
 }
 \examples{
 columns <- create_example_DTAColumnSpecCollection()
