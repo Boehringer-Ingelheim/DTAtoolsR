@@ -821,10 +821,11 @@ dta_xpt_expected_rows <- function(path, start, end, version) {
     shown <- basename(path)
     blanks_shown <- sprintf("%.0f", blanks)
     held_shown <- sprintf("%.0f", filled)
+    after <- if (filled > 0) "follow the last row that holds data (row {held_shown})" else "and no row that holds data follow the OBS header"
     cli::cli_abort(
       c(
         "Cannot read {.file {shown}} as a SAS transport file.",
-        "x" = "{blanks_shown} bytes of blanks follow the last row that holds data (row {held_shown}); padding is less than 80 bytes.",
+        "x" = paste0("{blanks_shown} bytes of blanks ", after, "; padding is less than 80 bytes."),
         "i" = if (isTRUE(stated > filled)) "The file header states {sprintf('%.0f', stated)} {cli::qty(stated)}row{?s}."
       ),
       class = "dta_xpt_read_error", path = path

@@ -746,7 +746,7 @@ test_that("blanks of 80 bytes or more in place of stated rows are not padding", 
   expect_match(e, said, fixed = TRUE)
   expect_no_match(e, "header states")
   # Ten numbers, the whole record blanked.
-  said <- "80 bytes of blanks follow the last row that holds data (row 0)"
+  said <- "80 bytes of blanks and no row that holds data follow the OBS header"
   expect_match(xb_refusal(xb_file(xb_number, rep(as.raw(0x20), 80), 8, xb_count("10"))), said, fixed = TRUE)
   # A count that does not fit changes nothing about that.
   expect_match(xb_refusal(xb_file(xb_number, rep(as.raw(0x20), 80), 8, xb_count("12"))), said, fixed = TRUE)

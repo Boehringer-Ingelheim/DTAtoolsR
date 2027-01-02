@@ -775,7 +775,7 @@ test_that("OQ-CONT-073 | a version 8 file that states more rows than it holds is
   xp_expect_refused(
     "ten rows of 8 bytes blanked",
     xp_built(list(XP_NUMBER), rep(as.raw(0x20), 80), 8, xp_count("10")),
-    "80 bytes of blanks follow the last row that holds data (row 0)"
+    "80 bytes of blanks and no row that holds data follow the OBS header"
   )
   # Twenty rows of 8 bytes, the last ten blanked, where nothing gives the count.
   half <- c(rep(xp_ibm("1"), 10), rep(as.raw(0x20), 80))
