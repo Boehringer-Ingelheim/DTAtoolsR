@@ -2357,9 +2357,11 @@ test_that("OQ-TMPL-196 | an option that is no mapping or whose id or target is n
     target_empty = "{id: o, target: \"\"}", no_mapping = "hello"
   )
   creation <- function(id, option) {
-    c("kind: dta_creation_template", paste0("id: ", id), "version: \"1.0\"", "base: {metadata: {title: T}}",
+    c(
+      "kind: dta_creation_template", paste0("id: ", id), "version: \"1.0\"", "base: {metadata: {title: T}}",
       "datasets: [{id: d, type: tabular, files: {filename: d.csv, type: csv}, columns: [{id: A, type: SAS Char}]}]",
-      "options:", paste0("  - ", option))
+      "options:", paste0("  - ", option)
+    )
   }
   for (id in names(malformed)) {
     tmpl_put(root, paste0("templates/", id, ".dta-template.yaml"), creation(id, malformed[[id]]))

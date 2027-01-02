@@ -47,7 +47,8 @@ no \code{id} (code \code{"dataset_id_missing"}, an error, for an inline dataset 
 for a dataset template alike: an import's \verb{as:} renames a dataset but
 cannot stand in for a missing id) or with a list
 where its \code{id}, \code{name} or \code{description} should be (code
-\code{"dataset_field_invalid"}; a dataset with \verb{name:} but no \verb{id:} has no id,
+\code{"dataset_field_invalid"}, which also reports a length or a count above
+2147483647 in a dataset template; a dataset with \verb{name:} but no \verb{id:} has no id,
 since \code{name} is only its label), a scanned
 directory with no template files in it at all, a template kept below the
 scanned directory's folder layout, and (as a final, comprehensive check)
@@ -91,7 +92,10 @@ The \code{code} column takes these values. Errors (these fail \code{strict = TRU
 \code{values_from_invalid}, \code{values_from_terms_invalid}, \code{dataset_missing},
 \code{dataset_id_missing}, \code{dataset_field_invalid}, \code{entry_id_missing} (an option,
 a party slot or a vocabulary slot without an \code{id}, which is dropped when the
-template is used), \code{column_spec_invalid} (a
+template is used), \code{option_invalid} (an option of a creation or dataset
+template that is not a mapping, or whose \code{id} or \code{target} is not one text:
+a list, a number, a yes/no, an empty \verb{target:}; nothing else in that file is
+judged then), \code{column_spec_invalid} (a
 column of a dataset template that \code{DTAColumnSpec()} rejects, such as an
 example longer than its declared length), \code{vocabulary_invalid},
 \code{vocabulary_extends_failed} (an inheritance cycle or a chain that is too long,
@@ -108,11 +112,14 @@ a key it does not have: a \verb{template:} entry takes \code{template}, \code{as
 dataset template does not have),
 \code{study_unquoted} (a number or yes/no that is not quoted reaches the study
 identity of a creation template's document; \code{version_unquoted} is reported the
-same way for the version of the document and of its \code{version_history}),
-\code{text_unquoted} (a yes/no or a decimal that is not quoted, from
-\code{base.metadata}, a \verb{default:} or an \verb{effects:} value, reaches another text
-field or a file entry; a listed choice and a \code{type: boolean} option are left
-out; a whole number is taken as its text, so quote one such as \code{0123}),
+same way for the version of the document and of its \code{version_history}; of the
+\verb{choices:} of an option both report a decimal such as \code{1.10} only),
+\code{text_unquoted} (a yes/no, a decimal or a whole number outside -2147483647 to
+2147483647, such as a phone number, that is not quoted, from
+\code{base.metadata}, a \verb{default:}, an \verb{effects:} value or the \code{affiliation} and
+\code{contacts} of a party profile, reaches another text field or a file entry; a
+listed choice and a \code{type: boolean} option are left out; any other whole
+number is taken as its text, so quote one such as \code{0123}),
 \code{variant_invalid}, \code{prior_versions_invalid} (a malformed entry in a
 creation template's hand-written \verb{prior_versions:}), \code{mixin_invalid} (a
 malformed \verb{mixins:} value, or a named template that is not a valid mixin),
