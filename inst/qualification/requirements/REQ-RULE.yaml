@@ -546,11 +546,19 @@ requirements:
       given in R as a Date on a date-time column shall be read as its midnight
       in the column's time zone, and one given as a date-time on a Date column
       as its date when it is a midnight, and otherwise leave the rule not
-      evaluated.
+      evaluated. A date-time bound of greater, less, greater_equal, less_equal,
+      min, max or range written with its offset from UTC
+      (2025-01-01 10:00:00+01:00, or Z for UTC) shall be that instant, whatever
+      the time zone of the column or the session; a value of equals,
+      not_equals, in or not_in with an offset shall leave the rule not
+      evaluated on a date or date-time column. On a column that holds text or
+      numbers, a bound of those seven operators given in R as a Date or
+      date-time shall leave the rule not evaluated, as its text in a file does,
+      in memory and streamed.
     risk: high
     category: functional
-    covers: [rule_check_col_condition]
-    source: R/evaluateRules.R (dta_numeric_operands, dta_date_bound)
+    covers: [rule_check_col_condition, validate_file_stream]
+    source: R/evaluateRules.R (dta_numeric_operands, dta_date_bound, dta_zoned_bound)
 
   - id: REQ-RULE-042
     text: >
@@ -648,7 +656,10 @@ requirements:
       its date, and write_columns_to_yaml() and write_columns_to_json() shall
       write a date or date-time operand as that text, or, under a column
       declared numeric or integer, as the number stored behind it. The text
-      of a date-time shall be its clock time in its own time zone.
+      of a date-time shall be its clock time in its own time zone, and under
+      greater, less, greater_equal, less_equal, min, max and range that time
+      followed by its offset from UTC, which reads back as the same instant,
+      a fraction of a second included.
       write_columns_to_yaml() and write_columns_to_json() shall abort with
       class dta_spec_number_not_writable where a specification holds a 64-bit
       integer beyond 2^53, which neither file is read back from exactly.

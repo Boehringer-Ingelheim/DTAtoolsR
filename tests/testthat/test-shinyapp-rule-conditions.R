@@ -535,9 +535,15 @@ test_that("a date bound must be an ISO date, with an optional time, as the engin
     expect_identical(parse(op, " 2025-01-31 ", "temporal"), "2025-01-31", info = op)
     expect_identical(parse(op, "2025-01-31T08:30:15.5", "temporal"), "2025-01-31T08:30:15.5", info = op)
     expect_identical(parse(op, "2024-02-29 23:59", "temporal"), "2024-02-29 23:59", info = op)
+    for (zoned in c("2025-01-31 08:30:15.5+01:00", "2025-01-31T08:30Z", "2025-01-31 08:30-03:30")) {
+      expect_identical(parse(op, zoned, "temporal"), zoned, info = op)
+    }
     # a date that is not one, text that is no date, a day written another way,
-    # an hour that does not exist
-    for (bad in c("2025-02-30", "2023-02-29", "yesterday", "01/02/2025", "2025-1-5", "2025-01-31 24:00", "2025-01-31 08:60")) {
+    # an hour that does not exist, an offset without a time or its colon
+    for (bad in c(
+      "2025-02-30", "2023-02-29", "yesterday", "01/02/2025", "2025-1-5", "2025-01-31 24:00", "2025-01-31 08:60",
+      "2025-01-31Z", "2025-01-31 08:30+0100", "2025-01-31 08:30+24:00"
+    )) {
       expect_error(parse(op, bad, "temporal"), "is not an ISO date", class = "dta_form_value_error", info = paste(op, bad))
     }
   }

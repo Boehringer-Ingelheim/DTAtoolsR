@@ -1074,6 +1074,8 @@ test_that("dates: number bounds count days or seconds, text bounds must be dates
     "must be a date written like 2024-01-31. In a column of dates with a time, the hour and minute ",
     "may follow the date, a date without them means midnight at its start, and both are read in the ",
     "time zone of the column, or of the computer that runs the validation when the column has none. ",
+    "In a test that reads numbers the time may be followed by its offset from UTC, or by Z for UTC; ",
+    "the bound is then the same instant in every time zone. ",
     "With any other text, even text that reads as a number, such as ", q("5"), ", and with a time ",
     "that the clocks of that time zone skip, the validation does not evaluate the rule."
   ), guide, fixed = TRUE))

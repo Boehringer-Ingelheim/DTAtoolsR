@@ -457,7 +457,9 @@ requirements:
       hms, as a finding with code rule_condition_numeric_on_text at severity
       warning, and the same operator applied to a SAS Char or R character
       column as that code at severity error. A numeric operator on a SAS Num,
-      SAS Int, R numeric or R integer column shall produce no such finding. A
+      SAS Int, R numeric or R integer column shall produce no such finding
+      when its bound is a number, and that code at severity error when it is a
+      Date or date-time built in R, also as a member of a list. A
       specification with the warning shall still construct.
     risk: medium
     category: functional

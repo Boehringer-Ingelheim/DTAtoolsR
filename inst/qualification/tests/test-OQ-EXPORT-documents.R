@@ -1690,6 +1690,26 @@ test_that("OQ-EXPORT-055 | equivalent spellings and integer or double bounds pro
     statements,
     vapply(cells$a[names(statements)], function(x) strsplit(x, "\n", fixed = TRUE)[[1]][[1]], character(1))
   )
+
+  # A date-time bound built in R, and the text of it that a file holds.
+  described <- function(bound) {
+    specs <- suppressWarnings(DTAColumnSpecCollection(
+      columns = list(DTAColumnSpec(id = "A", type = "SAS DateTime"), DTAColumnSpec(id = "B", type = "SAS Char")),
+      rules = list(DTARuleColCondition(
+        id = "w_time", condition = list(B = list(equals = "y")), then = list(A = list(min = bound))
+      ))
+    ))
+    out <- file.path(dir, paste0("time-", length(list.files(dir)), ".docx"))
+    write_dataset_metadata(DTADataSetTabular(id = "d", specs = specs), file = out, quiet = TRUE)
+    et_docx_rule_tables(out)[[1]]$col2[[2]]
+  }
+  built <- described(as.POSIXct("2025-01-01 10:00:00", tz = "Europe/Berlin"))
+  qa_step(
+    "a date-time bound built in R shows its clock time and offset from UTC",
+    paste0("When B is equal to ", et_q("y"), ", A must be at least ", et_q("2025-01-01 10:00:00+01:00"), "."),
+    strsplit(built, "\n", fixed = TRUE)[[1]][[1]]
+  )
+  qa_step("and is described as its text in a file is", described("2025-01-01 10:00:00+01:00"), built)
 })
 
 test_that("OQ-EXPORT-056 | the template rule blocks describe each rule in the same plain-English words as write_dta | REQ-EXPORT-036 REQ-EXPORT-039", {

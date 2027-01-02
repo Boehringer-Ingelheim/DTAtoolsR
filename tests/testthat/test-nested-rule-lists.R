@@ -357,3 +357,100 @@ test_that("a date operand is written as its number under a numeric column", {
   suppressMessages(write_columns_to_json(specs, path))
   check_rules(import_specs_from_json(path), "json")
 })
+
+test_that("a date-time bound written to a file selects the same rows in every time zone", {
+  back <- function(test, file) {
+    specs <- suppressWarnings(DTAColumnSpecCollection(
+      columns = list(DTAColumnSpec(id = "A", type = "SAS DateTime")),
+      rules = list(DTARuleColCondition(id = "r", condition = list(A = list(empty = FALSE)), then = list(A = test)))
+    ))
+    path <- withr::local_tempfile()
+    if (file == "yaml") write_columns_to_yaml(specs, path) else write_columns_to_json(specs, path)
+    suppressWarnings(if (file == "yaml") import_specs_from_yaml(path) else import_specs_from_json(path))
+  }
+  selected <- function(specs, x) evaluate_conditions(specs@rules[[1]]@then, data.frame(A = x))
+  utc <- function(text) as.numeric(as.POSIXct(text, tz = "UTC"))
+  instants <- c(
+    utc("2025-01-01 09:00:00"),
+    # midnight in Berlin
+    utc("2024-12-31 23:00:00"),
+    # the two times that Berlin clocks show as 02:30, and New York clocks as 01:30
+    utc("2025-10-26 00:30:00"), utc("2025-10-26 01:30:00"), utc("2025-11-02 05:30:00"), utc("2025-11-02 06:30:00"),
+    # the second the clocks are moved forward
+    utc("2025-03-30 01:00:00"), utc("2025-03-09 07:00:00"),
+    utc("2025-07-01 09:00:00") + 0.125, utc("2025-07-01 09:00:00") + 0.123456
+  )
+  # A quarter of an hour and 1/16 second on either side.
+  around <- c(-900, -0.0625, 0, 0.0625, 900)
+  before <- c(TRUE, TRUE, FALSE, FALSE, FALSE)
+  # NULL: no stated time zone, the one of the session.
+  zones <- list("UTC", "Europe/Berlin", "America/New_York", "Asia/Kolkata", "America/St_Johns", NULL)
+  for (session in c("UTC", "Europe/Berlin", "America/New_York")) {
+    withr::local_timezone(session)
+    for (instant in instants) {
+      for (zone in zones) {
+        at <- .POSIXct(instant, tz = zone)
+        for (file in c("yaml", "json")) {
+          least <- back(list(greater_equal = at), file)
+          band <- back(list(range = c(at, at + 1)), file)
+          for (data_zone in zones) {
+            x <- .POSIXct(instant + around, tz = data_zone)
+            info <- paste(session, file, format(at, usetz = TRUE), data_zone)
+            expect_identical(selected(least, x), !before, info = info)
+            expect_identical(selected(band, x), c(FALSE, FALSE, TRUE, TRUE, FALSE), info = info)
+          }
+        }
+      }
+    }
+  }
+
+  # In the condition of a rule, and in a condition of a grouped rule.
+  path <- withr::local_tempfile()
+  at <- as.POSIXct("2025-01-01 10:00:00", tz = "Europe/Berlin")
+  write_columns_to_yaml(suppressWarnings(DTAColumnSpecCollection(
+    columns = list(DTAColumnSpec(id = "A", type = "SAS DateTime")),
+    rules = list(
+      DTARuleColCondition(id = "r", condition = list(A = list(less = at)), then = list(A = list(empty = FALSE))),
+      DTARuleGroupCondition(
+        id = "g", group_by = "A", conditions = list(c1 = list(A = list(max = at))),
+        constraints = list(list(type = "mutually_exclusive", left = "c1", right = "c1"))
+      )
+    )
+  )), path)
+  rules <- suppressWarnings(import_specs_from_yaml(path))@rules
+  frame <- data.frame(A = .POSIXct(utc("2025-01-01 09:00:00") + c(-1, 0, 1), tz = "America/New_York"))
+  expect_identical(evaluate_conditions(rules[[1]]@condition, frame), c(TRUE, FALSE, FALSE))
+  expect_identical(evaluate_conditions(rules[[2]]@conditions$c1, frame), c(TRUE, TRUE, FALSE))
+
+  # The operators that read the same text, and a midnight on a column of days.
+  x <- .POSIXct(utc("2025-01-01 09:00:00") + c(-1, 0, 1), tz = "UTC")
+  expected <- list(
+    greater = c(FALSE, FALSE, TRUE), less = c(TRUE, FALSE, FALSE), less_equal = c(TRUE, TRUE, FALSE),
+    min = c(FALSE, TRUE, TRUE), max = c(TRUE, TRUE, FALSE)
+  )
+  for (op in names(expected)) {
+    expect_identical(selected(back(stats::setNames(list(at), op), "yaml"), x), expected[[op]], info = op)
+  }
+  midnight <- as.POSIXct("2025-01-01", tz = "Europe/Berlin")
+  expect_identical(
+    selected(back(list(min = midnight), "yaml"), as.Date(c("2024-12-31", "2025-01-01"))), c(FALSE, TRUE)
+  )
+})
+
+test_that("a date-time bound is written with its offset and every digit of its seconds", {
+  expect_identical(
+    dta_zoned_text(as.POSIXct("2025-01-01 10:00:00", tz = "Europe/Berlin") + c(0, 0.5, 0.1, 50400)),
+    c("2025-01-01 10:00:00+01:00", "2025-01-01 10:00:00.5+01:00", "2025-01-01 10:00:00.1+01:00", "2025-01-02 00:00:00+01:00")
+  )
+  expect_identical(dta_zoned_text(as.POSIXct("2025-07-01 10:00:00", tz = "America/St_Johns")), "2025-07-01 10:00:00-02:30")
+  expect_identical(dta_zoned_text(as.POSIXlt("2025-07-01 10:00:00", tz = "UTC")), "2025-07-01 10:00:00+00:00")
+  # Berlin clocks were 53 minutes and 28 seconds ahead of UTC until April 1893,
+  # which an offset in minutes cannot say.
+  old <- as.POSIXct("1890-01-01 12:00:00", tz = "UTC")
+  expect_identical(dta_zoned_text(.POSIXct(as.numeric(old), tz = "Europe/Berlin")), "1890-01-01 12:00:00+00:00")
+  withr::with_seed(1, {
+    stamps <- c(stats::runif(500, 0, 2e9), -stats::runif(500, 0, 2e9))
+  })
+  text <- dta_zoned_text(.POSIXct(stamps, tz = "Asia/Kathmandu"))
+  expect_identical(as.numeric(dta_zoned_bound(.POSIXct(0, tz = "UTC"), text)), stamps)
+})

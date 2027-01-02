@@ -80,6 +80,23 @@ test_that("rule_condition_numeric_on_text flags a text column and a non-numeric 
     condition = list(AGE = list(greater = "abc")), then = list(NAME = list(empty = FALSE))
   )))
   expect_identical(codes_of(bad_bound), "rule_condition_numeric_on_text")
+  # A date is no number, in a list neither.
+  day <- as.Date("2025-01-01")
+  time <- as.POSIXct("2025-01-01 10:00:00", tz = "UTC")
+  for (clause in list(
+    list(min = day), list(min = list(day)), list(range = c(day, day + 1)), list(range = list(day, day + 1)),
+    list(range = list(time, time + 1)), list(range = list(0, day))
+  )) {
+    dated <- lint_rules(list(list(
+      id = "r", type = "col_condition", condition = list(AGE = clause), then = list(NAME = list(empty = FALSE))
+    )))
+    expect_identical(codes_of(dated), "rule_condition_numeric_on_text", info = paste(format(clause), collapse = " "))
+    expect_identical(dated$severity, "error")
+  }
+  mixed <- lint_rules(list(list(
+    id = "r", type = "col_condition", condition = list(AGE = list(range = list(1, "5"))), then = list(NAME = list(empty = FALSE))
+  )))
+  expect_identical(nrow(mixed), 0L)
   fine <- lint_rules(list(list(
     id = "r", type = "col_condition",
     condition = list(AGE = list(greater = 3)), then = list(NAME = list(empty = FALSE))

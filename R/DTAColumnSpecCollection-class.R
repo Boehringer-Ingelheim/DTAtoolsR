@@ -1398,11 +1398,21 @@ method(as.list, DTAColumnSpecCollection) <- function(x, ...) {
 # evaluation compares: the number stored behind it under a numeric column, its
 # text under any other. A writer would put one of the two everywhere, or add a
 # midnight. The column is the one the operand stands under, in each clause.
-# The text holds no time zone (LIM-127). The seconds of a date-time would, but
-# compared with text cells they can pass a rule that is now not evaluated.
+# An ordering operator takes a date-time with its offset from UTC. The equality
+# operators keep its clock time alone (LIM-127), the text a text cell can equal.
 dta_rule_dates_written <- function(rule, numeric_columns) {
   clause <- function(map) {
-    Map(function(tests, column) dta_dates_written(tests, column %in% numeric_columns), map, names(map))
+    Map(function(tests, column) {
+      as_number <- column %in% numeric_columns
+      if (!is.list(tests)) {
+        return(dta_dates_written(tests, as_number))
+      }
+      for (i in seq_along(tests)) {
+        ordering <- isTRUE(names(tests)[i] %in% dta_numeric_condition_operators())
+        tests[i] <- list(dta_dates_written(tests[[i]], as_number, zoned = ordering))
+      }
+      tests
+    }, map, names(map))
   }
   for (key in intersect(c("condition", "then"), names(rule))) {
     rule[[key]] <- clause(rule[[key]])
@@ -1413,14 +1423,50 @@ dta_rule_dates_written <- function(rule, numeric_columns) {
   rule
 }
 
-dta_dates_written <- function(x, as_number) {
+dta_dates_written <- function(x, as_number, zoned = FALSE) {
   if (inherits(x, c("Date", "POSIXt"))) {
-    return(if (as_number) as.numeric(x) else as.character(x))
+    return(if (as_number) {
+      as.numeric(x)
+    } else if (zoned && inherits(x, "POSIXt")) {
+      dta_zoned_text(x)
+    } else {
+      as.character(x)
+    })
   }
   if (is.list(x)) {
-    x[] <- lapply(x, dta_dates_written, as_number)
+    x[] <- lapply(x, dta_dates_written, as_number, zoned)
   }
   x
+}
+
+# A date-time as its clock time and offset from UTC ("2025-01-01 10:00:00+01:00"),
+# which is the same instant wherever it is read (dta_zoned_bound()). A fraction
+# of a second has the fewest digits that read back as the same number. An offset
+# that is no whole number of minutes (local times before about 1900) has no such
+# text, so that time is written in UTC.
+dta_zoned_text <- function(x) {
+  x <- as.POSIXct(x)
+  out <- as.character(x)
+  held <- is.finite(as.numeric(x))
+  seconds <- as.numeric(x)[held]
+  whole <- floor(seconds)
+  shape <- "%Y-%m-%d %H:%M:%S"
+  clock <- format(.POSIXct(whole, tz = attr(x, "tzone")[1L]), shape)
+  offset <- as.numeric(as.POSIXct(clock, format = shape, tz = "UTC")) - whole
+  offset[offset %% 60 != 0] <- 0
+  fraction <- vapply(seq_along(whole), function(i) {
+    for (digits in 0:15) {
+      text <- sprintf("%.*f", digits, seconds[[i]] - whole[[i]])
+      if (whole[[i]] + as.numeric(text) == seconds[[i]]) break
+    }
+    sub("^0", "", text)
+  }, character(1))
+  minutes <- abs(offset) / 60
+  out[held] <- paste0(
+    format(.POSIXct(whole + offset, tz = "UTC"), shape), fraction,
+    ifelse(offset < 0, "-", "+"), sprintf("%02d:%02d", as.integer(minutes %/% 60), as.integer(minutes %% 60))
+  )
+  out
 }
 
 
@@ -1552,9 +1598,15 @@ dta_refuse_unwritable <- function(spec) {
 #' finite double included) is written with 17 digits.
 #'
 #' A date or date-time in a rule built in R is written as text, and under a
-#' numeric column as its number. The text holds no time zone: in data that holds
-#' date-times it is read back as a clock time in the time zone of the data, so
-#' give a date-time in that time zone, or the file means another instant.
+#' numeric column as its number. For \code{greater}, \code{less},
+#' \code{greater_equal}, \code{less_equal}, \code{min}, \code{max} and
+#' \code{range} a date-time is written with its offset from UTC
+#' (\code{2025-01-01 10:00:00+01:00}), so it is the same instant wherever the
+#' file is read. For \code{equals}, \code{not_equals}, \code{in} and
+#' \code{not_in} the text holds no time zone: in data that holds date-times it
+#' is read back as a clock time in the time zone of the data, and where the data
+#' states none, in that of the session. Give such a date-time in that time zone,
+#' or the file means another instant.
 #' @importFrom yaml write_yaml
 #' @export
 #'
@@ -1602,9 +1654,15 @@ write_columns_to_yaml <- function(
 #' value.
 #'
 #' A date or date-time in a rule built in R is written as text, and under a
-#' numeric column as its number. The text holds no time zone: in data that holds
-#' date-times it is read back as a clock time in the time zone of the data, so
-#' give a date-time in that time zone, or the file means another instant.
+#' numeric column as its number. For \code{greater}, \code{less},
+#' \code{greater_equal}, \code{less_equal}, \code{min}, \code{max} and
+#' \code{range} a date-time is written with its offset from UTC
+#' (\code{2025-01-01 10:00:00+01:00}), so it is the same instant wherever the
+#' file is read. For \code{equals}, \code{not_equals}, \code{in} and
+#' \code{not_in} the text holds no time zone: in data that holds date-times it
+#' is read back as a clock time in the time zone of the data, and where the data
+#' states none, in that of the session. Give such a date-time in that time zone,
+#' or the file means another instant.
 #' @importFrom jsonlite write_json
 #' @export
 #'

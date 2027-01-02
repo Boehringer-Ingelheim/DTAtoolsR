@@ -273,21 +273,30 @@ dta_numeric_cache_get <- function(df, column, numeric_cache = NULL) {
 #' @return A list with the numeric `x` and `value`. A text bound that is no
 #'   number (on a date or date-time column: no ISO date) raises
 #'   `dta_rule_not_applicable`: compared as it is, it would pass or fail every
-#'   row without a word.
+#'   row without a word. So does a `Date` or date-time bound on a column that
+#'   holds text or numbers, which would compare its days or seconds with the
+#'   cells.
 #' @keywords internal
 dta_numeric_operands <- function(x, value, converted = NULL) {
   value <- dta_without_int64(value)
+  dated <- inherits(x, "Date") || inherits(x, "POSIXt")
+  if (is.character(x) || is.factor(x) || is.numeric(x)) {
+    # The text a file holds, not the days or seconds stored behind a date: a
+    # cell such as 20240101100000 is a greater number than those.
+    value <- dta_dates_written(value, FALSE, zoned = TRUE)
+  }
   text <- any(vapply(as.list(value), function(v) is.character(v) || is.factor(v), logical(1)))
   # Dates and date-times carry their own comparison semantics.
-  if (inherits(x, "Date") || inherits(x, "POSIXt")) {
-    if (is.list(value)) {
-      value <- do.call(c, unname(lapply(value, dta_temporal_bound, x = x)))
-    } else {
-      value <- dta_temporal_bound(x, value)
+  if (dated) {
+    read <- function(v) {
+      # Beside a text, a number is read as text too, and refused.
+      if (text && !inherits(v, c("Date", "POSIXt"))) {
+        dta_zoned_bound(x, as.character(v))
+      } else {
+        dta_temporal_bound(x, v)
+      }
     }
-    if (text) {
-      value <- dta_date_bound(x, as.character(value))
-    }
+    value <- if (is.list(value)) do.call(c, unname(lapply(value, read))) else read(value)
     return(list(x = x, value = value))
   }
 
@@ -298,7 +307,7 @@ dta_numeric_operands <- function(x, value, converted = NULL) {
     unread <- is.na(bound) & !is.na(value)
     if (any(unread)) {
       given <- as.character(value)[unread]
-      if (!all(grepl(dta_iso_bound_regex, given))) {
+      if (!all(grepl(dta_iso_bound_regex, given) | grepl(dta_zoned_bound_regex, given))) {
         cli::cli_abort(
           "The bound {.val {given}} is not a number.",
           class = "dta_rule_not_applicable"
@@ -332,6 +341,37 @@ dta_numeric_operands <- function(x, value, converted = NULL) {
 
 # How a date is written in a rule: an ISO date, with or without a time.
 dta_iso_bound_regex <- "^\\d{4}-\\d{2}-\\d{2}([ T]\\d{2}:\\d{2}(:\\d{2}([.]\\d+)?)?)?$"
+
+# The same with a time and its offset from UTC: one instant in every time zone.
+dta_zoned_bound_regex <- "^(\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}(:\\d{2}([.]\\d+)?)?)(Z|[+-]([01]\\d|2[0-3]):[0-5]\\d)$"
+
+# The text bound of an ordering operator on a date or date-time column: as
+# dta_date_bound() reads it, or with an offset from UTC. The equality operators
+# take no offset: on a column that holds text they compare the text as written.
+dta_zoned_bound <- function(x, value) {
+  if (inherits(x, "Date")) {
+    return(dta_date_bound(x, dta_zoned_midnight(value)))
+  }
+  zoned <- grepl(dta_zoned_bound_regex, value)
+  if (!any(zoned)) {
+    return(dta_date_bound(x, value))
+  }
+  offset <- sub("Z", "+00:00", sub(dta_zoned_bound_regex, "\\4", value[zoned]), fixed = TRUE)
+  minutes <- as.numeric(substr(offset, 2L, 3L)) * 60 + as.numeric(substr(offset, 5L, 6L))
+  clock <- sub(dta_zoned_bound_regex, "\\1", value[zoned])
+  read <- numeric(length(value))
+  read[zoned] <- as.numeric(dta_date_bound(.POSIXct(0, tz = "UTC"), clock)) -
+    ifelse(startsWith(offset, "-"), -60, 60) * minutes
+  if (!all(zoned)) {
+    read[!zoned] <- as.numeric(dta_date_bound(x, value[!zoned]))
+  }
+  .POSIXct(read, tz = attr(x, "tzone")[1L])
+}
+
+# A midnight with an offset is its date, as dta_temporal_bound() reads one.
+dta_zoned_midnight <- function(value) {
+  sub("^(\\d{4}-\\d{2}-\\d{2})[ T]00:00(:00([.]0+)?)?(Z|[+-]([01]\\d|2[0-3]):[0-5]\\d)$", "\\1", value)
+}
 
 # The text bound of a comparison on a date or date-time column: an ISO date, on
 # a date-time column also with a time, read in the column's own time zone.

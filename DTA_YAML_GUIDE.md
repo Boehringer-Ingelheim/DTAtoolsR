@@ -703,8 +703,8 @@ Operators (several on one column are ANDed):
 | --- | --- | --- |
 | `equals` (alias `equal`) / `not_equals` (alias `not_equal`) | scalar | equality (numeric compare if both sides are numbers; a number meets a text column as its plain decimal text) |
 | `in` / `not_in` | list | set membership |
-| `greater`, `less`, `greater_equal`, `less_equal` | number, or an ISO date on a date column | numeric or date comparison; any other bound leaves the rule unevaluated |
-| `min` + `max` | numbers | one inclusive band (either alone also works) |
+| `greater`, `less`, `greater_equal`, `less_equal` | number, or an ISO date on a date column; on a date-time column a time may follow, with its offset from UTC: `"2025-01-01 10:00:00+01:00"`, or `Z` for UTC | numeric or date comparison; a time without an offset is read in the time zone of the column, or of the session where the column states none; any other bound leaves the rule unevaluated |
+| `min` + `max` | as for `greater` | one inclusive band (either alone also works) |
 | `range` | `[lo, hi]` | inclusive band |
 | `pattern` | regex | value matches (anchor it); a missing value and an empty string never match |
 | `empty` | `true` / `false` | value is / is not missing or blank |

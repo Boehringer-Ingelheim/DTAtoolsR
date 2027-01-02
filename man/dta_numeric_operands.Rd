@@ -18,7 +18,9 @@ available, so \code{x} is not converted twice for the same comparison.}
 A list with the numeric \code{x} and \code{value}. A text bound that is no
 number (on a date or date-time column: no ISO date) raises
 \code{dta_rule_not_applicable}: compared as it is, it would pass or fail every
-row without a word.
+row without a word. So does a \code{Date} or date-time bound on a column that
+holds text or numbers, which would compare its days or seconds with the
+cells.
 }
 \description{
 Returns the column and the bound of a numeric comparison as numbers.

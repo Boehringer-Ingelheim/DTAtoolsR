@@ -1019,21 +1019,27 @@ test_that("OQ-RULE-074 | a nested sequence in a rule is read as the flat list of
   )
 })
 
-test_that("OQ-RULE-075 | a date-time operand written to a file keeps its instant for data in its own time zone, and is a clock time for data in another | REQ-RULE-045", {
+test_that("OQ-RULE-075 | a date-time bound written to a file is one instant in every time zone, and a date-time value of equals, not_equals, in or not_in a clock time | REQ-RULE-041 REQ-RULE-045", {
   zones <- c("UTC", "Europe/Berlin", "America/New_York")
   # 2025-01-01 09:00:00 UTC is 20089 days and 9 hours after 1970-01-01.
   instant <- 20089 * 86400 + 9 * 3600
   session <- Sys.getenv("TZ", unset = NA)
   on.exit(if (is.na(session)) Sys.unsetenv("TZ") else Sys.setenv(TZ = session))
   path <- file.path(qa_tempdir(), "operand.txt")
-  failing <- function(test, file, cells) {
-    specs <- DTAColumnSpecCollection(
-      columns = list(A = DTAColumnSpec(id = "A", type = "R POSIXct"), B = DTAColumnSpec(id = "B", type = "SAS Char")),
+  failing <- function(test, file, cells, streamed = FALSE) {
+    specs <- suppressWarnings(DTAColumnSpecCollection(
+      columns = list(A = DTAColumnSpec(id = "A", type = "SAS DateTime"), B = DTAColumnSpec(id = "B", type = "SAS Char")),
       rules = list(DTARuleFactory("t", "col_condition", condition = list(B = list(equals = "y")), then = list(A = test)))
-    )
+    ))
     if (file == "yaml") write_columns_to_yaml(specs, path) else write_columns_to_json(specs, path)
     back <- suppressWarnings(if (file == "yaml") import_specs_from_yaml(path) else import_specs_from_json(path))
-    ro_rows(rule_check_col_condition(back@rules[[1]], data.frame(A = cells, B = "y"))$message)
+    frame <- data.frame(A = cells, B = "y")
+    if (streamed) {
+      parquet <- file.path(qa_tempdir(), "operand.parquet")
+      arrow::write_parquet(frame, parquet)
+      return(ro_rows(validate_file_stream(back, parquet, verbose = FALSE)$rule_errors[[1]]$message))
+    }
+    ro_rows(rule_check_col_condition(back@rules[[1]], frame)$message)
   }
   # An hour before the operand, the operand, an hour after it.
   around <- instant + c(-3600, 0, 3600)
@@ -1042,12 +1048,24 @@ test_that("OQ-RULE-075 | a date-time operand written to a file keeps its instant
     for (zone in zones) {
       at <- .POSIXct(instant, tz = zone)
       for (file in c("yaml", "json")) {
-        # greater_equal fails the first cell, less and equals two, not_in one.
+        # greater_equal fails the first cell, less the last two, range both ends.
+        for (data_zone in zones) {
+          qa_step(
+            sprintf("%s, session in %s, bound in %s, data in %s", file, session_zone, zone, data_zone),
+            c(greater_equal = 1L, less = 2L, range = 2L),
+            vapply(
+              list(greater_equal = list(greater_equal = at), less = list(less = at), range = list(range = c(at, at + 1800))),
+              failing, integer(1),
+              file = file, cells = .POSIXct(around, tz = data_zone)
+            )
+          )
+        }
+        # LIM-127: equals fails two cells and not_in one, in the operand's zone.
         qa_step(
-          sprintf("%s, session in %s, operand and data in %s", file, session_zone, zone),
-          c(greater_equal = 1L, less = 2L, equals = 2L, not_in = 1L),
+          sprintf("%s, session in %s, value and data in %s", file, session_zone, zone),
+          c(equals = 2L, not_in = 1L),
           vapply(
-            list(greater_equal = list(greater_equal = at), less = list(less = at), equals = list(equals = at), not_in = list(not_in = at)),
+            list(equals = list(equals = at), not_in = list(not_in = at)),
             failing, integer(1),
             file = file, cells = .POSIXct(around, tz = zone)
           )
@@ -1056,12 +1074,28 @@ test_that("OQ-RULE-075 | a date-time operand written to a file keeps its instant
     }
   }
 
-  # LIM-127: 09:00 UTC is 10:00 in Berlin, which UTC data reads as 10:00 UTC:
-  # the cells of 08:00 and 09:00 UTC are below it, where only 08:00 should be.
   berlin <- .POSIXct(instant, tz = "Europe/Berlin")
   qa_step(
-    "a bound of 10:00 in Berlin is 10:00 UTC for data in UTC: two cells fail",
-    2L, failing(list(greater_equal = berlin), "yaml", .POSIXct(around, tz = "UTC"))
+    "a streamed Parquet file gives the same answer across time zones", 1L,
+    failing(list(greater_equal = berlin), "yaml", .POSIXct(around, tz = "America/New_York"), streamed = TRUE)
+  )
+  # Berlin clocks show 02:30 twice on 26 October 2025: at 00:30 and at 01:30 UTC.
+  second <- as.numeric(as.POSIXct("2025-10-26 01:30:00", tz = "UTC"))
+  twice <- .POSIXct(second + c(-3600, 0), tz = "Europe/Berlin")
+  cells <- c(twice[1] - 1, twice)
+  qa_step("the first 02:30 as the bound fails only the second before it", 1L, failing(list(min = twice[1]), "yaml", cells))
+  qa_step("the second 02:30 as the bound fails the first 02:30 too", 2L, failing(list(min = twice[2]), "yaml", cells))
+  # Exact binary fractions, so that no expectation rests on rounding.
+  qa_step(
+    "a bound of a quarter of a second fails the cell an eighth before it", 1L,
+    failing(list(min = berlin + 0.25), "json", .POSIXct(instant + c(0.125, 0.25, 0.375), tz = "UTC"))
+  )
+
+  # LIM-127: 10:00 in Berlin is 09:00 UTC, but UTC data reads the text as 10:00
+  # UTC. not_in so passes the one cell at 09:00 and fails the two at 10:00.
+  qa_step(
+    "a value of 10:00 in Berlin is 10:00 UTC for data in UTC",
+    2L, failing(list(not_in = berlin), "yaml", .POSIXct(around[c(2, 3, 3)], tz = "UTC"))
   )
   # A text cell is compared with the clock time.
   at_nine <- "2025-01-01 09:00:00"
@@ -1070,4 +1104,46 @@ test_that("OQ-RULE-075 | a date-time operand written to a file keeps its instant
     "and accepts the text cell 10:00 beside it",
     1L, failing(list(equals = berlin), "yaml", c(at_nine, "2025-01-01 10:00:00"))
   )
+})
+
+test_that("OQ-RULE-076 | a date bound built in R is not evaluated on a column that holds text or numbers, and is refused on a numeric column | REQ-RULE-041 REQ-SPEC-030", {
+  # DEV-092. 20240101 and 20240101100000 are days a year before the bounds and,
+  # read as numbers, greater than their days and seconds since 1970.
+  day <- as.Date("2025-01-01")
+  time <- as.POSIXct("2025-01-01 10:00:00", tz = "UTC")
+  build <- function(type, clause) {
+    suppressWarnings(DTAColumnSpecCollection(
+      columns = list(A = DTAColumnSpec(id = "A", type = type), B = DTAColumnSpec(id = "B", type = "SAS Char")),
+      rules = list(DTARuleFactory("t", "col_condition", condition = list(B = list(equals = "y")), then = list(A = clause)))
+    ))
+  }
+  cases <- list(
+    list("SAS DateTime", "20240101100000", list(greater_equal = time)),
+    list("SAS DateTime", "20240101100000", list(range = list(time, time + 1))),
+    list("SAS Date", "20240101", list(min = day)),
+    list("SAS Date", "20240101", list(less = day))
+  )
+  for (case in cases) {
+    specs <- build(case[[1]], case[[3]])
+    said <- paste(names(case[[3]]), "on a", case[[1]], "column holding", case[[2]])
+    frame <- data.frame(A = case[[2]], B = "y", stringsAsFactors = FALSE)
+    qa_step(paste(said, "in memory"), "not evaluated", ro_class_of(rule_check_col_condition(specs@rules[[1]], frame)))
+    csv <- file.path(qa_tempdir(), "text.csv")
+    writeLines(c("A,B", paste0(case[[2]], ",y")), csv)
+    errors <- validate_file_stream(specs, csv, verbose = FALSE)$rule_errors
+    qa_check(
+      paste(said, "in a streamed file: reported as not comparable"),
+      length(errors) == 1L &&
+        grepl("holds text, not dates", gsub("[[:space:]]+", " ", cli::ansi_strip(errors[[1]]$message)), fixed = TRUE)
+    )
+    frame$A <- as.numeric(frame$A)
+    qa_step(paste(said, "as a number"), "not evaluated", ro_class_of(rule_check_col_condition(specs@rules[[1]], frame)))
+  }
+  for (clause in list(list(min = day), list(range = list(day, day + 1)), list(range = list(time, time + 1)))) {
+    refused <- tryCatch(build("SAS Num", clause), error = identity)
+    qa_check(
+      paste("on a SAS Num column the specification is refused:", names(clause), class(clause[[1]])[[1]]),
+      inherits(refused, "error") && grepl("needs a numeric bound", conditionMessage(refused), fixed = TRUE)
+    )
+  }
 })
