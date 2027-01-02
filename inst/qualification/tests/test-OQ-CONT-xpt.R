@@ -775,7 +775,7 @@ test_that("OQ-CONT-073 | a version 8 file that states more rows than it holds is
   xp_expect_refused(
     "ten rows of 8 bytes blanked",
     xp_built(list(XP_NUMBER), rep(as.raw(0x20), 80), 8, xp_count("10")),
-    "80 bytes of blanks and no row that holds data follow the OBS header"
+    "No row holds data: 80 bytes of blanks follow the OBS header."
   )
   # Twenty rows of 8 bytes, the last ten blanked, where nothing gives the count.
   half <- c(rep(xp_ibm("1"), 10), rep(as.raw(0x20), 80))
@@ -784,6 +784,10 @@ test_that("OQ-CONT-073 | a version 8 file that states more rows than it holds is
   xp_expect_refused("the same under a count of 0", xp_built(list(XP_NUMBER), half, 8, xp_count("0")), said)
 
   ten <- rep(xp_ibm("1"), 10)
+  # A count that equals the rows with data: none is missing.
+  confirmed <- read(xp_built(list(XP_NUMBER), c(ten, rep(as.raw(0x20), 80)), 8, xp_count("10")))
+  qa_step("ten rows, a blank record and a count of 10: rows read", 10L, confirmed$rows)
+  qa_step("ten rows, a blank record and a count of 10: no warning", 0L, length(confirmed$warnings))
   qa_step("a count equal to the rows: no warning", 0L, length(read(xp_built(list(XP_NUMBER), ten, 8, xp_count("10")))$warnings))
   qa_step("a version 5 file states no count: no warning", 0L, length(read(xp_built(list(XP_NUMBER), ten))$warnings))
 })

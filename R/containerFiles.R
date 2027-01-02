@@ -714,8 +714,8 @@ dta_xpt_split <- function(path, members, dest, chunk = `__DTAtools_container_chu
 # Beside a numeric variable a blank row is no observation (SAS writes a missing
 # number as a period and zero bytes), so there the rows are those up to the last
 # byte that is not a blank. Blanks of less than one 80-byte record after them are
-# padding; more are never padding, whatever row count the file gives or does not
-# give, and are refused. The
+# padding; more are refused, unless a V8 count equals those rows: then no row is
+# missing. The
 # attribute `most`, when set, is the number of rows a reader may return, the
 # blank ones included: the caller drops those. All of it comes from the bytes,
 # because what haven does with blank rows differs between its versions.
@@ -817,16 +817,22 @@ dta_xpt_expected_rows <- function(path, start, end, version) {
     return(structure(rows, stated = unfit))
   }
   blanks <- obs_bytes - filled * row_length
-  if (blanks >= 80) {
+  # A count equal to the rows that hold data says that none is missing.
+  if (blanks >= 80 && !(filled > 0 && isTRUE(stated == filled))) {
     shown <- basename(path)
     blanks_shown <- sprintf("%.0f", blanks)
     held_shown <- sprintf("%.0f", filled)
-    after <- if (filled > 0) "follow the last row that holds data (row {held_shown})" else "and no row that holds data follow the OBS header"
+    what <- if (filled > 0) {
+      "{blanks_shown} bytes of blanks follow the last row that holds data (row {held_shown}); padding is less than 80 bytes."
+    } else {
+      "No row holds data: {blanks_shown} bytes of blanks follow the OBS header."
+    }
     cli::cli_abort(
       c(
         "Cannot read {.file {shown}} as a SAS transport file.",
-        "x" = paste0("{blanks_shown} bytes of blanks ", after, "; padding is less than 80 bytes."),
-        "i" = if (isTRUE(stated > filled)) "The file header states {sprintf('%.0f', stated)} {cli::qty(stated)}row{?s}."
+        "x" = what,
+        "i" = if (isTRUE(stated > filled)) "The file header states {sprintf('%.0f', stated)} {cli::qty(stated)}row{?s}.",
+        "i" = "Part of the file may be missing or overwritten; ask for it to be sent again."
       ),
       class = "dta_xpt_read_error", path = path
     )

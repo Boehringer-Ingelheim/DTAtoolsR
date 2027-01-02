@@ -746,7 +746,7 @@ test_that("blanks of 80 bytes or more in place of stated rows are not padding", 
   expect_match(e, said, fixed = TRUE)
   expect_no_match(e, "header states")
   # Ten numbers, the whole record blanked.
-  said <- "80 bytes of blanks and no row that holds data follow the OBS header"
+  said <- "No row holds data: 80 bytes of blanks follow the OBS header."
   expect_match(xb_refusal(xb_file(xb_number, rep(as.raw(0x20), 80), 8, xb_count("10"))), said, fixed = TRUE)
   # A count that does not fit changes nothing about that.
   expect_match(xb_refusal(xb_file(xb_number, rep(as.raw(0x20), 80), 8, xb_count("12"))), said, fixed = TRUE)
@@ -761,6 +761,24 @@ test_that("80 bytes of blanks are refused also where nothing gives the row count
   expect_match(xb_refusal(xb_file(xb_number, obs, 8, xb_count("????"))), said, fixed = TRUE)
   # A count of 0 over intact data is read as before.
   expect_identical(xb_read(xb_file(xb_number, rep(xb_ibm("1"), 10), 8, xb_count("0")))$N, rep(1, 10))
+})
+
+test_that("a count equal to the rows with data is read however many blanks follow", {
+  obs <- c(rep(xb_ibm("1"), 10), rep(as.raw(0x20), 80))
+  expect_no_warning(t <- xb_read(xb_file(xb_number, obs, 8, xb_count("10"))))
+  expect_identical(t$N, rep(1, 10))
+  # Rows of 100 bytes, 7 with data and 3 blank, under a count of 7.
+  vars <- list(xb_number[[1]], list(name = "T", type = 2, length = 92, format = "", width = 0))
+  obs100 <- c(rep(c(xb_ibm("1"), xb_text("a", 92)), 7), rep(as.raw(0x20), 300))
+  expect_no_warning(t <- xb_read(xb_file(vars, obs100, 8, xb_count("7"))))
+  expect_identical(t$N, rep(1, 7))
+  # A count below the rows with data is no confirmation, and is not named.
+  e <- xb_refusal(xb_file(xb_number, obs, 8, xb_count("3")))
+  expect_match(e, "80 bytes of blanks follow the last row that holds data (row 10)", fixed = TRUE)
+  expect_no_match(e, "header states")
+  # 79 bytes of padding, the most there can be: one row of 81 bytes in 160.
+  wide <- list(xb_number[[1]], list(name = "T", type = 2, length = 73, format = "", width = 0))
+  expect_identical(xb_read(xb_file(wide, c(xb_ibm("1"), xb_text("a", 73))))$N, 1)
 })
 
 test_that("an overcount in a file of character variables stays the number of rows", {

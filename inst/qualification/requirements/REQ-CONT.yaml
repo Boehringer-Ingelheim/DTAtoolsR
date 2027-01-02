@@ -401,7 +401,9 @@ requirements:
       the same class. In a member with a numeric variable, 80 bytes or more of
       blanks after the last row that holds data shall be refused with class
       dta_xpt_read_error, whether or not the header or the layout gives a number
-      of rows and whatever the reading library returns.
+      of rows and whatever the reading library returns, except where a version 8
+      count equals the number of rows that hold data, one or more: those rows
+      shall be read, without a warning.
     risk: high
     category: integrity
     covers: [DTAFileXPT, read_file, load_delivery]
@@ -431,7 +433,8 @@ requirements:
       blanks that fill the last 80-byte record shall not be read as rows, nor,
       in a file of character variables with rows shorter than 80 bytes and no
       believed count, further records of blanks. In a member with a numeric
-      variable, such further records are refused (REQ-CONT-018).
+      variable, such further records are refused unless a version 8 count equals
+      the rows that hold data (REQ-CONT-018).
     risk: high
     category: integrity
     covers: [DTAFileXPT, read_file, load_delivery]

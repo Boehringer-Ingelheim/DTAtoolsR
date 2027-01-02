@@ -497,7 +497,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   claimed that such cuts are refused.
 - A version 5 or 8 transport file with a numeric variable in which 80 bytes or
   more of blanks follow the last row that holds data is refused with every
-  version of haven, whether or not its header or layout gives a row count.
+  version of haven, whether or not its header or layout gives a row count,
+  unless a version 8 count equals the rows that hold data.
   Where rows are shorter than 80 bytes and the file gives no count (version 5,
   or a count of 0 or a placeholder), the blanked rows vanished without a
   message. With haven 2.6.0, blank rows of 80 bytes or longer were read as rows
