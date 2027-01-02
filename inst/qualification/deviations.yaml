@@ -1814,11 +1814,17 @@ limitations:
       record and a row both end (or the bytes left of the last row are all
       blank), reads as a library with fewer members or rows; a gzip stream that
       ends early at such a point does the same. A version 8 file cut there does
-      so too, without a message, although its header announces more rows than it
-      holds: the count is ignored, because the LOC2XPT macro SAS publishes
-      counts observations marked for deletion, which it does not write, so a
-      sound file whose rows fill whole 80-byte records can announce too many.
-      Every other cut is refused, and no
+      so too. It is read, with a warning that names the number of rows its
+      header states and the number read, and is not refused: the LOC2XPT macro
+      SAS publishes counts observations marked for deletion, which it does not
+      write, so a sound file whose rows fill whole 80-byte records can state too
+      many. Where rows are shorter than 80 bytes, a count above the rows stored
+      can still fit the blanks filling the last record. In a file of character
+      variables only it is then taken as the number of rows, without a warning;
+      in a file with a numeric variable, blanks of less than one 80-byte record
+      are padding, so the rows before them are read, with the warning, and
+      longer runs of blanks in place of rows the header or the layout gives are
+      refused. Every other cut is refused, and no
       cut gives a member more rows than it has. Compare the number of rows read
       with the number the sender states.
 
