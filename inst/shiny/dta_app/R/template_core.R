@@ -48,7 +48,7 @@ read_dta_creation_template <- function(template_path) {
     if (is.null(template_path) || !nzchar(template_path) || !file.exists(template_path)) {
       stop("Template file not found.")
     }
-    def <- yaml::read_yaml(template_path)
+    def <- dta_template_read_yaml(template_path)
     if (!is.list(def)) stop("Template YAML must be a mapping/object.")
     kind <- as.character(def$kind %||% "")
     if (!identical(kind, "dta_creation_template")) {
@@ -100,6 +100,7 @@ read_dta_creation_template <- function(template_path) {
     # `options:` and `datasets:` before resolve_template_inheritance() ever saw
     # the definition, which is why those two sections behaved unlike `base:`.
     def$id <- as.character(def$id %||% tools::file_path_sans_ext(basename(template_path)))
+    dta_template_check_options(def)
     def
   })
 }
@@ -116,11 +117,67 @@ dta_template_finalize_def <- function(def) {
   if (length(def$datasets %||% list()) == 0 && is.null(def$variants) && !isTRUE(def$abstract)) {
     cli::cli_abort("Template must define at least one dataset in datasets or base.datasets.")
   }
-  def$label <- as.character(def$label %||% def$id %||% "")
-  def$description <- as.character(def$description %||% "")
+  def$label <- dta_values_as_text(def$label %||% def$id %||% "")
+  def$description <- dta_values_as_text(def$description %||% "")
   def$datasets <- def$datasets %||% list()
   def$options <- def$options %||% list()
   def
+}
+
+# What is wrong with the shape of the options a template file writes: one
+# sentence per option that is no mapping, or whose `id` or `target` is there but
+# is not one text. A missing or empty id is not judged here: that option is
+# dropped, and validate_template() reports it (entry_id_missing).
+#
+# `target: ~` is an instruction in a template that inherits the option, and in a
+# variant choice: it takes the inherited target away. Elsewhere it is an option
+# that writes nothing.
+dta_template_option_problems <- function(def) {
+  inherits <- length(def[["extends"]]) > 0 || length(def[["mixins"]]) > 0
+  one_text <- function(x) is.character(x) && length(x) == 1L && !is.na(x)
+  judge <- function(spec, where, may_unset) {
+    verbs <- dta_template_is_mapping(spec) && any(names(spec) %in% dta_template_collection_verbs)
+    if (length(spec) > 0 && !verbs && (!is.list(spec) || dta_template_is_mapping(spec))) {
+      return(sprintf("The `options:`%s are not a list of options, each with an `id`.", where))
+    }
+    entries <- if (verbs) {
+      c(dta_template_verb_entries(spec[["add"]]), dta_template_verb_entries(spec[["modify"]]))
+    } else {
+      spec
+    }
+    unlist(lapply(seq_along(entries), function(i) {
+      opt <- entries[[i]]
+      if (!dta_template_is_mapping(opt)) {
+        return(sprintf("The option at position %d%s is not a mapping with an `id`.", i, where))
+      }
+      id <- opt[["id"]]
+      name <- if (one_text(id) && nzchar(id)) sprintf("Option '%s'%s", id, where) else sprintf("The option at position %d%s", i, where)
+      target <- opt[["target"]]
+      c(
+        if (length(id) > 0 && !one_text(id)) {
+          sprintf("%s has an `id` that is not one text. Write one name, and quote a number or a word YAML reads as yes/no, such as n: id: \"n\".", name)
+        },
+        if ("target" %in% names(opt) && !(is.null(target) && may_unset) && !(one_text(target) && nzchar(target))) {
+          sprintf("%s has a `target` that is not one text. Write one path, such as metadata.title; `effects_all:` writes several.", name)
+        }
+      )
+    }))
+  }
+  choices <- if (is.list(def[["variants"]])) def[["variants"]][["choices"]]
+  c(
+    judge(def[["options"]], "", inherits),
+    unlist(lapply(seq_along(choices), function(i) {
+      if (is.list(choices[[i]])) judge(choices[[i]][["options"]], sprintf(" of variant choice %d", i), TRUE)
+    }))
+  )
+}
+
+dta_template_check_options <- function(def) {
+  problems <- dta_template_option_problems(def)
+  if (length(problems) > 0) {
+    cli::cli_abort("{problems}", class = "dta_template_option_invalid")
+  }
+  invisible(NULL)
 }
 
 # A structural choice is deliberately separate from editable metadata options.
@@ -237,6 +294,26 @@ dta_template_yaml_handlers <- function() {
     "float#fix" = as.character,
     "float#exp" = as.character
   )
+}
+
+# Read a template or party profile whose numbers are needed as numbers.
+#
+# Plain yaml::read_yaml() reads a whole number outside R's integer range, and a
+# number written with a comma, as a missing value, and only a coercion warning
+# says so: an unquoted phone number became NA in the document. Here such a whole
+# number is a double. One a double cannot hold, and anything else YAML reads as
+# missing, stays the text that was written. Every other value is the one
+# yaml::read_yaml() gives.
+dta_template_read_yaml <- function(path) {
+  number <- function(text) {
+    value <- suppressWarnings(yaml::yaml.load(text))
+    if (!is.na(value)) {
+      return(value)
+    }
+    if (grepl("^[+-]?[1-9][0-9]*$", text) && abs(as.numeric(text)) < 2^53) as.numeric(text) else text
+  }
+  tags <- c("int", "int#oct", "int#hex", "float#fix", "float#exp")
+  yaml::read_yaml(path, handlers = stats::setNames(rep(list(number), length(tags)), tags))
 }
 
 # Read a YAML file without signalling anything.
@@ -477,21 +554,27 @@ dta_template_choices <- function(opt) {
   stats::setNames(vals[ok], labs[ok])
 }
 
+# A declared value as the one text a control shows: several are listed.
+dta_template_shown_text <- function(x) {
+  paste(dta_values_as_text(x), collapse = ", ")
+}
+
 # A control and a picker row hold text. The value the template declares under
 # that text -- a choice's, or the option's default -- with its own type, or
-# `value` itself for a text the template does not declare.
+# `value` itself for a text the template does not declare. A default that lists
+# several values comes back whole while its text is unchanged.
 dta_template_typed_value <- function(opt, value, base_metadata = NULL) {
   if (!is.character(value) || length(value) != 1L || is.na(value) || !nzchar(value)) {
     return(value)
   }
   declared <- lapply(unname(as.list(opt$choices)), function(x) if (is.list(x)) x[["value"]] else x)
-  declared <- c(declared, list(dta_template_default(opt, base_metadata)))
   for (x in declared) {
     if (is.atomic(x) && length(x) == 1L && !is.na(x) && identical(dta_values_as_text(x), value)) {
       return(x)
     }
   }
-  value
+  default <- dta_template_default(opt, base_metadata)
+  if (length(default) > 0 && identical(dta_template_shown_text(default), value)) default else value
 }
 
 # Is `target:` written? `effects:` takes its place unless every path it writes
@@ -553,11 +636,12 @@ dta_template_option_path <- function(opt) {
 # path in `base.metadata`, so a template states each value once instead of
 # duplicating it between `base` and the option -- a duplication nothing enforced
 # and which the option silently won whenever the two drifted apart.
-# `base_metadata` is optional so existing callers keep working.
+# `base_metadata` is optional so existing callers keep working. Several values
+# are returned whole: what takes one value refuses them.
 dta_template_default <- function(opt, base_metadata = NULL) {
   d <- opt$default
-  if (!is.null(d) && length(d) > 0) {
-    return(d[[1]])
+  if (length(d) > 0) {
+    return(if (length(d) > 1L) d else d[[1]])
   }
   if (is.null(base_metadata) || length(base_metadata) == 0) {
     return(NULL)
@@ -567,7 +651,7 @@ dta_template_default <- function(opt, base_metadata = NULL) {
     return(NULL)
   }
   v <- list_get_path(base_metadata, keys[-1])
-  if (is.null(v) || length(v) == 0) NULL else v[[1]]
+  if (length(v) == 0) NULL else if (length(v) > 1L) v else v[[1]]
 }
 
 # Should a choice-like option allow custom user entries?
@@ -779,7 +863,7 @@ dta_template_check_required <- function(dta, template_def) {
 dta_template_non_text_keys <- function() {
   c(
     "date", "test_upload", "blinded_transfer", "signature", "reviewer", "backup",
-    "pattern", "min_number_of_files", "max_number_of_files", "has_header"
+    "pattern", "number_of_files", "min_number_of_files", "max_number_of_files", "has_header"
   )
 }
 
@@ -1152,10 +1236,18 @@ apply_template_expressions <- function(dta, study_fallback = NULL) {
 # One inline dataset body, tokens and bindings already resolved, as a dataset. It
 # goes through YAML text so that it is read, and checked, as a dataset file is.
 dta_template_inline_dataset <- function(ref) {
+  dta_template_check_counts(ref)
   tf <- tempfile(fileext = ".yaml")
   on.exit(unlink(tf), add = TRUE)
   writeLines(dta_as_yaml(ref), tf, useBytes = TRUE)
   DTAtools::read_dataset_from_yaml(tf)
+}
+
+dta_template_abort_several <- function(option, path, why) {
+  cli::cli_abort(
+    c("Option {.val {option}} gives several values to {.field {path}}, which does not take them.", i = "{why}"),
+    class = "dta_template_several_values"
+  )
 }
 
 # Build a new DTA object from a creation template + selected option values.
@@ -1390,18 +1482,27 @@ create_dta_from_template <- function(template_def, template_path, selections = l
               dataset_effects[[length(dataset_effects) + 1L]] <- list(path = p, unanswered = TRUE)
               next
             }
-            # Only the first value of a `default:` is selected.
-            if (!to_dataset && length(opt$default) > 1L && p != "metadata.authorized_for_corrections") {
-              cli::cli_abort("Option {.val {oid}} has several values in {.field default}, but {.field {p}} holds one.")
-            }
             val <- chosen
+          }
+          # Several values for a field that takes one. The document classes
+          # refuse them for a text field, and take them for these.
+          if (length(val) > 1L && sub(".*[.]", "", p) %in% dta_template_non_text_keys()) {
+            dta_template_abort_several(oid, p, "It takes one value.")
           }
           if (to_dataset) {
             # Built with list(), so that a NULL value ("remove this field")
             # stays an element of the operation.
             dataset_effects[[length(dataset_effects) + 1L]] <- list(path = p, value = val)
           } else {
-            dta <- apply_template_metadata_path(dta, p, val)
+            dta <- tryCatch(
+              apply_template_metadata_path(dta, p, val),
+              error = function(e) {
+                if (length(val) > 1L && is.null(names(val)) && !any(vapply(val, is.list, logical(1)))) {
+                  dta_template_abort_several(oid, p, conditionMessage(e))
+                }
+                stop(e)
+              }
+            )
           }
         }
       }

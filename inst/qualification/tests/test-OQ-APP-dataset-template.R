@@ -94,3 +94,35 @@ test_that("OQ-APP-114 | a creation template's choices and numeric text defaults 
     qa_step("the effect of a decimal choice is applied", "TWO", created$value@metadata@header)
   })
 })
+
+test_that("OQ-APP-115 | a large unquoted number and a default with several values reach the document as written | REQ-TMPL-089 REQ-TMPL-090 | tags: white-box", {
+  qapp_skip_unless_app_installed()
+  root <- qa_tempdir()
+  dir.create(file.path(root, "templates"))
+  path <- file.path(root, "templates", "numbers.dta-template.yaml")
+  build <- function(phone, option) {
+    writeLines(c(
+      "kind: dta_creation_template", "id: numbers", "version: \"1.0\"",
+      "base:", "  metadata:", "    title: T", sprintf("    supplier: {contacts: [{name: J, phone: %s}]}", phone),
+      "datasets: [{id: d, type: tabular, files: {filename: d.csv, type: csv}, columns: [{id: A, type: SAS Char}]}]",
+      "options:", sprintf("  - {id: o, type: text, default: [Ann, Bob], target: %s}", option)
+    ), path)
+    read <- qapp_fn("read_dta_creation_template")(path)
+    qapp_fn("create_dta_from_template")(read$value, path)
+  }
+  several <- "metadata.authorized_for_corrections"
+  for (number in c("2147483648", "4915112345678", "-4915112345678", "9007199254740993", "12345678901234567890")) {
+    created <- build(number, several)
+    qa_step(paste("the document holds", number), number, created$value@metadata@supplier$contacts[[1]]$phone)
+  }
+  qa_step("both values of the default are written", c("Ann", "Bob"), created$value@metadata@authorized_for_corrections)
+  qa_check("a field that takes one value refuses them", isFALSE(build("\"1\"", "metadata.title")$ok))
+
+  party <- file.path(root, "p.dta-party.yaml")
+  writeLines(c(
+    "kind: dta_party_profile", "id: p", "version: \"1.0\"", "role: supplier", "contacts: [{name: J, phone: 4915112345678}]"
+  ), party)
+  profile <- qapp_fn("read_party_profile")(party)$value
+  dta <- qapp_fn("apply_party_profile")(DTA(datasets = list()), "metadata.supplier", profile)
+  qa_step("and so does the number of a party profile", "4915112345678", dta@metadata@supplier$contacts[[1]]$phone)
+})

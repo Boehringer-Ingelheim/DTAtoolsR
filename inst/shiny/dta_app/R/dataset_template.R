@@ -65,7 +65,7 @@ read_dataset_template <- function(path) {
     if (is.null(path) || !nzchar(path) || !file.exists(path)) {
       stop("Dataset template file not found.")
     }
-    def <- yaml::read_yaml(path)
+    def <- dta_template_read_yaml(path)
     if (!is.list(def)) stop("Dataset template YAML must be a mapping/object.")
 
     kind <- as.character(def$kind %||% "")
@@ -121,11 +121,12 @@ read_dataset_template <- function(path) {
     } else {
       dta_template_version_string(def$version, what = id)
     }
-    def$label <- as.character(def$label %||% def$id)
-    def$description <- as.character(def$description %||% "")
+    def$label <- dta_values_as_text(def$label %||% def$id)
+    def$description <- dta_values_as_text(def$description %||% "")
     def$options <- def$options %||% list()
+    dta_template_check_options(def)
 
-    # `date` is the same story as `version`: yaml::read_yaml() parses an
+    # `date` is the same story as `version`: the YAML reader parses an
     # unquoted 2024-12-17 as a Date, but the dataset's own template_date
     # property is a plain character, and formatting HERE means every later
     # consumer (build_dataset_from_template(), a UI label) can treat
@@ -338,6 +339,43 @@ apply_dataset_template_path <- function(ds, path, value) {
   # plain nested set is exactly right -- list_set_path() already handles an
   # arbitrarily deep key chain.
   list_set_path(ds, parts, value)
+}
+
+# The lengths and counts of a plain dataset that are no R integer, one sentence
+# each. The classes hold them as doubles, so without this a length such as
+# 4915112345678, most likely a slip, would pass unseen.
+dta_template_count_problems <- function(ds) {
+  entries <- function(x) if (dta_template_is_mapping(x)) list(x) else Filter(is.list, as.list(x))
+  found <- list()
+  for (key in c("columns", "row_labels")) {
+    for (col in entries(ds[[key]])) {
+      found[[paste0(key, ".", paste(col[["id"]], collapse = " "), ".length")]] <- col[["length"]]
+    }
+  }
+  for (file in entries(ds[["files"]])) {
+    for (key in c("number_of_files", "min_number_of_files", "max_number_of_files")) {
+      if (!is.null(file[[key]])) found[[paste0("files.", key)]] <- c(found[[paste0("files.", key)]], file[[key]])
+    }
+  }
+  for (path in c("matrix.columns.count", "matrix.rows.count", "matrix.cells.length")) {
+    found[[path]] <- list_get_path(ds, strsplit(path, ".", fixed = TRUE)[[1]])
+  }
+  large <- vapply(found, function(x) {
+    # One that no double holds exactly is the text that was written.
+    any(suppressWarnings(as.numeric(unlist(x))) > .Machine$integer.max, na.rm = TRUE)
+  }, logical(1))
+  sprintf(
+    "%s is %s, but a length or a count is a whole number of at most 2147483647.",
+    names(found)[large], vapply(found[large], dta_template_shown_text, character(1))
+  )
+}
+
+dta_template_check_counts <- function(ds) {
+  problems <- dta_template_count_problems(ds)
+  if (length(problems) > 0) {
+    cli::cli_abort("{problems}", class = "dta_template_count_invalid")
+  }
+  invisible(NULL)
 }
 
 # The keys a `datasets:` entry that refers to a dataset template or a file may
@@ -600,8 +638,7 @@ apply_dataset_patch <- function(ds, patch) {
 # have no `base.metadata` equivalent to inherit from, so the second argument
 # is always NULL here) -- this just applies that, per option, across a whole
 # template rather than reimplementing option-default resolution a second
-# time. A `default:` that lists several values is taken whole: nobody is asked
-# for a dataset template's option, so there is no one-value box to fill.
+# time. A `default:` that lists several values is taken whole.
 dataset_template_selection_values <- function(def, selections = list()) {
   opts <- def$options %||% list()
   vals <- list()
@@ -610,8 +647,6 @@ dataset_template_selection_values <- function(def, selections = list()) {
     if (!nzchar(oid)) next
     vals[[oid]] <- if (!is.null(selections[[oid]])) {
       selections[[oid]]
-    } else if (length(opt[["default"]]) > 1L) {
-      opt[["default"]]
     } else {
       dta_template_default(opt, NULL)
     }

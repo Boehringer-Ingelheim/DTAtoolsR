@@ -632,6 +632,20 @@
     return(.dta_template_bind_rows(rows))
   }
 
+  # An option whose id or target is a list or a number cannot be judged further,
+  # and no template holding one is read by the app. Asked of the values as YAML
+  # types them, which `def` no longer shows.
+  if (kind %in% c("dta_creation_template", "dta_dataset_template")) {
+    typed <- tryCatch(suppressWarnings(.dta_template_engine_get("dta_template_read_yaml")(path)), error = function(e) def)
+    problems <- .dta_template_engine_get("dta_template_option_problems")(typed)
+    for (problem in problems) {
+      add(kind, id, version, "error", "option_invalid", problem)
+    }
+    if (length(problems) > 0) {
+      return(.dta_template_bind_rows(rows))
+    }
+  }
+
   # A ${...} token the engine does not know is never substituted: it reaches
   # the document as literal text, and in a filename pattern it makes the
   # pattern match nothing. A misspelt ${studyid} is the case this catches.
@@ -726,7 +740,18 @@
       path, "dta_party_profile", id, version, "error", "party_profile_invalid", read$error
     )))
   }
-  rows
+  # The values as the file has them: the reader drops a malformed contact, which
+  # would shift the positions named here.
+  typed <- tryCatch(suppressWarnings(.dta_template_engine_get("dta_template_read_yaml")(path)), error = function(e) NULL)
+  found <- if (is.list(typed)) {
+    c(
+      .dta_template_judge_unquoted(typed[["affiliation"]], "affiliation"),
+      .dta_template_judge_unquoted(typed[["contacts"]], "contacts")
+    )
+  }
+  c(rows, lapply(unname(found), function(f) {
+    .dta_template_row(path, "dta_party_profile", id, version, f[[1]], f[[2]], f[[3]])
+  }))
 }
 
 # Every structural + dry-run-build check specific to a creation template.
@@ -1183,10 +1208,44 @@
   )
 }
 
-# An unquoted value a creation template writes into a text key can be changed
-# (1.10 reads as 1.1, 0123 as 83, No as FALSE): each path where the template has
-# one, as c(severity, code, message). For a version and the study identity that
-# is any number or yes/no, for another text key a yes/no or a decimal.
+# An unquoted value written into a text key can be changed (1.10 reads as 1.1,
+# 0123 as 83, No as FALSE): each path at or below `path` where `value` has one,
+# as c(severity, code, message) named by the path. For a version and the study
+# identity that is any number or yes/no, for another text key a yes/no or a
+# number that is no R integer. `listed`: the value is one the option offers or a
+# boolean option's own, so only the version and the study identity judge it.
+.dta_template_judge_unquoted <- function(value, path, key = sub(".*\\.", "", path), listed = FALSE) {
+  if (is.list(value)) {
+    keys <- names(value) %||% rep(key, length(value))
+    at <- names(value) %||% seq_along(value)
+    return(unlist(lapply(seq_along(value), function(i) {
+      .dta_template_judge_unquoted(value[[i]], paste0(path, ".", at[[i]]), keys[[i]], listed)
+    }), recursive = FALSE))
+  }
+  code <- if (grepl("^metadata\\.study($|\\.)", path)) {
+    "study_unquoted"
+  } else if (grepl("^metadata\\.(version$|version_history\\..*version$)", path)) {
+    "version_unquoted"
+  } else {
+    "text_unquoted"
+  }
+  changed <- if (code != "text_unquoted") {
+    is.numeric(value) || is.logical(value)
+  } else {
+    !listed && !key %in% .dta_template_engine_get("dta_template_non_text_keys")() &&
+      (is.logical(value) || is.double(value)) && !inherits(value, "Date")
+  }
+  if (!changed) {
+    return(list())
+  }
+  stats::setNames(list(c("error", code, sprintf(
+    "%s is given a number or yes/no that is not quoted in the YAML, so what is written can differ from what was typed (1.10 reads as 1.1, 0123 as 83, No as FALSE). Quote it.",
+    path
+  ))), path)
+}
+
+# Every such value a creation template can write into the metadata or a
+# dataset's files, each path once.
 .dta_template_unquoted_values <- function(def) {
   # Every list(path, value) an `effects:` block writes, however it is keyed.
   pairs <- function(x) {
@@ -1200,38 +1259,8 @@
       do.call(c, unname(lapply(x, pairs)))
     }
   }
-  non_text <- .dta_template_engine_get("dta_template_non_text_keys")()
-  found <- list()
-  # `listed`: the value is one the option offers or a boolean option's own, so
-  # only the version and the study identity judge it.
-  judge <- function(value, path, key, listed) {
-    if (is.list(value)) {
-      keys <- names(value) %||% rep(key, length(value))
-      at <- names(value) %||% seq_along(value)
-      for (i in seq_along(value)) judge(value[[i]], paste0(path, ".", at[[i]]), keys[[i]], listed)
-      return(invisible())
-    }
-    code <- if (grepl("^metadata\\.study($|\\.)", path)) {
-      "study_unquoted"
-    } else if (grepl("^metadata\\.(version$|version_history\\..*version$)", path)) {
-      "version_unquoted"
-    } else {
-      "text_unquoted"
-    }
-    changed <- if (code != "text_unquoted") {
-      is.numeric(value) || is.logical(value)
-    } else {
-      !listed && !key %in% non_text && (is.logical(value) || is.double(value))
-    }
-    if (changed) {
-      found[[path]] <<- c("error", code, sprintf(
-        "%s is given a number or yes/no that is not quoted in the YAML, so what is written can differ from what was typed (1.10 reads as 1.1, 0123 as 83, No as FALSE). Quote it.",
-        path
-      ))
-    }
-  }
   base <- def[["base"]][["metadata"]]
-  for (field in names(base)) judge(base[[field]], paste0("metadata.", field), field, FALSE)
+  found <- if (length(base) > 0) .dta_template_judge_unquoted(base, "metadata")
   for (opt in def[["options"]] %||% list()) {
     own <- if (.dta_template_engine_get("dta_template_target_applies")(opt)) {
       list(list(opt[["target"]], "__selection__"))
@@ -1246,11 +1275,14 @@
         offered <- lapply(unname(as.list(opt[["choices"]])), function(x) if (is.list(x)) x[["value"]] else x)
         listed <- identical(tolower(as.character(opt[["type"]] %||% "")), "boolean") ||
           any(vapply(offered, identical, logical(1), value))
+        # A decimal that is offered can be picked; a small whole number is
+        # written as it stands.
+        for (x in Filter(is.double, offered)) found <- c(found, .dta_template_judge_unquoted(x, path, listed = TRUE))
       }
-      judge(value, path, sub(".*\\.", "", path), listed)
+      found <- c(found, .dta_template_judge_unquoted(value, path, listed = listed))
     }
   }
-  unname(found)
+  unname(found[!duplicated(names(found))])
 }
 
 # One dry-run build of a resolved creation definition with `selections`, and
@@ -1769,6 +1801,13 @@
   if (!is.null(identity)) {
     add("error", identity$code, identity$message)
   }
+  plain <- tryCatch(suppressWarnings(.dta_template_engine_get("dta_template_read_yaml")(path)), error = function(e) NULL)
+  plain_ds <- plain[["dataset"]]
+  if (is.list(plain_ds)) {
+    for (problem in .dta_template_engine_get("dta_template_count_problems")(plain_ds)) {
+      add("error", "dataset_field_invalid", problem)
+    }
+  }
   # A "warning", not an "error": a creation template's patch may still supply
   # the file, so a body without one is not by itself unusable.
   if (length(dta_lint_file_entries(ds_body[["files"]])) == 0L) {
@@ -1787,15 +1826,12 @@
   # `values_from` is dropped (the template engine resolves it elsewhere); any
   # other key the constructor does not take is a column_spec_invalid finding.
   #
-  # The columns are read with plain yaml::read_yaml(), as the app's own
-  # read_dataset_template() does: `def` was parsed with the version-preserving
-  # handlers that turn every integer into text, so `length: 5` would arrive as
+  # The columns are read as the app's own read_dataset_template() reads them:
+  # `def` was parsed with the version-preserving handlers that turn every integer into text, so `length: 5` would arrive as
   # "5" and be rejected for a reason the app never sees.
   #
   # Columns and rules go through lint_dta() together, so a rule naming an
   # undeclared column is caught here too.
-  plain <- tryCatch(yaml::read_yaml(path), error = function(e) NULL)
-  plain_ds <- plain[["dataset"]]
   # Study tokens resolved to the dry-run stand-ins first, as a creation would
   # resolve them: `values: ${study.id}` under `format: SAS $9.` is eleven
   # characters of token, not the id it stands for, and would be judged too long.
@@ -2312,7 +2348,8 @@
 #' for a dataset template alike: an import's `as:` renames a dataset but
 #' cannot stand in for a missing id) or with a list
 #' where its `id`, `name` or `description` should be (code
-#' `"dataset_field_invalid"`; a dataset with `name:` but no `id:` has no id,
+#' `"dataset_field_invalid"`, which also reports a length or a count above
+#' 2147483647 in a dataset template; a dataset with `name:` but no `id:` has no id,
 #' since `name` is only its label), a scanned
 #' directory with no template files in it at all, a template kept below the
 #' scanned directory's folder layout, and (as a final, comprehensive check)
@@ -2357,7 +2394,10 @@
 #' `values_from_invalid`, `values_from_terms_invalid`, `dataset_missing`,
 #' `dataset_id_missing`, `dataset_field_invalid`, `entry_id_missing` (an option,
 #' a party slot or a vocabulary slot without an `id`, which is dropped when the
-#' template is used), `column_spec_invalid` (a
+#' template is used), `option_invalid` (an option of a creation or dataset
+#' template that is not a mapping, or whose `id` or `target` is not one text:
+#' a list, a number, a yes/no, an empty `target:`; nothing else in that file is
+#' judged then), `column_spec_invalid` (a
 #' column of a dataset template that `DTAColumnSpec()` rejects, such as an
 #' example longer than its declared length), `vocabulary_invalid`,
 #' `vocabulary_extends_failed` (an inheritance cycle or a chain that is too long,
@@ -2374,11 +2414,14 @@
 #' dataset template does not have),
 #' `study_unquoted` (a number or yes/no that is not quoted reaches the study
 #' identity of a creation template's document; `version_unquoted` is reported the
-#' same way for the version of the document and of its `version_history`),
-#' `text_unquoted` (a yes/no or a decimal that is not quoted, from
-#' `base.metadata`, a `default:` or an `effects:` value, reaches another text
-#' field or a file entry; a listed choice and a `type: boolean` option are left
-#' out; a whole number is taken as its text, so quote one such as `0123`),
+#' same way for the version of the document and of its `version_history`; of the
+#' `choices:` of an option both report a decimal such as `1.10` only),
+#' `text_unquoted` (a yes/no, a decimal or a whole number outside -2147483647 to
+#' 2147483647, such as a phone number, that is not quoted, from
+#' `base.metadata`, a `default:`, an `effects:` value or the `affiliation` and
+#' `contacts` of a party profile, reaches another text field or a file entry; a
+#' listed choice and a `type: boolean` option are left out; any other whole
+#' number is taken as its text, so quote one such as `0123`),
 #' `variant_invalid`, `prior_versions_invalid` (a malformed entry in a
 #' creation template's hand-written `prior_versions:`), `mixin_invalid` (a
 #' malformed `mixins:` value, or a named template that is not a valid mixin),

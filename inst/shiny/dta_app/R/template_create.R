@@ -52,8 +52,9 @@
 # the path below it: the picker shows this to people who cannot see the server.
 template_read_error <- function(row, error) {
   path <- row$path[[1]]
+  # validate_template() looks references up in one directory, without a source.
   sprintf(
-    "%s: %s/%s could not be read: %s", row$source_name[[1]],
+    "%s%s/%s could not be read: %s", if (is.null(row$source_name)) "" else paste0(row$source_name[[1]], ": "),
     basename(dirname(path)), basename(path),
     gsub(path, basename(path), error, fixed = TRUE)
   )
@@ -264,6 +265,7 @@ build_template_datasets <- function(def, index, selections, source_label = NULL,
       ds_plain <- apply_vocabulary_slot_overrides(built$value$dataset, vocab_overrides)
       ds_plain <- apply_dataset_files_effects(ds_plain, dataset_effects)
       ds_plain <- resolve_dataset_tokens(ds_plain, token_env, ds_plain$id)
+      dta_template_check_counts(ds_plain)
       ds <- DTAtools::dta_dataset_from_list(ds_plain)
       built_names <- c(built_names, as.character(ds_plain$id %||% ""))
       provenance[[length(provenance) + 1L]] <- built$value$provenance
