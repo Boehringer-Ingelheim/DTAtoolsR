@@ -35,7 +35,7 @@ areas:
     min_tests: 67
   - area: CONT
     title: Container deliveries (zip archives, SAS transport libraries)
-    min_tests: 70
+    min_tests: 71
   - area: MATRIX
     title: Matrix datasets (type matrix)
     min_tests: 59
