@@ -684,11 +684,15 @@ test_that("OQ-CONT-071 | a transport file with zero bytes in its text, or a rest
 test_that("OQ-CONT-072 | numeric zeros and blank padding are read, and zero bytes past the rows a version 8 header announces are refused | REQ-CONT-036", {
   # The number 0 is stored as eight zero bytes; 24000 is 0x5DC0.
   obs <- c(xp_row("S1", "1"), xp_row("", ""), xp_row("S3", "5DC0"))
-  for (extra in c(0, 800)) {
-    t <- xp_read(xp_built(XP_ID_N, c(obs, rep(as.raw(0x20), extra))))
-    qa_step(sprintf("%d blanks appended: the identifiers", extra), c("S1", NA, "S3"), t$ID)
-    qa_step(sprintf("%d blanks appended: the numbers, the zero included", extra), c(1, 0, 24000), t$N, tolerance = 0)
-  }
+  t <- xp_read(xp_built(XP_ID_N, obs))
+  qa_step("the identifiers", c("S1", NA, "S3"), t$ID)
+  qa_step("the numbers, the zero included", c(1, 0, 24000), t$N, tolerance = 0)
+  # 36 bytes of rows and 800 blanks, filled up to 880.
+  xp_expect_refused(
+    "800 blanks appended",
+    xp_built(XP_ID_N, c(obs, rep(as.raw(0x20), 800))),
+    "844 bytes of blanks follow the last row that holds data (row 3)"
+  )
 
   # Ten numbers fill one record of 80 bytes.
   ones <- rep(xp_ibm("1"), 10)
@@ -761,20 +765,29 @@ test_that("OQ-CONT-073 | a version 8 file that states more rows than it holds is
   xp_expect_refused(
     "three of ten rows of 100 bytes blanked",
     xp_built(mixed, c(rep(c(xp_ibm("1"), xp_text("a", 92)), 7), rep(as.raw(0x20), 300)), 8, xp_count("10")),
-    "announces 10 rows, but only 7 hold data"
+    "340 bytes of blanks follow the last row that holds data (row 7)"
   )
   xp_expect_refused(
     "the same rows in a version 5 file",
     xp_built(mixed, c(rep(c(xp_ibm("1"), xp_text("a", 92)), 7), rep(as.raw(0x20), 300))),
-    "layout gives 10 rows, but only 7 hold data"
+    "340 bytes of blanks follow the last row that holds data (row 7)"
   )
   xp_expect_refused(
     "ten rows of 8 bytes blanked",
     xp_built(list(XP_NUMBER), rep(as.raw(0x20), 80), 8, xp_count("10")),
-    "announces 10 rows, but only 0 hold data"
+    "No row holds data: 80 bytes of blanks follow the OBS header."
   )
+  # Twenty rows of 8 bytes, the last ten blanked, where nothing gives the count.
+  half <- c(rep(xp_ibm("1"), 10), rep(as.raw(0x20), 80))
+  said <- "80 bytes of blanks follow the last row that holds data (row 10)"
+  xp_expect_refused("ten of twenty 8-byte rows blanked, version 5", xp_built(list(XP_NUMBER), half), said)
+  xp_expect_refused("the same under a count of 0", xp_built(list(XP_NUMBER), half, 8, xp_count("0")), said)
 
   ten <- rep(xp_ibm("1"), 10)
+  # A count that equals the rows with data: none is missing.
+  confirmed <- read(xp_built(list(XP_NUMBER), c(ten, rep(as.raw(0x20), 80)), 8, xp_count("10")))
+  qa_step("ten rows, a blank record and a count of 10: rows read", 10L, confirmed$rows)
+  qa_step("ten rows, a blank record and a count of 10: no warning", 0L, length(confirmed$warnings))
   qa_step("a count equal to the rows: no warning", 0L, length(read(xp_built(list(XP_NUMBER), ten, 8, xp_count("10")))$warnings))
   qa_step("a version 5 file states no count: no warning", 0L, length(read(xp_built(list(XP_NUMBER), ten))$warnings))
 })

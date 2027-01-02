@@ -32,8 +32,10 @@
 #' \code{dta_xpt_read_error}. Damage the reader cannot see: zero bytes that
 #' fall on numeric variables only (they are the number 0; appended ones read as
 #' further rows in a V5 file, and in a V8 file that announces 0 rows or has
-#' further data after them), and a V5 file cut where a row and an
-#' 80-byte record both end.
+#' further data after them), a V5 file cut where a row and an
+#' 80-byte record both end, and, where rows are shorter than 80 bytes and no
+#' count is usable (V5, or a count of 0 or a placeholder), rows blanked by less
+#' than 80 bytes, which cannot be told from padding.
 #'
 #' A V8 header states the number of rows. When that many rows do not fit the
 #' file, the file is read and a warning of class \code{dta_xpt_rows_missing}
@@ -46,10 +48,13 @@
 #' then taken as the number of rows, without a warning. In a file with a numeric
 #' variable an all-blank row is no observation (SAS does not write a missing
 #' number as blanks), so blanks of less than one 80-byte record after the last
-#' row are padding: the rows before them are read, with the same warning. Longer
-#' runs of blanks in place of rows the header or the layout gives are refused
-#' with class \code{dta_xpt_read_error}. Both are decided from the file's bytes,
-#' so every version of \pkg{haven} reads the same.
+#' row are padding: the rows before them are read, with the same warning. In a
+#' file with a numeric variable, 80 bytes or more of blanks after the last row
+#' that holds data are refused with class \code{dta_xpt_read_error}, whether or
+#' not the file states a number of rows. The exception is a V8 count equal to the
+#' rows that hold data (one or more): no row is missing, so they are read without
+#' a warning. Both are decided from the file's bytes, so every version of
+#' \pkg{haven} reads the same.
 #'
 #' @param filename Character vector of file names or regular expression patterns
 #'   to match files.
@@ -227,9 +232,8 @@ dta_read_xpt <- function(path, specs = NULL) {
       df <- structure(cols, class = class(df), row.names = .set_row_names(expected))
     } else {
       got <- nrow(df)
-      said <- if (is.null(most)) "The file header announces" else "The file holds"
       unreadable(
-        "x" = "{said} {expected} row{?s}, but {got} could be read."
+        "x" = "The file holds {expected} row{?s}, but {got} could be read."
       )
     }
   }
