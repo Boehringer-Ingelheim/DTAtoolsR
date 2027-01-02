@@ -2226,7 +2226,7 @@ test_that("OQ-TMPL-193 | a misspelt key, a code to remove that is not there, an 
   ))
   # Sound choices that are not text, and an effects_all that is no list of effects.
   tmpl_put(root, "templates/numbers.dta-template.yaml", creation(
-    "numbers", "Numbers", "options:", "  - {id: n, type: select, choices: [1, 2], target: metadata.version}",
+    "numbers", "Numbers", "options:", "  - {id: num, type: select, choices: [1, 2], target: metadata.version}",
     "  - {id: b, type: select, choices: [true, false], target: metadata.title}"
   ))
   tmpl_put(root, "templates/shapeless.dta-template.yaml", creation(
@@ -2299,4 +2299,87 @@ test_that("OQ-TMPL-194 | an unquoted number for the version or the study identit
   qa_step("an unquoted study id", "study_unquoted", code_of("study.dta-template.yaml"))
   qa_step("several values for one header", "instantiate_failed", code_of("several.dta-template.yaml"))
   qa_step("a quoted study id is sound", 0L, length(code_of("quoted.dta-template.yaml")))
+})
+
+test_that("OQ-TMPL-195 | a large unquoted number, a party profile and a listed version are judged | REQ-TMPL-089 REQ-TMPL-090", {
+  root <- qa_tempdir()
+  creation <- function(id, ..., base = character(0), length = 8) {
+    c(
+      "kind: dta_creation_template", paste0("id: ", id), "version: \"1.0\"",
+      "base:", "  metadata:", "    title: T", base,
+      "datasets:", "  - id: ds1", "    type: tabular", "    files: {filename: x.csv, type: csv}",
+      "    columns:", sprintf("      - {id: A, type: SAS Char, length: %s}", length), ...
+    )
+  }
+  phone <- function(value) sprintf("    supplier: {contacts: [{name: J, phone: %s}]}", value)
+  put <- function(id, ...) tmpl_put(root, paste0("templates/", id, ".dta-template.yaml"), creation(id, ...))
+  put("large", base = phone("4915112345678"))
+  put("negative", base = phone("-2147483648"))
+  put("largest", base = phone("2147483647"))
+  put("quoted", base = phone("\"4915112345678\""))
+  put("length", length = "4915112345678")
+  put("choice", "options:", "  - {id: o, type: select, choices: [1.10, 2.0], target: metadata.version}")
+  profile <- c("kind: dta_party_profile", "version: \"1.0\"", "role: supplier")
+  tmpl_put(root, "parties/changed.dta-party.yaml", c(
+    profile, "id: changed", "affiliation: {name: No}", "contacts: [{name: J, phone: 1.10}, {name: K, phone: 4915112345678}]"
+  ))
+  tmpl_put(root, "parties/sound.dta-party.yaml", c(
+    profile, "id: sound", "affiliation: {name: \"No\"}", "contacts: [{name: J, phone: \"1.10\", signature: yes}]"
+  ))
+
+  result <- validate_template(root)
+  errors <- result[result$severity == "error", ]
+  of <- function(file) errors[basename(errors$file) == file, ]
+  for (id in c("large", "negative")) {
+    found <- of(paste0(id, ".dta-template.yaml"))
+    qa_step(paste(id, "number: the finding"), "text_unquoted", found$code)
+    qa_check(paste(id, "number: names the path"), any(grepl("metadata.supplier.contacts.1.phone", found$message, fixed = TRUE)))
+  }
+  qa_step("the largest whole number R holds is accepted", 0L, nrow(of("largest.dta-template.yaml")))
+  qa_step("a quoted number is sound", 0L, nrow(of("quoted.dta-template.yaml")))
+  too_long <- of("length.dta-template.yaml")
+  qa_check("a length of that size is an error naming it", any(grepl("4915112345678", too_long$message, fixed = TRUE)))
+  qa_step("a listed choice for the version", "version_unquoted", of("choice.dta-template.yaml")$code)
+  party <- of("changed.dta-party.yaml")
+  qa_step("the party profile's findings", rep("text_unquoted", 3L), party$code)
+  for (path in c("affiliation.name", "contacts.1.phone", "contacts.2.phone")) {
+    qa_check(paste("one names", path), any(grepl(path, party$message, fixed = TRUE)))
+  }
+  qa_step("a quoted party profile is sound", 0L, nrow(of("sound.dta-party.yaml")))
+})
+
+test_that("OQ-TMPL-196 | an option that is no mapping or whose id or target is not one text is a finding | REQ-TMPL-091", {
+  root <- qa_tempdir()
+  malformed <- c(
+    id_list = "{id: [a, b], target: metadata.title}", id_number = "{id: 5, target: metadata.title}",
+    id_boolean = "{id: n, target: metadata.title}",
+    target_list = "{id: o, target: [metadata.title, metadata.header]}", target_none = "{id: o, target: []}",
+    target_empty = "{id: o, target: \"\"}", no_mapping = "hello"
+  )
+  creation <- function(id, option) {
+    c("kind: dta_creation_template", paste0("id: ", id), "version: \"1.0\"", "base: {metadata: {title: T}}",
+      "datasets: [{id: d, type: tabular, files: {filename: d.csv, type: csv}, columns: [{id: A, type: SAS Char}]}]",
+      "options:", paste0("  - ", option))
+  }
+  for (id in names(malformed)) {
+    tmpl_put(root, paste0("templates/", id, ".dta-template.yaml"), creation(id, malformed[[id]]))
+    tmpl_put(root, paste0("templates/ds_", id, ".dta-dataset-template.yaml"), c(
+      "kind: dta_dataset_template", paste0("id: ds_", id), "version: \"1.0\"",
+      "dataset: {id: d, type: tabular, files: {filename: d.csv, type: csv}, columns: [{id: A, type: SAS Char}]}",
+      "options:", paste0("  - ", malformed[[id]])
+    ))
+  }
+  tmpl_put(root, "templates/parent.dta-template.yaml", creation("parent", "{id: o, default: x, target: metadata.title}"))
+  tmpl_put(root, "templates/child.dta-template.yaml", c(
+    "kind: dta_creation_template", "id: child", "version: \"1.0\"", "extends: parent",
+    "options:", "  - {id: o, target: ~, effects_all: [{path: metadata.header, value: H}]}"
+  ))
+
+  result <- validate_template(root)
+  codes <- function(file) result$code[basename(result$file) == file & result$severity == "error"]
+  for (id in names(malformed)) {
+    qa_step(paste(id, "in a creation template"), "option_invalid", codes(paste0(id, ".dta-template.yaml")))
+    qa_step(paste(id, "in a dataset template"), "option_invalid", codes(paste0("ds_", id, ".dta-dataset-template.yaml")))
+  }
+  qa_step("a child that takes an inherited target away is sound", 0L, length(codes("child.dta-template.yaml")))
 })

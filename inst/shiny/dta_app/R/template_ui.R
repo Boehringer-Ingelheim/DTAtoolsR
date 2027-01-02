@@ -654,7 +654,7 @@ render_template_option_input <- function(opt, base_metadata = list()) {
   blank_val <- "__blank__"
   allow <- dta_template_allow_custom(opt, default = !identical(typ, "select"))
   # The same text a choice has, so that dta_template_typed_value() finds it.
-  def_chr <- if (is.null(def)) "" else dta_values_as_text(def)[[1]]
+  def_chr <- if (is.null(def)) "" else dta_template_shown_text(def)
 
   # The picker's rows -- "(leave blank)", the default when it is not itself a
   # suggestion, then the suggestions -- and the selection a strict dropdown
@@ -747,7 +747,7 @@ render_template_option_input <- function(opt, base_metadata = list()) {
     },
     number = numericInput(
       iid, NULL,
-      value = suppressWarnings(as.numeric(def %||% 0)), width = "100%"
+      value = suppressWarnings(as.numeric(def %||% 0))[[1]], width = "100%"
     ),
     if (strict) {
       strict_select(ch)

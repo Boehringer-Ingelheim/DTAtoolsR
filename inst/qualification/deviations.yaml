@@ -1212,6 +1212,117 @@ deviations:
     opened: 2026-12-25
     closed: 2026-12-25
 
+  - id: DEV-088
+    title: A large unquoted whole number in a template became a missing value in the document
+    status: closed
+    severity: major
+    affects: [REQ-TMPL-090]
+    observed: >
+      An unquoted whole number above 2147483647 in a creation template, a
+      dataset template or a party profile, such as the phone number
+      4915112345678, was read as a missing value. validate_template()
+      reported nothing; only a coercion warning of R was shown.
+    expected: >
+      REQ-TMPL-090: the digits written reach the document.
+    impact: >
+      A document created from the template held no phone number, or
+      another missing value, where the template had one.
+    workaround: >
+      Quote the number in the template.
+    resolution: >
+      Closed by reading templates and party profiles with handlers that
+      keep such a number. OQ-APP-115 asserts the document and OQ-TMPL-195
+      the finding.
+    reference: >
+      inst/shiny/dta_app/R/template_core.R (dta_template_read_yaml);
+      inst/qualification/tests/test-OQ-APP-dataset-template.R
+      (OQ-APP-115); inst/qualification/tests/test-OQ-TMPL-validate.R
+      (OQ-TMPL-195)
+    opened: 2027-01-02
+    closed: 2027-01-02
+
+  - id: DEV-089
+    title: Unquoted values in a party profile and in the choices for a version were not reported
+    status: closed
+    severity: minor
+    affects: [REQ-TMPL-089]
+    observed: >
+      validate_template() judged base.metadata, defaults and effects of a
+      creation template only. An unquoted 1.10 as the phone number of a
+      party profile, or as a listed choice for the version of the
+      document, gave no finding.
+    expected: >
+      REQ-TMPL-089: text_unquoted for the party profile and
+      version_unquoted for the choice.
+    impact: >
+      The document held 1.1 where 1.10 was written, and a check of the
+      library did not show it.
+    workaround: >
+      Quote numbers and yes/no in party profiles and in choices.
+    resolution: >
+      Closed by judging both. OQ-TMPL-195 asserts the corrected behaviour.
+    reference: >
+      R/validateTemplate.R (.dta_template_check_party,
+      .dta_template_unquoted_values);
+      inst/qualification/tests/test-OQ-TMPL-validate.R (OQ-TMPL-195)
+    opened: 2027-01-02
+    closed: 2027-01-02
+
+  - id: DEV-090
+    title: Checking a library stopped at an option whose id or target is a list
+    status: closed
+    severity: minor
+    affects: [REQ-TMPL-091]
+    observed: >
+      validate_template() ended with an error, and no findings for any
+      file, when a creation template had an option whose id was a list,
+      whose target was a list of two or of none, or which was no mapping.
+      An id that is a number, and an empty target, gave no finding.
+    expected: >
+      REQ-TMPL-091: a finding of code option_invalid, and findings for the
+      other files.
+    impact: >
+      The findings of the whole library were missing; the error did not
+      name the file.
+    workaround: >
+      Write the id and the target of every option as one text.
+    resolution: >
+      Closed by judging the shape of the options before anything uses
+      them. OQ-TMPL-196 asserts the corrected behaviour.
+    reference: >
+      inst/shiny/dta_app/R/template_core.R (dta_template_option_problems);
+      inst/qualification/tests/test-OQ-TMPL-validate.R (OQ-TMPL-196)
+    opened: 2027-01-02
+    closed: 2027-01-02
+
+  - id: DEV-091
+    title: Of a default with several values only the first was written
+    status: closed
+    severity: major
+    affects: [REQ-TMPL-089]
+    observed: >
+      An option of a creation template whose default, or whose value in
+      base.metadata, lists several values wrote the first only, for
+      instance to metadata.authorized_for_corrections or to the filename
+      of a file entry. validate_template() reported nothing.
+    expected: >
+      REQ-TMPL-089: all of them are written where the field takes several.
+    impact: >
+      A document named one of several authorised persons, or one of
+      several file names.
+    workaround: >
+      Write the values in the base document and declare no option for the
+      field.
+    resolution: >
+      Closed by taking the default whole, and refusing it where the field
+      takes one value. OQ-APP-115 asserts the corrected behaviour.
+    reference: >
+      inst/shiny/dta_app/R/template_core.R (dta_template_default,
+      create_dta_from_template);
+      inst/qualification/tests/test-OQ-APP-dataset-template.R (OQ-APP-115)
+    opened: 2027-01-02
+    closed: 2027-01-02
+
   - id: DEV-030
     title: A line break inside a value was written with an extra carriage return on Windows
     status: closed
@@ -2447,3 +2558,16 @@ limitations:
       developer tests, which are not installed with the package. Where the
       application is reachable by people who are not trusted, test the refusal
       on the deployed application with a browser.
+
+  - id: LIM-123
+    title: A number written in an octal or hexadecimal form in a template reaches a text field as another number
+    affects: [REQ-TMPL-089, REQ-TMPL-090]
+    reference: inst/shiny/dta_app/R/template_core.R (dta_template_read_yaml); https://yaml.org/type/int.html
+    consequence: >
+      YAML reads an unquoted 0123 as 83 and 0x1F as 31. In a text field other
+      than a version or the study identity, such as a phone number, and as a
+      listed choice of any option, a template accepts a whole number as its
+      text, so the document shows 83 and validate_template() gives no finding. A whole number too large for a
+      number to hold exactly (9007199254740992 or more) is kept as the text
+      written and gives no finding either. Quote every number that is a name or
+      a code, and check those fields in the created document.

@@ -19,7 +19,7 @@ typed_library <- function(options, base = character(0), env = parent.frame()) {
     "    columns:", "      - {id: A, type: SAS Char, nullable: false}",
     "options:", options
   ), path)
-  list(root = root, path = path, def = yaml::read_yaml(path))
+  list(root = root, path = path, def = app_fn("dta_template_read_yaml")(path))
 }
 
 typed_choice_options <- c(
@@ -110,7 +110,7 @@ test_that("a number or yes/no becomes text in every metadata field and file key 
   expect_identical(written("transmission.blinded_transfer", FALSE), FALSE)
 
   as_text <- app_fn("dta_template_as_text")
-  non_text <- c("pattern", "min_number_of_files", "max_number_of_files", "has_header")
+  non_text <- c("pattern", "number_of_files", "min_number_of_files", "max_number_of_files", "has_header")
   for (key in setdiff(DTAtools:::dta_file_entry_keys(), non_text)) {
     expect_identical(as_text(123L, key), "123", info = key)
   }
@@ -218,4 +218,222 @@ test_that("a number is shown and matched in plain digits", {
 
   opt <- list(effects = list("100000" = list(list(path = "metadata.header", value = "big"))))
   expect_length(app_fn("collect_option_effects")(opt, 100000), 1L)
+})
+
+# The finding codes of severity error, and the whole frame.
+template_errors <- function(root) {
+  found <- DTAtools::validate_template(root)
+  found[found$severity == "error", ]
+}
+
+test_that("a whole number outside R's integer range keeps its digits and is reported", {
+  # written, what the document holds, what validate_template() says
+  cases <- list(
+    c("2147483647", "2147483647", NA),
+    c("2147483648", "2147483648", "text_unquoted"),
+    c("-2147483648", "-2147483648", "text_unquoted"),
+    c("4915112345678", "4915112345678", "text_unquoted"),
+    c("-4915112345678", "-4915112345678", "text_unquoted"),
+    c("1000000000000000", "1000000000000000", "text_unquoted"),
+    c("9007199254740991", "9007199254740991", "text_unquoted"),
+    # No double holds these: the text stays as it was written.
+    c("9007199254740993", "9007199254740993", NA),
+    c("12345678901234567890", "12345678901234567890", NA),
+    c("1,000", "1,000", NA),
+    c("0x1FFFFFFFFF", "0x1FFFFFFFFF", NA),
+    c("'4915112345678'", "4915112345678", NA)
+  )
+  for (case in cases) {
+    lib <- typed_library(
+      "  - {id: t, type: text, target: metadata.title}",
+      c("    supplier:", "      contacts:", "        - name: J", paste0("          phone: ", case[[1]]))
+    )
+    expect_no_warning(def <- app_fn("read_dta_creation_template")(lib$path)$value)
+    created <- app_fn("create_dta_from_template")(def, lib$path)
+    expect_null(created$error, info = case[[1]])
+    expect_identical(created$value@metadata@supplier$contacts[[1]]$phone, case[[2]], info = case[[1]])
+    errors <- template_errors(lib$root)
+    expect_identical(errors$code, as.character(stats::na.omit(case[[3]])), info = case[[1]])
+    if (nrow(errors) > 0) expect_match(errors$message, "metadata.supplier.contacts.1.phone", fixed = TRUE)
+  }
+})
+
+test_that("the template reader changes no other value", {
+  path <- withr::local_tempfile(fileext = ".yaml")
+  writeLines(c(
+    "ints: [1, -2, +5, 2147483647]", "oct: 0123", "hex: 0x1F", "zero: 08", "floats: [1.10, 2.0, 1.0e+5, .inf]",
+    "mixed: [1, a, yes]", "day: 2026-01-02", "quoted: ['1', \"010\"]", "none: ~", "5: five", "100000.0: big"
+  ), path)
+  expect_identical(app_fn("dta_template_read_yaml")(path), yaml::read_yaml(path))
+})
+
+test_that("a length or a count that is no R integer is a finding", {
+  column <- function(length) {
+    lib <- typed_library("  - {id: t, type: text, target: metadata.title}")
+    lines <- readLines(lib$path)
+    col <- sprintf("      - {id: A, type: SAS Char, length: %s}", length)
+    writeLines(sub("^      - \\{id: A,.*$", col, lines), lib$path)
+    writeLines(c(
+      "kind: dta_dataset_template", "id: ds", "version: \"1.0\"", "dataset:", "  id: d", "  type: tabular",
+      "  files: {filename: d.csv, type: csv}", "  columns:", sub("^ +", "    ", col)
+    ), file.path(lib$root, "templates", "ds.dta-dataset-template.yaml"))
+    template_errors(lib$root)
+  }
+  expect_identical(nrow(column("32767")), 0L)
+  for (length in c("2147483648", "4915112345678")) {
+    errors <- column(length)
+    expect_setequal(errors$code, c("dataset_field_invalid", "instantiate_failed"))
+    expect_match(errors$message, paste("columns.A.length is", length), fixed = TRUE, all = TRUE)
+  }
+  expect_setequal(column("9007199254740993")$code, c("column_spec_invalid", "instantiate_failed"))
+
+  count <- function(key, value) {
+    template_errors(typed_library(
+      sprintf("  - {id: o, type: text, default: %s, target: datasets.d.files.%s}", value, key)
+    )$root)
+  }
+  for (key in c("number_of_files", "min_number_of_files", "max_number_of_files")) {
+    expect_identical(nrow(count(key, "3")), 0L, info = key)
+    errors <- count(key, "4915112345678")
+    expect_identical(errors$code, "instantiate_failed", info = key)
+    expect_match(errors$message, paste0("files.", key, " is 4915112345678"), fixed = TRUE)
+  }
+  # A matrix has counts too; `length` counts nothing in a rule.
+  problems <- app_fn("dta_template_count_problems")
+  expect_match(problems(list(matrix = list(rows = list(count = list(min = 1L, max = 3e9))))), "matrix.rows.count", fixed = TRUE)
+  expect_length(problems(list(rules = list(list(length = 3e9)), columns = list(list(id = "A", length = 8L)))), 0L)
+})
+
+test_that("a party profile's unquoted values are judged", {
+  lib <- typed_library("  - {id: t, type: text, target: metadata.title}")
+  dir.create(file.path(lib$root, "parties"))
+  path <- file.path(lib$root, "parties", "p.dta-party.yaml")
+  profile <- function(...) {
+    writeLines(c("kind: dta_party_profile", "id: p", "version: \"1.0\"", "role: supplier", ...), path)
+    template_errors(lib$root)
+  }
+  errors <- profile(
+    "affiliation: {name: No, address: a}", "contacts:", "  - a name only",
+    "  - {name: J, phone: 4915112345678, signature: yes}", "  - {name: K, phone: 1.10, department: 12}"
+  )
+  expect_identical(unique(errors$code), "text_unquoted")
+  expect_identical(basename(unique(errors$file)), "p.dta-party.yaml")
+  expect_setequal(sub(" .*", "", errors$message), c("affiliation.name", "contacts.2.phone", "contacts.3.phone"))
+
+  errors <- profile("affiliation: {name: 'No'}", "contacts: [{name: J, phone: '4915112345678', backup: no}]")
+  expect_identical(nrow(errors), 0L)
+
+  profile("contacts: [{name: J, phone: 4915112345678}]")
+  read <- app_fn("read_party_profile")(path)
+  dta <- app_fn("apply_party_profile")(DTAtools::DTA(datasets = list()), "metadata.supplier", read$value)
+  expect_identical(dta@metadata@supplier$contacts[[1]]$phone, "4915112345678")
+})
+
+test_that("a listed decimal for the version or the study identity must be quoted", {
+  codes <- function(rest) template_errors(typed_library(sprintf("  - {id: o, type: select, %s}", rest))$root)$code
+  expect_identical(codes("choices: [1.10, 2.0], target: metadata.version"), "version_unquoted")
+  expect_identical(codes("choices: ['1.9', {value: 1.10, label: next}], target: metadata.version"), "version_unquoted")
+  expect_identical(codes("choices: [1.10], target: metadata.study.id"), "study_unquoted")
+  expect_identical(codes("choices: [1, 2], target: metadata.version"), character(0))
+  expect_identical(codes("choices: ['1.10', '2.0'], target: metadata.version"), character(0))
+  expect_identical(codes("choices: [0.001, 1], target: metadata.transmission.extent"), character(0))
+})
+
+test_that("an option whose id or target is not one text is reported, and the template is refused", {
+  env <- environment()
+  creation <- function(rest) {
+    lib <- typed_library(sprintf("  - {%s}", rest), env = env)
+    list(errors = template_errors(lib$root), read = app_fn("read_dta_creation_template")(lib$path), lib = lib)
+  }
+  dataset <- function(rest) {
+    root <- withr::local_tempdir()
+    dir.create(file.path(root, "templates"))
+    path <- file.path(root, "templates", "ds.dta-dataset-template.yaml")
+    writeLines(c(
+      "kind: dta_dataset_template", "id: ds", "version: \"1.0\"", "dataset:", "  id: d", "  type: tabular",
+      "  files: {filename: d.csv, type: csv}", "  columns: [{id: A, type: SAS Char}]", "options:", sprintf("  - {%s}", rest)
+    ), path)
+    list(errors = template_errors(root), read = app_fn("read_dataset_template")(path))
+  }
+  for (bad in c("[a, b]", "{a: 1}", "5", "1.10", "n")) {
+    for (judged in list(creation(sprintf("id: %s, target: metadata.title", bad)), dataset(sprintf("id: %s, target: dataset.label", bad)))) {
+      expect_identical(judged$errors$code, "option_invalid", info = bad)
+      expect_match(judged$errors$message, "position 1", fixed = TRUE)
+      expect_false(judged$read$ok)
+    }
+  }
+  for (bad in c("[metadata.title, metadata.header]", "[]", "{a: 1}", "5", "yes", "''", "~")) {
+    for (judged in list(creation(sprintf("id: o, target: %s", bad)), dataset(sprintf("id: o, target: %s", bad)))) {
+      expect_identical(judged$errors$code, "option_invalid", info = bad)
+      expect_match(judged$errors$message, "'o'", fixed = TRUE)
+      expect_false(judged$read$ok)
+    }
+  }
+  for (empty in c("[]", "''", "~")) {
+    expect_identical(creation(sprintf("id: %s, target: metadata.title", empty))$errors$code, "entry_id_missing", info = empty)
+  }
+
+  # Inherited from a parent that is refused: findings, not an error.
+  child <- function(lib, ...) {
+    writeLines(
+      c("kind: dta_creation_template", "id: c", "version: \"1.0\"", "extends: typed", ...),
+      file.path(lib$root, "templates", "c.dta-template.yaml")
+    )
+    template_errors(lib$root)
+  }
+  errors <- child(creation("id: o, target: [metadata.title, metadata.header]")$lib)
+  expect_identical(errors$code[basename(errors$file) == "typed.dta-template.yaml"], "option_invalid")
+  expect_identical(errors$code[basename(errors$file) == "c.dta-template.yaml"], "instantiate_failed")
+  # A child may take an inherited target away.
+  sound <- child(
+    creation("id: o, default: x, target: metadata.title")$lib,
+    "options:", "  - {id: o, target: ~, effects_all: [{path: metadata.header, value: H}]}"
+  )
+  expect_identical(nrow(sound), 0L)
+})
+
+test_that("options that are no list, or hold an entry that is no mapping, are reported", {
+  for (rest in list("  - hello", "  id: o")) {
+    expect_identical(template_errors(typed_library(rest)$root)$code, "option_invalid")
+  }
+})
+
+test_that("a default with several values is written whole where the field takes several", {
+  build <- function(rest, base = character(0)) {
+    lib <- typed_library(sprintf("  - {id: o, type: text, %s}", rest), base)
+    def <- app_fn("read_dta_creation_template")(lib$path)$value
+    list(lib = lib, def = def, created = app_fn("create_dta_from_template")(def, lib$path), codes = template_errors(lib$root)$code)
+  }
+  names_two <- build("default: [Ann, Bob], target: metadata.authorized_for_corrections")
+  expect_identical(names_two$created$value@metadata@authorized_for_corrections, c("Ann", "Bob"))
+  expect_identical(names_two$codes, character(0))
+  phones <- build("default: ['1', '2'], target: metadata.supplier.contacts.1.phone")
+  expect_identical(phones$created$value@metadata@supplier$contacts[[1]]$phone, c("1", "2"))
+  files <- build("default: [a.csv, b.csv], target: datasets.d.files.filename")
+  expect_identical(files$created$value@datasets[["d"]]@files[[1]]@filename, c("a.csv", "b.csv"))
+  # Without a default of its own the option shows, and keeps, what the base has.
+  inherited <- build(
+    "target: metadata.authorized_for_corrections", "    authorized_for_corrections: [Ann, Bob]"
+  )
+  expect_identical(inherited$created$value@metadata@authorized_for_corrections, c("Ann", "Bob"))
+
+  for (rest in c(
+    "default: [a, b], target: metadata.title", "default: ['2026-01-01', '2026-01-02'], target: metadata.date",
+    "default: [yes, no], target: metadata.transmission.test_upload", "default: [yes, no], target: metadata.supplier.contacts.1.signature",
+    "default: [1, 2], target: datasets.d.files.min_number_of_files"
+  )) {
+    refused <- build(rest)
+    expect_match(refused$created$error, "several values", fixed = TRUE, info = rest)
+    expect_identical(refused$codes, "instantiate_failed", info = rest)
+  }
+
+  # The dialog shows both, and hands both over while they stand there.
+  shown <- app_fn("render_template_option_input")(names_two$def$options[[1]])
+  expect_match(as.character(shown), 'value="Ann, Bob"', fixed = TRUE)
+  shiny::testServer(app_server_dir(), {
+    session$setInputs(tmpl_opt_o = "Ann, Bob")
+    expect_identical(collect_template_selections(names_two$def)$o, c("Ann", "Bob"))
+    session$setInputs(tmpl_opt_o = "Carl")
+    expect_identical(collect_template_selections(names_two$def)$o, "Carl")
+  })
 })

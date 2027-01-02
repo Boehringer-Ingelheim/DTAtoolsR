@@ -47,7 +47,7 @@ areas:
     min_tests: 28
   - area: TMPL
     title: Templates, inheritance and controlled vocabulary
-    min_tests: 193
+    min_tests: 195
   - area: EXPORT
     title: Document and data export
     min_tests: 95
@@ -56,7 +56,7 @@ areas:
     min_tests: 23
   - area: APP
     title: The interactive application
-    min_tests: 111
+    min_tests: 112
   - area: ROBUST
     title: Error handling, integrity and isolation
     min_tests: 19

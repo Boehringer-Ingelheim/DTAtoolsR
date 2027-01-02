@@ -137,17 +137,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   1.1, `0123` as 83, `No` as `FALSE`): any number or `yes`/`no` for the version
   of the document and of its `version_history` (`version_unquoted`) and for the
   study identity (`study_unquoted`), and a `yes`/`no` or a decimal for any other
-  text field or file entry (`text_unquoted`). A listed choice is not reported,
-  nor is the default of a `type: boolean` option outside the version and the
-  study identity. A whole number in another text field is taken as its text, so
-  quote one such as `0123`. An unquoted `yes`/`no` that is not reported is
-  written as `TRUE`/`FALSE`.
+  text field or file entry (`text_unquoted`). Of the listed choices only a
+  decimal for the version or the study identity is reported; the default of a
+  `type: boolean` option is reported for those two fields only. A whole number
+  in another text field is taken as its text, so quote one such as `0123`. An
+  unquoted `yes`/`no` that is not reported is written as `TRUE`/`FALSE`.
 - The finding table of a scaffolded template library's README and the linting
   reference of the authoring skill list `file_container_invalid`, which they
   left out.
-- An option of a creation template whose `default:` lists several values for a
-  metadata field that holds one is refused. Before, all but the first were
-  dropped.
+- An unquoted whole number above 2147483647 in a creation template, a dataset
+  template or a party profile, such as `phone: 4915112345678`, became a missing
+  value in the document. Its digits are now written, and `validate_template()`
+  reports it as `text_unquoted` with its path; one of 16 digits or more that no
+  number holds exactly is kept as the text written and not reported. A length or
+  a count above 2147483647 is refused. Specifications were not affected: they
+  refuse such a value.
+- `validate_template()` judges the unquoted values of party profiles
+  (`text_unquoted`).
+- An option of a creation or dataset template that is not a mapping, or whose
+  `id` or `target` is not one text, is reported as `option_invalid`, and the
+  template is refused. Before, `validate_template()` stopped with an error on a
+  list and said nothing on a number.
+- A `default:` or a `base.metadata` value that lists several values is written
+  whole where the field takes several, and the dialog shows all of them. Before,
+  only the first was written. An option of a creation template that gives
+  several values to a field that takes one is refused, file counts included.
+- An option can write `files.number_of_files`; the number was written as text
+  and refused.
 - An `effects:` key written as a number (`100000.0:`, `1.0e+5:`) is matched
   by a value the dialog shows in plain digits.
 - `as_json_schema()` warns (class `dta_schema_data_columns_refused`) when it

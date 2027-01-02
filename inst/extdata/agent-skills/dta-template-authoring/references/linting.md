@@ -109,7 +109,7 @@ disappear with earlier ones.
 4. **Composition**: `extends_cycle`, `mixin_invalid`, `mixin_conflict`,
    `sealed_violation`, `sealed_path_unknown`, `variant_invalid`,
    `dataset_entry_unknown_key`, `patch_unknown_key`, `dataset_option_unknown`,
-   `entry_id_missing`, `patch_incoherent`, `values_from_invalid`, `values_from_pattern`,
+   `entry_id_missing`, `option_invalid`, `patch_incoherent`, `values_from_invalid`, `values_from_pattern`,
    `values_and_values_from`, `values_from_terms_invalid`, `vocab_slot_invalid`,
    `vocabulary_extends_failed`, `target_invalid`, `target_ignored`,
    `target_machine_owned`, `prior_versions_invalid`, `app_config_unknown_key`,
@@ -134,7 +134,7 @@ can be legitimate in a finished change; say why in your report when one does.
 | `kind_suffix_mismatch` | error | The file name's suffix and `kind:` disagree; the app reads the kind from the name. Rename the file or correct `kind:`. |
 | `id_missing`, `version_missing` | error | Add a non-empty `id` / a quoted `version`; the app does not offer such a file, and only names it among the files it skipped. A warning only for a file named on its own without a template suffix. |
 | `version_unquoted` | error | Quote it: `version: "1.10"`. Check the intended text; YAML may already have turned `1.10` into `1.1`. The same holds for the version of the document and of its `version_history`. |
-| `study_unquoted`, `text_unquoted` | error | Quote the value: YAML reads `No` as FALSE, `1.10` as 1.1 and `0123` as 83. A whole number in another text field is not reported, so quote `0123` there unprompted. |
+| `study_unquoted`, `text_unquoted` | error | Quote the value: YAML reads `No` as FALSE, `1.10` as 1.1 and `0123` as 83. Party profiles are judged too. In another text field a whole number is reported only outside ±2147483647 (a phone number), so quote `0123` there unprompted. |
 | `version_unparseable` | warning | Use digits and dots: `"1.0"`. Such a version is never chosen as latest. |
 | `duplicate_id_version` | warning | Two files with one kind, id and version. Usually a frozen copy whose head was not bumped: bump the head. |
 | `party_profile_invalid` | error | The app's reader rejects the profile (for example an unknown `role:`). Fix the field the message names. |
@@ -142,7 +142,7 @@ can be legitimate in a finished change; say why in your report when one does.
 | `vocabulary_invalid` | error | Header, `type`, `terms` or `columns:` malformed, or no usable terms. |
 | `dataset_missing` | error | A dataset template needs a singular `dataset:` body. |
 | `dataset_id_missing` | error | The dataset body needs an `id`, even when every import renames it with `as:`. |
-| `dataset_field_invalid` | error | A dataset's `id`, `name` or `description` must be a single text value. |
+| `dataset_field_invalid` | error | A dataset's `id`, `name` or `description` must be a single text value, and a length or a count at most 2147483647. |
 | `dataset_no_files` | warning | A dataset template's body, or a dataset a concrete template builds, declares no files (no `files:`, or an empty one), so nothing can be loaded into it. A dataset template's own body is judged before any patch, which may still supply the files; a concrete template is judged on the dataset it builds, after patching, so a patch there clears the finding. |
 | `column_spec_invalid` | error | A column is rejected by the column specification (for example an example value longer than its declared length). Correct the column as the message says. |
 | `file_container_invalid` | error | A file entry's `container:` is not a valid container reference. Correct it as the message says. |
@@ -194,6 +194,7 @@ as an error; none may stay.
 | `dataset_option_unknown` | error | An entry's `options:` names an option the dataset template does not have. |
 | `patch_incoherent` | warning | The patch does not fit the imported dataset template: a removed or modified column id that does not exist, an added id that already does, a `set` path outside the dataset body. Check against the **pinned** version. |
 | `entry_id_missing` | error | An option, a party slot or a vocabulary slot has no `id` and is dropped when the template is used. Add one. |
+| `option_invalid` | error | An option must be a mapping whose `id` and `target` are each one text. Quote a number and a word YAML reads as yes/no (`n`, `on`); use `effects_all:` to write several fields. Nothing else in the file is judged until this is fixed. |
 | `values_from_invalid` | error | Malformed binding or misspelt key: a reference, or a mapping with `vocabulary`, `field` (`code`/`label`), `include`, `exclude`. |
 | `values_from_pattern` | error | A column cannot have both `values_from` and `pattern`. |
 | `values_and_values_from` | warning | Delete the literal `values:`; the binding wins anyway. |

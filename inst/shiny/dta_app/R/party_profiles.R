@@ -95,7 +95,7 @@ read_party_profile <- function(path) {
     if (is.null(path) || !nzchar(path) || !file.exists(path)) {
       stop("Party profile file not found.")
     }
-    def <- yaml::read_yaml(path)
+    def <- dta_template_read_yaml(path)
     if (!is.list(def)) stop("Party profile YAML must be a mapping/object.")
 
     kind <- as.character(def$kind %||% "")
@@ -134,8 +134,8 @@ read_party_profile <- function(path) {
       dta_template_version_string(def$version, what = id)
     }
     def$role <- role
-    def$label <- as.character(def$label %||% def$id)
-    def$description <- as.character(def$description %||% "")
+    def$label <- dta_values_as_text(def$label %||% def$id)
+    def$description <- dta_values_as_text(def$description %||% "")
     def$affiliation <- def[["affiliation"]] %||% list()
     contacts <- def[["contacts"]] %||% list()
     # A mapping where the list belongs is not a set of malformed contacts to

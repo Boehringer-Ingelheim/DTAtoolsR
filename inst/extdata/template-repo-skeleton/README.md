@@ -469,6 +469,8 @@ These option fields are supported:
 - `type` selects the input behavior shown above.
 - `choices` supplies suggested or selectable values.
 - `default` preselects a value. When a direct metadata `target` has no explicit default, the value already in `base.metadata` can supply it.
+  Several values (`default: [Ann, Bob]`) are all written where the field takes several, such as `metadata.authorized_for_corrections`, a contact's
+  `phone` or a file entry's `filename`; for a field that takes one the template cannot be used.
 - `help` displays explanatory text beneath the control.
 - `allow_custom` controls whether the option accepts typed values; when false it is a plain dropdown of its choices (a `textarea` is always free text). The default is true for `text` and false for `select`.
 - `target` names the field that receives the value, such as `metadata.title` or `metadata.header`.
@@ -1809,7 +1811,7 @@ It also passes on the `lint_dta()` codes of the columns and rules it builds (`?v
 | `version_missing` | error | The file has no non-empty `version`, and its name carries a template suffix. A warning for a file named on its own without a suffix. | Add a quoted version string. |
 | `version_unquoted` | error | A numeric-looking version, of the file or of a creation template's document and its `version_history`, was not quoted and may have lost precision. | Quote it, for example `version: "1.10"`. |
 | `study_unquoted` | error | A number or yes/no that is not quoted reaches the study identity of a creation template's document (`0123` reads as 83). | Quote it, for example `id: "0123"`. |
-| `text_unquoted` | error | A yes/no or a decimal that is not quoted reaches another text field of the document or a file entry (`No` reads as FALSE, `1.10` as 1.1). A whole number is taken as its text, so `0123` must be quoted too. | Quote it. |
+| `text_unquoted` | error | A yes/no, a decimal or a whole number above 2147483647 (a phone number) that is not quoted reaches another text field of the document, a file entry or a party profile (`No` reads as FALSE, `1.10` as 1.1). Any other whole number is taken as its text, so `0123` must be quoted too. | Quote it. |
 | `version_unparseable` | warning | The version does not parse as a `numeric_version`. | Use a numeric-version-compatible string such as `"1.0"`. |
 | `duplicate_id_version` | warning | Another file has the same kind, ID, and version. | Keep one authoritative file or assign a new version. |
 | `no_templates` | error | None of `templates/`, `parties/`, `vocabulary/` and `export-templates/` holds a file. | Check the path and put the files directly in the folder for their kind. |
@@ -1833,7 +1835,8 @@ It also passes on the `lint_dta()` codes of the columns and rules it builds (`?v
 | `dataset_missing` | error | A dataset template lacks its required singular `dataset:` body. | Add a dataset body; do not use creation-template `datasets:` here. |
 | `dataset_id_missing` | error | A dataset template's body, or an inline dataset in a creation template, has no `id` (absent, null or empty). | Add an `id`; `as:` on an import does not replace it. |
 | `entry_id_missing` | error | An option, a party slot or a vocabulary slot has no `id`, so it is dropped when the template is used. | Add an `id`. |
-| `dataset_field_invalid` | error | A dataset's `id`, `name` or `description` is a list, a sequence or a missing value. | Write a single text value. |
+| `option_invalid` | error | An option is not a mapping, or its `id` or `target` is a list, a number or a yes/no, or its `target` is empty. The template cannot be used. | Write one text for each; quote a number or a word YAML reads as yes/no (`id: "5"`, `id: "n"`), and use `effects_all:` to write several fields. |
+| `dataset_field_invalid` | error | A dataset's `id`, `name` or `description` is a list, a sequence or a missing value, or a length or a count is above 2147483647. | Write a single text value, or the intended number. |
 | `dataset_no_files` | warning | A dataset template's body, or a dataset a non-abstract creation template builds, declares no files (no `files:` entry, or an empty one), so nothing can be loaded into it. A dataset template's own body is judged before any patch, which may still supply the files; a creation template is judged on the dataset it builds, after patching, so a patch there clears the finding. | Add a `files:` entry with a `filename` and a `type`. |
 | `column_spec_invalid` | error | A column of a dataset template is rejected by the column specification, for example an example longer than its declared length. | Correct the column as the message says. |
 | `file_container_invalid` | error | A file entry of a dataset template has a `container:` that is not a valid container reference. | Correct the reference as the message says. |
