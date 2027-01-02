@@ -714,7 +714,8 @@ dta_xpt_split <- function(path, members, dest, chunk = `__DTAtools_container_chu
 # Beside a numeric variable a blank row is no observation (SAS writes a missing
 # number as a period and zero bytes), so there the rows are those up to the last
 # byte that is not a blank. Blanks of less than one 80-byte record after them are
-# padding; more in place of rows the header or layout gives are refused. The
+# padding; more are refused, unless a V8 count equals those rows: then no row is
+# missing. The
 # attribute `most`, when set, is the number of rows a reader may return, the
 # blank ones included: the caller drops those. All of it comes from the bytes,
 # because what haven does with blank rows differs between its versions.
@@ -812,23 +813,32 @@ dta_xpt_expected_rows <- function(path, start, end, version) {
   filled <- dta_xpt_check_observations(con, path, obs_bytes, widths, is_text, stated, believed)
   rows <- if (believed) stated else if (row_length >= 80) floor(obs_bytes / row_length) else NA_real_
   unfit <- if (isTRUE(spare < 0)) stated
-  if (all(is_text) || isTRUE(filled >= rows)) {
+  if (all(is_text)) {
     return(structure(rows, stated = unfit))
   }
-  # Where the layout gives no number, the V8 count does.
-  claimed <- if (is.na(rows)) stated else rows
-  if (isTRUE(filled < claimed) && obs_bytes - filled * row_length >= 80) {
+  blanks <- obs_bytes - filled * row_length
+  # A count equal to the rows that hold data says that none is missing.
+  if (blanks >= 80 && !(filled > 0 && isTRUE(stated == filled))) {
     shown <- basename(path)
-    given <- if (believed || is.na(rows)) "The file header announces" else "The file layout gives"
-    rows_shown <- sprintf("%.0f", claimed)
+    blanks_shown <- sprintf("%.0f", blanks)
     held_shown <- sprintf("%.0f", filled)
+    what <- if (filled > 0) {
+      "{blanks_shown} bytes of blanks follow the last row that holds data (row {held_shown}); padding is less than 80 bytes."
+    } else {
+      "No row holds data: {blanks_shown} bytes of blanks follow the OBS header."
+    }
     cli::cli_abort(
       c(
         "Cannot read {.file {shown}} as a SAS transport file.",
-        "x" = "{given} {rows_shown} {cli::qty(claimed)}row{?s}, but only {held_shown} {cli::qty(filled)}hold{?s/} data."
+        "x" = what,
+        "i" = if (isTRUE(stated > filled)) "The file header states {sprintf('%.0f', stated)} {cli::qty(stated)}row{?s}.",
+        "i" = "Part of the file may be missing or overwritten; ask for it to be sent again."
       ),
       class = "dta_xpt_read_error", path = path
     )
+  }
+  if (isTRUE(filled >= rows)) {
+    return(structure(rows, stated = unfit))
   }
   if (believed) unfit <- stated
   most <- if (is.na(rows)) obs_bytes %/% row_length else rows

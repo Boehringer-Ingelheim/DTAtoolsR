@@ -1711,9 +1711,10 @@ limitations:
       can still fit the blanks filling the last record. In a file of character
       variables only it is then taken as the number of rows, without a warning;
       in a file with a numeric variable, blanks of less than one 80-byte record
-      are padding, so the rows before them are read, with the warning, and
-      longer runs of blanks in place of rows the header or the layout gives are
-      refused. Every other cut is refused, and no
+      are padding, so the rows before them are read, with the warning. In such a
+      file 80 bytes or more of blanks after the last row that holds data are
+      refused, whether or not it states a number of rows, unless a version 8
+      count equals those rows. Every other cut is refused, and no
       cut gives a member more rows than it has. Compare the number of rows read
       with the number the sender states.
 
@@ -1785,7 +1786,13 @@ limitations:
       rows than the sender wrote, with no warning. A version 8 file records
       its count, and a version 5 file whose rows are 80 bytes or longer
       determines it, so both keep their trailing blank rows. A sender who needs
-      those rows checked should deliver a version 8 file or a .sas7bdat.
+      those rows checked should deliver a version 8 file or a .sas7bdat. Beside
+      a numeric variable a blank row is no observation, and 80 bytes or more of
+      blanks after the last row that holds data are refused unless a version 8
+      count equals the rows with data. Fewer blanked bytes cannot be told from
+      padding where rows are short and no count is usable: of twenty 8-byte
+      numeric rows in a version 5 file with the last nine blanked, eleven are
+      read, with no message.
 
   - id: LIM-018
     title: A transport file records no character encoding, so only UTF-8 text is read
