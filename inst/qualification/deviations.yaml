@@ -2244,8 +2244,8 @@ limitations:
       cbind(), dplyr::group_by() (also when ungroup() follows),
       dplyr::summarise() or a selection of columns with [, an Arrow Table with
       dplyr::group_by(), distinct(), summarise() or names<-. A renamed column
-      is not noticed when its new name is that of another column the table had, or when its old name is
-      given to another column. The missing value is then written as an empty
+      is not noticed when its new name is that of another column the table had,
+      or when its old name is given to another column. The missing value is then written as an empty
       cell, and the file can validate where the delivery did not. The export is
       also refused where a column was dropped, or renamed and repaired, and an
       unrelated new column holds blanks. Correct the delivery and load it again
@@ -2455,21 +2455,21 @@ limitations:
       on the deployed application with a browser.
 
   - id: LIM-127
-    title: A date-time operand of equals, not_equals, in or not_in is written to a file without its time zone
+    title: A date-time operand of a rule built in R is written to a file without its time zone
     affects: [REQ-RULE-045]
     reference: >
-      R/DTAColumnSpecCollection-class.R (dta_rule_dates_written);
+      R/DTAColumnSpecCollection-class.R (dta_dates_written);
       tests/test-OQ-RULE-operators.R (OQ-RULE-075)
     consequence: >
-      A rule built in R can hold a date-time. On a column that holds
-      date-times (a typed table: Parquet, Arrow or a data frame) these four
-      operators compare it as an instant; on a column that holds text (CSV,
-      TSV, sas7bdat, xpt) by its text, the clock time in its own time zone.
-      write_columns_to_yaml() and write_columns_to_json() write that text,
-      which is the right operand for text data. Read back, it means the clock
-      time in the time zone of the data: for a typed column in another time
-      zone than the operand's, that is another instant, so the file can fail a
-      row the rule in R passes, and not_in can pass the instant it excludes.
-      Give the operand in the time zone of the data. The ordering operators
-      are not affected: on a column declared as a date-time their operand is
-      written as its seconds since 1970-01-01 UTC.
+      On a column that holds date-times (a typed table: Parquet, Arrow or a
+      data frame) a rule built in R compares a date-time operand as an instant.
+      write_columns_to_yaml() and write_columns_to_json() write its clock time
+      in its own time zone, as text. Read back, that text means the clock time
+      in the time zone of the data. Where the two time zones differ, the bound
+      or the value has moved by the difference: the file can fail a row the
+      rule in R passes, and pass one it fails, an instant that not_in excludes
+      included. Give the operand in the time zone of the data. Even then the
+      hour that is repeated when the clocks go back is not told apart. Data
+      that holds the column as text (CSV, TSV, sas7bdat, xpt) is not affected
+      by the time zone: equals, not_equals, in and not_in compare its text with
+      that clock time, as the rule in R does.

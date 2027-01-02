@@ -13,9 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   has the key is refused with a message to delete the line: the DTA readers
   report it as a lint finding (`dta_lint_error`), `dta_dataset_from_list()`
   and `DTAFileFactory()` refuse it with `dta_file_unknown_key`.
-  `DTAFileCSV()`, `DTAFileTSV()` and `DTAFileDelim()` no longer have the
-  argument, so a script that passes it stops with an error. The checkbox
-  in the app's file dialog is gone with it.
+  `DTAFileCSV()`, `DTAFileTSV()`, `DTAFileDelim()` and `DTAFileTabular()` no
+  longer have the argument, so a script that passes it stops with an error. The
+  checkbox in the app's file dialog is gone with it.
 - **`check()` refuses a text file that DTAtools did not open**
   (`dta_dataset_not_counted`): an `arrow::open_dataset()` of your own, or a
   query over a loaded file or a union of loaded files. Its rows cannot be
@@ -64,8 +64,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - `run_qualification()` stops on a deviation register with a status other than
   `open`, `pending` or `closed` (`Open` was read as not open and needed no
   test), with a closing date that disagrees with the status or is no date, with
-  an entry without an id or with one that is blank, missing (`.na`) or a list,
-  or with an unknown key, in an entry or at the top
+  an entry without an id or with one that is blank, missing (`.na`), a list or
+  a number, or with an unknown key, in an entry or at the top
   level (`Limitations:` was read as no limitations at all). Meta check M7 fails on an open deviation that is bound more than once.
   The `resolution` of a closed deviation is part of the evidence files.
 - **`kind_unknown`, `id_missing` and `version_missing` are errors in
@@ -292,13 +292,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   vector too), so `in` accepted a day count and rejected the date itself. It is
   compared as its text, a date-time at midnight as its date, and
   `write_columns_to_yaml()` and `write_columns_to_json()` write that text, or
-  its number under a numeric or integer column. Under a date-time column a
-  date-time of `greater`, `less`, `greater_equal`, `less_equal`, `min`, `max` or
-  `range` is written as its seconds since 1970-01-01 UTC, in JSON too: the text
-  was read back in the time zone of the data, so the bound could move.
-  `equals`, `not_equals`, `in` and `not_in` keep the text, which carries no time
-  zone: give such an operand in the time zone of the data. A
-  single `equals = as.Date("2025-01-01")` changes too: it read the cells as
+  its number under a numeric or integer column. The text holds no time zone:
+  data that holds date-times reads it as a clock time in its own time zone, so
+  give a date-time operand in that time zone. A single `equals = as.Date("2025-01-01")` changes too: it read the cells as
   dates, so `"2025-01-01 10:00:00"` passed, and now fails.
 - An `in` list of more than 10,000 bytes, about 1,000 nine-character codes,
   stopped the loading of the specification with a plain R error.

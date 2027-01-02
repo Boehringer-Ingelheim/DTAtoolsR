@@ -647,11 +647,8 @@ requirements:
       shall be compared with text by its own text, a date-time at midnight as
       its date, and write_columns_to_yaml() and write_columns_to_json() shall
       write a date or date-time operand as that text, or, under a column
-      declared numeric or integer, as the number stored behind it. Under a
-      column declared as a date-time they shall write a date-time operand of
-      greater, less, greater_equal, less_equal, min, max or range as its
-      seconds since 1970-01-01 UTC, so that the file selects the same instants
-      whatever the time zone of the operand, of the data and of the session.
+      declared numeric or integer, as the number stored behind it. The text
+      of a date-time shall be its clock time in its own time zone.
       write_columns_to_yaml() and write_columns_to_json() shall abort with
       class dta_spec_number_not_writable where a specification holds a 64-bit
       integer beyond 2^53, which neither file is read back from exactly.

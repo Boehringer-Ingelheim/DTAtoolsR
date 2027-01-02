@@ -1387,9 +1387,8 @@ method(as.list, DTAColumnSpecCollection) <- function(x, ...) {
   })
 
   numeric_columns <- names(Filter(function(s) dta_column_family(s) %in% c("number", "integer"), x@columns))
-  time_columns <- names(Filter(function(s) dta_column_type(s) %in% c("DateTime", "POSIXct"), x@columns))
   rules <- lapply(x@rules, function(rule) {
-    dta_rule_dates_written(as.list(rule), numeric_columns, time_columns)
+    dta_rule_dates_written(as.list(rule), numeric_columns)
   })
 
   return(list(columns = columns, rules = rules))
@@ -1399,23 +1398,11 @@ method(as.list, DTAColumnSpecCollection) <- function(x, ...) {
 # evaluation compares: the number stored behind it under a numeric column, its
 # text under any other. A writer would put one of the two everywhere, or add a
 # midnight. The column is the one the operand stands under, in each clause.
-#
-# An ordering test on a date-time column compares instants, and its text would
-# be read in the time zone of the data, which need not be the operand's: there
-# a date-time is written as its seconds. Not so for equals and in: cells read
-# from a text file are compared with the operand's text (LIM-127).
-dta_rule_dates_written <- function(rule, numeric_columns, time_columns) {
-  is_time <- function(v) {
-    inherits(v, "POSIXt") || (is.list(v) && all(vapply(v, inherits, logical(1), "POSIXt")))
-  }
+# The text holds no time zone (LIM-127). The seconds of a date-time would, but
+# compared with text cells they can pass a rule that is now not evaluated.
+dta_rule_dates_written <- function(rule, numeric_columns) {
   clause <- function(map) {
-    Map(function(tests, column) {
-      if (column %in% time_columns) {
-        instants <- names(tests) %in% dta_numeric_condition_operators() & vapply(tests, is_time, logical(1))
-        tests[instants] <- lapply(tests[instants], dta_dates_written, TRUE)
-      }
-      dta_dates_written(tests, column %in% numeric_columns)
-    }, map, names(map))
+    Map(function(tests, column) dta_dates_written(tests, column %in% numeric_columns), map, names(map))
   }
   for (key in intersect(c("condition", "then"), names(rule))) {
     rule[[key]] <- clause(rule[[key]])
@@ -1564,12 +1551,10 @@ dta_refuse_unwritable <- function(spec) {
 #' read back unchanged. A number above `1.797693134862315e308` (the largest
 #' finite double included) is written with 17 digits.
 #'
-#' A date or date-time in a rule built in R is written as text, without its time
-#' zone, and under a numeric column as its number. Under a date-time column a
-#' date-time of `greater`, `less`, `greater_equal`, `less_equal`, `min`, `max`
-#' or `range` is written as its seconds since 1970-01-01 UTC, the same instant
-#' in every time zone. One of `equals`, `not_equals`, `in` or `not_in` is read
-#' back as a clock time in the time zone of the data, so give it in that zone.
+#' A date or date-time in a rule built in R is written as text, and under a
+#' numeric column as its number. The text holds no time zone: in data that holds
+#' date-times it is read back as a clock time in the time zone of the data, so
+#' give a date-time in that time zone, or the file means another instant.
 #' @importFrom yaml write_yaml
 #' @export
 #'
@@ -1616,12 +1601,10 @@ write_columns_to_yaml <- function(
 #' depends on the data. Write \code{NULL} (YAML \code{~}) for a missing
 #' value.
 #'
-#' A date or date-time in a rule built in R is written as text, without its time
-#' zone, and under a numeric column as its number. Under a date-time column a
-#' date-time of `greater`, `less`, `greater_equal`, `less_equal`, `min`, `max`
-#' or `range` is written as its seconds since 1970-01-01 UTC, the same instant
-#' in every time zone. One of `equals`, `not_equals`, `in` or `not_in` is read
-#' back as a clock time in the time zone of the data, so give it in that zone.
+#' A date or date-time in a rule built in R is written as text, and under a
+#' numeric column as its number. The text holds no time zone: in data that holds
+#' date-times it is read back as a clock time in the time zone of the data, so
+#' give a date-time in that time zone, or the file means another instant.
 #' @importFrom jsonlite write_json
 #' @export
 #'
