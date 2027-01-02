@@ -84,7 +84,8 @@ requirements:
       naming the entry, on a deviation register that holds a status other than
       open, pending and closed, a closed entry without the date of its closure
       (a calendar date written YYYY-MM-DD) or that date on an entry that is not
-      closed, an entry without an id, or a key the register does not define,
+      closed, an entry without an id or whose id is not one text that is not
+      blank, or a key the register does not define,
       in an entry or at the top level, where only deviations and limitations
       are defined.
     risk: medium

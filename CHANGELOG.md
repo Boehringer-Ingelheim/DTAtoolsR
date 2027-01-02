@@ -12,8 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   always hold a line break, in memory and streamed. A specification that still
   has the key is refused with a message to delete the line: the DTA readers
   report it as a lint finding (`dta_lint_error`), `dta_dataset_from_list()`
-  and `DTAFileFactory()` refuse it with `dta_file_unknown_key`. The checkbox
-  in the app's file dialog is gone with it.
+  and `DTAFileFactory()` refuse it with `dta_file_unknown_key`.
+  `DTAFileCSV()`, `DTAFileTSV()`, `DTAFileDelim()` and `DTAFileTabular()` no
+  longer have the argument, so a script that passes it stops with an error. The
+  checkbox in the app's file dialog is gone with it.
 - **`check()` refuses a text file that DTAtools did not open**
   (`dta_dataset_not_counted`): an `arrow::open_dataset()` of your own, or a
   query over a loaded file or a union of loaded files. Its rows cannot be
@@ -43,8 +45,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   a path whose extension names another output format than the one to be written
   (`write_dta(dta, "a.docx", format = "md")` wrote Markdown into `a.docx`), with
   a condition of class `dta_export_extension_mismatch`. A Word document needs
-  the extension `.docx`: a path without one (`v1`, `v1.2`) is refused with the
-  same class, where it stopped with an error of the officer package.
+  the extension `.docx`: a path without one (`v1`, or `v1.2` with
+  `format = "docx"`) is refused with the same class, where it stopped with an
+  error of the officer package.
 - A column, rule or row-label id with a control character, or with bytes that
   are not valid text, is refused. This is a new refusal: a column id with a
   control character matched a header that held the same one, so a delivery with
@@ -61,7 +64,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - `run_qualification()` stops on a deviation register with a status other than
   `open`, `pending` or `closed` (`Open` was read as not open and needed no
   test), with a closing date that disagrees with the status or is no date, with
-  an entry without an id, or with an unknown key, in an entry or at the top
+  an entry without an id or with one that is blank, missing (`.na`), a list or
+  a number, or with an unknown key, in an entry or at the top
   level (`Limitations:` was read as no limitations at all). Meta check M7 fails on an open deviation that is bound more than once.
   The `resolution` of a closed deviation is part of the evidence files.
 - **`kind_unknown`, `id_missing` and `version_missing` are errors in
@@ -288,8 +292,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   vector too), so `in` accepted a day count and rejected the date itself. It is
   compared as its text, a date-time at midnight as its date, and
   `write_columns_to_yaml()` and `write_columns_to_json()` write that text, or
-  its number under a numeric or integer column. A
-  single `equals = as.Date("2025-01-01")` changes too: it read the cells as
+  its number under a numeric or integer column. The text holds no time zone:
+  data that holds date-times reads it as a clock time in its own time zone, so
+  give a date-time operand in that time zone. A single `equals = as.Date("2025-01-01")` changes too: it read the cells as
   dates, so `"2025-01-01 10:00:00"` passed, and now fails.
 - An `in` list of more than 10,000 bytes, about 1,000 nine-character codes,
   stopped the loading of the specification with a plain R error.

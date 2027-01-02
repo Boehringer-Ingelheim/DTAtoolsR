@@ -598,8 +598,14 @@ qual_register_problems <- function(entry, known, deviation) {
   if (!is.list(entry)) {
     return("(no id): an entry must be a mapping")
   }
-  id <- entry[["id"]] %||% "(no id)"
-  bad <- if (is.null(entry[["id"]])) "id is absent" else character(0)
+  id <- entry[["id"]]
+  bad <- character(0)
+  if (is.null(id)) {
+    bad <- "id is absent"
+  } else if (!is.character(id) || length(id) != 1L || is.na(id) || !nzchar(trimws(id))) {
+    bad <- sprintf("id must be one text that is not blank, not '%s'", paste(unlist(id), collapse = ", "))
+  }
+  if (length(bad)) id <- "(no id)"
   unknown <- setdiff(names(entry), known)
   if (length(unknown)) {
     bad <- c(bad, sprintf("unknown key %s", paste(unknown, collapse = ", ")))

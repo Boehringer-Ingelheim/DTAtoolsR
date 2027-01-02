@@ -1018,3 +1018,56 @@ test_that("OQ-RULE-074 | a nested sequence in a rule is read as the flat list of
     ro_rows(rule_check_col_condition(import_specs_from_yaml(numbers)@rules[[1]], data.frame(A = c(20089, 20090)))$message)
   )
 })
+
+test_that("OQ-RULE-075 | a date-time operand written to a file keeps its instant for data in its own time zone, and is a clock time for data in another | REQ-RULE-045", {
+  zones <- c("UTC", "Europe/Berlin", "America/New_York")
+  # 2025-01-01 09:00:00 UTC is 20089 days and 9 hours after 1970-01-01.
+  instant <- 20089 * 86400 + 9 * 3600
+  session <- Sys.getenv("TZ", unset = NA)
+  on.exit(if (is.na(session)) Sys.unsetenv("TZ") else Sys.setenv(TZ = session))
+  path <- file.path(qa_tempdir(), "operand.txt")
+  failing <- function(test, file, cells) {
+    specs <- DTAColumnSpecCollection(
+      columns = list(A = DTAColumnSpec(id = "A", type = "R POSIXct"), B = DTAColumnSpec(id = "B", type = "SAS Char")),
+      rules = list(DTARuleFactory("t", "col_condition", condition = list(B = list(equals = "y")), then = list(A = test)))
+    )
+    if (file == "yaml") write_columns_to_yaml(specs, path) else write_columns_to_json(specs, path)
+    back <- suppressWarnings(if (file == "yaml") import_specs_from_yaml(path) else import_specs_from_json(path))
+    ro_rows(rule_check_col_condition(back@rules[[1]], data.frame(A = cells, B = "y"))$message)
+  }
+  # An hour before the operand, the operand, an hour after it.
+  around <- instant + c(-3600, 0, 3600)
+  for (session_zone in zones) {
+    Sys.setenv(TZ = session_zone)
+    for (zone in zones) {
+      at <- .POSIXct(instant, tz = zone)
+      for (file in c("yaml", "json")) {
+        # greater_equal fails the first cell, less and equals two, not_in one.
+        qa_step(
+          sprintf("%s, session in %s, operand and data in %s", file, session_zone, zone),
+          c(greater_equal = 1L, less = 2L, equals = 2L, not_in = 1L),
+          vapply(
+            list(greater_equal = list(greater_equal = at), less = list(less = at), equals = list(equals = at), not_in = list(not_in = at)),
+            failing, integer(1),
+            file = file, cells = .POSIXct(around, tz = zone)
+          )
+        )
+      }
+    }
+  }
+
+  # LIM-127: 09:00 UTC is 10:00 in Berlin, which UTC data reads as 10:00 UTC:
+  # the cells of 08:00 and 09:00 UTC are below it, where only 08:00 should be.
+  berlin <- .POSIXct(instant, tz = "Europe/Berlin")
+  qa_step(
+    "a bound of 10:00 in Berlin is 10:00 UTC for data in UTC: two cells fail",
+    2L, failing(list(greater_equal = berlin), "yaml", .POSIXct(around, tz = "UTC"))
+  )
+  # A text cell is compared with the clock time.
+  at_nine <- "2025-01-01 09:00:00"
+  qa_step("equals 10:00 in Berlin fails the text cell 09:00", 1L, failing(list(equals = berlin), "yaml", at_nine))
+  qa_step(
+    "and accepts the text cell 10:00 beside it",
+    1L, failing(list(equals = berlin), "yaml", c(at_nine, "2025-01-01 10:00:00"))
+  )
+})

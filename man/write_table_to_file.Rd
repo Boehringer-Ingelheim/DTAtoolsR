@@ -134,6 +134,7 @@ refused while a column the table did not have when it was typed holds a
 missing value. Building a new table from this one can lose the record or
 part of it, and the refusal with it: for a data frame, for example with
 \code{subset()}, \code{transform()}, \code{merge()}, \code{cbind()},
+\code{dplyr::group_by()} (also when \code{dplyr::ungroup()} follows),
 \code{dplyr::summarise()}, selecting columns with \code{[} or building one
 anew from its columns; for an Arrow Table, with \code{dplyr::group_by()},
 \code{dplyr::distinct()}, \code{dplyr::summarise()} or \code{names<-}.
