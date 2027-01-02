@@ -369,7 +369,14 @@ test_that("a V8 row count the file's bytes cannot hold is not believed", {
     # Bytes 49-63 of the OBSV8 record (`at` is its byte 21) hold the count.
     b[(at + 28L):(at + 42L)] <- charToRaw(formatC(cnt, width = 15))
     writeBin(b, p)
-    t <- as.data.frame(read_file(DTAFileXPT("t.xpt"), p))
+    if (cnt == "0") {
+      expect_no_warning(t <- as.data.frame(read_file(DTAFileXPT("t.xpt"), p)))
+    } else {
+      w <- expect_warning(t <- as.data.frame(read_file(DTAFileXPT("t.xpt"), p)), class = "dta_xpt_rows_missing")
+      expect_identical(w$stated, as.numeric(cnt), info = cnt)
+      # Every digit, never 3e+09.
+      expect_match(xpt_flat(w), paste("states", cnt, "as its number of rows, but 3 rows"), fixed = TRUE)
+    }
     expect_identical(t$A, c("x", "y", "z"), info = cnt)
   }
 })
@@ -661,10 +668,143 @@ test_that("a V8 count is read from its own 15 characters", {
   }
 })
 
-test_that("a V8 count above the rows held is not refused (LIM-013)", {
+# The result of `expr` and the dta_xpt_rows_missing warnings it gave.
+xb_rows_warnings <- function(expr) {
+  seen <- list()
+  value <- withCallingHandlers(expr, dta_xpt_rows_missing = function(w) {
+    seen[[length(seen) + 1L]] <<- w
+    invokeRestart("muffleWarning")
+  })
+  list(value = value, warnings = seen)
+}
+xb_gzip <- function(p) {
+  gz <- paste0(p, ".gz")
+  con <- gzfile(gz, "wb")
+  writeBin(readBin(p, "raw", file.size(p)), con)
+  close(con)
+  gz
+}
+
+test_that("a V8 count above the rows held is read with one warning naming both (LIM-013)", {
   # %LOC2XPT counts observations marked for deletion and does not write them.
+  # Ten numbers are 80 bytes: no eleventh row fits.
+  p <- xb_file(xb_number, rep(xb_ibm("1"), 10), 8, xb_count("12"))
+  for (f in c(p, xb_gzip(p))) {
+    r <- xb_rows_warnings(xb_read(f))
+    expect_identical(nrow(r$value), 10L)
+    expect_length(r$warnings, 1)
+    w <- r$warnings[[1]]
+    expect_identical(c(w$stated, w$read), c(12, 10))
+    expect_match(xpt_flat(w), paste0(basename(f), ".*states 12 as its number of rows, but 10 rows could be read"))
+    expect_match(xpt_flat(w), "may have been cut short", fixed = TRUE)
+    expect_match(xpt_flat(w), "LOC2XPT.{0,3}macro of SAS counts observations marked for deletion")
+  }
+  r <- xb_rows_warnings(xb_read(xb_file(xb_number, rep(xb_ibm("1"), 10), 8, xb_count("100000"))))
+  expect_match(xpt_flat(r$warnings[[1]]), "states 100000 as", fixed = TRUE)
+})
+
+test_that("an overcount that fits the padding of a numeric file is read with the warning", {
+  # Eight numbers are 64 bytes, two more rows are the 16 blanks of the record.
+  p <- xb_file(xb_number, rep(xb_ibm("1"), 8), 8, xb_count("10"))
+  r <- xb_rows_warnings(xb_read(p))
+  expect_identical(r$value$N, rep(1, 8))
+  expect_length(r$warnings, 1)
+  expect_identical(c(r$warnings[[1]]$stated, r$warnings[[1]]$read), c(10, 8))
+  # Text beside a number: 5 rows of 12 bytes are 60 bytes, 20 blanks follow.
+  obs <- unlist(lapply(sprintf("S%d", 1:5), xb_row, hex = "1"))
+  r <- xb_rows_warnings(xb_read(xb_file(xb_vars(), obs, 8, xb_count("6"))))
+  expect_identical(r$value$ID, sprintf("S%d", 1:5))
+  expect_identical(c(r$warnings[[1]]$stated, r$warnings[[1]]$read), c(6, 5))
+  # A reader that returns the padding as rows as well: they are dropped.
+  testthat::with_mocked_bindings(
+    expect_identical(xb_rows_warnings(xb_read(p))$value$N, rep(1, 8)),
+    read_xpt = function(...) tibble::tibble(N = rep(1, 10)),
+    .package = "haven"
+  )
+  # A row that is not blank may not go missing.
+  testthat::local_mocked_bindings(
+    read_xpt = function(...) tibble::tibble(N = rep(1, 7)),
+    .package = "haven"
+  )
+  expect_match(xb_refusal(p), "holds 8 rows, but 7 could be read", fixed = TRUE)
+})
+
+test_that("blanks of 80 bytes or more in place of stated rows are not padding", {
+  # Rows of 100 bytes (a number and 92 characters): the last 3 of 10 are blank.
+  vars <- list(xb_number[[1]], list(name = "T", type = 2, length = 92, format = "", width = 0))
+  row <- c(xb_ibm("1"), xb_text("a", 92))
+  obs <- c(rep(row, 7), rep(as.raw(0x20), 300))
+  expect_match(xb_refusal(xb_file(vars, obs, 8, xb_count("10"))), "announces 10 rows, but only 7 hold data", fixed = TRUE)
+  # The same in a V5 file, where the layout gives the rows.
+  expect_match(xb_refusal(xb_file(vars, obs)), "layout gives 10 rows, but only 7 hold data", fixed = TRUE)
+  # Ten numbers, the whole record blanked.
+  p <- xb_file(xb_number, rep(as.raw(0x20), 80), 8, xb_count("10"))
+  expect_match(xb_refusal(p), "announces 10 rows, but only 0 hold data", fixed = TRUE)
+  # A count that does not fit changes nothing about that.
+  p <- xb_file(xb_number, rep(as.raw(0x20), 80), 8, xb_count("12"))
+  expect_match(xb_refusal(p), "announces 12 rows, but only 0 hold data", fixed = TRUE)
+})
+
+test_that("an overcount in a file of character variables stays the number of rows", {
+  text <- list(list(name = "ID", type = 2, length = 8, format = "", width = 0))
+  p <- xb_file(text, rep(xb_text("abc", 8), 8), 8, xb_count("10"))
+  expect_no_warning(t <- xb_read(p))
+  expect_identical(t$ID, c(rep("abc", 8), NA, NA))
+})
+
+test_that("no warning for a count equal to the rows, or for a V5 file", {
   obs <- rep(xb_ibm("1"), 10)
-  expect_identical(nrow(xb_read(xb_file(xb_number, obs, 8, xb_count("12")))), 10L)
+  expect_no_warning(xb_read(xb_file(xb_number, obs, 8, xb_count("10"))))
+  expect_no_warning(xb_read(xb_file(xb_number, obs)))
+})
+
+test_that("a file cut at a row boundary warns, whatever the row length", {
+  # Four rows of 80 bytes, the last two cut off.
+  long <- list(list(name = "ID", type = 2, length = 80, format = "", width = 0))
+  obs <- unlist(lapply(c("A", "B", "C", "D"), xb_text, width = 80))
+  p <- xb_file(long, obs, 8, xb_count("4"))
+  expect_no_warning(xb_read(p))
+  writeBin(utils::head(readBin(p, "raw", file.size(p)), -160), p)
+  r <- xb_rows_warnings(xb_read(p))
+  expect_identical(r$value$ID, c("A", "B"))
+  expect_identical(c(r$warnings[[1]]$stated, r$warnings[[1]]$read), c(4, 2))
+  # Twenty rows of 8 bytes, the second record cut off.
+  p <- xb_file(xb_number, rep(xb_ibm("1"), 20), 8, xb_count("20"))
+  writeBin(utils::head(readBin(p, "raw", file.size(p)), -80), p)
+  r <- xb_rows_warnings(xb_read(p))
+  expect_identical(c(r$warnings[[1]]$stated, r$warnings[[1]]$read), c(20, 10))
+})
+
+test_that("a delivery warns once, for the member whose header states too many", {
+  dir <- withr::local_tempdir()
+  obs <- rep(xb_ibm("1"), 10)
+  ae <- xb_build(file.path(dir, "ae.xpt"), xb_number, obs, 8, xb_count("12"))
+  dm <- xb_build(file.path(dir, "dm.xpt"), xb_number, obs, 8, xb_count("10"))
+  # Both members named "X" by the builder: DM's name is patched over.
+  b <- readBin(dm, "raw", file.size(dm))
+  at <- grepRaw(sprintf("SAS     %-8s", "X"), b, fixed = TRUE)
+  b[at + 8:9] <- charToRaw("DM")
+  writeBin(b, dm)
+  lib <- file.path(dir, "sdtm.xpt")
+  writeBin(c(readBin(ae, "raw", file.size(ae)), b[-(1:240)]), lib)
+  expect_identical(dta_xpt_members(lib)$member, c("X", "DM"))
+  entry <- function(id, name) {
+    DTADataSetTabular(
+      id = id, files = list(DTAFileXPT(name)),
+      specs = DTAColumnSpecCollection(columns = list(N = DTAColumnSpec(id = "N", type = "SAS Num")))
+    )
+  }
+  dta <- DTA(datasets = list(x = entry("x", "x.xpt"), dm = entry("dm", "dm.xpt")))
+  r <- xb_rows_warnings(suppressMessages({
+    loaded <- load_delivery(dta, lib)
+    check(loaded, quiet = TRUE, persist = FALSE)
+  }))
+  expect_length(r$warnings, 1)
+  expect_identical(basename(r$warnings[[1]]$path), "x.xpt")
+  zipped <- cont_zip(list("x.xpt" = readBin(ae, "raw", file.size(ae))), "sdtm.zip")
+  r <- xb_rows_warnings(suppressMessages(load_delivery(dta, zipped)))
+  expect_length(r$warnings, 1)
+  expect_identical(c(r$warnings[[1]]$stated, r$warnings[[1]]$read), c(12, 10))
 })
 
 test_that("the stored format decides what a transport number is", {
