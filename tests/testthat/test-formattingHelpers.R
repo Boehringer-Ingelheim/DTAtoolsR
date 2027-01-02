@@ -482,3 +482,23 @@ test_that(".rule_text never renders a rule as code", {
 test_that(".rule_text rejects something that is not a rule", {
   expect_error(.rule_text("not a rule"), class = "dta_rule_phrasing_error")
 })
+
+test_that("dta_rbind_fill() writes the numbers beside text as one vector", {
+  calls <- 0L
+  write_text <- .report_cell_text
+  local_mocked_bindings(.report_cell_text = function(x) {
+    calls <<- calls + 1L
+    write_text(x)
+  })
+  numbers <- c(0.5, NA, 100000, NaN, -0.25, 1e-5, 2^53, 2^64)
+  out <- dta_rbind_fill(list(data.frame(a = "x"), data.frame(a = numbers)))
+  # 2^64 is 18446744073709551616; a double's digits past the 17th are zeros.
+  expect_identical(
+    out$a,
+    c("x", "0.5", NA, "100000", NA, "-0.25", "0.00001", "9007199254740992", "18446744073709552000")
+  )
+  expect_identical(calls, 1L)
+  # Times keep their own digits: as one vector each would get a decimal.
+  times <- dta_rbind_fill(list(data.frame(a = "x"), data.frame(a = hms::hms(c(1, 1.5)))))
+  expect_identical(times$a, c("x", "00:00:01", "00:00:01.5"))
+})

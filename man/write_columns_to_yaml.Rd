@@ -21,6 +21,11 @@ A number is written with up to 15 significant digits, so a permitted value
 or a range bound that has no more digits than that (\code{0.123456789012345}) is
 read back unchanged. A number above \code{1.797693134862315e308} (the largest
 finite double included) is written with 17 digits.
+
+A date or date-time in a rule built in R is written as text, and under a
+numeric column as its number. The text holds no time zone: in data that holds
+date-times it is read back as a clock time in the time zone of the data, so
+give a date-time in that time zone, or the file means another instant.
 }
 \examples{
 columns <- create_example_DTAColumnSpecCollection()

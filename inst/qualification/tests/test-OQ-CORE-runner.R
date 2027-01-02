@@ -1092,7 +1092,7 @@ test_that("OQ-CORE-036 | a skipped case is not counted as executed, and a warnin
   )
 })
 
-test_that("OQ-CORE-037 | a deviation register with an unknown status, a closing date that is missing or no date, an entry without an id or an unknown key aborts the read | REQ-CORE-007 | tags: white-box", {
+test_that("OQ-CORE-037 | a deviation register with an unknown status, a closing date that is missing or no date, an entry without one id or an unknown key aborts the read | REQ-CORE-007 | tags: white-box", {
   read_with <- function(...) {
     dir <- qa_tempdir()
     writeLines(c(...), file.path(dir, "deviations.yaml"))
@@ -1118,6 +1118,11 @@ test_that("OQ-CORE-037 | a deviation register with an unknown status, a closing 
     list("deviations: [{id: DEV-901, status: closed, closed: ''}]", "DEV-901: closed must be a date YYYY-MM-DD, not ''"),
     list("deviations: [{id: DEV-901, status: closed, closed: 2026-13-45}]", "DEV-901: closed must be a date YYYY-MM-DD, not '2026-13-45'"),
     list("deviations: [{status: open}]", "(no id): id is absent"),
+    list("deviations: [{id: '', status: open}]", "(no id): id must be one text that is not blank, not ''"),
+    list("deviations: [{id: ' ', status: open}]", "(no id): id must be one text that is not blank, not ' '"),
+    list("deviations: [{id: .na, status: open}]", "(no id): id must be one text that is not blank, not 'NA'"),
+    list("deviations: [{id: [DEV-901, DEV-902], status: open}]", "(no id): id must be one text that is not blank, not 'DEV-901, DEV-902'"),
+    list("limitations: [{id: ' '}]", "(no id): id must be one text that is not blank, not ' '"),
     list("limitations: [{id: LIM-901, status: open}]", "LIM-901: unknown key status"),
     # The top level: a section under another name would be read as an empty one.
     list("Limitations: [{id: LIM-901}]", "the register: unknown key Limitations"),

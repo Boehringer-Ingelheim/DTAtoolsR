@@ -521,6 +521,7 @@ method(labels, DTADataSetTabular) <- function(object, ...) {
 #' missing value. Building a new table from this one can lose the record or
 #' part of it, and the refusal with it: for a data frame, for example with
 #' \code{subset()}, \code{transform()}, \code{merge()}, \code{cbind()},
+#' \code{dplyr::group_by()} (also when \code{dplyr::ungroup()} follows),
 #' \code{dplyr::summarise()}, selecting columns with \code{[} or building one
 #' anew from its columns; for an Arrow Table, with \code{dplyr::group_by()},
 #' \code{dplyr::distinct()}, \code{dplyr::summarise()} or \code{names<-}.
@@ -760,14 +761,15 @@ dta_refuse_append <- function(...) {
   invisible(NULL)
 }
 
-# write.table() into a binary connection: a text connection writes every "\n"
-# inside a value as "\r\n" on Windows. Rows end as they did there, and a quote
-# inside a value is doubled (RFC 4180), which the readers expect; write.table()'s
-# own backslash escape is a file they cannot read.
 # hms is imported (see the roxygen block above write_table_to_file()) so that
 # its methods are there whenever DTAtools is loaded: without them an hms value,
 # a time column of Parquet or Arrow data, is written and shown as its seconds.
 
+# write.table() into a binary connection: a text connection writes every "\n"
+# inside a value as "\r\n" on Windows. Rows end as they did there, and a quote
+# inside a value is doubled (RFC 4180), which the readers expect; write.table()'s
+# own backslash escape is a file they cannot read.
+#
 # `...` carries the caller's arguments for write.table(), so this function's own
 # come after it: there only the exact name matches, and no argument of the
 # caller's, `path` or `x` say, can stand in for the table or the file written to.

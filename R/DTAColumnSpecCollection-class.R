@@ -1398,6 +1398,8 @@ method(as.list, DTAColumnSpecCollection) <- function(x, ...) {
 # evaluation compares: the number stored behind it under a numeric column, its
 # text under any other. A writer would put one of the two everywhere, or add a
 # midnight. The column is the one the operand stands under, in each clause.
+# The text holds no time zone (LIM-127). The seconds of a date-time would, but
+# compared with text cells they can pass a rule that is now not evaluated.
 dta_rule_dates_written <- function(rule, numeric_columns) {
   clause <- function(map) {
     Map(function(tests, column) dta_dates_written(tests, column %in% numeric_columns), map, names(map))
@@ -1548,6 +1550,11 @@ dta_refuse_unwritable <- function(spec) {
 #' or a range bound that has no more digits than that (`0.123456789012345`) is
 #' read back unchanged. A number above `1.797693134862315e308` (the largest
 #' finite double included) is written with 17 digits.
+#'
+#' A date or date-time in a rule built in R is written as text, and under a
+#' numeric column as its number. The text holds no time zone: in data that holds
+#' date-times it is read back as a clock time in the time zone of the data, so
+#' give a date-time in that time zone, or the file means another instant.
 #' @importFrom yaml write_yaml
 #' @export
 #'
@@ -1593,6 +1600,11 @@ write_columns_to_yaml <- function(
 #' or one with an \code{NA} on a column without a type, where what it matches
 #' depends on the data. Write \code{NULL} (YAML \code{~}) for a missing
 #' value.
+#'
+#' A date or date-time in a rule built in R is written as text, and under a
+#' numeric column as its number. The text holds no time zone: in data that holds
+#' date-times it is read back as a clock time in the time zone of the data, so
+#' give a date-time in that time zone, or the file means another instant.
 #' @importFrom jsonlite write_json
 #' @export
 #'

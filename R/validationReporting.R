@@ -1057,11 +1057,18 @@ dta_rbind_fill <- function(dfs) {
       if (!nm %in% names(df)) {
         df[[nm]] <- fill[[nm]][rep(1L, nrow(df))]
       } else if (is.character(fill[[nm]]) && !is.character(df[[nm]])) {
-        # A number reads here as it does in a column of numbers.
+        # A number reads here as it does in a column of numbers, and numbers are
+        # written as one vector: one at a time takes seconds for a few thousand.
+        # Anything else stays value by value, since R writes a vector of times
+        # with the digits its longest member needs.
         values <- df[[nm]]
-        df[[nm]] <- vapply(seq_along(values), function(i) {
-          if (is.na(values[i])) NA_character_ else .report_cell_text(values[i])
-        }, character(1))
+        df[[nm]] <- if (is.numeric(values)) {
+          ifelse(is.na(values), NA_character_, .report_cell_text(values))
+        } else {
+          vapply(seq_along(values), function(i) {
+            if (is.na(values[i])) NA_character_ else .report_cell_text(values[i])
+          }, character(1))
+        }
       }
     }
     df <- df[, all_names, drop = FALSE]
