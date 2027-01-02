@@ -37,6 +37,13 @@ that JSON cannot write so that it selects the same values is an error of class
 or one with an \code{NA} on a column without a type, where what it matches
 depends on the data. Write \code{NULL} (YAML \code{~}) for a missing
 value.
+
+A date or date-time in a rule built in R is written as text, without its time
+zone, and under a numeric column as its number. Under a date-time column a
+date-time of \code{greater}, \code{less}, \code{greater_equal}, \code{less_equal}, \code{min}, \code{max}
+or \code{range} is written as its seconds since 1970-01-01 UTC, the same instant
+in every time zone. One of \code{equals}, \code{not_equals}, \verb{in} or \code{not_in} is read
+back as a clock time in the time zone of the data, so give it in that zone.
 }
 \examples{
 columns <- create_example_DTAColumnSpecCollection()

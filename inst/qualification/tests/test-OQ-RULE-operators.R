@@ -1062,8 +1062,9 @@ test_that("OQ-RULE-075 | an ordering bound given as a date-time selects the same
   # LIM-127: equals is written as the operand's own clock time, 10:00 in Berlin,
   # which is what a cell of a text file is compared with.
   specs <- specs_with("R POSIXct", list(equals = .POSIXct(instant, tz = "Europe/Berlin")))
-  qa_step("equals 10:00 in Berlin accepts the text cell 10:00", 0L, failing(specs, "yaml", "2025-01-01 10:00:00"))
-  qa_step("and fails the text cell 09:00", 1L, failing(specs, "yaml", "2025-01-01 09:00:00"))
+  at_nine <- "2025-01-01 09:00:00"
+  qa_step("equals 10:00 in Berlin fails the text cell 09:00", 1L, failing(specs, "yaml", at_nine))
+  qa_step("and accepts the text cell 10:00 beside it", 1L, failing(specs, "yaml", c(at_nine, "2025-01-01 10:00:00")))
   qa_step(
     "and fails the same instant in data held in UTC, where it is read as 10:00 UTC",
     1L, failing(specs, "yaml", .POSIXct(instant, tz = "UTC"))
