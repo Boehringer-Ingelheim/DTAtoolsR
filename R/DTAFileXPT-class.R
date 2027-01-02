@@ -46,10 +46,11 @@
 #' then taken as the number of rows, without a warning. In a file with a numeric
 #' variable an all-blank row is no observation (SAS does not write a missing
 #' number as blanks), so blanks of less than one 80-byte record after the last
-#' row are padding: the rows before them are read, with the same warning. Longer
-#' runs of blanks in place of rows the header or the layout gives are refused
-#' with class \code{dta_xpt_read_error}. Both are decided from the file's bytes,
-#' so every version of \pkg{haven} reads the same.
+#' row are padding: the rows before them are read, with the same warning. In a
+#' file with a numeric variable, 80 bytes or more of blanks after the last row
+#' that holds data are never padding: the file is refused with class
+#' \code{dta_xpt_read_error}, whether or not it states a number of rows. Both are
+#' decided from the file's bytes, so every version of \pkg{haven} reads the same.
 #'
 #' @param filename Character vector of file names or regular expression patterns
 #'   to match files.
@@ -227,9 +228,8 @@ dta_read_xpt <- function(path, specs = NULL) {
       df <- structure(cols, class = class(df), row.names = .set_row_names(expected))
     } else {
       got <- nrow(df)
-      said <- if (is.null(most)) "The file header announces" else "The file holds"
       unreadable(
-        "x" = "{said} {expected} row{?s}, but {got} could be read."
+        "x" = "The file holds {expected} row{?s}, but {got} could be read."
       )
     }
   }

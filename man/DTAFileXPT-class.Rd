@@ -101,10 +101,11 @@ blanks filling the last record. In a file of character variables only it is
 then taken as the number of rows, without a warning. In a file with a numeric
 variable an all-blank row is no observation (SAS does not write a missing
 number as blanks), so blanks of less than one 80-byte record after the last
-row are padding: the rows before them are read, with the same warning. Longer
-runs of blanks in place of rows the header or the layout gives are refused
-with class \code{dta_xpt_read_error}. Both are decided from the file's bytes,
-so every version of \pkg{haven} reads the same.
+row are padding: the rows before them are read, with the same warning. In a
+file with a numeric variable, 80 bytes or more of blanks after the last row
+that holds data are never padding: the file is refused with class
+\code{dta_xpt_read_error}, whether or not it states a number of rows. Both are
+decided from the file's bytes, so every version of \pkg{haven} reads the same.
 }
 \examples{
 handler <- DTAFileXPT(filename = "ae.xpt")

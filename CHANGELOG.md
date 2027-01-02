@@ -491,12 +491,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   numbers. It was read without a message. The file may have been cut where a row
   and an 80-byte record both end, or be complete: the `%LOC2XPT` macro of SAS
   counts observations marked for deletion, which it does not write. The same
-  holds for a file with a numeric variable whose stated rows would end in the
-  blanks, less than 80 bytes, of the last record (with haven 2.6.0 also blank
-  rows of 80 bytes or more in such a file were read as numbers; they are refused
-  now, on every version): it was refused, and is now read with the warning.
-  The app shows the warning until it is dismissed. The documentation claimed that such
-  cuts are refused.
+  warning is given for a file with a numeric variable in which less than 80
+  bytes of blanks stand where the last stated rows should be; such a file was
+  refused. The app shows the warning until it is dismissed. The documentation
+  claimed that such cuts are refused.
+- A version 5 or 8 transport file with a numeric variable in which 80 bytes or
+  more of blanks follow the last row that holds data is refused with every
+  version of haven, whether or not its header or layout gives a row count.
+  Where rows are shorter than 80 bytes and the file gives no count (version 5,
+  or a count of 0 or a placeholder), the blanked rows vanished without a
+  message. With haven 2.6.0, blank rows of 80 bytes or longer were read as rows
+  of numbers.
 - A specification that lists an unquoted number beside text for a text column,
   such as `values: [007, "A"]`, warns like one that lists only numbers. The
   number was turned into text (`"7"`) without a word.

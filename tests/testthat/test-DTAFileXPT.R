@@ -468,7 +468,7 @@ test_that("a header that disagrees with the rows haven read is refused", {
     .package = "haven"
   )
   e <- expect_error(read_file(DTAFileXPT("t.xpt"), p), class = "dta_xpt_read_error")
-  expect_match(xpt_flat(e), "announces 2", fixed = TRUE)
+  expect_match(xpt_flat(e), "holds 2 rows", fixed = TRUE)
   # More rows than announced.
   testthat::local_mocked_bindings(
     read_xpt = function(...) tibble::tibble(A = c(1, 2, 3)),
@@ -566,9 +566,11 @@ test_that("a transport file built byte by byte reads as its values, numeric zero
   want <- data.frame(ID = c("S1", NA, "S3"), N = c(1, 0, 24000))
   expect_identical(xb_read(xb_file(xb_vars(), obs)), want)
   expect_identical(xb_read(xb_file(xb_vars(), obs, version = 8, count = xb_count("3"))), want)
-  # A count of zeros means unknown; blank records after the end are padding.
+  # A count of zeros means unknown.
   expect_identical(xb_read(xb_file(xb_vars(), obs, version = 8)), want)
-  expect_identical(xb_read(xb_file(xb_vars(), c(obs, rep(as.raw(0x20), 800)))), want)
+  # 836 bytes, filled up to 880: whole records of blanks are no padding.
+  e <- xb_refusal(xb_file(xb_vars(), c(obs, rep(as.raw(0x20), 800))))
+  expect_match(e, "844 bytes of blanks follow the last row that holds data (row 3)", fixed = TRUE)
 })
 
 test_that("zero bytes where text or padding belongs are refused, not read as rows", {
@@ -734,15 +736,31 @@ test_that("blanks of 80 bytes or more in place of stated rows are not padding", 
   vars <- list(xb_number[[1]], list(name = "T", type = 2, length = 92, format = "", width = 0))
   row <- c(xb_ibm("1"), xb_text("a", 92))
   obs <- c(rep(row, 7), rep(as.raw(0x20), 300))
-  expect_match(xb_refusal(xb_file(vars, obs, 8, xb_count("10"))), "announces 10 rows, but only 7 hold data", fixed = TRUE)
-  # The same in a V5 file, where the layout gives the rows.
-  expect_match(xb_refusal(xb_file(vars, obs)), "layout gives 10 rows, but only 7 hold data", fixed = TRUE)
+  # 1000 bytes of rows, filled up to 1040: 340 blanks after row 7.
+  said <- "340 bytes of blanks follow the last row that holds data (row 7)"
+  e <- xb_refusal(xb_file(vars, obs, 8, xb_count("10")))
+  expect_match(e, said, fixed = TRUE)
+  expect_match(e, "header states 10 rows", fixed = TRUE)
+  # A V5 file states no number, so the header is not named.
+  e <- xb_refusal(xb_file(vars, obs))
+  expect_match(e, said, fixed = TRUE)
+  expect_no_match(e, "header states")
   # Ten numbers, the whole record blanked.
-  p <- xb_file(xb_number, rep(as.raw(0x20), 80), 8, xb_count("10"))
-  expect_match(xb_refusal(p), "announces 10 rows, but only 0 hold data", fixed = TRUE)
+  said <- "80 bytes of blanks follow the last row that holds data (row 0)"
+  expect_match(xb_refusal(xb_file(xb_number, rep(as.raw(0x20), 80), 8, xb_count("10"))), said, fixed = TRUE)
   # A count that does not fit changes nothing about that.
-  p <- xb_file(xb_number, rep(as.raw(0x20), 80), 8, xb_count("12"))
-  expect_match(xb_refusal(p), "announces 12 rows, but only 0 hold data", fixed = TRUE)
+  expect_match(xb_refusal(xb_file(xb_number, rep(as.raw(0x20), 80), 8, xb_count("12"))), said, fixed = TRUE)
+})
+
+test_that("80 bytes of blanks are refused also where nothing gives the row count", {
+  # Twenty rows of 8 bytes, the last ten blanked: 80 bytes after row 10.
+  obs <- c(rep(xb_ibm("1"), 10), rep(as.raw(0x20), 80))
+  said <- "80 bytes of blanks follow the last row that holds data (row 10)"
+  expect_match(xb_refusal(xb_file(xb_number, obs)), said, fixed = TRUE)
+  expect_match(xb_refusal(xb_file(xb_number, obs, 8, xb_count("0"))), said, fixed = TRUE)
+  expect_match(xb_refusal(xb_file(xb_number, obs, 8, xb_count("????"))), said, fixed = TRUE)
+  # A count of 0 over intact data is read as before.
+  expect_identical(xb_read(xb_file(xb_number, rep(xb_ibm("1"), 10), 8, xb_count("0")))$N, rep(1, 10))
 })
 
 test_that("an overcount in a file of character variables stays the number of rows", {
