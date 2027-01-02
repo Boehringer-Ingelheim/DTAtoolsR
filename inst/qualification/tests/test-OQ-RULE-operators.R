@@ -1018,3 +1018,54 @@ test_that("OQ-RULE-074 | a nested sequence in a rule is read as the flat list of
     ro_rows(rule_check_col_condition(import_specs_from_yaml(numbers)@rules[[1]], data.frame(A = c(20089, 20090)))$message)
   )
 })
+
+test_that("OQ-RULE-075 | an ordering bound given as a date-time selects the same instants once written to a file, whatever the time zones | REQ-RULE-045", {
+  zones <- c("UTC", "Europe/Berlin", "America/New_York")
+  # 2025-01-01 09:00:00 UTC is 20089 days and 9 hours after 1970-01-01.
+  instant <- 20089 * 86400 + 9 * 3600
+  session <- Sys.getenv("TZ", unset = NA)
+  on.exit(if (is.na(session)) Sys.unsetenv("TZ") else Sys.setenv(TZ = session))
+  specs_with <- function(type, test) {
+    DTAColumnSpecCollection(
+      columns = list(A = DTAColumnSpec(id = "A", type = type), B = DTAColumnSpec(id = "B", type = "SAS Char")),
+      rules = list(DTARuleFactory("t", "col_condition", condition = list(B = list(equals = "y")), then = list(A = test)))
+    )
+  }
+  path <- file.path(qa_tempdir(), "bound.txt")
+  failing <- function(specs, file, cells) {
+    if (file == "yaml") write_columns_to_yaml(specs, path) else write_columns_to_json(specs, path)
+    back <- suppressWarnings(if (file == "yaml") import_specs_from_yaml(path) else import_specs_from_json(path))
+    ro_rows(rule_check_col_condition(back@rules[[1]], data.frame(A = cells, B = "y"))$message)
+  }
+  for (type in c("R POSIXct", "SAS DateTime")) {
+    for (zone in zones) {
+      Sys.setenv(TZ = zone)
+      for (own in c("none", zones)) {
+        at <- .POSIXct(instant, tz = if (own != "none") own)
+        tests <- list(list(greater_equal = at), list(less = at), list(range = list(at, at + 1800)))
+        for (data_zone in zones) {
+          # An hour before the bound, the bound, an hour after it: greater_equal
+          # fails the first, less the other two, range the first and the last.
+          cells <- .POSIXct(instant + c(-3600, 0, 3600), tz = data_zone)
+          for (file in c("yaml", "json")) {
+            qa_step(
+              sprintf("%s, %s, session in %s, bound in %s, data in %s", file, type, zone, own, data_zone),
+              c(1L, 2L, 2L),
+              vapply(tests, function(test) failing(specs_with(type, test), file, cells), integer(1))
+            )
+          }
+        }
+      }
+    }
+  }
+
+  # LIM-127: equals is written as the operand's own clock time, 10:00 in Berlin,
+  # which is what a cell of a text file is compared with.
+  specs <- specs_with("R POSIXct", list(equals = .POSIXct(instant, tz = "Europe/Berlin")))
+  qa_step("equals 10:00 in Berlin accepts the text cell 10:00", 0L, failing(specs, "yaml", "2025-01-01 10:00:00"))
+  qa_step("and fails the text cell 09:00", 1L, failing(specs, "yaml", "2025-01-01 09:00:00"))
+  qa_step(
+    "and fails the same instant in data held in UTC, where it is read as 10:00 UTC",
+    1L, failing(specs, "yaml", .POSIXct(instant, tz = "UTC"))
+  )
+})

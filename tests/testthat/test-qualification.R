@@ -1013,6 +1013,10 @@ test_that("a section of the deviation register under another name stops the read
   expect_error(read_with("nothing"), "must be a mapping")
   expect_error(read_with("deviations: [DEV-901]"), "an entry must be a mapping")
   expect_error(read_with("deviations: [{status: open}]"), "id is absent")
+  for (bad in c("''", "' '", ".na", ".na.character", "[DEV-901, DEV-902]", "{a: DEV-901}", "901")) {
+    expect_error(read_with(sprintf("deviations: [{id: %s, status: open}]", bad)), "id must be one text", info = bad)
+    expect_error(read_with(sprintf("limitations: [{id: %s}]", bad)), "id must be one text", info = bad)
+  }
   # Both sections written and empty is a register that says it is empty.
   expect_identical(nrow(read_with(c("deviations:", "limitations:"))$limitations), 0L)
 

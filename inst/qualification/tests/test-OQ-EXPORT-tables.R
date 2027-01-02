@@ -449,6 +449,13 @@ test_that("OQ-EXPORT-035 | the written file re-read reaches the same validation 
   export(edited(bound), arrange_by = NULL)
   qa_step("bound under a clean table, the empty cell is written", c("ID,AGE", "A0,20", "A1,", "A2,40"), readLines(out))
 
+  # LIM-045: group_by() on a data frame loses it, also once ungrouped.
+  grouped <- dplyr::group_by(frame, ID)
+  for (rebuilt in list(grouped, dplyr::ungroup(grouped))) {
+    export(edited(rebuilt), arrange_by = NULL)
+    qa_step("grouped in R, the empty cell is written", c("ID,AGE", "A1,", "A2,40"), readLines(out))
+  }
+
   # The count: "x" and "y" are unread. Put back as text with "x" repaired, one
   # value could not be read where no cell is blank; beside blank cells, those
   # cannot be told from the values lost before, and the count is a bound.

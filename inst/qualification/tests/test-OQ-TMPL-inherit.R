@@ -186,7 +186,7 @@ test_that("OQ-TMPL-167 | a child's vocabulary slot on a sealed column is a seale
       grepl("sv_c", tmpl_message(violated, "sealed_violation"), fixed = TRUE)
   )
 
-  control <- validate_template(tmpl_fixture("c", "sealed_vocab_slot_other_column"))
+  control <- validate_template(tmpl_fixture("c", "sealed_vocab_slot_other_col"))
   qa_step("a slot on the column nobody sealed raises no row", 0L, nrow(control))
 })
 

@@ -357,3 +357,62 @@ test_that("a date operand is written as its number under a numeric column", {
   suppressMessages(write_columns_to_json(specs, path))
   check_rules(import_specs_from_json(path), "json")
 })
+
+test_that("an ordering bound on a date-time column is written as its instant", {
+  zones <- c("UTC", "Europe/Berlin", "America/New_York")
+  # 2025-01-01 09:00:00 UTC, 20089 days and 9 hours after 1970-01-01.
+  instant <- 20089 * 86400 + 9 * 3600
+  ordering <- function(at) {
+    list(
+      list(greater = at), list(greater_equal = at), list(less = at), list(less_equal = at),
+      list(min = at), list(max = at), list(range = c(at, at + 1800)), list(range = list(at, at + 1800))
+    )
+  }
+  # An hour before the bound, the bound, an hour after it.
+  passing <- list(
+    c(FALSE, FALSE, TRUE), c(FALSE, TRUE, TRUE), c(TRUE, FALSE, FALSE), c(TRUE, TRUE, FALSE),
+    c(FALSE, TRUE, TRUE), c(TRUE, TRUE, FALSE), c(FALSE, TRUE, FALSE), c(FALSE, TRUE, FALSE)
+  )
+  specs <- yaml_rules(rep("{equals: '2025-01-01'}", 8), "SAS DateTime")
+  file <- withr::local_tempfile()
+  for (zone in zones) {
+    withr::local_envvar(TZ = zone)
+    for (own in c("none", zones)) {
+      bounds <- ordering(.POSIXct(instant, tz = if (own != "none") own))
+      for (i in seq_along(bounds)) {
+        rule <- specs@rules[[i]]
+        rule@then <- list(A = bounds[[i]])
+        # The lint warns that a file read holds such a column as text.
+        suppressWarnings(specs@rules[[i]] <- rule)
+      }
+      write_columns_to_yaml(specs, file)
+      yaml <- suppressWarnings(import_specs_from_yaml(file))
+      write_columns_to_json(specs, file)
+      json <- suppressWarnings(import_specs_from_json(file))
+      for (data_zone in zones) {
+        cells <- .POSIXct(instant + c(-3600, 0, 3600), tz = data_zone)
+        for (i in seq_along(bounds)) {
+          info <- paste(zone, own, data_zone, names(bounds[[i]]))
+          expect_identical(passes(specs, cells, i), passing[[i]], info = paste("R", info))
+          expect_identical(passes(yaml, cells, i), passing[[i]], info = paste("yaml", info))
+          expect_identical(passes(json, cells, i), passing[[i]], info = paste("json", info))
+        }
+      }
+    }
+  }
+})
+
+test_that("other date operands on date-time and date columns keep their text", {
+  written <- function(type, ...) {
+    specs <- yaml_rules("{greater: '2025-01-01'}", type)
+    rule <- specs@rules[[1]]
+    rule@then <- list(A = list(...))
+    specs@rules[[1]] <- rule
+    as.list(specs)$rules[[1]]$then$A[[1]]
+  }
+  at <- as.POSIXct("2025-01-01 10:00:00", tz = "Europe/Berlin")
+  expect_identical(written("R POSIXct", not_in = at), "2025-01-01 10:00:00")
+  # A Date stands for its midnight in the time zone of the data, not for a count.
+  expect_identical(written("R POSIXct", greater = as.Date("2025-01-01")), "2025-01-01")
+  expect_identical(written("R Date", greater = as.POSIXct("2025-01-01", tz = "UTC")), "2025-01-01")
+})
